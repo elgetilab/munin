@@ -760,6 +760,36 @@ def test_labkit019_sim_context_hints():
                   f"{out and out[0]} {o1 and o1[0]} {o2}")
 
 
+def test_labkit019_attachment_notes_are_not_the_question():
+    """The deployed rerun (2026-11-27): the stored user message is the question
+    plus the server's attachment notes, and the Bruker note names
+    labkit.guide('deer'), which read as a DEER question, so epr_sim_context
+    never fired on a .DSC/.DTA upload. question_text strips the notes."""
+    q = ("heme.DSC / heme.DTA (Bruker BES3T) is an X-band CW-EPR spectrum at 10 K of a low-spin "
+         "ferric heme protein (S = 1/2) in frozen solution. Report the three principal g-values.")
+    note = ("[Attached data file: {f} (2 KB). Its contents are not shown here; read it with run_python. "
+            "It is in 'inputs/{f}' (read-only). It is Bruker EPR data (BES3T .DSC/.DTA or ESP .par/.spc): "
+            "labkit.epr.load(path) reads it with the field in mT (time in us for pulse data) and the "
+            "acquisition parameters (freq_GHz, power_mW, modamp_mT, gain_dB, n_scans); see "
+            "labkit.guide('epr') and labkit.guide('deer').]")
+    preview = ("[Attached data file: deer_raw.csv (40 KB). It is in 'inputs/deer_raw.csv'.\n"
+               "t_us,V\n0.0,1.0\n0.1,0.98]")
+    stored = q + "\n" + note.format(f="heme.DSC") + "\n" + note.format(f="heme.DTA")
+    cleaned = labkit_hints.question_text(stored)
+    after = labkit_hints.question_text(note.format(f="x.DSC") + "\n" + q)
+    multi = labkit_hints.question_text(preview + "\n" + q)
+    doc = labkit_hints.question_text("[Attached document: notes.txt]\n\nDEER notes]\n" + q)
+    before = fit_hint(PEAK_PICK, context=stored)
+    fixed = fit_hint(PEAK_PICK, context=cleaned)
+    sim = lambda h: bool(h) and h[0] == "epr_sim_context"
+    return _check("LABKIT-019: attachment notes are stripped from the hint context (the Bruker note "
+                  "names guide('deer'), which stood epr_sim_context down on every BES3T upload)",
+                  cleaned == q and after == q and multi == q and q in doc and "deer" not in cleaned.lower()
+                  and not sim(before) and sim(fixed),
+                  f"cleaned={cleaned == q} after={after == q} multi={multi!r} doc={doc[:40]!r} "
+                  f"before={before and before[0]} fixed={fixed and fixed[0]}")
+
+
 TESTS = [
     test_labkit_source_reading_gets_the_guide,
     test_audit_flag_and_labkit_tool_message,
@@ -784,6 +814,7 @@ TESTS = [
     test_cw_round3_hints,
     test_easyspin_slice1_hints,
     test_labkit019_sim_context_hints,
+    test_labkit019_attachment_notes_are_not_the_question,
 ]
 
 

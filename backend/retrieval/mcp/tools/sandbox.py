@@ -188,8 +188,21 @@ async def _user_text(conv_id: str) -> str:
     except Exception as e:
         logger.info("hint context skipped: %s", e)
         return ""
-    texts = [m.get("content") for m in messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
-    return "\n".join(texts[-4:])[-4000:]
+    import labkit_hints
+    texts = [labkit_hints.question_text(m.get("content")) for m in messages
+             if m.get("role") == "user" and isinstance(m.get("content"), str)]
+    text = "\n".join(t for t in texts[-4:] if t)[-4000:]
+    if conv_id not in _context_logged:
+        if len(_context_logged) > 10000:
+            _context_logged.clear()
+        _context_logged.add(conv_id)
+        logger.info("hint context len=%d conv=%s", len(text), conv_id)
+    return text
+
+
+# Conversations whose hint-context length was logged (once each, so an eval
+# can see the context reached the hints).
+_context_logged: set = set()
 
 
 async def _base_source(conv_id: str) -> Optional[str]:

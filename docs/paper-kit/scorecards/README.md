@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-100 committed scorecard JSONs, copied verbatim from
+101 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 144 JSON plus 96 Markdown twins; the remainder are mostly the
+The full set is 145 JSON plus 97 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -166,6 +166,7 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-11-27_es2-deployed.json` | LABKIT-019 deployed (`dbdb5d0`), the `eval` instance with the source ledger and tool-result cutter on (production defaults), the five new S8 cases x 3: 8/15 (Cu 3/3, rigid nitroxide 3/3, units 2/3, rhombic 0/3, radical 0/3). Paired vs `es1-labkit`: 4/1, p = 0.375; vs the test arm `es2-labkit`: 1/6, p = 0.125. In 5 of the 6 rhombic and radical runs the model never called `fit_spectrum` (rhombic never opened `labkit.guide`); `epr_sim_context` fired on none of them | none yet |
 | `2026-11-27_ab-flags-on.json` | Follow-up A/B run at the same time as `ab-flags-off`: rhombic and radical x 3 on the deployed `eval` instance (ledger and cutter on): 4/6 (rhombic 2/3, radical 2/3) | none yet |
 | `2026-11-27_ab-flags-off.json` | The same six runs on the test arm (identical code and personas, ledger and cutter off): 2/6 (rhombic 2/3, radical 0/3). On vs off 2/0, p = 0.5: the flags do not explain the `es2-deployed` drop; rhombic and radical vary run to run with whether the model finds `fit_spectrum` | none yet |
+| `2026-11-27_lk019b.json` | The hint-context fix (attachment notes stripped from the question; the Bruker note's guide('deer') had stood `epr_sim_context` down on every BES3T upload), test arm with production flags (ledger and cutter on), the five new S8 cases x 3: 12/15 (Cu 2/3, rigid nitroxide 3/3, rhombic 3/3, radical 1/3, units 3/3). Paired vs `es2-deployed` (same config without the fix): 5/1, p = 0.22; vs `es1-labkit`: 7/0, p = 0.016. `epr_sim_context` fired on 10 of 12 non-units runs (0 of 6 rhombic/radical before). Failures: Cu #2 and radical #2 ignored the hint and fitted by hand; radical #3 called `fit_spectrum` but reported a hand value | none yet |
 
 ## Cautions when regenerating figures
 

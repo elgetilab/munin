@@ -237,6 +237,17 @@ def _multi_nucleus(c: str) -> bool:
     return bool(_HAS_AN.search(c) and _HAS_AH.search(c)) or bool(re.search(r"(?i)pyrazin|semiquinon", c))
 
 
+_ATTACH_NOTE = re.compile(r"(?s)\[Attached (?:data file|document):.*?\](?=\n|\Z)")
+
+
+def question_text(text: str) -> str:
+    """The user's text without the notes the server writes for attachments.
+    The Bruker note ends with "see labkit.guide('epr') and labkit.guide('deer')",
+    which read as a DEER question and stood epr_sim_context down on every
+    BES3T upload (LABKIT-019 deployed rerun, 2026-11-27)."""
+    return _ATTACH_NOTE.sub("", text or "").strip()
+
+
 def wants_context(code: str) -> bool:
     """Whether the hints need the user's text for this code (CW-EPR only), so
     the caller reads the conversation only then."""

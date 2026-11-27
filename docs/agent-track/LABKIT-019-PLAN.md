@@ -296,6 +296,14 @@ On vs off: 2/0, p = 0.5. The flags do not explain the drop. Across the four runs
 
 So the powder cases that the fitter reaches on its own (Cu, rigid nitroxide) hold at 3/3 everywhere (18/18 across the arm, the fresh files and the deployed run). Rhombic and radical need the hint to fire. Item 1 of the next round (the context read for BES3T uploads) is the fix that matters most.
 
+## Hint-context fix (2026-11-27)
+
+Cause, found on a kept chat: the hint context is the stored user message, which also carries the server's attachment notes. The Bruker note ends with "see labkit.guide('epr') and labkit.guide('deer')", so `_DEER_CTX` matched and `epr_sim_context` stood down on every .DSC/.DTA upload. The .txt nitroxide note has no DEER word, which is why only that case got the hint.
+
+Fix: `labkit_hints.question_text()` strips "[Attached data file: ...]" and "[Attached document: ...]" notes, and `_user_text` uses it. Each conversation logs `hint context len=N` once. Regression test `test_labkit019_attachment_notes_are_not_the_question` (hint tests 24/24, hermetic 123/123).
+
+Measured on the test arm with production flags (ledger and cutter on), tag `lk019b`: 12/15 (Cu 2/3, nitroxide 3/3, rhombic 3/3, radical 1/3, units 3/3), against `es2-deployed` 8/15 (5/1, p = 0.22) and `es1-labkit` 5/15 (7/0, p = 0.016). `epr_sim_context` fired on 10 of the 12 non-units runs; units correctly got the line hints. The three failures ignored the hint (Cu #2 and radical #2 fitted by hand; radical #3 called `fit_spectrum` but reported a hand value). Item 1 of the next round is done; items 2 to 5 remain.
+
 ## Next round (proposal, not built)
 
 What is left is the radical fit, the units conversion, and the hint plumbing. All three can be addressed with tooling.
