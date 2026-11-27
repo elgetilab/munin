@@ -1,6 +1,6 @@
 # LABKIT-019: EasySpin slice 1, round 2 (plan)
 
-Status: BUILT 2026-11-24 ("proceed", defaults Q1-Q4), not deployed. MEASURED on a test arm 2026-11-26/27: 13/15 on the five new cases (es1-labkit 5/15, p = 0.021), no S8 regression, fresh 11/15; see "Result (test arm, 2026-11-26)". Parent: `EASYSPIN-PORT-PLAN.md`
+Status: BUILT 2026-11-24 ("proceed", defaults Q1-Q4), DEPLOYED 2026-11-27 (`dbdb5d0`), deployed rerun 8/15, see "Result (deployed, 2026-11-27)". MEASURED on a test arm 2026-11-26/27: 13/15 on the five new cases (es1-labkit 5/15, p = 0.021), no S8 regression, fresh 11/15; see "Result (test arm, 2026-11-26)". Parent: `EASYSPIN-PORT-PLAN.md`
 (slice 1 deployed 2026-11-23, labkit 0.3.0).
 
 ## Result that prompts this round
@@ -267,6 +267,34 @@ Summary of the eight failures:
 - No failure ended at a bound.
 - `powder_starts` played no part: it was used in every passing powder run and in none of the failures, and it has no kind for isotropic radicals.
 - The Cu `max_time_s` caveat (8 of 20 draws in the build check) did not surface in any Cu answer. All 6 Cu runs passed, and each `_f1` Cu run had one timed-out call before a passing fit.
+
+## Result (deployed, 2026-11-27)
+
+After the deploy (`dbdb5d0`, the same code as the test arm), the five new cases ran x 3 on the `eval` instance, which has the source ledger and tool-result cutter on (production defaults). Tag `es2-deployed`.
+
+| Case | es2-deployed | es2-labkit (arm) | es1-labkit |
+|---|---|---|---|
+| Cu(II) frozen | 3/3 | 3/3 | 2/3 |
+| rigid nitroxide | 3/3 | 3/3 | 0/3 |
+| rhombic heme | 0/3 | 3/3 | 0/3 |
+| pyrazine radical | 0/3 | 2/3 | 0/3 |
+| units | 2/3 | 2/3 | 3/3 |
+| Total | 8/15 | 13/15 | 5/15 |
+
+Paired by rep: vs `es1-labkit` 4/1 (p = 0.375); vs `es2-labkit` 1/6 (p = 0.125).
+
+In 5 of the 6 failing rhombic and radical runs the model never called `fit_spectrum`. The rhombic runs never opened `labkit.guide` and read g from peaks. `epr_sim_context` fired on none of them, the same plumbing gap as on the arm.
+
+The code and personas on the arm and on `eval` were checked byte for byte and are identical, so the only difference was the two flags (and the shared versus dedicated sandbox). To separate the flags from run-to-run variance, rhombic and radical ran x 3 on both at the same time:
+
+| Run | Flags | Rhombic | Radical | Total |
+|---|---|---|---|---|
+| `ab-flags-on` (eval) | ledger and cutter on | 2/3 | 2/3 | 4/6 |
+| `ab-flags-off` (arm) | off | 2/3 | 0/3 | 2/6 |
+
+On vs off: 2/0, p = 0.5. The flags do not explain the drop. Across the four runs of these two cases (24 runs), a pass tracks whether the model found `fit_spectrum`, and that varies from run to run because nothing reliably sends it there. The recorded tool results were also simulated through both cutters: the `run_python` results are under the 8000-character limit, so the cutter does not touch them.
+
+So the powder cases that the fitter reaches on its own (Cu, rigid nitroxide) hold at 3/3 everywhere (18/18 across the arm, the fresh files and the deployed run). Rhombic and radical need the hint to fire. Item 1 of the next round (the context read for BES3T uploads) is the fix that matters most.
 
 ## Next round (proposal, not built)
 

@@ -1,0 +1,78 @@
+{
+  "meta": {
+    "tag": "ab-flags-off",
+    "generated_at": "2026-11-27T09:03:27.597997+00:00",
+    "git_sha": "dbdb5d0",
+    "encoder": "n/a",
+    "seed": 42,
+    "packages": {
+      "numpy": "1.26.4",
+      "scipy": "1.13.1",
+      "sentence_transformers": "n/a",
+      "qdrant_client": "n/a"
+    },
+    "model": "sage-a1.5",
+    "model_max_len": 65536,
+    "model_path": "/opt/munin/data/models/sage-a1.5-awq-int4",
+    "suite": "lab-analysis",
+    "arm": "labkit",
+    "persona": "munin",
+    "results_suffix": "v2",
+    "reps": 3,
+    "heldout": false,
+    "base": "http://127.0.0.1:8086",
+    "concurrency": 3,
+    "resumed": true,
+    "cases": [
+      "s8_cw_radical_fit",
+      "s8_cw_rhombic"
+    ],
+    "vision_judge": null
+  },
+  "tasks": {
+    "lab-S8": {
+      "sage-a1.5/labkit": {
+        "metrics": {
+          "case_score": {
+            "mean": 0.3333333333333333,
+            "ci_low": 0.0,
+            "ci_high": 0.6666666666666666,
+            "n": 6
+          },
+          "case_pass": {
+            "mean": 0.3333333333333333,
+            "ci_low": 0.0,
+            "ci_high": 0.6666666666666666,
+            "n": 6
+          }
+        },
+        "per_query": {
+          "s8_cw_radical_fit#1": {
+            "case_score": 0.0,
+            "case_pass": 0.0
+          },
+          "s8_cw_radical_fit#3": {
+            "case_score": 0.0,
+            "case_pass": 0.0
+          },
+          "s8_cw_rhombic#1": {
+            "case_score": 1.0,
+            "case_pass": 1.0
+          },
+          "s8_cw_radical_fit#2": {
+            "case_score": 0.0,
+            "case_pass": 0.0
+          },
+          "s8_cw_rhombic#3": {
+            "case_score": 1.0,
+            "case_pass": 1.0
+          },
+          "s8_cw_rhombic#2": {
+            "case_score": 0.0,
+            "case_pass": 0.0
+          }
+        }
+      }
+    }
+  }
+}
