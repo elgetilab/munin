@@ -127,6 +127,39 @@ is the largest bucket, and how often removing it alone gets the turn under
 
   The 208 removed turns are the premature compactions the measurement found.
 
+## Phase 1.1 and 1.2: what was built (2026-11-27)
+
+The plan's default for 1.1 (a 4096 tool-loop reserve) was dropped on data.
+Sage-A1.5 thinks, and reasoning counts as output. On the eval vLLM (42,198
+requests), 92.4% of generations are 2000 tokens or fewer, 97.7% are 5000 or
+fewer and 99.6% are 10,000 or fewer. A 4096 reserve would cut 2 to 3% of steps
+mid-thought, and nothing recovers a step cut that way.
+
+Five policies were replayed over the stored real turns, with history counted
+the Phase 0 way. Non-developer turns (2213):
+
+| Policy | Reserve / headroom | Turn-start budget (chat) | Conversations compacted | Turns eliding old results | Calls with room < 8192 | Context full |
+|---|---|---|---|---|---|---|
+| P0 (before) | 16384 / 12000 | 30.7k | 43 | 94 | 0.11% | 7 |
+| P1 | 8192 / 12000 | 38.9k | 22 | 108 | 0.11% | 7 |
+| **P2 (taken)** | **16384 / 4000** | **38.7k** | **22** | **107** | **0.11%** | **7** |
+| P3 | 8192 / 4000 | 46.9k | 17 | 121 | 0.26% | 7 |
+| P4 | 16384 / 4000 chat, 12000 code and research | 38.7k | 37 | 98 | 0.11% | 7 |
+
+- P1 and P2 are the same at turn start, because only the sum of reserve and
+  headroom matters there.
+- P2 keeps the 16384 output reserve consistent with the in-loop target,
+  which still elides old results to leave 16384 of room for each call.
+- The history kept at p90 grows from 12.0k to 15.7k.
+- No call has less than 4096 of room under any policy, and context-full
+  turns do not move.
+- P3 gains 5 more conversations but doubles the low-room calls.
+- The `VLLM_MAX_CONTEXT` cap never binds.
+
+Change: the `VLLM_TURN_HEADROOM` default goes from 12000 to 4000, in
+`chat_context.py` and `docker-compose.yml`. The env var still overrides it.
+Tests: chat-context fit 39/39, compaction 9/9, compose check 27/27.
+
 ## Phase 1: a smaller fixed floor
 
 Every heavy turn starts from 12-15k of fixed overhead plus a 28k reserve.

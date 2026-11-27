@@ -72,7 +72,11 @@ MAX_REFIT_RETRIES = int(os.getenv("VLLM_MAX_REFIT_RETRIES", "5"))
 # the turn's own tool calls had to fit in what was left: nothing, once a long
 # session's history neared its cap. TURN_HEADROOM is room kept free for the
 # turn's tool calls and results, on top of the schema and the output reserve.
-TURN_HEADROOM = int(os.getenv("VLLM_TURN_HEADROOM", "12000"))
+# 12000 until 2026-11-27. A replay of 2213 real turns (SMALL-CONTEXT-HARNESS-
+# PLAN.md, Phase 1) found 4000 halves the conversations compacted at turn start
+# (43 -> 22) with no loss of output room or more context_full turns: the in-loop
+# elision keeps GENERATION_RESERVE free for each call anyway.
+TURN_HEADROOM = int(os.getenv("VLLM_TURN_HEADROOM", "4000"))
 # Schema size assumed where the routed profile is not known (the background
 # pre-compaction). The largest live schema measured was 7,289 (code).
 DEFAULT_SCHEMA_TOKENS = int(os.getenv("VLLM_DEFAULT_SCHEMA_TOKENS", "7300"))

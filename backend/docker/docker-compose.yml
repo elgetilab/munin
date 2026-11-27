@@ -457,7 +457,7 @@ services:
       # Room kept free at turn start for the tools schema and the turn's own
       # tool calls, and the output below which older history is left out of
       # a call (docs/agent-track/CONTEXT-OVERFLOW-PLAN.md).
-      - VLLM_TURN_HEADROOM=${VLLM_TURN_HEADROOM:-12000}
+      - VLLM_TURN_HEADROOM=${VLLM_TURN_HEADROOM:-4000}
       - VLLM_DEFAULT_SCHEMA_TOKENS=${VLLM_DEFAULT_SCHEMA_TOKENS:-7300}
       - VLLM_MIN_USEFUL_OUTPUT_TOKENS=${VLLM_MIN_USEFUL_OUTPUT_TOKENS:-4096}
       # 5, not 3: halving from VLLM_MAX_OUTPUT_TOKENS reaches only 2048 in three
