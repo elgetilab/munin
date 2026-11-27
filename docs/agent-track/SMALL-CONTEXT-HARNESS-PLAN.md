@@ -151,57 +151,89 @@ measurement shows.
    The prompt gets a short outline (headings and the first lines of each
    section). The model reads parts with search_user_docs or `source`.
 
-## Phase 3: workers with their own context (the orchestrator)
+## Phase 3: more of the work inside the existing agents
 
-For tasks that need many steps over bulky material, give the work to a
-worker. A worker runs its own tool loop in a fresh context and returns a
-compact result. The main model plans, delegates and synthesises.
+For tasks that need many steps over bulky material, the work runs in its own
+context and only a compact result comes back. This phase extends what already
+exists, rather than adding a parallel agent system.
 
-What exists:
-- **Fat tools:** `source`, `search` and `compute` are one-shot agents with
-  their own model calls and no loop.
-- **Deep Research** is a detached long-running agent.
-- **The old `invoke_agent`** sub-loop was retired. No code remains.
-- **Reusable parts:** `_stream_vllm_once`, `_run_tool_calls`,
-  `_fit_prompt_for_call`, tool scoping through `only_tools`, usage records,
-  `AgentTrace`, SSE progress and `plan_store`.
+**What exists, and what it already covers:**
 
-What to build:
-1. **One worker loop, not N agent types.** `run_worker(task, tools, budget,
-   returns)` runs the existing loop functions with its own message list. It
-   has:
-   - a short worker system prompt (no persona, no ambient blocks);
-   - a tool subset;
-   - a call cap and a token cap;
-   - a typed return: an envelope like `source`'s, plus handles to artifacts
-     and data.
+| Agent | What it does | Closest task from the measurement |
+|---|---|---|
+| `search` (`mcp/tools/search_agent.py`) | Expands the query, searches the corpus, then OA/S2, then web; `depth` normal/deep; inline `source(qa)` reads | Literature gather |
+| `source` (`mcp/tools/source.py`) | Full text in its own context (up to 140k chars). Modes: summary, qa, findings, extract (`ex_` handle), compare, evidence | Document read, for papers and URLs |
+| `compute` (`mcp/tools/compute_agent.py`) | Generates code, runs it in the sandbox, up to 3 repairs; takes a `data_handle`; returns code, artifacts and `verify_level` | Data analysis, compile and fix |
+| Deep Research (`deep_research_agent.py`) | Detached job: decompose, search, screen, read, synthesise; delivers an artifact | Exhaustive literature work |
 
-   The worker's transcript never enters the main context. It is kept in the
-   trace for inspection.
-2. **A `delegate` tool for the main model**, with a few named task types.
-   Each type is a worker prompt, a tool subset and a return schema. The first
-   ones come from what the measurement and failures show:
-   - **literature gather:** many searches and reads, which returns a ranked,
-     deduplicated source list with ledger ids. This is the 105-entry
-     citation list that exhausted a turn in reported chat 872eddba.
-   - **document read:** answer questions over a long upload or paste, and
-     return quotes with locations.
-   - **compile and fix:** a LaTeX or code compile-repair loop, which returns
-     the final artifact id and the remaining errors. compile_latex is the
-     fifth-largest result producer and a large argument producer.
-   - **data analysis:** a labkit analysis on an uploaded file, which
-     returns the numbers, `results.json` and figures. It runs the lab work in
-     a context free of chat history.
-3. **When to delegate:** the main model decides, guided by the router's
-   profile and a short rule in the persona. There is no LLM classifier,
-   which keeps the small-model cost at zero. A harness guard delegates
-   automatically when a turn crosses a threshold (default: 12 tool calls or
-   40k tokens in the turn) and the work so far matches a task type.
-4. **Escalate (optional).** Each task type can name a model. When
-   `LLM_ESCALATE_URL` is set and a worker fails its check, the same task is
-   rerun on the bigger model. This needs per-call model plumbing, since every
-   call site reads the global `VLLM_MODEL_NAME` today. Without the setting,
-   nothing changes.
+These follow `done/munin-agent-design-v2.md`: fat tools with typed contracts,
+"handles, not payloads", a trace per call (decision D2 in
+`done/AGENT-IMPLEMENTATION-PLAN.md`). The reusable loop parts are
+`_stream_vllm_once`, `_run_tool_calls`, `_fit_prompt_for_call`, scoping
+through `only_tools`, usage records, `AgentTrace`, SSE progress and
+`plan_store`.
+
+**What was tried and retired:** the generic `invoke_agent` sub-loop with an
+`agents.yml` registry (`shared/docs/DECISIONS.md`, 2026-10).
+- The model almost never picked it.
+- It overlapped `search`, `source` and `compute` in the tool catalog.
+- Its registry block cost prefill on every turn.
+
+A generic `delegate` tool chosen by the model would repeat all three
+mistakes, so this plan does not build one.
+
+**Two constraints:**
+- vLLM runs with `max-num-seqs=2` (decision D4), so an agent's inner calls share the two
+  slots with every chat. They run while their own turn waits, never in
+  parallel with it.
+- Each agent's internal calls are one-shot today: no tool loop, no history.
+  That is what keeps them cheap, and it is also why they cannot handle a
+  multi-step job.
+
+**What to build:**
+1. **Gaps in the existing agents first.** Each item comes from the
+   measurement:
+   - **Uploads and pastes in `source`.** `source` reads papers and URLs, but
+     an upload or a large paste goes through `search_user_docs`, which is cut
+     in 79% of calls. Let `source` take an uploaded document id, so a long
+     upload gets the same isolated full-text read. This is the "document read"
+     task, with no new agent.
+   - **A gather mode in `search`.** Today `search` returns one ranked list per
+     call. The 105-entry citation list in reported chat 872eddba took 19 calls
+     in the main loop. Add `search(mode="gather", target_n=...)`: it loops
+     queries internally and returns a deduplicated list of ledger ids, with a
+     handle for the full records. This is the "literature gather" task.
+   - **Artifacts and LaTeX in `compute`.** Today `compute` covers Python
+     analysis. Add a compile-fix target for LaTeX artifacts by id: compile,
+     read the log, patch, at most 3 rounds, then return the artifact id and
+     the remaining errors. compile_latex output and arguments then stay out of
+     the main context.
+   - **labkit in `compute`.** Give its code-generation prompt the labkit guide
+     topics and the hints, so data analysis can run there with a `data_handle`
+     instead of in the main loop. Measure against the main-loop lab suite
+     before steering lab turns there; the lab suite is at 12/15 and 61/63 in
+     the main loop now.
+2. **A bounded inner loop where one-shot is not enough.** `compute` repair,
+   `search` gather and the LaTeX fix each need a few steps. Give them one
+   shared helper, `run_inner_loop(prompt, tools, max_steps, token_cap)`,
+   built from the loop parts above. It has a short system prompt (no persona,
+   no ambient blocks) and its own message list. Its transcript goes to the
+   trace only. It is internal to the agents, not a model-facing tool.
+3. **Harness-side handoff, not model-side choice.** No new tool and no
+   registry block. When a turn crosses a threshold (default: 12 tool calls or
+   40k turn tokens), the harness:
+   - names the existing agent that fits in the next tool result ("this is a
+     gather: `search(mode='gather')` does it in one call"), the same pattern as
+     the labkit hints;
+   - where the match is unambiguous (several `search_user_docs` calls on one
+     upload, a compile_latex retry loop), may make that call itself.
+4. **Escalate (optional, later).** An agent call can name a model. When
+   `LLM_ESCALATE_URL` is set and the agent's own check fails (`outcome`,
+   `verify_level`), the same call is rerun on the bigger model. This needs
+   per-call model plumbing, since every call site reads the global
+   `VLLM_MODEL_NAME` today. The `llm-failover` proxy switches only when the
+   backend is down, so it is not this path. Without the setting, nothing
+   changes.
 
 ## Validation
 
@@ -214,18 +246,18 @@ no worse.
 | Phase 0 | The rebuild replay (fewer compactions); the `context_lost` slice |
 | Phase 1 | Turn-start budget per persona, before and after; the regression suites above |
 | Phase 2 | Share of turns over 45k and number of elided results, replayed on stored turns where possible |
-| Phase 3 | A new long-task track: 20 to 30 cases built from the over-45k and call-cap turns in the user-failure store and reported chats, each scored on completion and grounding. Worker against no-worker, paired |
+| Phase 3 | A new long-task track: 20 to 30 cases built from the over-45k and call-cap turns in the user-failure store and reported chats, each scored on completion and grounding. With the agent extensions and handoff against without, paired. Lab turns through `compute` against the main loop on the lab suite |
 | Escalation (if built) | The same long-task track with escalation on, reported separately, never in the small-model headline |
 
 ## Open questions (defaults taken unless you say otherwise)
 
 | # | Question | Default |
 |---|---|---|
-| Q1 | Order: Phase 0 then 1 then 2 then 3, or start the worker (Phase 3) early? | In order. 0 and 1 are cheap and grow every turn's room; workers are built on the leaner loop |
+| Q1 | Order: Phase 0 then 1 then 2 then 3, or start the agent extensions (Phase 3) early? | In order. 0 and 1 are cheap and grow every turn's room; the extensions are built on the leaner loop |
 | Q2 | Tool-loop generation reserve (Phase 1.1) | 4096 in the loop, the full 16k for the answer step |
 | Q3 | Should the persona diet move rules into hints and tool results? | Yes, one domain at a time, each measured |
 | Q4 | Pasted-document threshold (Phase 2.3) | 8k tokens |
-| Q5 | First worker task types | literature gather and document read first; compile-fix and data analysis second |
-| Q6 | Auto-delegate guard thresholds | 12 tool calls or 40k turn tokens |
-| Q7 | Build the escalate plumbing now or later? | Later: after Phase 3 shows which task types fail on the small model |
-| Q8 | Where should a worker's transcript live? | Agent trace JSONL (existing), shown as a collapsible step in the UI later |
+| Q5 | Which agent extensions come first? | `source` on uploads, then `search` gather; the `compute` LaTeX and labkit targets second |
+| Q6 | Handoff thresholds, and should the harness make the call itself or only name the agent? | 12 tool calls or 40k turn tokens; name the agent always, call it itself only for the two unambiguous patterns |
+| Q7 | Build the escalate plumbing now or later? | Later: after Phase 3 shows which agent calls fail on the small model |
+| Q8 | Where should an inner loop's transcript live? | Agent trace JSONL (existing), shown as a collapsible step in the UI later |
