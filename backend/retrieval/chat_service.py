@@ -3070,6 +3070,7 @@ async def stream_chat_completion(
     model_tally: dict[str, int] = {}
     model_tally_token = current_model_tally.set(model_tally)
     try:
+        turn_schema_tokens = chat_context.tools_schema_tokens(_openai_tools_schema(persona))
         messages, compact_info = await chat_context.assemble_context(
             conversation=conversation,
             new_message=new_msg,
@@ -3077,8 +3078,7 @@ async def stream_chat_completion(
             rag_context=rag_context,
             ephemeral=ephemeral,
             active_persona_id=persona_id,
-            schema_tokens=chat_context.tools_schema_tokens(
-                _openai_tools_schema(persona)),
+            schema_tokens=turn_schema_tokens,
         )
         # Index of the user's new message: everything before it (after the
         # system prompt) is earlier turns, everything after is this turn's
@@ -4225,7 +4225,8 @@ async def stream_chat_completion(
             and user_email
         ):
             asyncio.create_task(
-                chat_context._maybe_precompact(conversation_id, user_email),
+                chat_context._maybe_precompact(conversation_id, user_email,
+                                               schema_tokens=turn_schema_tokens),
                 name=f"precompact-{conversation_id[:8]}",
             )
     finally:

@@ -1027,7 +1027,7 @@ async def assemble_context(
             new_msg,
         ]
 
-    history_tokens = sum(_message_tokens(m) for m in stored_messages)
+    history_tokens = sum(_sent_history_tokens(m) for m in stored_messages)
     if history_tokens <= history_budget:
         return build(stored_messages), None
 
@@ -1037,7 +1037,7 @@ async def assemble_context(
     kept: list[dict] = []
     running = 0
     for m in reversed(stored_messages):
-        t = _message_tokens(m)
+        t = _sent_history_tokens(m)
         if running + t > tail_budget:
             break
         kept.append(m)
@@ -1157,7 +1157,21 @@ PRECOMPACT_THRESHOLD = 0.70
 _precompact_inflight: set[str] = set()
 
 
-async def _maybe_precompact(conversation_id: str, user_email: str) -> None:
+def _sent_history_tokens(message: dict) -> int:
+    """Prompt cost of an earlier-turn message as ``assemble_context`` sends it:
+    role and content (with the attachment marker) only. The stored row also
+    carries its tool calls (run_python code, artifact bodies), which are never
+    replayed; counting them with ``_message_tokens`` compacted history that
+    would have fit (median 92k counted vs 48k sent at compacted turns,
+    SMALL-CONTEXT-HARNESS-PLAN.md B1)."""
+    text = _augment_with_attachments(message)
+    if message.get("role") == "assistant":
+        text = strip_answer_tags(text)
+    return approx_tokens(text) + _count_image_blocks(message.get("content")) * _PER_IMAGE_TOKENS + 4
+
+
+async def _maybe_precompact(conversation_id: str, user_email: str,
+                            schema_tokens: Optional[int] = None) -> None:
     """Background task: pre-generate the summary for a conversation
     that's near the budget, so the user's next turn doesn't pay the
     sync vLLM cost.
@@ -1182,10 +1196,11 @@ async def _maybe_precompact(conversation_id: str, user_email: str) -> None:
         if not stored_messages:
             return
         # Approximate budget using the same turn_start_budget as
-        # assemble_context, with the default schema size. We don't have the
+        # assemble_context, with the turn's measured schema (the default
+        # under-reserved code turns by ~1.2k, plan B2). We don't have the
         # next user message in hand here, so keep ~500 tokens back for it.
-        budget = turn_start_budget(None) - 500
-        history_tokens = sum(_message_tokens(m) for m in stored_messages)
+        budget = turn_start_budget(schema_tokens) - 500
+        history_tokens = sum(_sent_history_tokens(m) for m in stored_messages)
         if history_tokens < int(budget * PRECOMPACT_THRESHOLD):
             return
         # Same tail-keep logic as assemble_context. Recompute here
@@ -1195,7 +1210,7 @@ async def _maybe_precompact(conversation_id: str, user_email: str) -> None:
         kept_running = 0
         kept_count = 0
         for m in reversed(stored_messages):
-            t = _message_tokens(m)
+            t = _sent_history_tokens(m)
             if kept_running + t > tail_budget:
                 break
             kept_running += t

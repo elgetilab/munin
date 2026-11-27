@@ -1,6 +1,6 @@
 # SMALL-CONTEXT-HARNESS: a harness that works on the small model (plan)
 
-Status: PLAN 2026-11-27, awaits "proceed". Nothing built.
+Status: PROCEED 2026-11-27 (defaults Q1-Q8). Phase 0 built, not deployed; see "Phase 0: what was built".
 
 ## Goal
 
@@ -101,6 +101,31 @@ is the largest bucket, and how often removing it alone gets the turn under
   history when the persona changed. Reproduce, then fix.
 - **Measure.** Replay the rebuild on the fixed code: how many fewer
   compactions. The user-failure `context_lost` slice is the check, x3.
+
+## Phase 0: what was built (2026-11-27)
+
+- **B1.** `chat_context._sent_history_tokens` counts an earlier-turn message
+  as `assemble_context` sends it: content with the attachment marker, answer
+  tags stripped, images. The count is used in `assemble_context` (budget
+  check and tail) and in `_maybe_precompact`. `drop_history_to_fit` already
+  counted the sent copy.
+- **B2.** `_maybe_precompact` takes the turn's measured `schema_tokens`, the
+  same value `assemble_context` got, instead of the 7300 default.
+- **Persona switch:** nothing to do. Both reports (14ded1f1) are from
+  2026-06-09/10. The fix landed on 2026-06-10 (`94b8cf8`: per-message persona
+  and the handoff note), and `test_persona_handoff.py` passes 9/9.
+- **Tests:**
+  - Two new tests in `tests/test_compaction.py`. Both fail on the old code
+    and pass on the new.
+  - Compaction 9/9; retrieval hermetic 123/123.
+- **Replay** on the stored turns, with the decision counted as sent:
+
+  | Turns | Compacted before | Compacted with the fix |
+  |---|---|---|
+  | Non-developer (2213) | 664 (30.0%), 66 conversations | 456 (20.6%), 43 conversations |
+  | All real (2927) | 908 | 692 |
+
+  The 208 removed turns are the premature compactions the measurement found.
 
 ## Phase 1: a smaller fixed floor
 

@@ -388,6 +388,101 @@ def test_precompact_lock_prevents_double_fire() -> bool:
 # Runner
 # ---------------------------------------------------------------------------
 
+def _code_heavy_conv(conv_id: str) -> dict:
+    """Short replayed text, large stored tool-call arguments (the run_python
+    code of each turn), like a real code conversation."""
+    code = "x = 1\n" * 9000   # ~18k chars of source per call, never replayed
+    msgs = []
+    for i in range(8):
+        m = _make_msg(i, "user" if i % 2 == 0 else "assistant", f"turn {i}: short text")
+        if m["role"] == "assistant":
+            m["tool_calls"] = [{"id": f"t{i}", "name": "run_python",
+                                "arguments": {"code": code}, "result": {"stdout": "ok"}}]
+        msgs.append(m)
+    return {"id": conv_id, "messages": msgs, "summary": None, "summary_through_index": None}
+
+
+def test_stored_tool_args_do_not_trigger_compaction() -> bool:
+    """B1 (SMALL-CONTEXT-HARNESS-PLAN.md): history is counted as it is sent
+    (role/content). Stored tool-call arguments are never replayed, so they
+    must not compact a conversation whose sent history fits."""
+    conv = _code_heavy_conv("c-b1")
+    called = {"summarize": 0}
+
+    async def fake_summarize(*a, **k):
+        called["summarize"] += 1
+        return "s"
+
+    async def fake_update(*a, **k):
+        pass
+
+    async def fake_get_conv(conv_id, email):
+        return conv
+
+    saved = [_patch(chat_context, "summarize_messages", fake_summarize),
+             _patch(chat_context, "update_summary", fake_update),
+             _patch(chat_context, "get_conversation", fake_get_conv)]
+    try:
+        async def go():
+            _, info = await chat_context.assemble_context(
+                conversation=conv, new_message={"role": "user", "content": "next"},
+                system_prompt="sys", ephemeral=False)
+            await chat_context._maybe_precompact("c-b1", "u@x", schema_tokens=8500)
+            return info
+        info = asyncio.run(go())
+    finally:
+        _restore(saved)
+        chat_context._precompact_inflight.discard("c-b1")
+    stored = sum(chat_context._message_tokens(m) for m in conv["messages"])
+    return _check("B1: stored tool-call code does not compact a history that fits when sent",
+                  info is None and called["summarize"] == 0 and stored > chat_context.turn_start_budget(8500),
+                  f"info={info} summarize={called['summarize']} stored_tokens={stored}")
+
+
+def test_precompact_uses_the_turn_schema() -> bool:
+    """B2: the background pass reserves the turn's measured schema, not the
+    7300 default (the code schema is ~8.5k)."""
+    budget_default = chat_context.turn_start_budget(None)
+    budget_code = chat_context.turn_start_budget(8500)
+    # A history between the two thresholds: compacts only with the real schema.
+    thr_code = int((budget_code - 500) * chat_context.PRECOMPACT_THRESHOLD)
+    tiny = [_make_msg(i, "user", "ok") for i in range(1, 6)]
+    small = sum(chat_context._sent_history_tokens(m) for m in tiny)
+    words = 10
+    while True:
+        big = _make_msg(0, "user", "word " * words)
+        if chat_context._sent_history_tokens(big) + small >= thr_code:
+            break
+        words += 10
+    conv = {"id": "c-b2", "messages": [big, *tiny],
+            "summary": None, "summary_through_index": None}
+    hist = sum(chat_context._sent_history_tokens(m) for m in conv["messages"])
+    calls = {"n": 0}
+
+    async def fake_get_conv(conv_id, email):
+        return conv
+
+    async def fake_summarize(*a, **k):
+        calls["n"] += 1
+        return "s"
+
+    async def fake_update(*a, **k):
+        pass
+
+    saved = [_patch(chat_context, "get_conversation", fake_get_conv),
+             _patch(chat_context, "summarize_messages", fake_summarize),
+             _patch(chat_context, "update_summary", fake_update)]
+    try:
+        asyncio.run(chat_context._maybe_precompact("c-b2", "u@x", schema_tokens=8500))
+    finally:
+        _restore(saved)
+        chat_context._precompact_inflight.discard("c-b2")
+    default_would = hist >= int((budget_default - 500) * chat_context.PRECOMPACT_THRESHOLD)
+    return _check("B2: precompact reserves the turn's measured schema",
+                  calls["n"] == 1 and budget_code < budget_default and not default_would,
+                  f"calls={calls['n']} hist={hist} budget_code={budget_code} budget_default={budget_default} default_would={default_would}")
+
+
 TESTS = [
     test_no_compaction_returns_none_info,
     test_compaction_returns_fresh_info,
@@ -396,6 +491,8 @@ TESTS = [
     test_precompact_skips_below_threshold,
     test_precompact_fires_above_threshold,
     test_precompact_lock_prevents_double_fire,
+    test_stored_tool_args_do_not_trigger_compaction,
+    test_precompact_uses_the_turn_schema,
 ]
 
 
