@@ -209,6 +209,44 @@ Each change below is measured alone.
 Target: the turn-start budget for history and question grows from about 29k
 to 40k or more, with no loss on the regression suites.
 
+## Phase 1.3: what was built (2026-11-28, 429f30d)
+
+Measured on the stored chats first (2927 turns since 2026-08-28):
+
+- `tool_search` returned 9.6 of its 10-match cap on average, each with the
+  full schema, so a call cost a median 4.5k tokens raw (1.9k after the
+  cutter, which cut 98% of them) and all ~10 tools joined every later step
+  of the turn (median 6 steps). Of the matches the model went on to call,
+  88% ranked in the top 5 and 74% in the top 3.
+- The model already calls deferred tools by name without a schema (232
+  calls, 3 unknown-tool errors), so a tool outside the cap is not lost.
+- Resident tools almost never called: `recall` (chat, 10 calls in 1622
+  turns), `sandbox_reset` (code, 0 in 290), `get_citations`,
+  `get_references`, `export_citations` (research, 7 in 1015).
+
+Built:
+
+- `tool_search` returns at most 5 matches, each a card (name, first
+  sentence, parameter names with `*` for required). The full schema joins
+  the tools array on the next step. Replay of 122 stored queries: result
+  4.5k -> 337 tokens median, unlocked schema per later step 4.6k -> 2.9k.
+- The five tools above leave the resident lists (persona JSON). Schema per
+  turn: chat 6461 -> 6278, code 8536 -> 8434, research 7375 -> 6800.
+- `compute` stays resident (it is an agent; see "Future discussion").
+
+Routing eval, anchor tier x 8, both arms at the same time (scorecards
+`2026-11-28_routing-13-{eval,ts13}`): deployed eval 102/136 (0.750), test
+arm 106/136 (0.779); 9 items up, 5 down, none significant. The largest drop,
+`compare_known_dois` 4/8 -> 1/8, is a `source` argument check (`source` is
+resident; p = 0.28). `known_doi_read` 8/8 -> 6/8: twice the model searched
+for "Semantic Scholar by DOI" and called the forbidden
+`semantic_scholar_search`. Watch these two in the next routing run.
+
+Not done, needs its own measurement: `read_artifact` and `update_artifact`
+are deferred but reached about 100 times each, mostly through `tool_search`;
+making them resident costs 991 tokens per turn against a search round trip
+in about 5% of turns.
+
 ## Phase 2: keep bulk out of the main context
 
 This addresses consumers 1, 2 and 4. The principle is from

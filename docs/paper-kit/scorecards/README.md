@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-101 committed scorecard JSONs, copied verbatim from
+103 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 145 JSON plus 97 Markdown twins; the remainder are mostly the
+The full set is 147 JSON plus 99 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -167,6 +167,8 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-11-27_ab-flags-on.json` | Follow-up A/B run at the same time as `ab-flags-off`: rhombic and radical x 3 on the deployed `eval` instance (ledger and cutter on): 4/6 (rhombic 2/3, radical 2/3) | none yet |
 | `2026-11-27_ab-flags-off.json` | The same six runs on the test arm (identical code and personas, ledger and cutter off): 2/6 (rhombic 2/3, radical 0/3). On vs off 2/0, p = 0.5: the flags do not explain the `es2-deployed` drop; rhombic and radical vary run to run with whether the model finds `fit_spectrum` | none yet |
 | `2026-11-27_lk019b.json` | The hint-context fix (attachment notes stripped from the question; the Bruker note's guide('deer') had stood `epr_sim_context` down on every BES3T upload), test arm with production flags (ledger and cutter on), the five new S8 cases x 3: 12/15 (Cu 2/3, rigid nitroxide 3/3, rhombic 3/3, radical 1/3, units 3/3). Paired vs `es2-deployed` (same config without the fix): 5/1, p = 0.22; vs `es1-labkit`: 7/0, p = 0.016. `epr_sim_context` fired on 10 of 12 non-units runs (0 of 6 rhombic/radical before). Failures: Cu #2 and radical #2 ignored the hint and fitted by hand; radical #3 called `fit_spectrum` but reported a hand value | none yet |
+| `2026-11-28_routing-13-eval.json` | SMALL-CONTEXT-HARNESS Phase 1.3 baseline, run at the same time as `routing-13-ts13`: routing anchor tier x 8 on the deployed `eval` instance (e5ff3a7): 102/136, pass rate 0.750 [0.59, 0.91] | none yet |
+| `2026-11-28_routing-13-ts13.json` | Phase 1.3 test arm (429f30d: `tool_search` returns 5 short cards, not 10 full schemas; `recall`, `sandbox_reset` and the citation tools leave the resident lists; also carries Phase 0 and 1.2): 106/136, pass rate 0.779 [0.62, 0.94]. 9 items up, 5 down; largest drop `compare_known_dois` 4/8 to 1/8 (a `source` argument check; `source` is resident, p = 0.28). `tool_search` called 18 vs 19 times | none yet |
 
 ## Cautions when regenerating figures
 
