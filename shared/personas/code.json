@@ -9,7 +9,6 @@
     "resident_tools": [
       "edit_python",
       "compile_latex",
-      "sandbox_reset",
       "save_artifact_to_documents"
     ]
   },

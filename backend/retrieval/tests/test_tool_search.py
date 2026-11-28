@@ -17,6 +17,7 @@ regardless of persona.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import traceback
 from pathlib import Path
@@ -224,6 +225,37 @@ def test_tool_search_surfaces_gate_tools_natural_phrasing() -> bool:
     )
 
 
+def test_tool_search_returns_short_cards() -> bool:
+    """SMALL-CONTEXT-HARNESS 1.3: a match is a short card (name, one-sentence
+    summary, parameter names), not the full schema, which joins the tools
+    array on the next step anyway. The full-schema result was cut in 98% of
+    calls on the 64k model."""
+    _install_persona(_BROAD)
+    tok_p = current_persona.set("test")
+    tok_u = current_unlocked_tools.set(set())
+    try:
+        res = asyncio.run(tool_search("compile latex document to pdf"))
+    finally:
+        current_persona.reset(tok_p)
+        current_unlocked_tools.reset(tok_u)
+        _uninstall_persona()
+    matches = res.get("matches", [])
+    card = next((m for m in matches if m["name"] == "compile_latex"), {})
+    ok = (
+        matches
+        and all(set(m) == {"name", "summary", "params"} for m in matches)
+        and all(len(m["summary"]) <= 240 for m in matches)
+        and "source" in card.get("params", [])
+        and any(p.endswith("*") for m in matches for p in m["params"])
+        and len(json.dumps(res)) < 3000
+    )
+    return _check(
+        "tool_search returns short cards, not full schemas",
+        ok,
+        f"size={len(json.dumps(res))} card={card}",
+    )
+
+
 def test_tool_search_no_match() -> bool:
     _install_persona(_BROAD)
     tok_p = current_persona.set("test")
@@ -317,6 +349,7 @@ TESTS = [
     test_tool_search_stems_inflections,
     test_tool_search_caps_at_max,
     test_tool_search_surfaces_gate_tools_natural_phrasing,
+    test_tool_search_returns_short_cards,
     test_tool_search_no_match,
     test_tool_search_empty_query,
     test_schema_core_only_when_nothing_unlocked,

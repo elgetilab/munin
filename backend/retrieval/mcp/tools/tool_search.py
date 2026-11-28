@@ -5,7 +5,7 @@ The vLLM `tools` schema only carries CORE_TOOLS by default — keeping
 prefill well clear of the hang cliff. tool_search lets the model
 discover the rest of its persona's toolkit at runtime: it keyword-
 matches a query against every tool in the calling persona's allowlist,
-returns the matches' full schemas, and unlocks them into the
+returns a short card per match, and unlocks them into the
 per-request schema (`current_unlocked_tools`) so subsequent turns can
 call them directly.
 
@@ -26,12 +26,39 @@ from ..schemas import MCP_TOOLS, CORE_TOOLS
 
 logger = logging.getLogger(__name__)
 
-# Cap on schemas returned in one call. A query that matches more than
-# this gets the top-ranked slice plus a "refine your query" note. Raised
-# 8 -> 10 (A2) so a genuinely-relevant tool that ranks mid-pack among
-# matches is not crowded out by the cap; prefill has ample headroom (the
-# resident schema is far under the 64K context limit, see A2-PLAN findings).
-_MAX_RESULTS = 10
+# Cap on tools returned and unlocked in one call. A query that matches more
+# than this gets the top-ranked slice plus a "refine your query" note.
+# Lowered 10 -> 5 (SMALL-CONTEXT-HARNESS 1.3, 2026-11-28). On the 64k small
+# model every unlocked schema rides in every later step of the turn (median
+# 6 steps after a search). Stored chats since 2026-08-28: searches returned
+# 9.6 matches on average; of the matches the model went on to call, 88% ranked
+# in the top 5 (74% in the top 3). A tool outside the cap can still be called
+# by name, which the dispatcher accepts without a schema (232 such calls).
+_MAX_RESULTS = 5
+
+# Each match is returned as a short card (name, first sentence, parameter
+# names), not its full schema: the full schema joins the `tools` array on the
+# next step anyway, so repeating it here doubled its cost. The full-schema
+# result had a median of 1.9k tokens and was cut by the tool-result cutter
+# in 98% of calls, so the model often saw half a schema.
+_SUMMARY_CHARS = 240
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+
+
+def _summary(description: str) -> str:
+    """First sentence of a tool description, at most _SUMMARY_CHARS."""
+    text = " ".join((description or "").split())
+    first = _SENTENCE_END.split(text, maxsplit=1)[0]
+    if len(first) > _SUMMARY_CHARS:
+        first = first[: _SUMMARY_CHARS - 3].rstrip() + "..."
+    return first
+
+
+def _params(schema: dict) -> list[str]:
+    """Parameter names, required ones marked with a trailing '*'."""
+    props = (schema or {}).get("properties") or {}
+    required = set((schema or {}).get("required") or [])
+    return [f"{k}*" if k in required else k for k in props]
 
 # Term matching is IDF-WEIGHTED (A2). The original scorer summed +3/+1 for
 # any substring hit, so high-frequency generic terms ("papers", "search",
@@ -164,14 +191,15 @@ async def tool_search(query: str) -> dict:
     matches = [
         {
             "name": name,
-            "description": spec.get("description", ""),
-            "inputSchema": spec.get("inputSchema", {"type": "object"}),
+            "summary": _summary(spec.get("description", "")),
+            "params": _params(spec.get("inputSchema", {"type": "object"})),
         }
         for _, name, spec in candidates
     ]
     note = (
-        "These tools are now in your schema — call them directly on your "
-        "next turn."
+        "These tools are now in your tools list with their full "
+        "descriptions and parameters (* = required); call the one you need "
+        "directly."
     )
     if truncated:
         note += (
