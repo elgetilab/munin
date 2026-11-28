@@ -160,6 +160,28 @@ Change: the `VLLM_TURN_HEADROOM` default goes from 12000 to 4000, in
 `chat_context.py` and `docker-compose.yml`. The env var still overrides it.
 Tests: chat-context fit 39/39, compaction 9/9, compose check 27/27.
 
+### Phase 0 + 1.2 A/B on the user-failure suite (2026-11-28)
+
+Full 111 cases x 3, both arms at the same time: the deployed `eval`
+instance (e5ff3a7, headroom 12000) against a test arm on 413de8e
+(headroom 4000), production flags on both. Scorecards
+`userfail/2026-11-27_full-{eval,ph1}-r{1,2,3}.json`.
+
+| | eval | ph1 |
+|---|---|---|
+| Pass, mean of 3 | 22.0 / 111 | 22.0 / 111 |
+| Mechanical | 9.33 / 24 | 9.33 / 24 |
+| Rubric | 12.67 / 87 | 12.67 / 87 |
+| Rubric criteria met | 177.3 / 349 | 175.0 / 349 (58 up, 73 down, sign p = 0.22) |
+| Cases fixed / regressed | | 14 / 14 (McNemar p = 1.0) |
+| Compaction log lines | 7 | 0 |
+| context_full log lines | 30 | 30 |
+
+No regression and no gain: these cases are mostly short chats, so they
+seldom reach the compaction path the change acts on. The arm logs agree
+with the replay: compaction gone, context_full unchanged. The change
+ships on the replay evidence; this A/B is the safety check.
+
 ## Phase 1: a smaller fixed floor
 
 Every heavy turn starts from 12-15k of fixed overhead plus a 28k reserve.
