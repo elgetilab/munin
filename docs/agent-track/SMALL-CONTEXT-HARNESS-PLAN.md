@@ -319,3 +319,25 @@ no worse.
 | Q6 | Handoff thresholds, and should the harness make the call itself or only name the agent? | 12 tool calls or 40k turn tokens; name the agent always, call it itself only for the two unambiguous patterns |
 | Q7 | Build the escalate plumbing now or later? | Later: after Phase 3 shows which agent calls fail on the small model |
 | Q8 | Where should an inner loop's transcript live? | Agent trace JSONL (existing), shown as a collapsible step in the UI later |
+
+## Future discussion: tool or agent (raised 2026-11-28, before Phase 3)
+
+Not decided; to be discussed with the user before Phase 3 is built.
+
+- **Tool or agent.** When should a capability be a tool the main loop
+  calls, and when an agent with its own context and loop? `compute` is
+  an agent (code, run, up to 3 repairs) but is called 5 times in 2927
+  turns, while the model does the same work itself with `run_python`.
+- **More agents the model can hand work to?** Which special tasks
+  would gain from their own context (LaTeX documents, lab analysis,
+  long literature gathers, upload reading), and which are better left
+  in the main loop.
+- **How to design them.** Who decides the handoff (the model, the
+  harness, or both); what an agent receives (a brief, handles, not the
+  history) and returns (a short result plus ids); how its tools and
+  turn budget are bounded; how it is traced and shown in the UI; how
+  each is measured against the main loop. The retired `invoke_agent`
+  (2026-10: rarely picked, overlapped the other tools, cost prefill)
+  is the case any new design must avoid.
+- **Phase 1.3 consequence.** `compute` stays in the main tool list
+  until this is settled; only rarely used plain tools are deferred.
