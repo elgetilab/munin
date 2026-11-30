@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-111 committed scorecard JSONs, copied verbatim from
+115 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 155 JSON plus 107 Markdown twins; the remainder are mostly the
+The full set is 159 JSON plus 111 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -177,6 +177,10 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-11-30_routing-14c-p14.json` | Slice 1 with the original clarification rule restored verbatim (LaTeX, run_python and calculate pointers kept): clarify 47/68, `compare_known_dois` 2/4 | none yet |
 | `2026-11-30_routing-14d-eval.json` | Routing anchor x 8 baseline, at the same time as `routing-14d-p14`: 103/136 | none yet |
 | `2026-11-30_routing-14d-p14.json` | Phase 1.4 slice 1 final personas (f044959): 104/136, 5 items up and 4 down, none by more than 2 of 8 | none yet |
+| `2026-11-30_plan15-chat-eval.json` | Planning tier x 8, chat persona, deployed personas, full turns: multi-step items opened with `set_plan` 17/48, one-step items kept plan-free 32/32 | none yet |
+| `2026-11-30_plan15-chat-p15.json` | Same, TASK PLANNING section shortened about 515 -> 132 tokens: 6/48 and 32/32 (cut rejected) | none yet |
+| `2026-11-30_plan15-chat-eval-fast.json` | Runner check: as `plan15-chat-eval` with `--early-stop --concurrency 2`, 5 min instead of about 55: 15/48 and 32/32 | none yet |
+| `2026-11-30_plan15-chat-eval-fast2.json` | Identical repeat of `-fast` for run-to-run noise: 10/48 and 32/32 (items swing up to 7/8 vs 1/8 between identical runs) | none yet |
 
 ## Cautions when regenerating figures
 

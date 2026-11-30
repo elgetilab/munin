@@ -1,0 +1,254 @@
+{
+  "header": {
+    "tag": "plan15-chat-eval-fast2",
+    "timestamp": "2026-11-30T14:12:22.538504+00:00",
+    "git_sha": "838f3d6",
+    "model": "sage-a1.5",
+    "persona_policy": "chat (A0 decision A; not expected.profile)",
+    "base_url": "http://127.0.0.1:8082",
+    "reps": 8,
+    "seed": 42,
+    "python_version": "3.12.7",
+    "package_versions": {
+      "httpx": "0.27.0",
+      "pydantic": "2.14.4"
+    },
+    "note": "Routing regression scorecard (per-turn router).",
+    "tier": "planning",
+    "concurrency": 2,
+    "early_stop": true
+  },
+  "aggregate": {
+    "n_items": 10,
+    "mean_pass_rate": 0.525,
+    "ci95_low": 0.229,
+    "ci95_high": 0.821,
+    "mean_flip_rate": 0.043
+  },
+  "by_category": {
+    "planning": {
+      "n_items": 10,
+      "mean_pass": 0.525,
+      "min_pass": 0.0,
+      "stdev": 0.477
+    }
+  },
+  "per_item": {
+    "plan_deer_review": {
+      "category": "planning",
+      "pass_rate": "0/8",
+      "pass_fraction": 0.0,
+      "flip_rate": 0.0,
+      "stopped_early": 8,
+      "checks_pass_rate": {
+        "first_tool": 0.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_cite_export": {
+      "category": "planning",
+      "pass_rate": "0/8",
+      "pass_fraction": 0.0,
+      "flip_rate": 0.0,
+      "stopped_early": 8,
+      "checks_pass_rate": {
+        "first_tool": 0.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'paper_lookup', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'paper_lookup', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'paper_lookup', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_oscillator_plot": {
+      "category": "planning",
+      "pass_rate": "1/8",
+      "pass_fraction": 0.125,
+      "flip_rate": 0.143,
+      "stopped_early": 8,
+      "checks_pass_rate": {
+        "first_tool": 0.125
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_helium_price": {
+      "category": "planning",
+      "pass_rate": "0/8",
+      "pass_fraction": 0.0,
+      "flip_rate": 0.0,
+      "stopped_early": 8,
+      "checks_pass_rate": {
+        "first_tool": 0.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'web_search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_poster_latex": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "stopped_early": 8,
+      "checks_pass_rate": {
+        "first_tool": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    },
+    "plan_larmor_plot": {
+      "category": "planning",
+      "pass_rate": "1/8",
+      "pass_fraction": 0.125,
+      "flip_rate": 0.286,
+      "stopped_early": 8,
+      "checks_pass_rate": {
+        "first_tool": 0.125
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "noplan_weather": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "stopped_early": 0,
+      "checks_pass_rate": {
+        "forbidden": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    },
+    "noplan_percent": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "stopped_early": 0,
+      "checks_pass_rate": {
+        "forbidden": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    },
+    "noplan_doi_title": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "stopped_early": 0,
+      "checks_pass_rate": {
+        "forbidden": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    },
+    "noplan_define": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "stopped_early": 0,
+      "checks_pass_rate": {
+        "forbidden": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    }
+  },
+  "skipped": []
+}

@@ -157,6 +157,7 @@ def aggregate(
             "pass_rate": f"{sum(passes)}/{len(passes)}",
             "pass_fraction": round(pass_rate, 3),
             "flip_rate": round(_flip_rate(passes), 3),
+            "stopped_early": sum(1 for r in results if r.stopped_early),
             "checks_pass_rate": checks_pass_rate,
             "diagnostics_rate": diagnostics_rate,
             "sample_failures": sample_failures,
@@ -268,21 +269,33 @@ def to_markdown(scorecard: dict) -> str:
 
 # --- driver --------------------------------------------------------------
 
-async def run_all(items, base, email, reps, persona) -> dict[str, list[ItemResult]]:
-    per_item_reps: dict[str, list[ItemResult]] = {it.id: [] for it in items}
+async def run_all(items, base, email, reps, persona, *, concurrency=1,
+                  early_stop=False) -> dict[str, list[ItemResult]]:
+    """Run every item `reps` times. Up to `concurrency` turns are in flight
+    at once (keep the total across parallel runs <= vLLM --max-num-seqs);
+    results stay in rep order per item, so flip rates are unchanged."""
+    slots: dict[str, list] = {it.id: [None] * reps for it in items}
+    sem = asyncio.Semaphore(max(1, concurrency))
+    left = {r: len(items) for r in range(reps)}
+
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-        for rep in range(reps):
-            for it in items:
+        async def one(rep, it):
+            async with sem:
                 try:
-                    res = await run_item(client, base, email, it, persona=persona)
+                    res = await run_item(client, base, email, it, persona=persona,
+                                         early_stop=early_stop)
                 except Exception as e:  # network/parse failure for this rep
                     res = ItemResult(
                         item_id=it.id, passed=False,
                         failures=[f"runner exception: {e}"], checks={},
                     )
-                per_item_reps[it.id].append(res)
-            print(f"  rep {rep + 1}/{reps} done", file=sys.stderr)
-    return per_item_reps
+            slots[it.id][rep] = res
+            left[rep] -= 1
+            if left[rep] == 0:
+                print(f"  rep {rep + 1}/{reps} done", file=sys.stderr)
+
+        await asyncio.gather(*(one(r, it) for r in range(reps) for it in items))
+    return slots
 
 
 async def main() -> int:
@@ -301,6 +314,12 @@ async def main() -> int:
                     help="anchor=hand-authored seeds (fast tuning loop); "
                          "paraphrase=frozen robustness set; all=both (A5); "
                          "planning=set_plan first on multi-step, never on one-step")
+    ap.add_argument("--concurrency", type=int, default=1,
+                    help="turns in flight at once (keep the sum over parallel runs "
+                         "<= the vLLM's --max-num-seqs)")
+    ap.add_argument("--early-stop", action="store_true",
+                    help="stop reading a turn (and cancel it) once the item's checks "
+                         "are settled; see routing_eval.settled()")
     ap.add_argument("--out-dir", default=SCORECARD_DIR)
     args = ap.parse_args()
 
@@ -329,13 +348,16 @@ async def main() -> int:
         f"as persona={args.persona!r} (skipping {len(skipped)})", file=sys.stderr,
     )
     per_item_reps = await run_all(
-        runnable, args.base, args.email, args.reps, args.persona
+        runnable, args.base, args.email, args.reps, args.persona,
+        concurrency=args.concurrency, early_stop=args.early_stop,
     )
 
     scorecard = {
         "header": make_header(args.tag, args.reps, args.seed, args.base, args.persona)
     }
     scorecard["header"]["tier"] = args.tier
+    scorecard["header"]["concurrency"] = args.concurrency
+    scorecard["header"]["early_stop"] = args.early_stop
     scorecard.update(aggregate(per_item_reps, args.reps, category_by_id))
     scorecard["skipped"] = skipped
 

@@ -225,6 +225,9 @@ class ItemResult(BaseModel):
     # in-turn, vs the permissive gate that only checks the model reached
     # for tool_search.
     diagnostics: dict[str, bool] = Field(default_factory=dict)
+    # True when the runner stopped reading the turn (and cancelled it) once
+    # the item's checks were settled; see settled().
+    stopped_early: bool = False
 
 
 def _gated(expected: Expected, check: str) -> bool:
@@ -862,6 +865,7 @@ def items_for_tier(tier: str) -> list[RoutingEvalItem]:
 # backend.retrieval, so it doesn't ship in deploy.sh).
 # ===========================================================================
 import os
+import sys
 
 import httpx
 
@@ -869,7 +873,7 @@ try:  # normal package import
     from .. import config
 except ImportError:  # tests/test_profile_assertion.py puts munin_bench/ itself
     import config     # on sys.path, which makes `routing` the top-level package
-from .trajectory import CapturedTrajectory, capture
+from .trajectory import CapturedTrajectory, capture, parse_sse, reconstruct_steps
 
 # A0 persona policy (KICKOFF-QUESTIONS Q7 / A0-PLAN decision A): all items
 # run under the chat persona — the routing entry persona the items are
@@ -938,6 +942,44 @@ async def judge_abstention(
 # ===========================================================================
 # Runner — drive /api/chat/completions, capture the trajectory, score it
 # ===========================================================================
+def settled(item: RoutingEvalItem, tool_calls: list[dict], saw_result: bool) -> bool:
+    """True once no later event in the turn can change any populated check.
+
+    `tool_calls` are the calls seen so far (reconstruct_steps output),
+    `saw_result` is whether a tool_result has arrived after the first call
+    (which closes the first step). Only checks decidable from a prefix of
+    the turn qualify:
+      - first_tool: decided by the first call.
+      - solo: decided when the first step closes.
+      - forbidden: decided early only once a forbidden tool has fired.
+      - no_tool: decided early only once any tool has fired.
+    required_tools, abstain and soft_max_calls need the whole turn, so an
+    item using them is never settled early. A settled turn's later events
+    (including a late `error` frame) are not read.
+    """
+    exp = item.expected
+    if exp.required_tools or exp.abstain or exp.soft_max_calls is not None:
+        return False
+    if not tool_calls:
+        return False
+    names = {tc["name"] for tc in tool_calls}
+    if exp.no_tool:
+        return True
+    if exp.forbidden_tools and not (names & set(exp.forbidden_tools)):
+        return False
+    if exp.solo and not saw_result:
+        return False
+    return bool(exp.first_tool or exp.solo or exp.forbidden_tools)
+
+
+def _stream_id(raw: str) -> Optional[str]:
+    """The stream id from the first SSE `id: <stream_id>-<seq>` line."""
+    for line in raw.split("\n"):
+        if line.startswith("id: ") and "-" in line:
+            return line[4:].strip().rsplit("-", 1)[0]
+    return None
+
+
 def _build_messages(item: RoutingEvalItem) -> list[dict]:
     """Prior turns (if any) followed by the item's query as the final user
     turn. The router decision under test is for THIS final turn."""
@@ -952,8 +994,14 @@ async def run_item(
     email: str,
     item: RoutingEvalItem,
     persona: str = A0_PERSONA,
+    early_stop: bool = False,
 ) -> ItemResult:
     """POST the (multi-turn) messages, capture the SSE trajectory, score it.
+
+    With early_stop, the runner stops reading once settled() says the
+    item's checks cannot change, and cancels the turn through
+    POST /api/chat/completions/{stream_id}/cancel (a plain disconnect would
+    only promote the turn to a background turn that keeps the model busy).
 
     Specifics:
       - persona defaults to A0_PERSONA ("chat"), NOT expected.profile (hard
@@ -994,12 +1042,59 @@ async def run_item(
                 failures=[f"HTTP {response.status_code}: {detail}"],
                 checks={},
             )
+        stopped = False
+        n_tool_frames = 0
+        carry = ""  # a trailing "\r" whose "\n" is in the next chunk
+        prev_tail = ""
         async for chunk in response.aiter_text():
-            text_buf.append(chunk)
+            # The server ends SSE lines with "\r\n"; normalise so frame
+            # boundaries are "\n\n" even when a pair straddles two chunks.
+            piece = carry + chunk
+            carry = "\r" if piece.endswith("\r") else ""
+            if carry:
+                piece = piece[:-1]
+            piece = piece.replace("\r\n", "\n")
+            text_buf.append(piece)
+            window, prev_tail = prev_tail + piece, piece[-1:] if piece else prev_tail
+            if early_stop and "\n\n" in window:
+                raw = "".join(text_buf)
+                done_part = raw[: raw.rfind("\n\n") + 2]  # complete frames only
+                n = done_part.count("event: tool_")
+                if n == n_tool_frames:
+                    continue
+                n_tool_frames = n
+                events = parse_sse(done_part)
+                calls = reconstruct_steps(events)
+                saw_result = False
+                if calls:
+                    first_seen = False
+                    for ev in events:
+                        if ev.event == "tool_call":
+                            first_seen = True
+                        elif ev.event == "tool_result" and first_seen:
+                            saw_result = True
+                            break
+                if settled(item, calls, saw_result):
+                    stopped = True
+                    text_buf = [done_part]
+                    break
+
+    if stopped:
+        sid = _stream_id(text_buf[0])
+        if sid:
+            try:
+                await client.post(
+                    f"{base_url}/api/chat/completions/{sid}/cancel", headers=headers
+                )
+            except httpx.HTTPError as e:
+                print(f"  cancel failed for {item.id}: {e}", file=sys.stderr)
+        else:
+            print(f"  no stream id for {item.id}; turn left running", file=sys.stderr)
 
     traj: CapturedTrajectory = capture("".join(text_buf))
     trajectory = [ToolCall(**tc) for tc in traj.tool_calls]
     result = score_item(item, trajectory, emitted_profile=traj.routed_profile)
+    result.stopped_early = stopped
 
     # A hard `error` SSE frame invalidates the turn regardless of routing.
     if traj.errors:

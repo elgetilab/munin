@@ -1,0 +1,261 @@
+{
+  "header": {
+    "tag": "plan15-chat-p15",
+    "timestamp": "2026-11-30T12:50:03.346716+00:00",
+    "git_sha": "838f3d6",
+    "model": "sage-a1.5",
+    "persona_policy": "chat (A0 decision A; not expected.profile)",
+    "base_url": "http://127.0.0.1:8086",
+    "reps": 8,
+    "seed": 42,
+    "python_version": "3.12.7",
+    "package_versions": {
+      "httpx": "0.27.0",
+      "pydantic": "2.14.4"
+    },
+    "note": "Routing regression scorecard (per-turn router).",
+    "tier": "planning"
+  },
+  "aggregate": {
+    "n_items": 10,
+    "mean_pass_rate": 0.475,
+    "ci95_low": 0.2,
+    "ci95_high": 0.75,
+    "mean_flip_rate": 0.157
+  },
+  "by_category": {
+    "planning": {
+      "n_items": 10,
+      "mean_pass": 0.475,
+      "min_pass": 0.0,
+      "stdev": 0.443
+    }
+  },
+  "per_item": {
+    "plan_deer_review": {
+      "category": "planning",
+      "pass_rate": "0/8",
+      "pass_fraction": 0.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 0.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_cite_export": {
+      "category": "planning",
+      "pass_rate": "0/8",
+      "pass_fraction": 0.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 0.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'paper_lookup', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'paper_lookup', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'paper_lookup', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_oscillator_plot": {
+      "category": "planning",
+      "pass_rate": "1/8",
+      "pass_fraction": 0.125,
+      "flip_rate": 0.286,
+      "checks_pass_rate": {
+        "first_tool": 0.125
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'create_artifact', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 3,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_helium_price": {
+      "category": "planning",
+      "pass_rate": "0/8",
+      "pass_fraction": 0.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 0.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'web_search', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_poster_latex": {
+      "category": "planning",
+      "pass_rate": "3/8",
+      "pass_fraction": 0.375,
+      "flip_rate": 0.714,
+      "checks_pass_rate": {
+        "first_tool": 0.375
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 4,
+          "failures": [
+            "first tool 'search', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "plan_larmor_plot": {
+      "category": "planning",
+      "pass_rate": "2/8",
+      "pass_fraction": 0.25,
+      "flip_rate": 0.571,
+      "checks_pass_rate": {
+        "first_tool": 0.25
+      },
+      "diagnostics_rate": {},
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool 'calculate', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool 'run_python', expected 'set_plan'"
+          ]
+        }
+      ]
+    },
+    "noplan_weather": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "forbidden": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    },
+    "noplan_percent": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "forbidden": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    },
+    "noplan_doi_title": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "forbidden": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    },
+    "noplan_define": {
+      "category": "planning",
+      "pass_rate": "8/8",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "forbidden": 1.0
+      },
+      "diagnostics_rate": {},
+      "sample_failures": []
+    }
+  },
+  "skipped": []
+}
