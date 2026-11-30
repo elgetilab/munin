@@ -263,6 +263,7 @@ restored verbatim:
 | 17 clarify items x 4, firmer one-line pointer | 56/68 | 25/68 |
 | 17 clarify items x 4, original rule restored | 48/68 | 47/68 |
 | User-failure 111 x 3, first cut | 22.67 | 22.67 (criteria 179.0 vs 178.3, p = 0.79) |
+| Routing anchor x 8, final personas (f044959) | 103/136 | 104/136; 5 items up, 4 down, none by more than 2 of 8 |
 
 **Lesson for the rest of 1.4:** on Sage-A1.5 a rule in the persona is not
 equivalent to the same rule in a tool description. The long clarification

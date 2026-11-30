@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-109 committed scorecard JSONs, copied verbatim from
+111 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 153 JSON plus 105 Markdown twins; the remainder are mostly the
+The full set is 155 JSON plus 107 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -175,6 +175,8 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-11-30_routing-14b-p14.json` | Same items on the first cut with a firmer one-line clarification pointer: clarify 25/68. The short pointer does not hold on Sage-A1.5 | none yet |
 | `2026-11-30_routing-14c-eval.json` | Targeted rerun baseline, at the same time as `routing-14c-p14`: clarify 48/68, `compare_known_dois` 3/4 | none yet |
 | `2026-11-30_routing-14c-p14.json` | Slice 1 with the original clarification rule restored verbatim (LaTeX, run_python and calculate pointers kept): clarify 47/68, `compare_known_dois` 2/4 | none yet |
+| `2026-11-30_routing-14d-eval.json` | Routing anchor x 8 baseline, at the same time as `routing-14d-p14`: 103/136 | none yet |
+| `2026-11-30_routing-14d-p14.json` | Phase 1.4 slice 1 final personas (f044959): 104/136, 5 items up and 4 down, none by more than 2 of 8 | none yet |
 
 ## Cautions when regenerating figures
 
