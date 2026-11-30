@@ -247,6 +247,34 @@ are deferred but reached about 100 times each, mostly through `tool_search`;
 making them resident costs 991 tokens per turn against a search round trip
 in about 5% of turns.
 
+## Phase 1.4 slice 1: what was built (2026-11-29/30)
+
+Persona rules that repeat a tool's own description were shortened to
+pointers in all three profiles: the LaTeX compile rule, the `run_python`
+usage notes and package list, the `calculate` bullet. Net saving about 475
+tokens per chat turn, 405 code, 540 research (heuristic count).
+
+The clarification rule was cut too at first (e896e28) and had to be
+restored verbatim:
+
+| Run | eval | arm |
+|---|---|---|
+| Routing anchor x 8, first cut | 107/136 | 104/136; `weather_no_location` 7/8 -> 4/8, the model asked in prose |
+| 17 clarify items x 4, firmer one-line pointer | 56/68 | 25/68 |
+| 17 clarify items x 4, original rule restored | 48/68 | 47/68 |
+| User-failure 111 x 3, first cut | 22.67 | 22.67 (criteria 179.0 vs 178.3, p = 0.79) |
+
+**Lesson for the rest of 1.4:** on Sage-A1.5 a rule in the persona is not
+equivalent to the same rule in a tool description. The long clarification
+rule is load-bearing even though `ask_clarification`'s description says the
+same. Each further cut needs a targeted eval of the behaviour the text
+guards, not only the broad suites, which did not see this.
+
+`compare_known_dois` scored 1/8 on both test arms (Phase 1.3 and 1.4 first
+cut) against 4-5/8 on `eval`, then 2/4 vs 3/4 in the last rerun. Both
+instances share the production `chats.db` and differ only in name, port and
+network alias; no cause found. Treat that item's arm results with care.
+
 ## Phase 2: keep bulk out of the main context
 
 This addresses consumers 1, 2 and 4. The principle is from

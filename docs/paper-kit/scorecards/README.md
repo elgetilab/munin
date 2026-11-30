@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-103 committed scorecard JSONs, copied verbatim from
+109 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 147 JSON plus 99 Markdown twins; the remainder are mostly the
+The full set is 153 JSON plus 105 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -169,6 +169,12 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-11-27_lk019b.json` | The hint-context fix (attachment notes stripped from the question; the Bruker note's guide('deer') had stood `epr_sim_context` down on every BES3T upload), test arm with production flags (ledger and cutter on), the five new S8 cases x 3: 12/15 (Cu 2/3, rigid nitroxide 3/3, rhombic 3/3, radical 1/3, units 3/3). Paired vs `es2-deployed` (same config without the fix): 5/1, p = 0.22; vs `es1-labkit`: 7/0, p = 0.016. `epr_sim_context` fired on 10 of 12 non-units runs (0 of 6 rhombic/radical before). Failures: Cu #2 and radical #2 ignored the hint and fitted by hand; radical #3 called `fit_spectrum` but reported a hand value | none yet |
 | `2026-11-28_routing-13-eval.json` | SMALL-CONTEXT-HARNESS Phase 1.3 baseline, run at the same time as `routing-13-ts13`: routing anchor tier x 8 on the deployed `eval` instance (e5ff3a7): 102/136, pass rate 0.750 [0.59, 0.91] | none yet |
 | `2026-11-28_routing-13-ts13.json` | Phase 1.3 test arm (429f30d: `tool_search` returns 5 short cards, not 10 full schemas; `recall`, `sandbox_reset` and the citation tools leave the resident lists; also carries Phase 0 and 1.2): 106/136, pass rate 0.779 [0.62, 0.94]. 9 items up, 5 down; largest drop `compare_known_dois` 4/8 to 1/8 (a `source` argument check; `source` is resident, p = 0.28). `tool_search` called 18 vs 19 times | none yet |
+| `2026-11-29_routing-14-eval.json` | SMALL-CONTEXT-HARNESS Phase 1.4 baseline, at the same time as `routing-14-p14`: anchor x 8 on the deployed `eval` instance (ce08996): 107/136, 0.787 | none yet |
+| `2026-11-29_routing-14-p14.json` | Phase 1.4 slice 1 as first cut (e896e28: persona rules that repeat a tool description, clarification included, shortened to pointers), same image as eval with only the persona files changed: 104/136, 0.765. `weather_no_location` (clarify) 7/8 to 4/8, the model asked in prose | none yet |
+| `2026-11-30_routing-14b-eval.json` | Targeted rerun baseline: the 17 clarify items (anchor plus 16 paraphrases) and `compare_known_dois` x 4 on `eval`: clarify 56/68 | none yet |
+| `2026-11-30_routing-14b-p14.json` | Same items on the first cut with a firmer one-line clarification pointer: clarify 25/68. The short pointer does not hold on Sage-A1.5 | none yet |
+| `2026-11-30_routing-14c-eval.json` | Targeted rerun baseline, at the same time as `routing-14c-p14`: clarify 48/68, `compare_known_dois` 3/4 | none yet |
+| `2026-11-30_routing-14c-p14.json` | Slice 1 with the original clarification rule restored verbatim (LaTeX, run_python and calculate pointers kept): clarify 47/68, `compare_known_dois` 2/4 | none yet |
 
 ## Cautions when regenerating figures
 

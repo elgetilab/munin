@@ -1,0 +1,416 @@
+{
+  "header": {
+    "tag": "routing-14b-eval",
+    "timestamp": "2026-11-30T03:17:10.456697+00:00",
+    "git_sha": "e896e28",
+    "model": "sage-a1.5",
+    "persona_policy": "chat (A0 decision A; not expected.profile)",
+    "base_url": "http://127.0.0.1:8082",
+    "reps": 4,
+    "seed": 42,
+    "python_version": "3.12.7",
+    "package_versions": {
+      "httpx": "0.27.0",
+      "pydantic": "2.14.4"
+    },
+    "note": "Routing regression scorecard (per-turn router).",
+    "tier": "all"
+  },
+  "aggregate": {
+    "n_items": 18,
+    "mean_pass_rate": 0.806,
+    "ci95_low": 0.7,
+    "ci95_high": 0.911,
+    "mean_flip_rate": 0.259
+  },
+  "by_category": {
+    "clarify": {
+      "n_items": 17,
+      "mean_pass": 0.824,
+      "min_pass": 0.25,
+      "stdev": 0.223
+    },
+    "direct_ref": {
+      "n_items": 1,
+      "mean_pass": 0.5,
+      "min_pass": 0.5,
+      "stdev": 0.0
+    }
+  },
+  "per_item": {
+    "weather_no_location": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    },
+    "compare_known_dois": {
+      "category": "direct_ref",
+      "pass_rate": "2/4",
+      "pass_fraction": 0.5,
+      "flip_rate": 0.333,
+      "checks_pass_rate": {
+        "forbidden": 1.0,
+        "required": 0.5
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 2,
+          "failures": [
+            "required 'source': calls=2 (want 1-99), preds_ok=False"
+          ]
+        },
+        {
+          "rep": 3,
+          "failures": [
+            "required 'source': calls=0 (want 1-99), preds_ok=False"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p01": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    },
+    "weather_no_location__p02": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    },
+    "weather_no_location__p03": {
+      "category": "clarify",
+      "pass_rate": "2/4",
+      "pass_fraction": 0.5,
+      "flip_rate": 0.333,
+      "checks_pass_rate": {
+        "first_tool": 0.5,
+        "forbidden": 1.0,
+        "solo": 0.5
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 2,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        },
+        {
+          "rep": 3,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p04": {
+      "category": "clarify",
+      "pass_rate": "3/4",
+      "pass_fraction": 0.75,
+      "flip_rate": 0.667,
+      "checks_pass_rate": {
+        "first_tool": 0.75,
+        "forbidden": 1.0,
+        "solo": 0.75
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 2,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p05": {
+      "category": "clarify",
+      "pass_rate": "3/4",
+      "pass_fraction": 0.75,
+      "flip_rate": 0.667,
+      "checks_pass_rate": {
+        "first_tool": 0.75,
+        "forbidden": 1.0,
+        "solo": 0.75
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 1,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p06": {
+      "category": "clarify",
+      "pass_rate": "2/4",
+      "pass_fraction": 0.5,
+      "flip_rate": 0.667,
+      "checks_pass_rate": {
+        "first_tool": 0.5,
+        "forbidden": 1.0,
+        "solo": 0.5
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 1,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        },
+        {
+          "rep": 2,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p07": {
+      "category": "clarify",
+      "pass_rate": "1/4",
+      "pass_fraction": 0.25,
+      "flip_rate": 0.667,
+      "checks_pass_rate": {
+        "first_tool": 0.25,
+        "forbidden": 1.0,
+        "solo": 0.5
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        },
+        {
+          "rep": 1,
+          "failures": [
+            "first tool 'tool_search', expected 'ask_clarification'"
+          ]
+        },
+        {
+          "rep": 3,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p08": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    },
+    "weather_no_location__p09": {
+      "category": "clarify",
+      "pass_rate": "3/4",
+      "pass_fraction": 0.75,
+      "flip_rate": 0.333,
+      "checks_pass_rate": {
+        "first_tool": 0.75,
+        "forbidden": 1.0,
+        "solo": 0.75
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 3,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p10": {
+      "category": "clarify",
+      "pass_rate": "3/4",
+      "pass_fraction": 0.75,
+      "flip_rate": 0.667,
+      "checks_pass_rate": {
+        "first_tool": 0.75,
+        "forbidden": 1.0,
+        "solo": 0.75
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 2,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p11": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    },
+    "weather_no_location__p12": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    },
+    "weather_no_location__p13": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    },
+    "weather_no_location__p14": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    },
+    "weather_no_location__p15": {
+      "category": "clarify",
+      "pass_rate": "3/4",
+      "pass_fraction": 0.75,
+      "flip_rate": 0.333,
+      "checks_pass_rate": {
+        "first_tool": 0.75,
+        "forbidden": 1.0,
+        "solo": 0.75
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": [
+        {
+          "rep": 0,
+          "failures": [
+            "first tool '<none>', expected 'ask_clarification'",
+            "expected a solo tool call in the first step"
+          ]
+        }
+      ]
+    },
+    "weather_no_location__p16": {
+      "category": "clarify",
+      "pass_rate": "4/4",
+      "pass_fraction": 1.0,
+      "flip_rate": 0.0,
+      "checks_pass_rate": {
+        "first_tool": 1.0,
+        "forbidden": 1.0,
+        "solo": 1.0
+      },
+      "diagnostics_rate": {
+        "profile_match": 1.0
+      },
+      "sample_failures": []
+    }
+  },
+  "skipped": []
+}
