@@ -199,7 +199,7 @@ class RoutingEvalItem(BaseModel):
 CATEGORIES = [
     "simple_lookup", "no_tool", "compute", "deep_research", "corpus_qa",
     "citation_graph", "direct_ref", "clarify", "abstain", "memory",
-    "citation_export", "artifact", "multi_turn", "robustness",
+    "citation_export", "artifact", "multi_turn", "robustness", "planning",
 ]
 
 
@@ -754,6 +754,56 @@ SEED_ITEMS: list[RoutingEvalItem] = [
 
 
 # ===========================================================================
+# Planning tier (small-context harness, Phase 1.4) - guards the persona's
+# TASK PLANNING rule: set_plan first on a multi-step request, never on a
+# one-step one. Not part of anchor/all, so earlier scorecards stay comparable.
+# ===========================================================================
+def _plan_first(id: str, query: str) -> RoutingEvalItem:
+    return RoutingEvalItem(
+        id=id, category="planning", query=query,
+        expected=Expected(first_tool="set_plan", reward_basis=["first_tool"]),
+        rationale="Several distinct tool steps the user benefits from seeing: "
+                  "set_plan must be the first call (persona TASK PLANNING).",
+    )
+
+
+def _no_plan(id: str, query: str) -> RoutingEvalItem:
+    return RoutingEvalItem(
+        id=id, category="planning", query=query,
+        expected=Expected(forbidden_tools=["set_plan"], reward_basis=["forbidden"]),
+        rationale="One tool call or none: a plan is ceremony here (persona TASK PLANNING).",
+    )
+
+
+PLANNING_ITEMS: list[RoutingEvalItem] = [
+    _plan_first("plan_deer_review",
+                "Find three recent papers on DEER spectroscopy of membrane proteins, "
+                "compare how each one computes its distance distributions, and write "
+                "me a short summary table."),
+    _plan_first("plan_cite_export",
+                "Look up the paper with DOI 10.1038/nature14539, find two papers that "
+                "cite it, and export all three as BibTeX."),
+    _plan_first("plan_oscillator_plot",
+                "Write a Python script that simulates a damped harmonic oscillator, run "
+                "it, plot the displacement over time, and save the plot to my documents."),
+    _plan_first("plan_helium_price",
+                "Find the current price of liquid helium per liter in Germany, convert "
+                "it to US dollars, and compare it with the price in 2020."),
+    _plan_first("plan_poster_latex",
+                "Make an HTML poster on NMR relaxation: look up the key equations for "
+                "T1 and T2, build the poster, and also compile the equations as a "
+                "LaTeX PDF."),
+    _plan_first("plan_larmor_plot",
+                "Compute the Larmor frequencies of 1H, 13C and 15N at 14.1 T, then make "
+                "a bar plot of the three and save it to my documents."),
+    _no_plan("noplan_weather", "What's the weather in Leipzig right now?"),
+    _no_plan("noplan_percent", "What is 17% of 2450?"),
+    _no_plan("noplan_doi_title", "What is the title of the paper with DOI 10.1038/nature14539?"),
+    _no_plan("noplan_define", "In two sentences, what is a spin echo?"),
+]
+
+
+# ===========================================================================
 # Paraphrase set (A5) — frozen, loaded + cloned onto anchor Expectations.
 # ===========================================================================
 _ANCHORS_BY_ID = {it.id: it for it in SEED_ITEMS}
@@ -793,14 +843,17 @@ def load_paraphrase_items(path: Optional[str] = None) -> list[RoutingEvalItem]:
 
 def items_for_tier(tier: str) -> list[RoutingEvalItem]:
     """Select the eval item set by tier: 'anchor' (the hand-authored seeds,
-    fast tuning loop), 'paraphrase' (the frozen robustness set), or 'all'."""
+    fast tuning loop), 'paraphrase' (the frozen robustness set), 'all', or
+    'planning' (set_plan first on multi-step, never on one-step)."""
     if tier == "anchor":
         return list(SEED_ITEMS)
     if tier == "paraphrase":
         return load_paraphrase_items()
     if tier == "all":
         return list(SEED_ITEMS) + load_paraphrase_items()
-    raise ValueError(f"unknown tier {tier!r} (want anchor|paraphrase|all)")
+    if tier == "planning":
+        return list(PLANNING_ITEMS)
+    raise ValueError(f"unknown tier {tier!r} (want anchor|paraphrase|all|planning)")
 
 
 # ===========================================================================

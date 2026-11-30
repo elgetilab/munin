@@ -297,9 +297,10 @@ async def main() -> int:
                     help="comma-separated item ids to run (subset; e.g. the A2 gate items)")
     ap.add_argument("--persona", default=A0_PERSONA,
                     help="request persona pin (default chat)")
-    ap.add_argument("--tier", default="anchor", choices=["anchor", "paraphrase", "all"],
+    ap.add_argument("--tier", default="anchor", choices=["anchor", "paraphrase", "all", "planning"],
                     help="anchor=hand-authored seeds (fast tuning loop); "
-                         "paraphrase=frozen robustness set; all=both (A5)")
+                         "paraphrase=frozen robustness set; all=both (A5); "
+                         "planning=set_plan first on multi-step, never on one-step")
     ap.add_argument("--out-dir", default=SCORECARD_DIR)
     args = ap.parse_args()
 
