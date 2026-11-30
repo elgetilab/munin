@@ -383,7 +383,7 @@ def _pending_preview(content: Any) -> str:
         "head": text[:PENDING_PREVIEW_CHARS],
     })
 
-_SID_RE = re.compile(r'"sid": "(S\d{1,4})"')
+_SID_RE = re.compile(r'"sid":\s*"(S\d{1,4})"')  # tool messages are compact JSON
 
 
 def _elided_stub(content) -> str:

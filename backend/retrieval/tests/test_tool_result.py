@@ -23,7 +23,7 @@ sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 os.environ["MUNIN_TOOL_RESULT_CUT"] = "shorten"   # the policy under test; `drop` is checked below
-from tool_result import truncate_tool_result  # noqa: E402
+from tool_result import lean_result, truncate_tool_result  # noqa: E402
 
 
 def _check(name: str, ok: bool, detail: str = "") -> bool:
@@ -50,7 +50,7 @@ def test_small_result_passes_through() -> bool:
     out = truncate_tool_result(result, limit=8000)
     return _check(
         "small result serialised unchanged",
-        out == json.dumps(result, default=str),
+        out == json.dumps(result, default=str, separators=(",", ":")),
     )
 
 
@@ -237,6 +237,82 @@ def test_all_outputs_are_valid_json_within_limit() -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Lean search envelopes (Phase 2.1)
+# ---------------------------------------------------------------------------
+
+WEB = {
+    "results": [
+        {"sid": "S1", "title": "Solid-State NMR 31P PRE...", "url": "https://x/1",
+         "snippet": "PRE is used ...", "engine": "yandex", "matched_by": 3,
+         "metadata_available": True,
+         "bibliographic": {"title": "Solid-State NMR 31P PRE Membrane Protein Depth",
+                           "authors": ["A", "B", "C", "D", "E", "F"], "year": 2014,
+                           "journal": "J Phys Chem B", "doi": "10.1/jp", "pmid": "1"},
+         "authors": ["A", "B", "C", "D", "E", "F"], "year": 2014, "doi": "10.1/jp"},
+        {"sid": "S2", "title": "Plain page", "url": "https://x/2", "snippet": "s",
+         "engine": "bing", "matched_by": 1, "metadata_available": False},
+    ],
+    "queries_executed": ["q1", "q2"], "engines_unresponsive": [], "total_hits": 40,
+}
+
+SEARCH_ENV = {
+    "ranked": [{"sid": f"S{i}", "source_type": "corpus_paper", "title": f"P{i}",
+                "doi": f"10.1/{i}", "snippet": "abc", "score": 0.8312, "relevance": 0.8312,
+                "year": 2000, "authors": ["X", "Y", "Z", "W", "V"]} for i in range(12)],
+    "evidence": [{"ref": "S0", "quote": "FINDING " * 50}],
+    "answers": None, "coverage_note": None, "thin_evidence": False, "escalated": False,
+    "counts": {"corpus_paper": 12}, "trace": {"trace_id": "t", "outcome": "resolved"},
+}
+
+
+def test_lean_web_search() -> bool:
+    out = lean_result("web_search", WEB)
+    h0, h1 = out["results"]
+    ok = (len(out["results"]) == 2 and "queries_executed" not in out
+          and "engines_unresponsive" not in out and out["total_hits"] == 40
+          and not any(k in h for h in (h0, h1) for k in ("engine", "matched_by",
+                                                         "metadata_available", "bibliographic"))
+          and h0["sid"] == "S1" and h0["title"].endswith("Depth")
+          and h0["journal"] == "J Phys Chem B" and len(h0["authors"]) == 6
+          and h0["doi"] == "10.1/jp" and h1["title"] == "Plain page"
+          and WEB["results"][0]["engine"] == "yandex")  # input untouched
+    return _check("lean web_search: bookkeeping dropped, bibliographic merged, hits, "
+                  "ids and full authors kept", ok, json.dumps(out)[:400])
+
+
+def test_lean_search() -> bool:
+    out = lean_result("search", SEARCH_ENV)
+    failed = lean_result("search", {**SEARCH_ENV, "trace": {"outcome": "not_found"},
+                                    "thin_evidence": True})
+    ok = (len(out["ranked"]) == 12 and "trace" not in out and "outcome" not in out
+          and not any(k in out for k in ("answers", "coverage_note", "thin_evidence", "escalated"))
+          and "score" not in out["ranked"][0] and out["ranked"][0]["relevance"] == 0.83
+          and len(out["ranked"][0]["authors"]) == 5 and out["evidence"] == SEARCH_ENV["evidence"]
+          and failed["outcome"] == "not_found" and failed["thin_evidence"] is True)
+    return _check("lean search: score/trace/empty fields dropped, a non-resolved outcome "
+                  "and thin_evidence kept, evidence untouched", ok, json.dumps(out)[:400])
+
+
+def test_lean_other_tools_and_off_switch() -> bool:
+    other = {"stdout": "x", "error": None, "engine": "keep"}
+    os.environ["MUNIN_LEAN_RESULTS"] = "off"
+    try:
+        off = lean_result("web_search", WEB)
+    finally:
+        del os.environ["MUNIN_LEAN_RESULTS"]
+    return _check("lean_result leaves other tools and the off switch alone",
+                  lean_result("run_python", other) is other and off is WEB
+                  and lean_result("search", "not a dict") == "not a dict")
+
+
+def test_lean_is_smaller_and_still_fits() -> bool:
+    full = truncate_tool_result(WEB)
+    lean = truncate_tool_result(lean_result("web_search", WEB))
+    return _check("lean web_search serialises smaller and valid",
+                  len(lean) < len(full) and _valid_json_within(lean, 8000))
+
+
+# ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
 
@@ -252,6 +328,10 @@ TESTS = [
     test_drop_mode_is_the_old_cutter,
     test_huge_bare_string_wraps,
     test_all_outputs_are_valid_json_within_limit,
+    test_lean_web_search,
+    test_lean_search,
+    test_lean_other_tools_and_off_switch,
+    test_lean_is_smaller_and_still_fits,
 ]
 
 

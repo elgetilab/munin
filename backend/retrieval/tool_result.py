@@ -37,7 +37,11 @@ TOOL_RESULT_CHAR_LIMIT = 8000
 
 
 def _dumps(obj: Any) -> str:
-    return json.dumps(obj, default=str)
+    # Compact separators: the spaces after "," and ":" cost tokens and carry
+    # nothing (about 8% of a search result in Sage tokens, measured
+    # 2026-11-30). Anything that pattern-matches a tool message must allow
+    # both forms (chat_context._SID_RE).
+    return json.dumps(obj, default=str, separators=(",", ":"))
 
 
 def _largest_list_key(d: dict) -> str | None:
@@ -227,3 +231,80 @@ def truncate_tool_result(result: Any, limit: int = TOOL_RESULT_CHAR_LIMIT) -> st
         return _truncate_shorten(result, limit)
     return _truncate_drop(result, limit)
 
+
+
+# ---------------------------------------------------------------------------
+# Lean search envelopes (small-context harness, Phase 2.1)
+# ---------------------------------------------------------------------------
+# The model-facing copy of a search result keeps every hit but drops what the
+# model never needs: engine bookkeeping, duplicated metadata, trace ids, empty
+# fields. Measured 2026-11-30 on stored turns: the model uses hits deep in the
+# list (deepest used hit within the top 5 only about half the time), so hits
+# are never dropped here; authors stay complete (a cut list invites invented
+# names, see bibref.py). It removes keys rather than whitelisting them, so
+# ledger `sid`s and fields added later pass through. The stored result (UI,
+# ledger) is untouched: callers project after Ledger.annotate.
+
+_WEB_HIT_DROP = ("engine", "matched_by", "metadata_available")
+_SEARCH_HIT_DROP = ("score",)
+_SEARCH_FALSE_DROP = ("thin_evidence", "escalated")
+
+
+def _drop_empty(d: dict) -> dict:
+    return {k: v for k, v in d.items() if v not in (None, "", [], {})}
+
+
+def _lean_web_hit(hit: Any) -> Any:
+    if not isinstance(hit, dict):
+        return hit
+    out = {k: v for k, v in hit.items() if k not in _WEB_HIT_DROP}
+    bib = out.pop("bibliographic", None)
+    if isinstance(bib, dict):
+        title = out.get("title") or ""
+        btitle = bib.get("title") or ""
+        if btitle and (not title or title.endswith("...") or len(btitle) > len(title)):
+            out["title"] = btitle
+        for k in ("authors", "year", "doi", "journal"):
+            if bib.get(k) not in (None, "", []) and out.get(k) in (None, "", []):
+                out[k] = bib[k]
+    return _drop_empty(out)
+
+
+def _lean_search_hit(hit: Any) -> Any:
+    if not isinstance(hit, dict):
+        return hit
+    out = {k: v for k, v in hit.items() if k not in _SEARCH_HIT_DROP}
+    if isinstance(out.get("relevance"), float):
+        out["relevance"] = round(out["relevance"], 2)
+    return _drop_empty(out)
+
+
+def lean_result(tool_name: str, result: Any) -> Any:
+    """The model-facing copy of a `web_search` or `search` result (see the
+    block comment above); any other tool's result is returned unchanged.
+    MUNIN_LEAN_RESULTS=off turns it off."""
+    if (os.environ.get("MUNIN_LEAN_RESULTS") or "on").strip().lower() in ("off", "0", "false"):
+        return result
+    if not isinstance(result, dict):
+        return result
+    try:
+        if tool_name == "web_search":
+            out = {k: v for k, v in result.items()
+                   if k not in ("queries_executed",)}
+            if isinstance(out.get("results"), list):
+                out["results"] = [_lean_web_hit(h) for h in out["results"]]
+            return _drop_empty(out)
+        if tool_name == "search":
+            out = dict(result)
+            trace = out.pop("trace", None)
+            if isinstance(trace, dict) and trace.get("outcome") not in (None, "resolved"):
+                out["outcome"] = trace["outcome"]
+            for k in _SEARCH_FALSE_DROP:
+                if out.get(k) is False:
+                    out.pop(k)
+            if isinstance(out.get("ranked"), list):
+                out["ranked"] = [_lean_search_hit(h) for h in out["ranked"]]
+            return _drop_empty(out)
+    except Exception:  # never cost the model its tool result
+        return result
+    return result

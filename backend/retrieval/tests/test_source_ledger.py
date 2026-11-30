@@ -115,9 +115,16 @@ def test_elided_result_keeps_source_ids() -> bool:
     content = _json.dumps(led.annotate(SEARCH))
     stub = _json.loads(cc._elided_stub(content))
     plain = cc._elided_stub('{"x": 1}')
-    return _check("an elided tool result keeps its source ids; without ids the stub is unchanged",
-                  stub["sources"] == ["S1", "S2", "S3"] and cc._is_elided(cc._elided_stub(content))
-                  and plain == cc._ELIDED_TOOL_RESULT, str(stub))
+    # What the model is actually sent: compact JSON from truncate_tool_result.
+    from tool_result import truncate_tool_result
+    compact = truncate_tool_result(Ledger().annotate(SEARCH))
+    stub_c = _json.loads(cc._elided_stub(compact))
+    return _check("an elided tool result keeps its source ids (spaced and compact JSON); "
+                  "without ids the stub is unchanged",
+                  stub["sources"] == ["S1", "S2", "S3"] and stub_c["sources"] == ["S1", "S2", "S3"]
+                  and '"sid":"S1"' in compact
+                  and cc._is_elided(cc._elided_stub(content))
+                  and plain == cc._ELIDED_TOOL_RESULT, f"{stub} {stub_c}")
 
 
 def test_same_paper_twice_is_one_reference() -> bool:

@@ -55,7 +55,7 @@ from usage_tracker import (
     aggregate_totals,
 )
 from metrics import observe_citation_claims, observe_citecheck, observe_phantom_urls, observe_turn
-from tool_result import truncate_tool_result
+from tool_result import lean_result, truncate_tool_result
 from answer_tags import AnswerTagStreamFilter, clean_reply, cut_loop, has_repeats, strip_answer_tags, tail_is_looping
 import turn_results
 import citecheck
@@ -3790,9 +3790,12 @@ async def stream_chat_completion(
             })
             for res in results:
                 _n_before = len(ledger.entries) if ledger is not None else 0
-                _content = truncate_tool_result(
+                # Annotate the full result (the ledger keeps all metadata),
+                # then hand the model the lean copy (Phase 2.1).
+                _content = truncate_tool_result(lean_result(
+                    res.get("name") or "",
                     ledger.annotate(res["result"], int(time.time())) if ledger is not None
-                    else res["result"])
+                    else res["result"]))
                 # The first ids of a turn that started without a sources
                 # block bring the citing rule with them (Ledger.block).
                 _note = ledger.rule_note(_n_before) if ledger is not None else None
