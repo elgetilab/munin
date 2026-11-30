@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-115 committed scorecard JSONs, copied verbatim from
+117 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 159 JSON plus 111 Markdown twins; the remainder are mostly the
+The full set is 161 JSON plus 113 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -181,6 +181,8 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-11-30_plan15-chat-p15.json` | Same, TASK PLANNING section shortened about 515 -> 132 tokens: 6/48 and 32/32 (cut rejected) | none yet |
 | `2026-11-30_plan15-chat-eval-fast.json` | Runner check: as `plan15-chat-eval` with `--early-stop --concurrency 2`, 5 min instead of about 55: 15/48 and 32/32 | none yet |
 | `2026-11-30_plan15-chat-eval-fast2.json` | Identical repeat of `-fast` for run-to-run noise: 10/48 and 32/32 (items swing up to 7/8 vs 1/8 between identical runs) | none yet |
+| `2026-11-30_plan15-research-eval.json` | Planning tier x 8, research persona, deployed personas: multi-step 11/48, one-step 32/32 | none yet |
+| `2026-11-30_plan15-research-p15.json` | Same, shortened TASK PLANNING: 6/48 and 32/32 | none yet |
 
 ## Cautions when regenerating figures
 

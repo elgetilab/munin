@@ -289,6 +289,7 @@ call it.
 | Deployed text, full turns | 17 | 32 |
 | Deployed text, fast runner, two repeats | 15, 10 | 32, 32 |
 | Shortened text | 6 | 32 |
+| Research persona: deployed vs shortened | 11 vs 6 | 32 vs 32 |
 
 Pooled deployed 42/144 vs shortened 6/48, Fisher p = 0.02: rejected, the
 section stays. Third load-bearing persona text in a row (clarification,
