@@ -276,6 +276,36 @@ cut) against 4-5/8 on `eval`, then 2/4 vs 3/4 in the last rerun. Both
 instances share the production `chats.db` and differ only in name, port and
 network alias; no cause found. Treat that item's arm results with care.
 
+## Phase 1.4 slice 2: TASK PLANNING, rejected (2026-11-30)
+
+The shared TASK PLANNING section was shortened from about 515 to 132 tokens
+(the rule, the one-step exclusion and the approval stop kept, the worked
+example dropped). A new `planning` routing tier guards it: 6 multi-step
+requests that must open with `set_plan`, 4 one-step requests that must not
+call it.
+
+| Chat persona, x 8 | multi-step /48 | one-step /32 |
+|---|---|---|
+| Deployed text, full turns | 17 | 32 |
+| Deployed text, fast runner, two repeats | 15, 10 | 32, 32 |
+| Shortened text | 6 | 32 |
+
+Pooled deployed 42/144 vs shortened 6/48, Fisher p = 0.02: rejected, the
+section stays. Third load-bearing persona text in a row (clarification,
+planning), so persona trimming stops here and Phase 2 starts. Real chats
+since the Sage cutover call `set_plan` in only 5 of 61 multi-call turns
+even with the full text; `requires_approval` has never been used.
+
+**Noise.** Identical runs move single items from 7/8 to 1/8 and the
+multi-step total from 17 to 10 of 48. An 8-rep difference on one item is
+not evidence; compare totals, repeat runs, or use more reps.
+
+**Runner.** `routing.run --early-stop --concurrency N` stops reading a
+turn once its checks are settled and cancels it on the server (a plain
+disconnect would leave it running as a background turn); the planning tier
+took 5 minutes instead of about 55. Keep the sum of concurrency over
+parallel runs within the vLLM's `--max-num-seqs` (4 on the eval vLLM).
+
 ## Phase 2: keep bulk out of the main context
 
 This addresses consumers 1, 2 and 4. The principle is from
