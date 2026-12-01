@@ -399,8 +399,8 @@ User chose option A: outline, except when the request needs the whole text.
 
 On the 32 large attachments since the cutover (already capped at about
 15k): 9-23k tokens become 0.6-2.8k blocks; 1 of 32 typed requests asked for
-the whole document. Test plan: userfail 111 x 3, test arm with 2.2a only vs
-2.2a plus 2.3 (17 cases carry PDFs), compared overall and on those cases.
+the whole document. Test: userfail 111 x 3, deployed eval vs a 2.3 arm
+(2.2a off; 17 cases carry PDFs), compared overall and on those cases.
 
 ## Phase 2: keep bulk out of the main context
 
