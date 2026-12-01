@@ -281,7 +281,8 @@ def _lean_search_hit(hit: Any) -> Any:
 
 def lean_result(tool_name: str, result: Any) -> Any:
     """The model-facing copy of a `web_search` or `search` result (see the
-    block comment above); any other tool's result is returned unchanged.
+    block comment above) or of a code or artifact tool's result (_CODE_TOOLS,
+    Phase 2.2a); any other tool's result is returned unchanged.
     MUNIN_LEAN_RESULTS=off turns it off."""
     if (os.environ.get("MUNIN_LEAN_RESULTS") or "on").strip().lower() in ("off", "0", "false"):
         return result
@@ -305,6 +306,55 @@ def lean_result(tool_name: str, result: Any) -> Any:
             if isinstance(out.get("ranked"), list):
                 out["ranked"] = [_lean_search_hit(h) for h in out["ranked"]]
             return _drop_empty(out)
+        if tool_name in _CODE_TOOLS:
+            return _lean_code(result)
     except Exception:  # never cost the model its tool result
         return result
     return result
+
+
+# Phase 2.2a: code and artifact tools. Ids the model never uses (the
+# conversation id, code and file hashes, the sandbox proxy URL next to the
+# `external_url` it is told to link, row timestamps) leave the model-facing
+# copy; artifact ids, versions, sizes and figure summaries stay, and so does
+# edit_python's `resulting_code` (the only full view of the source once the
+# run_python arguments are elided). Measured 2026-12-01: 14% of run_python
+# result tokens since the Sage cutover.
+_CODE_TOOLS = frozenset({
+    "run_python", "edit_python", "compute", "compile_latex",
+    "create_artifact", "update_artifact", "list_artifacts", "read_artifact",
+    "show_protein",
+})
+_CODE_DROP = frozenset({"conversation_id", "code_sha", "created_at", "updated_at"})
+_CODE_ITEM_DROP = frozenset({"sha256", "conversation_id", "created_at", "updated_at"})
+
+
+def _lean_code_item(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return item
+    out = {k: v for k, v in item.items() if k not in _CODE_ITEM_DROP}
+    if out.get("external_url") and "display_url" in out:
+        out.pop("display_url")
+    return out
+
+
+def _lean_code(result: dict) -> dict:
+    out = {k: v for k, v in result.items() if k not in _CODE_DROP}
+    for k in ("artifacts", "tex_artifact", "pdf_artifact"):
+        v = out.get(k)
+        if isinstance(v, list):
+            out[k] = [_lean_code_item(i) for i in v]
+        elif isinstance(v, dict):
+            out[k] = _lean_code_item(v)
+    # compile_latex repeats tex_artifact and pdf_artifact in `artifacts`, and
+    # its stdout_tail is the same pdflatex output as log_tail; a clean build
+    # needs neither log.
+    named = [out[k] for k in ("tex_artifact", "pdf_artifact") if isinstance(out.get(k), dict)]
+    if named and isinstance(out.get("artifacts"), list) and all(a in named for a in out["artifacts"]):
+        out.pop("artifacts")
+    if out.get("log_tail") and "stdout_tail" in out:
+        out.pop("stdout_tail")
+    if out.get("success") is True and not out.get("errors"):
+        out.pop("log_tail", None)
+        out.pop("stdout_tail", None)
+    return _lean_code_item(out)

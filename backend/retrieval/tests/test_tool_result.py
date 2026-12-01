@@ -301,7 +301,7 @@ def test_lean_other_tools_and_off_switch() -> bool:
     finally:
         del os.environ["MUNIN_LEAN_RESULTS"]
     return _check("lean_result leaves other tools and the off switch alone",
-                  lean_result("run_python", other) is other and off is WEB
+                  lean_result("calculate", other) is other and off is WEB
                   and lean_result("search", "not a dict") == "not a dict")
 
 
@@ -310,6 +310,52 @@ def test_lean_is_smaller_and_still_fits() -> bool:
     lean = truncate_tool_result(lean_result("web_search", WEB))
     return _check("lean web_search serialises smaller and valid",
                   len(lean) < len(full) and _valid_json_within(lean, 8000))
+
+
+def test_lean_run_python() -> bool:
+    r = {"stdout": "ok", "conversation_id": "c1", "code_sha": "ab12", "exec_seq": 3,
+         "edit_hint": "use edit_python",
+         "artifacts": [{"id": "a1", "filename": "f.png", "sha256": "ff",
+                        "display_url": "/api/artifacts/c1/a1", "external_url": "https://x/f.png",
+                        "registered_artifact_id": "art_1", "figure_summary": "line plot"}]}
+    out = lean_result("run_python", r)
+    art = out["artifacts"][0]
+    ed = lean_result("edit_python", {"stdout": "", "resulting_code": "print(1)", "code_sha": "x"})
+    no_ext = lean_result("run_python", {"artifacts": [{"id": "a", "display_url": "/d"}]})
+    return _check("lean run_python drops ids the model never uses, keeps what it links and edits",
+                  "conversation_id" not in out and "code_sha" not in out and out["exec_seq"] == 3
+                  and out["edit_hint"] and set(art) == {"id", "filename", "external_url",
+                  "registered_artifact_id", "figure_summary"}
+                  and ed == {"stdout": "", "resulting_code": "print(1)"}
+                  and no_ext["artifacts"][0]["display_url"] == "/d"
+                  and r["conversation_id"] == "c1" and "sha256" in r["artifacts"][0])
+
+
+def test_lean_compile_latex() -> bool:
+    tex = {"id": "t", "filename": "main.tex", "display_url": "/d/t", "external_url": "https://x/t"}
+    pdf = {"id": "p", "filename": "main.pdf", "display_url": "/d/p", "external_url": "https://x/p"}
+    ok = {"success": True, "errors": [], "log_tail": "L" * 50, "stdout_tail": "S" * 50,
+          "tex_artifact": dict(tex), "pdf_artifact": dict(pdf), "artifacts": [dict(tex), dict(pdf)],
+          "conversation_id": "c"}
+    bad = {**ok, "success": False, "errors": [{"line": 3, "message": "Undefined"}],
+           "pdf_artifact": None, "artifacts": [dict(tex)]}
+    o, b = lean_result("compile_latex", ok), lean_result("compile_latex", bad)
+    return _check("lean compile_latex: no duplicate artifact list, logs only on failure",
+                  set(o) == {"success", "errors", "tex_artifact", "pdf_artifact"}
+                  and "display_url" not in o["pdf_artifact"]
+                  and b["log_tail"] == "L" * 50 and "stdout_tail" not in b
+                  and "artifacts" not in b and bool(b["errors"]))
+
+
+def test_lean_artifact_rows() -> bool:
+    r = {"artifacts": [{"id": "a", "title": "T", "created_at": "2026", "updated_at": "2026",
+                        "conversation_id": "c", "latest_version": 2}], "total": 1}
+    out = lean_result("list_artifacts", r)
+    up = lean_result("update_artifact", {"id": "a", "version": 3, "updated_at": "z",
+                                         "conversation_id": "c"})
+    return _check("lean artifact tools drop row timestamps and the conversation id",
+                  out == {"artifacts": [{"id": "a", "title": "T", "latest_version": 2}], "total": 1}
+                  and up == {"id": "a", "version": 3})
 
 
 # ---------------------------------------------------------------------------
@@ -332,6 +378,9 @@ TESTS = [
     test_lean_search,
     test_lean_other_tools_and_off_switch,
     test_lean_is_smaller_and_still_fits,
+    test_lean_run_python,
+    test_lean_compile_latex,
+    test_lean_artifact_rows,
 ]
 
 
