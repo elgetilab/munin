@@ -338,6 +338,37 @@ No infra errors. Flat, which is the bar for a token saving: accepted.
 Scorecards `scorecards/userfail/2026-11-30_full-{eval,p21}-r{1,2,3}.json`.
 2.2 note: compile_latex already takes `artifact_id` plus `edits`.
 
+## Phase 2.2: code by reference, mostly already there (2026-12-01)
+
+The planned mechanism exists: `compile_latex(artifact_id, edits)`,
+`update_artifact(edits)` and `edit_python` (with an `edit_hint` on every
+run_python result). Stored chats since the Sage cutover (2026-11-01):
+
+- Tool arguments are 18% of in-turn tool tokens (210k vs 967k for results),
+  so results remain the bigger lever.
+- compile_latex: all 9 calls used an artifact id.
+- run_python: 58 of 157 calls re-sent code at least 60% like the previous
+  script (58k tokens, about a quarter of the characters changed).
+- update_artifact: 6 of 9 calls re-sent the full body to change about 1.5%
+  of it.
+
+The resends are a model-behaviour question (the tools and the hint exist).
+Built instead, 2.2a (42b746a): the 2.1 projection for code and artifact
+results. It drops the conversation id, code and file hashes, `display_url`
+next to `external_url`, row timestamps; compile_latex drops its duplicate
+artifact list, `stdout_tail` next to `log_tail`, and both logs on a clean
+build. Kept: artifact ids, versions, sizes, figure summaries, and
+edit_python's `resulting_code` (the only full view of the source once the
+run_python arguments are elided). Replay: 66% of code-tool result tokens
+(compile_latex 31%), 84% since the cutover. Userfail A/B running
+(`2026-12-01_full-{eval,p22}-r{1,2,3}`).
+
+**2.3 data.** Since the cutover 20 of 189 user messages are 8k tokens or
+more (8 over 16k, 16 conversations), and all of them are attached
+documents inlined by `_resolve_user_content_images`, not pastes. Today a
+document is cut to `_inline_cap_tokens()` (half the turn-start budget,
+about 15k) and stays in every later turn's history.
+
 ## Phase 2: keep bulk out of the main context
 
 This addresses consumers 1, 2 and 4. The principle is from
