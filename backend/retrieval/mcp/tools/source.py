@@ -817,6 +817,33 @@ async def _mode_evidence(question: str, refs: list, tags, tr) -> dict:
     return {"evidence": out[:EVIDENCE_TOP_K], "n_candidates": len(cands),
             "scored": bool(n_scored), "n_scored": n_scored, "judge": judge}
 
+async def _fetch_user_document(doc_id: str, tr: AgentTrace) -> dict:
+    """An upload of the current user, read like a paper (Phase 2.3: a long
+    attachment is outlined in the prompt and read here, in this agent's own
+    context, instead of sitting in the main conversation)."""
+    import document_store
+    from mcp.context import current_user_email
+    user_email = current_user_email.get()
+    ref_resolved = {"document_id": doc_id}
+    if not user_email:
+        return {"outcome": "unresolved", "reason": "no user context for an uploaded document",
+                "ref_resolved": ref_resolved}
+    text = await document_store.get_document_text(user_email, doc_id)
+    if not text or not text.strip():
+        return {"outcome": "extraction_failed" if text is not None else "unresolved",
+                "reason": ("no extractable text in this document" if text is not None
+                           else "no uploaded document with this id"),
+                "ref_resolved": ref_resolved}
+    path = document_store.get_document_file_path(user_email, doc_id) or ""
+    if path:
+        ref_resolved["title"] = os.path.basename(path)
+    tr.source(ref_resolved)
+    return {"outcome": "resolved", "read_depth": "full_text", "ref_resolved": ref_resolved,
+            "abstract": "", "full_text": text,
+            "source": {"origin": "user_upload", "url": None,
+                       "extraction_method": "document_text"}}
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -853,6 +880,12 @@ async def source(refs: list, mode: str = "summary", question: Optional[str] = No
     ref = _coerce_ref(refs[0])
     tr = AgentTrace("source", mode=mode, question=question, focus=focus)
 
+    # An upload of the user's (Phase 2.3): read directly, no DOI audit.
+    upload_id = ref.get("document_id")
+    if upload_id:
+        ext = await _fetch_user_document(str(upload_id).strip(), tr)
+        return await _run_mode(ext, mode, question, focus, schema, tr, False, None)
+
     # Resolve the ref to a DOI (with the confabulated-DOI audit) or a web URL.
     doi = _doi_from_ref(ref)
     web_url = ref.get("url") if doi is None else None
@@ -879,6 +912,13 @@ async def source(refs: list, mode: str = "summary", question: Optional[str] = No
 
     # Paper (DOI) or web page (URL) - both yield the same ext shape.
     ext = await (_fetch_and_extract(doi, tr) if doi else _fetch_and_extract_web(web_url, tr))
+    return await _run_mode(ext, mode, question, focus, schema, tr, ref_generated, candidates)
+
+
+async def _run_mode(ext: dict, mode: str, question: Optional[str], focus: Optional[str],
+                    schema: Optional[list], tr: AgentTrace, ref_generated: bool,
+                    candidates) -> dict:
+    """Run a single-ref mode on a resolved document and build the envelope."""
     if ext["outcome"] != "resolved":
         env = {k: v for k, v in ext.items() if k not in ("full_text",)}
         env["ref_generated"] = ref_generated

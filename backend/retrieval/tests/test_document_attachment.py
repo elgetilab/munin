@@ -138,6 +138,76 @@ def test_reload_marker_skips_text_docs_but_keeps_images():
     assert "doc_png" in out and "doc_txt" not in out  # only the image is re-viewable
 
 
+
+def _resolve_persistent(content, doc_text):
+    """As _resolve, but a saved chat (outlining applies), sandbox stubbed."""
+    orig = (document_store.get_document_text, document_store.get_document_file_path,
+            cs._attach_to_sandbox)
+
+    async def fake_text(user_email, document_id):
+        return doc_text
+
+    async def fake_sandbox(*a, **k):
+        return ""
+
+    document_store.get_document_text = fake_text
+    document_store.get_document_file_path = lambda u, d: None
+    cs._attach_to_sandbox = fake_sandbox
+    try:
+        return asyncio.run(cs._resolve_user_content_images(
+            content=content, user_email="u@x", conversation_id="c1", ephemeral=False))
+    finally:
+        (document_store.get_document_text, document_store.get_document_file_path,
+         cs._attach_to_sandbox) = orig
+
+
+_LONG = "\n".join(
+    ["A Study of Things", "Abstract", "We measured things. " * 40]
+    + [f"{i}. Section {i}\nFirst line of section {i}. " + "Body text here. " * 400
+       for i in range(1, 8)]
+    + ["References", "[1] Someone 2020."])
+
+
+def test_long_document_is_outlined_not_inlined():
+    content = [{"type": "text", "text": "what did they find in section 3?"},
+               {"type": "document", "document_id": "doc_long", "filename": "study.pdf"}]
+    blocks, attachments = _resolve_persistent(content, _LONG)
+    joined = _text_of(blocks)
+    assert "[Attached document: study.pdf]" in joined
+    assert '{"document_id": "doc_long"}' in joined and "source(" in joined
+    assert "- 3. Section 3: First line of section 3." in joined
+    assert "Beginning:\nA Study of Things" in joined
+    assert cc.approx_tokens(joined) < 3000 < cc.approx_tokens(_LONG)
+    assert attachments[0]["document_id"] == "doc_long"
+
+
+def test_long_document_is_inlined_for_a_whole_document_request():
+    for ask in ("please translate this into German", "Bitte Korrektur lesen",
+                "proofread the whole document"):
+        content = [{"type": "text", "text": ask},
+                   {"type": "document", "document_id": "doc_long", "filename": "study.pdf"}]
+        joined = _text_of(_resolve_persistent(content, _LONG)[0])
+        assert "Outline:" not in joined and "Section 5" in joined, ask
+
+
+def test_short_document_and_off_switch_inline_as_before():
+    import os
+    short = "Short note.\n" * 20
+    content = [{"type": "document", "document_id": "d", "filename": "n.txt"}]
+    assert "Outline:" not in _text_of(_resolve_persistent(content, short)[0])
+    os.environ["MUNIN_DOC_OUTLINE_TOKENS"] = "0"
+    try:
+        assert "Outline:" not in _text_of(_resolve_persistent(content, _LONG)[0])
+    finally:
+        del os.environ["MUNIN_DOC_OUTLINE_TOKENS"]
+
+
+def test_outline_falls_back_to_positions_without_headings():
+    import doc_outline
+    head, body = doc_outline.outline("plain prose line.\n" * 3000)
+    assert body.count("- at ") == 9 and head.startswith("plain prose")
+
+
 if __name__ == "__main__":
     import types
     passed = 0

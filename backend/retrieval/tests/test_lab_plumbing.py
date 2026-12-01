@@ -316,7 +316,9 @@ def test_binary_data_file_gets_no_preview():
 
 def test_long_prose_is_capped_in_tokens():
     prose = "The committee met on Tuesday and discussed the budget. " * 4000   # ~220K chars
-    content = [{"type": "document", "document_id": "doc_p", "filename": "minutes.txt"}]
+    # A whole-document request: anything else is outlined (doc_outline.py).
+    content = [{"type": "text", "text": "translate this into German"},
+               {"type": "document", "document_id": "doc_p", "filename": "minutes.txt"}]
     blocks, atts, _ = _resolve(content, stored_name="minutes.txt", doc_text=prose)
     joined = _text_of(blocks)
     assert "The committee met" in joined and atts[0].get("kind") != "data"

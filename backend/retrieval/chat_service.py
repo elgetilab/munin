@@ -44,6 +44,7 @@ import plan_store
 import stream_registry
 import capabilities as capabilities_module
 import vision
+import doc_outline
 import site_config
 from database import VLLM_MODEL_NAME, reasoning_effort_fields, thinking_budget_fields
 from vllm_client import vllm_post_json, vllm_post_stream, VLLMRequestError
@@ -457,6 +458,9 @@ async def _resolve_user_content_images(
     resolved_blocks: list[dict] = []
     attachments: list[dict] = []
     image_count = 0
+    # What the user typed decides whether a long attachment is outlined or
+    # inlined (Phase 2.3, doc_outline.py).
+    typed = content_text(content)
 
     for block in content:
         if not isinstance(block, dict):
@@ -518,9 +522,17 @@ async def _resolve_user_content_images(
                 filename_note = f"{filename}. {sandbox_note}"
             else:
                 filename_note = filename
-            if text.strip():
+            n_tok = chat_context.approx_tokens(text) if text.strip() else 0
+            limit = doc_outline.outline_threshold()
+            if (text.strip() and limit and n_tok > limit and not ephemeral
+                    and not doc_outline.whole_document_request(typed)):
+                # Long and not needed whole: beginning + outline; the model
+                # reads the rest with source / search_user_docs.
+                resolved_blocks.append(vision.text_block(doc_outline.outline_block(
+                    filename_note, doc_id, text, n_tok, bool(sandbox_note))))
+                logger.info("doc_outline doc=%s tokens=%d", doc_id, n_tok)
+            elif text.strip():
                 cap = _inline_cap_tokens()
-                n_tok = chat_context.approx_tokens(text)
                 if len(text) > MAX_DOC_INLINE_CHARS or n_tok > cap:
                     keep = min(MAX_DOC_INLINE_CHARS,
                                int(len(text) * min(1.0, cap / max(1, n_tok))))

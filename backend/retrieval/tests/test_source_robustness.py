@@ -203,6 +203,40 @@ def test_triage_can_be_disabled() -> bool:
                   f"out={out!r} calls={len(calls)}")
 
 
+def test_source_reads_an_uploaded_document() -> bool:
+    import document_store
+    from mcp.context import current_user_email
+    orig = (document_store.get_document_text, document_store.get_document_file_path,
+            S._vllm_answer)
+    seen = {}
+
+    async def fake_text(user_email, doc_id):
+        seen["who"] = (user_email, doc_id)
+        return "The yield was 42 percent." if doc_id == "doc_ok" else None
+
+    async def fake_llm(system, user, **k):
+        seen["prompt"] = user
+        return {"content": 'Answer: 42 percent\nQuote: "The yield was 42 percent."'}
+
+    document_store.get_document_text = fake_text
+    document_store.get_document_file_path = lambda u, d: "/x/u/doc_ok/report.pdf"
+    S._vllm_answer = fake_llm
+    tok = current_user_email.set("u@x")
+    try:
+        ok = _run(S.source([{"document_id": "doc_ok"}], mode="qa", question="yield?"))
+        gone = _run(S.source([{"document_id": "doc_gone"}], mode="qa", question="yield?"))
+    finally:
+        current_user_email.reset(tok)
+        (document_store.get_document_text, document_store.get_document_file_path,
+         S._vllm_answer) = orig
+    return _check("source reads a user upload by document_id",
+                  ok["outcome"] == "resolved" and seen["who"] == ("u@x", "doc_gone")
+                  and "42 percent" in seen["prompt"]
+                  and ok["ref_resolved"] == {"document_id": "doc_ok", "title": "report.pdf"}
+                  and ok["source"]["origin"] == "user_upload"
+                  and gone["outcome"] == "unresolved", f"{ok} {gone}")
+
+
 TESTS = [
     test_should_retry,
     test_backoff,
@@ -215,6 +249,7 @@ TESTS = [
     test_triage_yes_runs_the_extraction,
     test_triage_fails_open_on_error,
     test_triage_can_be_disabled,
+    test_source_reads_an_uploaded_document,
 ]
 
 

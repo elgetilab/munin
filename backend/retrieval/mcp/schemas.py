@@ -208,7 +208,7 @@ MCP_TOOLS = {
                 "refs": {
                     "type": "array",
                     "items": {"type": "object"},
-                    "description": "Tagged references to read, e.g. [{\"doi\": \"10.1038/nature12373\"}] or [{\"title\": \"AlphaFold structure prediction\"}]. Bare DOI strings are accepted too."
+                    "description": "Tagged references to read, e.g. [{\"doi\": \"10.1038/nature12373\"}] or [{\"title\": \"AlphaFold structure prediction\"}], or a document the user uploaded: [{\"document_id\": \"...\"}] (the id is in the attachment note or list_documents). Bare DOI strings are accepted too."
                 },
                 "mode": {
                     "type": "string",
