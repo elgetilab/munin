@@ -369,6 +369,28 @@ documents inlined by `_resolve_user_content_images`, not pastes. Today a
 document is cut to `_inline_cap_tokens()` (half the turn-start budget,
 about 15k) and stays in every later turn's history.
 
+## Phase 2.3: long attachments outlined, built (2026-12-01, 9a525f9)
+
+User chose option A: outline, except when the request needs the whole text.
+
+- Above `MUNIN_DOC_OUTLINE_TOKENS` (8000; 0 disables) an attachment in a
+  saved chat becomes its beginning (1500 chars) plus an outline: headings
+  with their first line, or the first line of each tenth when the text has
+  no recognisable headings (most extracted PDFs). The note names the reads:
+  `source(refs=[{"document_id": ...}], mode=qa|summary|findings)`,
+  `search_user_docs`, and the sandbox copy for code.
+- A request whose answer is the document transformed (translate, proofread,
+  rewrite, paraphrase, reformat, grammar, "whole document", German forms
+  too, `doc_outline.whole_document_request`) is inlined as before, cap
+  unchanged. Ephemeral chats are unchanged.
+- `source` reads an upload by `document_id` in its own context (full text up
+  to MAX_FULLTEXT_CHARS), so the main conversation keeps only the answer.
+
+On the 32 large attachments since the cutover (already capped at about
+15k): 9-23k tokens become 0.6-2.8k blocks; 1 of 32 typed requests asked for
+the whole document. Test plan: userfail 111 x 3, test arm with 2.2a only vs
+2.2a plus 2.3 (17 cases carry PDFs), compared overall and on those cases.
+
 ## Phase 2: keep bulk out of the main context
 
 This addresses consumers 1, 2 and 4. The principle is from
