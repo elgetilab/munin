@@ -307,6 +307,37 @@ disconnect would leave it running as a background turn); the planning tier
 took 5 minutes instead of about 55. Keep the sum of concurrency over
 parallel runs within the vLLM's `--max-num-seqs` (4 on the eval vLLM).
 
+## Phase 2.1: lean search envelopes, accepted (2026-11-30, 7b4a866)
+
+Planned as top-k plus a `more(id)` store. The stored chats said otherwise:
+the deepest search hit the model actually used was within the top 5 only
+about half the time (web_search, search, search_user_docs), so dropping
+hits would cost answers. Built instead (`tool_result.lean_result`):
+
+- `web_search` and `search` keep every hit and full author lists; they drop
+  engine bookkeeping, the `bibliographic` block (merged into the hit first),
+  scores, the trace (a non-resolved outcome is kept), the executed queries
+  and empty fields. Ledger `sid`s and evidence are untouched.
+- Every tool message is compact JSON. `chat_context._SID_RE` now accepts
+  both forms (it would have silently stopped keeping ids of elided results).
+- The stored result (UI, ledger) is unchanged. `MUNIN_LEAN_RESULTS=off`
+  turns it off.
+
+Replay on stored calls: model-facing tokens 76% (web_search) and 80%
+(search) of before, no hit lost.
+
+| User-failure suite, 111 x 3 | Eval (deployed) | Lean (p21) |
+|---|---|---|
+| Pass, mean of 3 | 23.3 (28, 19, 23) | 23.0 (23, 27, 19) |
+| Mechanical /24 | 9.67 | 9.33 |
+| Rubric /87 | 13.67 | 13.67 |
+| Criteria met /349 x 3 | 176 | 182 |
+
+McNemar p = 0.62 overall, criteria sign test 80 up / 71 down (p = 0.52).
+No infra errors. Flat, which is the bar for a token saving: accepted.
+Scorecards `scorecards/userfail/2026-11-30_full-{eval,p21}-r{1,2,3}.json`.
+2.2 note: compile_latex already takes `artifact_id` plus `edits`.
+
 ## Phase 2: keep bulk out of the main context
 
 This addresses consumers 1, 2 and 4. The principle is from
