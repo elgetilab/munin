@@ -360,8 +360,19 @@ artifact list, `stdout_tail` next to `log_tail`, and both logs on a clean
 build. Kept: artifact ids, versions, sizes, figure summaries, and
 edit_python's `resulting_code` (the only full view of the source once the
 run_python arguments are elided). Replay: 66% of code-tool result tokens
-(compile_latex 31%), 84% since the cutover. Userfail A/B running
-(`2026-12-01_full-{eval,p22}-r{1,2,3}`).
+(compile_latex 31%), 84% since the cutover.
+
+**Result: not shipped (off by default, `MUNIN_LEAN_CODE=on` enables).**
+Userfail 111 x 3 (`2026-12-01_full-{eval,p22}-r{1,2,3}`): pass 22.7 vs
+20.3 (26, 23, 19 vs 20, 19, 22; McNemar p = 0.36), criteria 178 vs 167
+(63 up, 85 down, sign p = 0.08). The loss sits in the cases 2.2a touches:
+code_error plus tool_failure passes 37 vs 25 (criteria 166 vs 146), where
+the three other recent arms scored 36, 33, 37. Tool-usage counts swing as
+much between identical arms, so the traces show no mechanism. The only
+content 2.2a removes is the LaTeX log on a clean build (undefined-reference
+and overfull warnings live there); if 2.2a is retried, keep the logs and
+test the id-only drops alone. The saving was small anyway (about 3% of all
+result tokens since the cutover).
 
 **2.3 data.** Since the cutover 20 of 189 user messages are 8k tokens or
 more (8 over 16k, 16 conversations), and all of them are attached

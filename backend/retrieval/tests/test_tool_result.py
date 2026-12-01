@@ -358,6 +358,23 @@ def test_lean_artifact_rows() -> bool:
                   and up == {"id": "a", "version": 3})
 
 
+def test_lean_code_is_off_by_default() -> bool:
+    r = {"stdout": "ok", "conversation_id": "c1", "code_sha": "ab"}
+    return _check("code-tool projection is off unless MUNIN_LEAN_CODE=on",
+                  lean_result("run_python", r) is r)
+
+
+def _code_on(fn):
+    def run() -> bool:
+        os.environ["MUNIN_LEAN_CODE"] = "on"
+        try:
+            return fn()
+        finally:
+            del os.environ["MUNIN_LEAN_CODE"]
+    run.__name__ = fn.__name__
+    return run
+
+
 # ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
@@ -378,9 +395,10 @@ TESTS = [
     test_lean_search,
     test_lean_other_tools_and_off_switch,
     test_lean_is_smaller_and_still_fits,
-    test_lean_run_python,
-    test_lean_compile_latex,
-    test_lean_artifact_rows,
+    _code_on(test_lean_run_python),
+    _code_on(test_lean_compile_latex),
+    _code_on(test_lean_artifact_rows),
+    test_lean_code_is_off_by_default,
 ]
 
 

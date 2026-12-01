@@ -306,7 +306,7 @@ def lean_result(tool_name: str, result: Any) -> Any:
             if isinstance(out.get("ranked"), list):
                 out["ranked"] = [_lean_search_hit(h) for h in out["ranked"]]
             return _drop_empty(out)
-        if tool_name in _CODE_TOOLS:
+        if tool_name in _CODE_TOOLS and lean_code_on():
             return _lean_code(result)
     except Exception:  # never cost the model its tool result
         return result
@@ -320,6 +320,14 @@ def lean_result(tool_name: str, result: Any) -> Any:
 # edit_python's `resulting_code` (the only full view of the source once the
 # run_python arguments are elided). Measured 2026-12-01: 14% of run_python
 # result tokens since the Sage cutover.
+def lean_code_on() -> bool:
+    """MUNIN_LEAN_CODE=on enables the code-tool projection. Off by default:
+    the 2026-12-01 userfail A/B (scorecards/userfail/2026-12-01_full-*) was
+    not flat: 22.7 vs 20.3 pass (p=0.36), criteria 178 vs 167 (sign p=0.08),
+    concentrated in the code_error and tool_failure cases (37 vs 25)."""
+    return (os.environ.get("MUNIN_LEAN_CODE") or "off").strip().lower() in ("on", "1", "true")
+
+
 _CODE_TOOLS = frozenset({
     "run_python", "edit_python", "compute", "compile_latex",
     "create_artifact", "update_artifact", "list_artifacts", "read_artifact",
