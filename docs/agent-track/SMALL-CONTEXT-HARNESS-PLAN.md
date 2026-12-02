@@ -454,9 +454,12 @@ How to test from here:
 - Targeted subsets with more replicates over full-suite totals: the cases a
   change can reach, run 5 to 10 times per arm.
 - Lean on the mechanical tier, which has little batch noise.
-- Open: where the rubric batch drift comes from. Re-judging one run's
-  stored records under a second tag separates judge noise from answer
-  noise at the cost of one judge pass.
+- The drift is in the answers, not the judge. All six A/A runs re-judged
+  from their stored records (`2026-12-02_rejudge-{evalaa,aa}-r{1,2,3}`,
+  about $9): verdicts agree on 503 of 522 rubric cases (96%), criteria on
+  2026 of 2094 (97%), per-run rubric passes move by at most 2, and the
+  A/A gap survives (rubric 9.0 vs 13.7, criteria 176 vs 190). Judging each
+  answer more than once would not help; more answers (replicates) would.
 
 ## Phase 2: keep bulk out of the main context
 
