@@ -374,6 +374,10 @@ and overfull warnings live there); if 2.2a is retried, keep the logs and
 test the id-only drops alone. The saving was small anyway (about 3% of all
 result tokens since the cutover).
 
+Re-read at run level (2026-12-02, see the A/A below) the loss is within
+noise (z = -0.6), so the verdict is "not shown", not "harmful". It stays
+off: the saving does not justify another run.
+
 **2.3 data.** Since the cutover 20 of 189 user messages are 8k tokens or
 more (8 over 16k, 16 conversations), and all of them are attached
 documents inlined by `_resolve_user_content_images`, not pastes. Today a
@@ -401,6 +405,58 @@ On the 32 large attachments since the cutover (already capped at about
 15k): 9-23k tokens become 0.6-2.8k blocks; 1 of 32 typed requests asked for
 the whole document. Test: userfail 111 x 3, deployed eval vs a 2.3 arm
 (2.2a off; 17 cases carry PDFs), compared overall and on those cases.
+
+**Result: shipped (2026-12-02, main 423d6a7, deployed).** Userfail 111 x 3
+(`2026-12-01_full-{eval23,p23}-r{1,2,3}`): pass 28.3 vs 22.7, criteria
+196 vs 183; run level that is z = -1.4, within noise (see the A/A below).
+22 of the 23 regressed cases carry no attachment, so 2.3 cannot reach them.
+On the 17 attachment cases 2.3 is ahead: passes 9 vs 11, criteria 50 vs 56
+(3 cases fixed, 1 regressed). 78 outlines over the three runs, no errors.
+
+## Measurement: the A/A run and run-level comparison (2026-12-02)
+
+The 2.2a and 2.3 test arms both lost about 12 code_error plus tool_failure
+passes, so the hand-started :8086 arm was suspect. A/A: the deployed image
+(785d245c) on both arms, `2026-12-02_full-{evalaa,aa}-r{1,2,3}`. Result:
+eval 20.3 vs aa 24.7, rubric criteria 177 vs 193 with a sign test of
+p = 0.005, and code cases in the test arm's favour (code_error 5 vs 8). The
+arm is not biased; the case-level tests are wrong. They treat every case and
+run as independent, but runs launched together drift together.
+
+Same-code runs (the eval image 785d245c four times, 85338ee2 twice) put the
+noise in numbers (`noise_model`, variances in passes squared):
+
+| Metric | Replicate | Batch |
+|---|---|---|
+| Pass (of 111) | 6.9 | 6.4 |
+| Mechanical (of 24) | 2.8 | 0.2 |
+| Rubric (of 87) | 3.2 | 7.6 |
+| Criteria (of 349) | 66 | 51 |
+
+The batch term lives in the judged rubric tier; mechanical passes barely
+drift. For 3 vs 3 replicates the standard error of a difference is 4.2
+passes (mechanical 1.5, rubric 4.2, criteria 12), so the full suite
+resolves only effects of about 8 passes (2 se). Re-read at run level,
+every full-suite A/B so far is within noise: ledgercut (2026-11-25,
+criteria +14, z = 1.2; its "rubric +14, p = 0.016" was case-level),
+Phase 1 (ph1, 11-27), 1.4, 2.1, 2.2a (z = -0.6), 2.3 (z = -1.4) and the A/A
+(z = +1.0). The decisions stand on their mechanism and targeted evidence,
+not on the full-suite totals.
+
+What changed in the tooling: `compare` now prints `run_level`, per-run
+totals per arm and the difference against the same-code noise in
+`scorecards/userfail/noise_reference.json` (verdict "within noise" below
+2 se). The case-level fixed/regressed lists stay, for finding cases to
+read; their p values are labelled optimistic. Every new A/A or same-image
+pair goes into the reference.
+
+How to test from here:
+- Targeted subsets with more replicates over full-suite totals: the cases a
+  change can reach, run 5 to 10 times per arm.
+- Lean on the mechanical tier, which has little batch noise.
+- Open: where the rubric batch drift comes from. Re-judging one run's
+  stored records under a second tag separates judge noise from answer
+  noise at the cost of one judge pass.
 
 ## Phase 2: keep bulk out of the main context
 
@@ -515,7 +571,7 @@ no worse.
 
 | What | Check |
 |---|---|
-| Every phase | User-failure suite (111 x 3, rubric and mechanical), lab suite (S8 and the five new cases), the LitQA2 answer track |
+| Every phase | User-failure suite (111 x 3, rubric and mechanical) read at run level against the same-code noise (resolves about 8 passes), plus a targeted subset with more replicates; lab suite (S8 and the five new cases), the LitQA2 answer track |
 | Phase 0 | The rebuild replay (fewer compactions); the `context_lost` slice |
 | Phase 1 | Turn-start budget per persona, before and after; the regression suites above |
 | Phase 2 | Share of turns over 45k and number of elided results, replayed on stored turns where possible |

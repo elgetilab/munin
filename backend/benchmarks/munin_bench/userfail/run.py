@@ -5,6 +5,7 @@
     ... judge --tag 2026-11-24_sage          (needs ANTHROPIC_API_KEY or an `ant auth login` profile)
     ... score --tag 2026-11-24_sage          -> scorecards/userfail/<tag>.json
     ... compare scorecards/userfail/A.json scorecards/userfail/B.json
+                 (comma-separate replicates; read run_level, not the case-level p values)
 
 Records with answers stay in <store>/runs/<tag>/ (private). The scorecard
 holds case ids, categories, tiers and verdicts only.
@@ -311,6 +312,11 @@ def compare(a, b) -> dict:
     A case is fixed when its pass rate over the replicates rises, regressed when
     it falls; the p value is an exact two-sided sign test over those (McNemar
     when each arm has one run). The same test runs over rubric points.
+
+    These case-level p values treat cases and runs as independent and are far
+    too optimistic: whole runs drift together (an A/A of identical code gave
+    sign p=0.005). Decide on ``run_level`` (added by ``cmd_compare``), which
+    judges the difference against same-code noise from noise_reference.json.
     """
     A_cards = a if isinstance(a, list) else [a]
     B_cards = b if isinstance(b, list) else [b]
@@ -340,9 +346,101 @@ def compare(a, b) -> dict:
                          "sign_p": round(mcnemar_p(up, down), 4)}}
 
 
+# Same-code runs: lists of sets, each set a list of groups (one group = the
+# replicate tags of one arm), all groups in a set run on identical code. Their
+# spread is the noise a code change has to beat (see run_totals / noise_model).
+NOISE_REFERENCE = SCORECARDS / "noise_reference.json"
+_RUN_METRICS = ("pass", "mechanical", "rubric", "criteria")
+
+
+def run_totals(sc: dict) -> dict:
+    """One replicate's totals: passes (all, per tier) and rubric criteria met."""
+    graded = [x for x in sc["cases"] if x["pass"] is not None]
+    return {"pass": sum(bool(x["pass"]) for x in graded),
+            "mechanical": sum(bool(x["pass"]) for x in graded if x["tier"] == "mechanical"),
+            "rubric": sum(bool(x["pass"]) for x in graded if x["tier"] == "rubric"),
+            "criteria": sum(sum(map(bool, x.get("criteria") or [])) for x in graded)}
+
+
+def _var(xs: list[float]) -> float:
+    m = sum(xs) / len(xs)
+    return sum((x - m) ** 2 for x in xs) / (len(xs) - 1)
+
+
+def noise_model(sets: list[list[list[dict]]]) -> dict:
+    """Run-level noise from same-code runs, per metric.
+
+    A group's mean is code effect + batch effect + replicate noise / n. The
+    within-group variance (``within``) is replicate noise; the variance of
+    group means in a set, less ``within / n``, is the batch variance
+    (``between``): runs launched together drift together (the 2026-12-02 A/A
+    put identical code 4.3 passes apart). Both pooled over sets."""
+    out = {}
+    for m in _RUN_METRICS:
+        w_ss = w_df = b_ss = b_df = 0.0
+        sizes = []
+        for groups in sets:
+            means = []
+            for g in groups:
+                xs = [run_totals(sc)[m] for sc in g]
+                if len(xs) > 1:
+                    w_ss += _var(xs) * (len(xs) - 1)
+                    w_df += len(xs) - 1
+                means.append(sum(xs) / len(xs))
+                sizes.append(len(xs))
+            if len(means) > 1:
+                b_ss += _var(means) * (len(means) - 1)
+                b_df += len(means) - 1
+        within = w_ss / w_df if w_df else 0.0
+        n_bar = sum(sizes) / len(sizes) if sizes else 1
+        between = max(0.0, (b_ss / b_df if b_df else 0.0) - within / n_bar)
+        out[m] = {"within": round(within, 3), "between": round(between, 3),
+                  "df_within": int(w_df), "df_between": int(b_df)}
+    return out
+
+
+def run_level(A_cards: list[dict], B_cards: list[dict], noise: dict | None) -> dict:
+    """Difference of arm means per metric, against the same-code noise.
+
+    se = sqrt(2 between + within/na + within/nb); ``within_noise`` when
+    |diff| < 2 se. Without a noise reference only the arms' own replicate
+    spread is used, which understates the noise (no batch term)."""
+    ta = [run_totals(sc) for sc in A_cards]
+    tb = [run_totals(sc) for sc in B_cards]
+    na, nb = len(ta), len(tb)
+    res = {"a_runs": ta, "b_runs": tb}
+    for m in _RUN_METRICS:
+        xa, xb = [t[m] for t in ta], [t[m] for t in tb]
+        diff = sum(xb) / nb - sum(xa) / na
+        if noise:
+            w, bt, basis = noise[m]["within"], noise[m]["between"], "reference"
+        else:
+            pooled = [v for v in ([_var(xa)] if na > 1 else []) + ([_var(xb)] if nb > 1 else [])]
+            w, bt, basis = (sum(pooled) / len(pooled) if pooled else 0.0), 0.0, "own replicates (no batch term)"
+        se = math.sqrt(2 * bt + w / na + w / nb)
+        res[m] = {"a": round(sum(xa) / na, 2), "b": round(sum(xb) / nb, 2), "diff": round(diff, 2),
+                  "se": round(se, 2), "z": round(diff / se, 2) if se else None,
+                  "verdict": ("within noise" if abs(diff) < 2 * se or diff == 0
+                              else ("b better" if diff > 0 else "b worse")),
+                  "basis": basis}
+    return res
+
+
+def load_noise(path: Path = NOISE_REFERENCE) -> dict | None:
+    """The noise model from the reference file, or None when it is missing."""
+    if not path.exists():
+        return None
+    ref = json.loads(path.read_text())
+    sets = [[[json.loads((SCORECARDS / f"{t}.json").read_text()) for t in g] for g in st["groups"]]
+            for st in ref["sets"]]
+    return noise_model(sets)
+
+
 def cmd_compare(args) -> int:
     load = lambda arg: [json.loads(Path(x).read_text()) for x in arg.split(",")]
     res = compare(load(args.a), load(args.b))
+    noise = None if args.no_noise else load_noise(Path(args.noise) if args.noise else NOISE_REFERENCE)
+    res["run_level"] = run_level(load(args.a), load(args.b), noise)
     print(json.dumps(res, indent=1))
     return 0
 
@@ -401,6 +499,8 @@ def main(argv=None) -> int:
     c = sub.add_parser("compare")
     c.add_argument("a", help="scorecard, or comma-separated replicate scorecards")
     c.add_argument("b", help="scorecard, or comma-separated replicate scorecards")
+    c.add_argument("--noise", help="noise reference JSON (default scorecards/userfail/noise_reference.json)")
+    c.add_argument("--no-noise", action="store_true", help="judge run_level on the arms' own replicates only")
     args = ap.parse_args(argv)
     return {"validate": cmd_validate, "run": cmd_run, "judge": cmd_judge,
             "recheck": cmd_recheck, "score": cmd_score, "compare": cmd_compare}[args.cmd](args)

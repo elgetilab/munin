@@ -1,0 +1,125 @@
+{
+ "note": "Same-code userfail runs for compare's run-level noise. Each set holds groups (the replicate tags of one arm) that ran identical retrieval code; the spread of group means within a set is the batch noise, the spread within a group the replicate noise. A singleton set adds replicate noise only. Add every new A/A or same-image pair here.",
+ "sets": [
+  {
+   "image": "785d245c4fdf (main a95c7e5)",
+   "groups": [
+    [
+     "2026-12-01_full-eval-r1",
+     "2026-12-01_full-eval-r2",
+     "2026-12-01_full-eval-r3"
+    ],
+    [
+     "2026-12-01_full-eval23-r1",
+     "2026-12-01_full-eval23-r2",
+     "2026-12-01_full-eval23-r3"
+    ],
+    [
+     "2026-12-02_full-evalaa-r1",
+     "2026-12-02_full-evalaa-r2",
+     "2026-12-02_full-evalaa-r3"
+    ],
+    [
+     "2026-12-02_full-aa-r1",
+     "2026-12-02_full-aa-r2",
+     "2026-12-02_full-aa-r3"
+    ]
+   ]
+  },
+  {
+   "image": "85338ee29ff0",
+   "groups": [
+    [
+     "2026-11-29_full-eval14-r1",
+     "2026-11-29_full-eval14-r2",
+     "2026-11-29_full-eval14-r3"
+    ],
+    [
+     "2026-11-30_full-eval-r1",
+     "2026-11-30_full-eval-r2",
+     "2026-11-30_full-eval-r3"
+    ]
+   ]
+  },
+  {
+   "image": "single arm",
+   "groups": [
+    [
+     "2026-11-25_full-eval-r1",
+     "2026-11-25_full-eval-r2",
+     "2026-11-25_full-eval-r3"
+    ]
+   ]
+  },
+  {
+   "image": "single arm",
+   "groups": [
+    [
+     "2026-11-25_full-ledgercut-r1",
+     "2026-11-25_full-ledgercut-r2",
+     "2026-11-25_full-ledgercut-r3"
+    ]
+   ]
+  },
+  {
+   "image": "single arm",
+   "groups": [
+    [
+     "2026-11-27_full-eval-r1",
+     "2026-11-27_full-eval-r2",
+     "2026-11-27_full-eval-r3"
+    ]
+   ]
+  },
+  {
+   "image": "single arm",
+   "groups": [
+    [
+     "2026-11-27_full-ph1-r1",
+     "2026-11-27_full-ph1-r2",
+     "2026-11-27_full-ph1-r3"
+    ]
+   ]
+  },
+  {
+   "image": "single arm",
+   "groups": [
+    [
+     "2026-11-29_full-p14-r1",
+     "2026-11-29_full-p14-r2",
+     "2026-11-29_full-p14-r3"
+    ]
+   ]
+  },
+  {
+   "image": "single arm",
+   "groups": [
+    [
+     "2026-11-30_full-p21-r1",
+     "2026-11-30_full-p21-r2",
+     "2026-11-30_full-p21-r3"
+    ]
+   ]
+  },
+  {
+   "image": "single arm",
+   "groups": [
+    [
+     "2026-12-01_full-p22-r1",
+     "2026-12-01_full-p22-r2",
+     "2026-12-01_full-p22-r3"
+    ]
+   ]
+  },
+  {
+   "image": "single arm",
+   "groups": [
+    [
+     "2026-12-01_full-p23-r1",
+     "2026-12-01_full-p23-r2",
+     "2026-12-01_full-p23-r3"
+    ]
+   ]
+  }
+ ]
+}
