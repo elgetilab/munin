@@ -483,6 +483,37 @@ measurement shows.
    The prompt gets a short outline (headings and the first lines of each
    section). The model reads parts with search_user_docs or `source`.
 
+## Phase 3 revised (proposed 2026-12-03, awaiting proceed)
+
+After AGENT-SPECIALISATION-REVIEW.md (how Claude Code and Anthropic
+specialise agents, and the small-model evidence). The original list below
+stands except where noted. Uploads in `source` shipped with 2.3. In order:
+
+- **3a. Fold `compute` into the main loop.** It has had 0 calls since the
+  cutover against 157 for `run_python`. Move it out of CORE_TOOLS (still
+  reachable through `tool_search`) and drop its prefill. The repair idea
+  moves into the tools the model does call (3b).
+- **3b. Compile-fix inside `compile_latex`.** An optional `fix=true` runs a
+  bounded inner loop (compile, read the log, patch, at most 3 rounds) and
+  returns the artifact id plus the remaining errors. This is the original
+  item 1 LaTeX target, but in the tool the model already uses rather than in
+  `compute`. It uses `run_inner_loop` (original item 2).
+- **3c. `search(mode="gather", target_n)`.** As the original item 1
+  describes, on the same inner loop. It returns ledger ids and a handle, not
+  summaries.
+- **3d. Skills.** A skill store: name, one-line description, body, linked
+  detail. A code-side selector puts the matching index lines into the turn,
+  and one `guide(name)` tool loads a body. The labkit hints and guide topics
+  move in first, then LaTeX, citation export and EPR.
+- **3e. Harness hand-offs** (original item 3), extended with
+  `web_search` then `web_fetch` on the same hit leading to a hint to call
+  `source`.
+- **Not built:** a model-chosen delegate or general-purpose agent, parallel
+  workers, role pipelines, nesting. Escalate stays optional and later.
+
+Each item is tested on the userfail and lab cases it can reach, 5 to 10
+replicates per arm, run level, plus trace measures.
+
 ## Phase 3: more of the work inside the existing agents
 
 For tasks that need many steps over bulky material, the work runs in its own
