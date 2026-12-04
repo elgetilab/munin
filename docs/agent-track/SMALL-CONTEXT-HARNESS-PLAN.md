@@ -483,38 +483,196 @@ measurement shows.
    The prompt gets a short outline (headings and the first lines of each
    section). The model reads parts with search_user_docs or `source`.
 
-## Phase 3 revised (proposed 2026-12-03, awaiting proceed)
+## Phase 3: one harness, roles and models (plan 2026-12-04)
 
-After AGENT-SPECIALISATION-REVIEW.md (how Claude Code and Anthropic
-specialise agents, and the small-model evidence). The original list below
-stands except where noted. Uploads in `source` shipped with 2.3. In order:
+Replaces the 2026-12-03 proposal. Background: AGENT-SPECIALISATION-REVIEW.md.
+The original Phase 3 section below is kept for its analysis; where they
+differ, this section wins.
 
-- **3a. Fold `compute` into the main loop.** It has had 0 calls since the
-  cutover against 157 for `run_python`. Move it out of CORE_TOOLS (still
-  reachable through `tool_search`) and drop its prefill. The repair idea
-  moves into the tools the model does call (3b).
-- **3b. Compile-fix inside `compile_latex`.** An optional `fix=true` runs a
-  bounded inner loop (compile, read the log, patch, at most 3 rounds) and
-  returns the artifact id plus the remaining errors. This is the original
-  item 1 LaTeX target, but in the tool the model already uses rather than in
-  `compute`. It uses `run_inner_loop` (original item 2).
-- **3c. `search(mode="gather", target_n)`.** As the original item 1
-  describes, on the same inner loop. It returns ledger ids and a handle, not
-  summaries.
-- **3d. Skills.** A skill store: name, one-line description, body, linked
-  detail. A code-side selector puts the matching index lines into the turn,
-  and one `guide(name)` tool loads a body. The labkit hints and guide topics
-  move in first, then LaTeX, citation export and EPR.
-- **3e. Harness hand-offs** (original item 3), extended with
-  `web_search` then `web_fetch` on the same hit leading to a hint to call
-  `source`.
-- **Not built:** a model-chosen delegate or general-purpose agent, parallel
-  workers, role pipelines, nesting. Escalate stays optional and later.
+**Decisions (user, 2026-12-04):**
+- **Models.** Qwen3.8 Flash (Basalt) runs continuously. Ideally it is the
+  orchestrator for everything, with Sage as the doer. Deep Research comes
+  first.
+- **Cluster.** The second cluster joins hugin as one combined SLURM cluster.
+  `compute` may run jobs there directly.
+- **`compute` stays and grows into an agent for real computations.** It is
+  not folded into the main loop, and `run_python` is not taken away.
+- **Small research groups run the same harness on Sage alone.**
 
-Each item is tested on the userfail and lab cases it can reach, 5 to 10
-replicates per arm, run level, plus trace measures.
+**Principles:**
+- **Roles, not models, in the code.** Every LLM call names a role, and the
+  deployment maps roles to models. Sage-only is the default mapping, so a
+  small group's install is unchanged.
+- **Who decides follows the model in the role.** With Sage as orchestrator
+  the harness routes: thresholds, hints and fat tools with fixed contracts.
+  With Flash as orchestrator, routing can move into the model, per role
+  (`decides: harness | model`).
+- **Two code paths, different in kind, so they do not compete.**
+  - `run_python` is interactive: seconds, the conversation's kernel and
+    uploads.
+  - `compute` runs jobs: minutes to hours, cluster resources, in the
+    background, delivering an artifact.
+- **Workers return ids, quoted spans and artifacts, not summaries.**
+- **The Sage-only configuration is the headline.** It must not regress.
+  Configurations with Flash are measured and reported separately.
 
-## Phase 3: more of the work inside the existing agents
+### 3.0 Role configuration
+
+- Add `llm_roles.py`: `llm_for(role)` returns the endpoint, served model
+  name, thinking fields, context window and a fallback.
+- Roles to start with:
+  - `orchestrator` (the main chat loop);
+  - `dr_lead` (Deep Research decompose, screen and synthesis);
+  - `compute_lead`;
+  - `worker` (`search`, `source`, query expansion, extraction);
+  - `repair`.
+- Configuration is `MUNIN_ROLE_<ROLE>=<profile>` with profiles in one file.
+  The default sends every role to Sage.
+- Replace the 13 direct `VLLM_MODEL_NAME`/`VLLM_URL` call sites with
+  `llm_for`.
+- Budgets read the role's window, not a constant: the Phase 1 floor,
+  compaction thresholds, `_fit_prompt_for_call` and the inline caps. Flash's
+  window is not Sage's 64k.
+- Fallback: when a profile's endpoint is down or overloaded, the role falls
+  back to Sage and the trace says so. The `llm-failover` proxy stays for
+  outages of the whole backend.
+- Usage records and traces carry the role and model, so cost and quality
+  can be split by role.
+- **Test:** a no-op on the Sage-only mapping (hermetic suite, plus a
+  mechanical userfail pass to check nothing moved). Then a smoke test of each
+  role on Flash.
+
+### 3.1 Shared inner loop
+
+- `run_inner_loop(role, system, tools, max_steps, token_cap, stop)` is built
+  from `_stream_vllm_once`, `_run_tool_calls` and `_fit_prompt_for_call`.
+- It has its own short system prompt (no persona, no ambient blocks), its
+  own message list, and a transcript kept for the trace only.
+- It stops on the step cap, the token cap, a repeated error signature or the
+  caller's `stop` check.
+- It is internal. It is not a model-facing tool.
+
+### 3.2 Checks and repair inside the tools Sage already uses
+
+- **`run_python`:**
+  - Runs the static gate from `compute` (syntax; imports outside the image
+    reported up front).
+  - On an execution error, it runs an internal repair on the `repair` role:
+    at most 2 rounds, stopping on a repeated signature.
+  - It returns the working result plus the diff of what changed and why, or
+    the final error. Failed attempts never reach the main context.
+  - The repaired script is stored as the conversation's current script, so
+    `edit_python` keeps working.
+  - Flag: `MUNIN_RUN_REPAIR`.
+- **`compile_latex(fix=true)`:** the same loop on LaTeX. Compile, read the
+  log, patch by id, at most 3 rounds. It returns the artifact id and the
+  remaining errors.
+- **Test:**
+  - lab suite S8 and the EasySpin set;
+  - userfail code_error, tool_failure and the LaTeX cases;
+  - 5 to 10 replicates per arm, read at run level;
+  - plus error results reaching the main context, turn tokens, and repair
+    success rate.
+
+### 3.3 Deep Research with Flash as lead (first Flash application)
+
+- `dr_lead` runs on Flash: decomposition, screening decisions, conflict
+  resolution, section synthesis and the TL;DR.
+- Reads and extraction (`source`, per candidate) stay on `worker` (Sage), in
+  parallel within vLLM capacity.
+- **Test:** the DR and LitQA2 tracks, Flash-led against Sage-led. The Sage-led
+  result stays the small-group headline.
+
+### 3.4 Flash as orchestrator for chat
+
+- Map `orchestrator` to Flash per persona, behind a flag, with workers on
+  Sage.
+- With `decides: model`, the main loop sees the agent tools with richer
+  descriptions and may choose delegation itself. With `decides: harness`
+  (Sage), the 3.6 hand-offs apply.
+- **Capacity check first:** the main-loop concurrency Flash can serve, with
+  fallback to Sage on overload.
+- **Test:** the full userfail suite at run level against the Sage
+  orchestrator, plus the targeted subsets, reported separately.
+
+### 3.5 `compute` as a job agent on the combined cluster
+
+**3.5a Decisions still open:**
+- First job types. Default: Python in the sandbox image on CPU nodes, then
+  GPU nodes. Domain codes (MD, DFT and the like) come later, one at a time,
+  each with an image and a validator.
+- Submission path. Default: a submit service in HuginSLURM (deployability
+  rule: the cluster layer lives there). The retrieval container calls it;
+  it never runs `sbatch` with user code itself.
+- Per-user limits: wall time, CPU and GPU hours, concurrent jobs.
+
+**3.5b Cluster side (HuginSLURM):**
+- A submit, status, cancel and fetch API.
+- Jobs run in the sandbox image with the network off and the kernel jail's
+  uid pool. The 2026-09 firejail lesson applies: verify the isolation with
+  live probes.
+- Accounting per user. Outputs land in a staging directory that Munin picks
+  up as artifacts.
+
+**3.5c The agent:**
+- **Brief in:**
+  - a goal;
+  - inputs as handles (uploads, artifacts, `source` extracts);
+  - the resources needed;
+  - acceptance checks.
+- **Loop** (`compute_lead` writes; `repair` fixes, falling back to
+  `compute_lead` after 2 failed repairs):
+  - plan;
+  - write the code with domain skills;
+  - test on a reduced input in the interactive sandbox;
+  - submit;
+  - monitor as a background turn (the existing background-turn and DR job
+    machinery);
+  - collect the results;
+  - check them against the acceptance checks and validators.
+- **Out:** an artifact (code, inputs, outputs, figures), a short result, and
+  `verify_level`:
+  - `tested_small`: the reduced input ran;
+  - `completed`: the job finished;
+  - `checked`: the outputs passed the acceptance checks.
+
+**3.5d Scope and routing:**
+- `compute`'s description becomes jobs. `run_python`'s stays interactive.
+- The harness points to `compute` when `run_python` hits its time limit,
+  when a script asks for resources the kernel does not have, or when the
+  request reads as a simulation or sweep.
+
+**3.5e Small groups:** no cluster means the local sandbox with a longer
+timeout, under the same contract.
+
+**Test:** a new compute track of 10 to 20 cases with checkable outputs:
+simulations, fits on large data, parameter sweeps, spectrum simulation. Run
+it Sage-only and Flash-led, against a `run_python` main-loop baseline where
+the job fits in the kernel.
+
+### 3.6 Carried over from the 2026-12-03 proposal
+
+- `search(mode="gather", target_n)` on the inner loop. It returns ledger ids
+  and a handle.
+- Skills: a store with a code-side selector and one `guide(name)` tool.
+  labkit comes first, then LaTeX, citation export and EPR. `compute` loads
+  them too.
+- Harness hand-offs for `decides: harness`, for example a `web_search` then
+  `web_fetch` on the same hit leads to a `source` hint.
+
+### Order
+
+1. 3.0 role configuration, 3.1 inner loop.
+2. 3.2 repair in `run_python` and `compile_latex`, which pays off on Sage
+   alone.
+3. 3.3 Deep Research with a Flash lead.
+4. 3.5a decisions and the 3.5b cluster API (HuginSLURM), then the 3.5c
+   agent.
+5. 3.4 Flash orchestrator for chat, after its capacity check.
+6. 3.6 items fitted in where they unblock the above. Skills come before
+   `compute`'s domain work.
+
+## Phase 3 (original, 2026-11): more of the work inside the existing agents
 
 For tasks that need many steps over bulky material, the work runs in its own
 context and only a compact result comes back. This phase extends what already
