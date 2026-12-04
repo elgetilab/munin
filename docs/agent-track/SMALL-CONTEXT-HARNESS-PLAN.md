@@ -542,6 +542,30 @@ differ, this section wins.
   mechanical userfail pass to check nothing moved). Then a smoke test of each
   role on Flash.
 
+**Built 2026-12-04 (a8cf92c).**
+- `llm_roles.py` (`llm_for`, `post_chat`). `vllm_client` takes `role=`
+  and falls back once the role's retries are exhausted, for streams only
+  before the first line.
+- Call sites:
+  - `orchestrator`: the chat loop.
+  - `worker`: summaries, memory, citecheck, `source`, query expansion,
+    equation, `llm_summarize`.
+  - `dr_lead`: Deep Research.
+  - `compute_lead`: `compute`'s first draft.
+  - `repair`: `compute`'s repairs.
+- `chat_context.MAX_MODEL_LEN` comes from the orchestrator role.
+- Compose passes the `MUNIN_ROLE_*` variables, and the startup banner
+  prints the mapping.
+- Not yet per role: the main loop's sampling and effort stay those of the
+  active backbone until 3.4. `main.py`'s raw `/v1` passthrough and health
+  checks stay on the default backbone.
+- Verified:
+  - 124 hermetic test files pass.
+  - Live on a test arm, the default mapping ran 3 userfail cases with no
+    errors.
+  - A mapped worker answered.
+  - A `dr_lead` on a dead port fell back to Sage with a warning.
+
 ### 3.1 Shared inner loop
 
 - `run_inner_loop(role, system, tools, max_steps, token_cap, stop)` is built
@@ -551,6 +575,21 @@ differ, this section wins.
 - It stops on the step cap, the token cap, a repeated error signature or the
   caller's `stop` check.
 - It is internal. It is not a model-facing tool.
+
+**Built 2026-12-04.**
+- `inner_loop.py`: `run_inner_loop(role, system, task, tools, max_steps,
+  token_cap, stop, ...)` with `InnerTool(name, description, parameters,
+  fn)`.
+- Results to the model are cut at 6000 characters; the agent keeps the
+  full ones.
+- It stops on answer, stop, max_steps, token_cap (default three quarters of
+  the role's window), stuck (the same tool error twice) or error.
+- It is built on `vllm_post_json` rather than the streaming chat parts: the
+  loop is not user-facing, and non-streaming keeps it independent of
+  `chat_service`.
+- 8 hermetic tests pass.
+- Live on Sage: a read, set, read-to-confirm job finished in 4 steps with
+  correct tool calls.
 
 ### 3.2 Checks and repair inside the tools Sage already uses
 
