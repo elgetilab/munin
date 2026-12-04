@@ -23,7 +23,7 @@ import os
 import re
 from typing import Any, Optional
 
-from database import VLLM_MODEL_NAME, thinking_off_fields
+from llm_roles import llm_for
 import asyncio
 
 from chat_store import get_conversation, get_messages_after_index, update_summary
@@ -53,7 +53,10 @@ SUMMARY_TOKEN_BUDGET = 1200
 # turn start, but tool results accumulate DURING the tool loop, so the output
 # budget must be re-fit to the room the (current) prompt leaves before each vLLM
 # call or a heavy fan-out turn overflows. (CONTEXT-BUDGET-FIX-SCOPE.md, Tier 1.)
-MAX_MODEL_LEN = int(os.getenv("VLLM_MAX_MODEL_LEN", "65536"))
+# Phase 3.0: the window of the model serving the main loop (the orchestrator
+# role), which is VLLM_MAX_MODEL_LEN unless that role is mapped to another
+# profile. Every main-loop budget below derives from it.
+MAX_MODEL_LEN = llm_for("orchestrator").window
 # Cushion for the gap between our token count and vLLM's chat-template framing.
 CTX_MARGIN = int(os.getenv("VLLM_CTX_MARGIN", "512"))
 # A turn whose prompt leaves less than this for output isn't worth running.
@@ -846,16 +849,17 @@ async def _call_vllm(
     try:
         data = await vllm_post_json(
             {
-                "model": VLLM_MODEL_NAME,
+                "model": llm_for("worker").model,
                 "messages": messages,
                 "max_tokens": max_tokens,
                 "temperature": 0.3,
                 "stream": False,
-                **thinking_off_fields(),
+                **llm_for("worker").thinking_off(),
             },
             timeout=60.0,
             foreground=False,
             purpose=purpose,
+            role="worker",
         )
     except VLLMRequestError:
         return None

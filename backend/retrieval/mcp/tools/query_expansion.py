@@ -16,9 +16,8 @@ import json
 import re
 from typing import Optional
 
-import httpx
 
-from database import VLLM_URL, VLLM_MODEL_NAME, thinking_off_fields, LLM_HEADERS
+from llm_roles import llm_for, post_chat
 
 EXPANSION_SYSTEM_PROMPT = (
     "You are a search query expansion helper. Given one base query, return a "
@@ -120,29 +119,24 @@ async def expand_queries(
     ]
 
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                f"{VLLM_URL}/v1/chat/completions",
-                headers=LLM_HEADERS,
-                json={
-                    "model": VLLM_MODEL_NAME,
-                    "messages": messages,
-                    "max_tokens": 250,
-                    "temperature": 0.5,
-                    "stream": False,
-                    # Qwen3's reasoning phase is expensive and eats the whole
-                    # token budget for a task this simple — disable it so the
-                    # model writes straight to `content`.
-                    **thinking_off_fields(),
-                },
-            )
-            if resp.status_code != 200:
-                return [base]
-            data = resp.json()
-            choices = data.get("choices") or []
-            if not choices:
-                return [base]
-            content = (choices[0].get("message") or {}).get("content") or ""
+        resp = await post_chat("worker", {
+            "model": llm_for("worker").model,
+            "messages": messages,
+            "max_tokens": 250,
+            "temperature": 0.5,
+            "stream": False,
+            # Qwen3's reasoning phase is expensive and eats the whole
+            # token budget for a task this simple — disable it so the
+            # model writes straight to `content`.
+            **llm_for("worker").thinking_off(),
+        }, timeout=20.0)
+        if resp.status_code != 200:
+            return [base]
+        data = resp.json()
+        choices = data.get("choices") or []
+        if not choices:
+            return [base]
+        content = (choices[0].get("message") or {}).get("content") or ""
     except Exception:
         return [base]
 

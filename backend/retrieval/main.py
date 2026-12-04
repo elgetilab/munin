@@ -4554,6 +4554,10 @@ async def startup():
     print(f"  Neo4j:   {NEO4J_URI} {'[OK]' if neo4j else '[UNAVAILABLE]'}")
     print(f"  SearXNG: {SEARXNG_URL}")
     print(f"  vLLM:    {VLLM_URL}")
+    import llm_roles
+    _mapped = {r: d for r, d in llm_roles.describe().items() if not llm_roles.llm_for(r).is_default}
+    print("  Roles:   " + ("; ".join(f"{r} -> {d}" for r, d in _mapped.items())
+                           if _mapped else "all on the default backbone"))
     print("=" * 60)
     print("\nEndpoints:")
     print("  Core:")

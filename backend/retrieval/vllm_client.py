@@ -44,7 +44,7 @@ from metrics import observe_vllm_request
 
 logger = logging.getLogger(__name__)
 
-from database import VLLM_URL, LLM_HEADERS
+from llm_roles import llm_for, with_model
 from mcp.context import current_sse_emitter
 
 # ------------------------------------------------------------------
@@ -60,7 +60,31 @@ RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504, 529})
 class VLLMRequestError(RuntimeError):
     """Raised when a vLLM request fails after exhausting retries (transient)
     or immediately on a non-retryable status (permanent). Callers translate
-    this into an ``error`` SSE event or a ``None`` return as appropriate."""
+    this into an ``error`` SSE event or a ``None`` return as appropriate.
+
+    ``transient`` is True for the exhausted-retries case: the endpoint was
+    unreachable or overloaded, so another endpoint may still serve the
+    request (the role fallback below)."""
+
+    def __init__(self, msg: str = "", *, transient: bool = False):
+        super().__init__(msg)
+        self.transient = transient
+
+
+def _profiles(role: Optional[str]) -> list:
+    """The role's profile, then the default backbone when they differ."""
+    p = llm_for(role)
+    return [p] if p.is_default else [p, llm_for(None)]
+
+
+def _addressed(body: dict, prof, role: Optional[str]) -> dict:
+    """``body`` for ``prof``. A call with no role is sent exactly as given."""
+    return body if role is None else with_model(body, prof)
+
+
+def _log_fallback(role, prof, err) -> None:
+    logger.warning("role %s: %s (%s) unavailable (%s); falling back to the default backbone",
+                   role, prof.slug, prof.model, err)
 
 
 def _parse_retry_after(value: Optional[str]) -> Optional[float]:
@@ -140,6 +164,7 @@ async def vllm_post_json(
     timeout: float = 60.0,
     foreground: bool = True,
     purpose: Optional[str] = None,
+    role: Optional[str] = None,
 ) -> dict:
     """Non-streaming POST to ``/v1/chat/completions``. Returns parsed JSON
     on success. Raises ``VLLMRequestError`` on permanent failure or after
@@ -151,15 +176,36 @@ async def vllm_post_json(
 
     ``purpose`` (P1 #12) tags the call for ``munin_vllm_request_total`` /
     ``munin_vllm_request_duration_seconds``. None silently skips the
-    metric so non-instrumented callers don't emit unlabelled data."""
+    metric so non-instrumented callers don't emit unlabelled data.
+
+    ``role`` (Phase 3.0) picks the endpoint and model through ``llm_roles``;
+    None sends to the default backbone with the body untouched. A role mapped
+    to another model falls back to the default backbone once that model's
+    retries are exhausted."""
+    profiles = _profiles(role)
+    for i, prof in enumerate(profiles):
+        try:
+            return await _post_json_once(_addressed(body, prof, role), prof,
+                                         timeout=timeout, foreground=foreground,
+                                         purpose=purpose)
+        except VLLMRequestError as e:
+            if not e.transient or i + 1 == len(profiles):
+                raise
+            _log_fallback(role, prof, e)
+    raise VLLMRequestError("vllm_post_json: no profile (unreachable)")
+
+
+async def _post_json_once(body: dict, prof, *, timeout: float, foreground: bool,
+                          purpose: Optional[str]) -> dict:
+    """One endpoint, with its retry budget: the body of vllm_post_json before roles."""
     max_attempts = MAX_ATTEMPTS_FOREGROUND if foreground else MAX_ATTEMPTS_BACKGROUND
     t0 = time.monotonic()
     async with httpx.AsyncClient(timeout=timeout) as client:
         for attempt in range(max_attempts):
             try:
                 r = await client.post(
-                    f"{VLLM_URL}/v1/chat/completions",
-                    headers=LLM_HEADERS,
+                    f"{prof.url}/v1/chat/completions",
+                    headers=prof.headers,
                     json=body,
                 )
             except httpx.RequestError as e:
@@ -174,8 +220,8 @@ async def vllm_post_json(
                     continue
                 observe_vllm_request(purpose, "transport_error")
                 raise VLLMRequestError(
-                    f"vLLM unreachable after {max_attempts} attempts: {e}"
-                )
+                    f"vLLM unreachable after {max_attempts} attempts: {e}",
+                    transient=True)
             if r.status_code in RETRYABLE_STATUS:
                 if attempt + 1 < max_attempts:
                     observe_vllm_request(purpose, "transient_retry")
@@ -189,8 +235,7 @@ async def vllm_post_json(
                 observe_vllm_request(purpose, "transport_error")
                 raise VLLMRequestError(
                     f"vLLM returned {r.status_code} after {max_attempts} "
-                    f"attempts: {r.text[:300]}"
-                )
+                    f"attempts: {r.text[:300]}", transient=True)
             if r.status_code != 200:
                 observe_vllm_request(purpose, "permanent")
                 raise VLLMRequestError(
@@ -210,7 +255,7 @@ async def vllm_post_json(
 
 @asynccontextmanager
 async def vllm_post_stream(
-    body: dict, *, purpose: Optional[str] = None
+    body: dict, *, purpose: Optional[str] = None, role: Optional[str] = None
 ) -> AsyncIterator[AsyncIterator[str]]:
     """Streaming POST to ``/v1/chat/completions``. Yields an async iterator
     of raw SSE lines; the caller parses the ``data:`` prefix, JSON, and
@@ -226,7 +271,29 @@ async def vllm_post_stream(
     ``purpose`` (P1 #12) tags the call for Prometheus. The duration we
     observe is *time to first byte* — the post-commit body can take
     minutes to drain on a long generation, which is not really
-    "request duration" in the histogram sense."""
+    "request duration" in the histogram sense.
+
+    ``role`` as in ``vllm_post_json``: the fallback to the default backbone
+    happens only before the first line is yielded."""
+    profiles = _profiles(role)
+    committed = False
+    for i, prof in enumerate(profiles):
+        try:
+            async with _stream_once(_addressed(body, prof, role), prof,
+                                    purpose=purpose) as lines:
+                committed = True
+                yield lines
+                return
+        except VLLMRequestError as e:
+            if committed or not e.transient or i + 1 == len(profiles):
+                raise
+            _log_fallback(role, prof, e)
+
+
+@asynccontextmanager
+async def _stream_once(body: dict, prof, *, purpose: Optional[str]
+                       ) -> AsyncIterator[AsyncIterator[str]]:
+    """One endpoint, with its retry budget: the body of vllm_post_stream before roles."""
     max_attempts = MAX_ATTEMPTS_FOREGROUND
     t0 = time.monotonic()
     # Client lifetime spans the entire context so the response iterator
@@ -236,9 +303,9 @@ async def vllm_post_stream(
             try:
                 stream_cm = client.stream(
                     "POST",
-                    f"{VLLM_URL}/v1/chat/completions",
+                    f"{prof.url}/v1/chat/completions",
                     json=body,
-                    headers={**LLM_HEADERS, "Accept": "text/event-stream"},
+                    headers={**prof.headers, "Accept": "text/event-stream"},
                 )
                 async with stream_cm as response:
                     if response.status_code in RETRYABLE_STATUS:
@@ -257,8 +324,7 @@ async def vllm_post_stream(
                         observe_vllm_request(purpose, "transport_error")
                         raise VLLMRequestError(
                             f"vLLM returned {response.status_code} after "
-                            f"{max_attempts} attempts: {body_text}"
-                        )
+                            f"{max_attempts} attempts: {body_text}", transient=True)
                     if response.status_code != 200:
                         text = (await response.aread()).decode(errors="ignore")[:300]
                         observe_vllm_request(purpose, "permanent")
@@ -286,8 +352,8 @@ async def vllm_post_stream(
                             continue
                         observe_vllm_request(purpose, "transport_error")
                         raise VLLMRequestError(
-                            f"vLLM stream dropped before first byte: {e}"
-                        )
+                            f"vLLM stream dropped before first byte: {e}",
+                            transient=True)
 
                     async def _replay() -> AsyncIterator[str]:
                         if first_line is not None:
@@ -313,8 +379,8 @@ async def vllm_post_stream(
                     continue
                 observe_vllm_request(purpose, "transport_error")
                 raise VLLMRequestError(
-                    f"vLLM unreachable after {max_attempts} attempts: {e}"
-                )
+                    f"vLLM unreachable after {max_attempts} attempts: {e}",
+                    transient=True)
         raise VLLMRequestError(
             "vllm_post_stream: retries exhausted (unreachable)"
         )

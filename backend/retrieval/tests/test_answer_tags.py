@@ -175,7 +175,7 @@ def test_stream_vllm_once_end_to_end() -> bool:
     ]
 
     @contextlib.asynccontextmanager
-    async def fake_stream(body, purpose=None):
+    async def fake_stream(body, purpose=None, **kw):
         async def it():
             for ln in lines:
                 yield ln
@@ -254,7 +254,7 @@ def test_stream_cut_when_looping() -> bool:
     sent = {"n": 0}
 
     @contextlib.asynccontextmanager
-    async def fake_stream(body, purpose=None):
+    async def fake_stream(body, purpose=None, **kw):
         async def it():
             for _ in range(5000):  # would be 600K characters
                 sent["n"] += 1
@@ -290,7 +290,7 @@ def test_forced_retry_not_sent_when_it_cannot_fit() -> bool:
     import chat_context
     calls = []
 
-    async def fake_post_json(body, timeout=None, purpose=None):
+    async def fake_post_json(body, timeout=None, purpose=None, **kw):
         calls.append(body)
         return {"choices": [{"message": {"tool_calls": []}}]}
 

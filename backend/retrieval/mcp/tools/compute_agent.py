@@ -39,10 +39,9 @@ import os
 import re
 from typing import Any, Optional
 
-import httpx
 
 from agent_trace import AgentTrace
-from database import VLLM_MODEL_NAME, VLLM_URL, thinking_off_fields, LLM_HEADERS
+from llm_roles import llm_for, post_chat
 from mcp.tools.source import EXTRACT_DIR
 
 # The one broad pinned image's libraries (design D23) + safe stdlib. An import
@@ -84,15 +83,17 @@ def _extract_code(text: str) -> str:
     return (m.group(1) if m else text).strip()
 
 
-async def _vllm_code(system: str, user: str, max_tokens: int = 2000) -> str:
-    body = {"model": VLLM_MODEL_NAME,
+async def _vllm_code(system: str, user: str, max_tokens: int = 2000,
+                     role: str = "compute_lead") -> str:
+    """One code generation on ``role``: the first draft is written by
+    ``compute_lead``, repairs by ``repair`` (llm_roles, Phase 3.0)."""
+    prof = llm_for(role)
+    body = {"model": prof.model,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
             "max_tokens": max_tokens, "temperature": 0.2, "stream": False,
-            **thinking_off_fields()}
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        r = await client.post(f"{VLLM_URL}/v1/chat/completions", json=body,
-                              headers=LLM_HEADERS)
+            **prof.thinking_off()}
+    r = await post_chat(role, body, timeout=120.0)
     if r.status_code != 200:
         raise RuntimeError(f"vLLM {r.status_code}: {r.text[:150]}")
     return _extract_code((r.json()["choices"][0]["message"].get("content") or ""))
@@ -207,7 +208,8 @@ async def compute(spec: str, data_handle: Optional[str] = None,
             tr.decide("static gate failed; repairing", reason=reason)
             code = await _vllm_code(_CODE_RULES,
                                     f"Task: {spec}\n\nYour previous code failed a "
-                                    f"static check: {reason}\nReturn a corrected script.")
+                                    f"static check: {reason}\nReturn a corrected script.",
+                                    role="repair")
             tr.llm(1)
             continue
 
@@ -233,7 +235,7 @@ async def compute(spec: str, data_handle: Optional[str] = None,
                 _CODE_RULES,
                 f"Task: {spec}\n\nYour previous script raised this error when run:\n"
                 f"{exec_err}\n{(payload.get('stderr') or '')[-800:]}\n\n"
-                "Return a corrected standalone script.")
+                "Return a corrected standalone script.", role="repair")
             tr.llm(1)
             continue
 

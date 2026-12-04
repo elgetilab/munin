@@ -36,10 +36,9 @@ import re
 import uuid
 from typing import Any, Awaitable, Callable, Optional
 
-import httpx
 
 from agent_trace import AgentTrace
-from database import VLLM_MODEL_NAME, VLLM_URL, thinking_off, LLM_HEADERS
+from llm_roles import llm_for, post_chat
 from usage_tracker import record_usage
 
 logger = logging.getLogger(__name__)
@@ -73,15 +72,14 @@ CHECKPOINT_DIR = os.getenv("DEEP_RESEARCH_DIR", "/data/deep_research")
 
 async def _llm(system: str, user: str, *, max_tokens: int = 1500,
                thinking: bool = False) -> str:
-    body = {"model": VLLM_MODEL_NAME,
+    prof = llm_for("dr_lead")
+    body = {"model": prof.model,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
             "max_tokens": max_tokens, "temperature": 0.4, "stream": False}
     if not thinking:
-        thinking_off(body)
-    async with httpx.AsyncClient(timeout=180.0) as client:
-        r = await client.post(f"{VLLM_URL}/v1/chat/completions", json=body,
-                              headers=LLM_HEADERS)
+        body.update(prof.thinking_off())
+    r = await post_chat("dr_lead", body, timeout=180.0)
     if r.status_code != 200:
         raise RuntimeError(f"vLLM {r.status_code}: {r.text[:150]}")
     data = r.json()

@@ -994,7 +994,8 @@ async def _force_clarification_retry(
         body.update(sampling)
         try:
             d = await vllm_post_json(
-                body, timeout=60.0, purpose="forced_clarification"
+                body, timeout=60.0, purpose="forced_clarification",
+                role="orchestrator",
             )
         except VLLMRequestError as e:
             logger.warning(
@@ -1087,7 +1088,8 @@ async def _wrap_up_repeat_retry(
     )
     body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
     try:
-        d = await vllm_post_json(body, timeout=120.0, purpose="chat_wrap_up_retry")
+        d = await vllm_post_json(body, timeout=120.0, purpose="chat_wrap_up_retry",
+                                 role="orchestrator")
     except VLLMRequestError as e:
         logger.warning("wrap-up repeat retry failed: %s", e)
         return None
@@ -1166,7 +1168,8 @@ async def _force_required_tool_retry(
         )
         try:
             d = await vllm_post_json(
-                body, timeout=60.0, purpose="forced_required"
+                body, timeout=60.0, purpose="forced_required",
+                role="orchestrator",
             )
         except VLLMRequestError as e:
             logger.warning(
@@ -1448,7 +1451,8 @@ async def _stream_vllm_once(
         # half of it, so a forced stop still leaves room for the answer.
         body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
         try:
-            async with vllm_post_stream(body, purpose=purpose) as line_iter:
+            async with vllm_post_stream(body, purpose=purpose,
+                                        role="orchestrator") as line_iter:
                 emitted_tool_ids: set[int] = set()
                 tag_filter = AnswerTagStreamFilter()
                 content_chars = 0
