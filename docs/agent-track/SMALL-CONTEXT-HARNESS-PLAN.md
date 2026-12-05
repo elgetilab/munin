@@ -613,7 +613,7 @@ differ, this section wins.
   - plus error results reaching the main context, turn tokens, and repair
     success rate.
 
-**Built 2026-12-05 (d48b0e3), under test.**
+**Built 2026-12-05 (d48b0e3), measured 2026-12-05: mechanism works, outcome flat; stays off.**
 - `code_repair.py`: `repair` for `run_python`, `repair_latex` for
   `compile_latex`.
 - `run_python` and `compile_latex` split the sandbox call from the
@@ -636,10 +636,35 @@ differ, this section wins.
     exception anyway.
 - Live smoke on the two most failure-prone userfail cases: 4 repairs, 4
   fixed.
-- A/B under way. Same image on both arms (repair off on :8086, on on :8087):
+- A/B, same image on both arms (repair off on :8086, on on :8087):
   - userfail: the 38 cases with code-tool failures in at least 2 of the 12
     recent runs, 5 replicates;
   - lab S8, 3 replicates.
+
+**Result.**
+- Mechanism: 285 repairs fired (all `run_python`; no LaTeX build failed
+  without a PDF). 174 fixed the script (61%): 131 on the first run, 43 on
+  the second. Of the 111 that failed, 70 ended stuck on the same error.
+- Code-tool results carrying an error in the main loop: 292 of 965 (30%)
+  off, 162 of 957 (17%) on. Tool calls per case 18.9 vs 18.1, time per case
+  unchanged (median 202 s vs 204 s): Sage did not finish sooner.
+- Userfail (`2026-12-05_rep-{off,on}-r1..5`), run level on own replicates:
+  pass 9.8 vs 7.8 (z = -1.3), mechanical 5.6 vs 5.2 (z = -0.4), rubric
+  4.2 vs 2.6 (z = -1.8), criteria 50.8 vs 50.6. All within noise; the
+  direction is down, mostly in cases with 1 to 4 repairs (27 vs 19 passes).
+- Lab S8 (`2026-12-05_s8-rep{off,on}`): 73/78 vs 75/78, paired 4 fail->pass
+  and 2 pass->fail, p = 0.69.
+- What the repairs changed (118 `repaired` payloads readable in the
+  records): on average 4.5 lines added and 9.5 removed; 20 cut 5 or more net
+  lines, 8 only deleted lines, 6 brought in random or placeholder data, 10
+  added try/except. A repair that makes a script run by dropping or faking
+  part of it gives Sage a clean result for a different computation, which
+  fits a rubric dip with fewer visible errors.
+- Decision: `MUNIN_RUN_REPAIR` stays off. Next round (needs a go-ahead): a
+  repair that removes the failing computation, adds random or placeholder
+  data or swallows the error is rejected in code and reported as
+  `repair_tried`; the prompt says to keep what the script computes and
+  answer CANNOT FIX otherwise; rerun the same A/B.
 
 ### 3.3 Deep Research with Flash as lead (first Flash application)
 

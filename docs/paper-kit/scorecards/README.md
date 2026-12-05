@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-117 committed scorecard JSONs, copied verbatim from
+119 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 161 JSON plus 113 Markdown twins; the remainder are mostly the
+The full set is 163 JSON plus 115 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -183,6 +183,8 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-11-30_plan15-chat-eval-fast2.json` | Identical repeat of `-fast` for run-to-run noise: 10/48 and 32/32 (items swing up to 7/8 vs 1/8 between identical runs) | none yet |
 | `2026-11-30_plan15-research-eval.json` | Planning tier x 8, research persona, deployed personas: multi-step 11/48, one-step 32/32 | none yet |
 | `2026-11-30_plan15-research-p15.json` | Same, shortened TASK PLANNING: 6/48 and 32/32 | none yet |
+| `2026-12-05_s8-repoff.json` | Phase 3.2 A/B control (`SMALL-CONTEXT-HARNESS-PLAN.md`): test image `munin-retrieval:repair32-test`, repair in `run_python`/`compile_latex` off, S8 x 3: 73/78, mean 0.942 | none yet |
+| `2026-12-05_s8-repon.json` | Same image with `MUNIN_RUN_REPAIR=on` (a failed script is repaired in a bounded inner loop on Sage, at most 2 runs): 75/78, mean 0.962. Paired vs `s8-repoff`: 4 fail->pass, 2 pass->fail, p = 0.69 | none yet |
 
 ## Cautions when regenerating figures
 
