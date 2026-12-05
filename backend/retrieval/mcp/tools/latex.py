@@ -314,26 +314,29 @@ async def compile_latex(
             }
         source = resolved_source
 
-    body: dict[str, Any] = {
-        "source": source,
-        "bibliography": bibliography,
-        "extra_files": extra_files,
-        "timeout_s": float(timeout_s),
-    }
+    async def build(src: str) -> dict:
+        return await _compile(conv_id, src, bibliography, extra_files, timeout_s)
 
-    try:
-        async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
-            r = await client.post(
-                f"{SANDBOX_URL}/latex/{conv_id}",
-                json=body,
-            )
-    except httpx.RequestError as e:
-        return {"error": f"sandbox unreachable: {type(e).__name__}: {e}"}
-    if r.status_code != 200:
-        return {
-            "error": f"sandbox returned {r.status_code}: {r.text[:300]}"
-        }
-    payload = r.json()
+    payload = await build(source)
+    if "log_tail" not in payload and payload.get("error"):
+        return payload   # the sandbox failed, not the document
+
+    # Phase 3.2: a build with no PDF is repaired inside the tool when
+    # MUNIN_RUN_REPAIR is on (code_repair.repair_latex). Lazy import: see
+    # sandbox.run_python.
+    import code_repair
+    repair_fields: dict = {}
+    if code_repair.repair_on() and code_repair.latex_eligible(payload):
+        original = source
+        try:
+            rep = await code_repair.repair_latex(source, payload, build)
+        except Exception as e:  # noqa: BLE001 - a broken repair must not lose the build
+            logger.warning("latex_repair crashed: %s", e)
+            rep = None
+        if rep is not None:
+            repair_fields = code_repair.annotate_latex(original, payload, rep)
+            if rep.ok:
+                source, payload = rep.code, rep.payload
 
     # §22 Stage C: register each returned artifact (.tex and maybe
     # .pdf) in the unified artifacts table so the side panel picks
@@ -361,4 +364,30 @@ async def compile_latex(
     payload["conversation_id"] = conv_id
     if has_diff:
         payload["deprecation"] = DIFF_DEPRECATION
+    payload.update(repair_fields)
     return payload
+
+
+async def _compile(conv_id: str, source: str, bibliography: Optional[str],
+                   extra_files: Optional[dict], timeout_s: int) -> dict:
+    """One pdflatex build in the sandbox: its payload, or ``{"error": ...}``
+    without ``log_tail`` when the sandbox itself failed."""
+    body: dict[str, Any] = {
+        "source": source,
+        "bibliography": bibliography,
+        "extra_files": extra_files,
+        "timeout_s": float(timeout_s),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
+            r = await client.post(
+                f"{SANDBOX_URL}/latex/{conv_id}",
+                json=body,
+            )
+    except httpx.RequestError as e:
+        return {"error": f"sandbox unreachable: {type(e).__name__}: {e}"}
+    if r.status_code != 200:
+        return {
+            "error": f"sandbox returned {r.status_code}: {r.text[:300]}"
+        }
+    return r.json()

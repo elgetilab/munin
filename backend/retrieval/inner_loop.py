@@ -30,7 +30,6 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
-import chat_context
 import vllm_client
 from llm_roles import llm_for
 from usage_tracker import record_usage
@@ -125,6 +124,7 @@ async def run_inner_loop(
     bounds the loop's prompt; it defaults to three quarters of the role's
     window, leaving room for the output.
     """
+    import chat_context  # lazy: chat_context -> vllm_client -> mcp -> tools would cycle
     prof = llm_for(role)
     cap = token_cap or int(prof.window * 0.75)
     by_name = {t.name: t for t in tools}

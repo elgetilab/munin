@@ -213,7 +213,7 @@ async def compute(spec: str, data_handle: Optional[str] = None,
             tr.llm(1)
             continue
 
-        payload = await run_python(prelude + code, timeout_s=timeout)
+        payload = await run_python(prelude + code, timeout_s=timeout, repair=False)
         if payload.get("error") and not payload.get("artifacts") and "stderr" not in payload:
             # Top-level failure (sandbox unreachable / ephemeral refusal): not a
             # code error, no point repairing.
