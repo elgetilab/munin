@@ -1,0 +1,207 @@
+"""
+Roles, not models (small-context harness, Phase 3.0).
+
+Every LLM call names a ROLE; the deployment maps each role to a model
+profile. A small group runs every role on its one backbone (the default, and
+byte-identical to before this module); a larger deployment can put a stronger
+model in the lead roles and keep the small one as the doer, e.g. Qwen3.8
+Flash as orchestrator and Deep Research lead, Sage-A1.5 for reads, extraction
+and repairs (SMALL-CONTEXT-HARNESS-PLAN.md, Phase 3).
+
+Configuration, one variable per role that should differ from the default:
+
+    MUNIN_ROLE_<ROLE>=<slug>@<base_url>     e.g. basalt@http://host.docker.internal:8003
+    MUNIN_ROLE_<ROLE>=default               (or unset) the active backbone
+
+``<slug>`` names a profile in ``config/models/<slug>.env`` (the same files
+``deploy.sh model`` uses), which supplies the served model name, how its
+reasoning is switched off, its effort and thinking budget, its context window
+and its sampling. The URL is separate because an instance's port is chosen at
+deploy time. ``MUNIN_ROLE_<ROLE>_API_KEY`` sets a Bearer key for a hosted
+endpoint; otherwise ``LLM_API_KEY`` applies as for the default.
+
+A misconfigured role (unknown role name, missing profile file, no URL) fails
+at import, so a typo stops the boot instead of a turn. A role whose endpoint
+is down at request time falls back to the default profile (``post_chat`` and
+``vllm_client``), and the fallback is logged with the role.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass, field
+from typing import Mapping, Optional
+
+import httpx
+
+import database
+import model_facts
+
+logger = logging.getLogger(__name__)
+
+# The roles the harness knows. A call site names one of these; an unknown name
+# is a programming error, not a configuration one, so it raises.
+ROLES = (
+    "orchestrator",   # the main chat loop and its forced/wrap-up calls
+    "dr_lead",        # Deep Research: decompose, screen, synthesise, TL;DR
+    "compute_lead",   # compute: plan and write code
+    "repair",         # bounded repair loops (compute today, run_python in 3.2)
+    "worker",         # reads, extraction, query expansion, summaries, checks
+)
+
+DEFAULT = "default"
+
+
+@dataclass(frozen=True)
+class Profile:
+    """Everything a call site needs to address one model."""
+    slug: str
+    url: str
+    model: str
+    headers: dict = field(default_factory=dict)
+    thinking_mode: str = "enable_thinking"
+    reasoning_effort: str = ""
+    thinking_budget: int = 0
+    window: int = 65536
+    sampling: dict = field(default_factory=dict)
+
+    @property
+    def is_default(self) -> bool:
+        return self.slug == DEFAULT
+
+    def thinking_off(self) -> dict:
+        """`database.thinking_off_fields` in this profile's mode."""
+        return database.thinking_off_fields(mode=self.thinking_mode)
+
+    def effort(self) -> dict:
+        """`database.reasoning_effort_fields` with this profile's effort."""
+        return database.reasoning_effort_fields(effort=self.reasoning_effort)
+
+    def budget(self, max_tokens: Optional[int] = None) -> dict:
+        """`database.thinking_budget_fields` with this profile's budget."""
+        return database.thinking_budget_fields(budget=self.thinking_budget,
+                                               max_tokens=max_tokens)
+
+
+def _window_from(env: Mapping[str, str], default: int = 65536) -> int:
+    raw = (env.get("VLLM_MAX_MODEL_LEN") or "").strip()
+    return int(raw) if raw.isdigit() else default
+
+
+def default_profile() -> Profile:
+    """The active backbone, from the same settings every call site read before."""
+    return Profile(
+        slug=DEFAULT,
+        url=database.VLLM_URL,
+        model=database.VLLM_MODEL_NAME,
+        headers=dict(database.LLM_HEADERS),
+        thinking_mode=database.LLM_THINKING_MODE,
+        reasoning_effort=database.LLM_REASONING_EFFORT,
+        thinking_budget=database.LLM_THINKING_BUDGET,
+        window=int(os.getenv("VLLM_MAX_MODEL_LEN", "65536")),
+        sampling=database.SAMPLING_PROFILE,
+    )
+
+
+def profile_from(slug: str, url: str, prof: Mapping[str, str],
+                 api_key: str = "") -> Profile:
+    """A profile from a parsed config/models/<slug>.env. Pure, for tests."""
+    if not prof.get("MODEL_NAME"):
+        raise ValueError(f"model profile {slug!r} has no MODEL_NAME")
+    return Profile(
+        slug=slug,
+        url=url.rstrip("/"),
+        model=prof["MODEL_NAME"],
+        headers={"Authorization": f"Bearer {api_key}"} if api_key else dict(database.LLM_HEADERS),
+        thinking_mode=database.resolve_thinking_mode(prof),
+        reasoning_effort=(prof.get("LLM_REASONING_EFFORT") or "").strip(),
+        thinking_budget=database._env_int("LLM_THINKING_BUDGET", env=prof),
+        window=_window_from(prof),
+        sampling=database.resolve_sampling_profile(prof),
+    )
+
+
+def resolve_roles(env: Optional[Mapping[str, str]] = None,
+                  profiles_dir: Optional[str] = None) -> dict[str, Profile]:
+    """{role: Profile} from MUNIN_ROLE_* variables. Pure function of its inputs."""
+    env = os.environ if env is None else env
+    profiles_dir = profiles_dir or model_facts.PROFILES_DIR
+    known = {f"MUNIN_ROLE_{r.upper()}" for r in ROLES}
+    stray = sorted(k for k in env if k.startswith("MUNIN_ROLE_")
+                   and k not in known and not k.endswith("_API_KEY"))
+    if stray:
+        raise ValueError(f"unknown role variable(s) {stray}; roles are {list(ROLES)}")
+    base = default_profile()
+    out: dict[str, Profile] = {}
+    for role in ROLES:
+        spec = (env.get(f"MUNIN_ROLE_{role.upper()}") or "").strip()
+        if not spec or spec == DEFAULT:
+            out[role] = base
+            continue
+        slug, sep, url = spec.partition("@")
+        if not sep or not slug or not url:
+            raise ValueError(f"MUNIN_ROLE_{role.upper()}={spec!r}; expected <slug>@<base_url>")
+        path = os.path.join(profiles_dir, f"{slug}.env")
+        prof = model_facts.parse_env_file(path)
+        if not prof:
+            raise ValueError(f"MUNIN_ROLE_{role.upper()}: no model profile at {path}")
+        out[role] = profile_from(slug, url, prof,
+                                 (env.get(f"MUNIN_ROLE_{role.upper()}_API_KEY") or "").strip())
+    return out
+
+
+_DEFAULT_PROFILE = default_profile()
+_ROLES = resolve_roles()
+
+
+def llm_for(role: Optional[str]) -> Profile:
+    """The profile serving ``role`` (None = the default backbone)."""
+    if role is None:
+        return _DEFAULT_PROFILE
+    try:
+        return _ROLES[role]
+    except KeyError:
+        raise ValueError(f"unknown role {role!r}; roles are {list(ROLES)}") from None
+
+
+def describe() -> dict:
+    """{role: "slug (model) @ url"} for /api/system and the startup banner."""
+    return {r: f"{p.slug} ({p.model}) @ {p.url}" for r, p in _ROLES.items()}
+
+
+def with_model(body: dict, p: Profile) -> dict:
+    """``body`` addressed to ``p`` (a copy with its model name)."""
+    return {**body, "model": p.model}
+
+
+def _retryable(exc: Optional[BaseException], status: Optional[int]) -> bool:
+    return exc is not None or (status is not None and (status >= 500 or status == 429))
+
+
+async def post_chat(role: str, body: dict, *, timeout: float) -> httpx.Response:
+    """POST /v1/chat/completions for ``role``, once, as the direct call sites did.
+
+    When the role is mapped away from the default and its endpoint fails
+    (connection error, 5xx, 429), the request is sent once to the default
+    backbone instead, with its model name; a 4xx other than 429 is the
+    caller's to handle. On the default mapping this is a single POST, as
+    before.
+    """
+    p = llm_for(role)
+    exc: Optional[BaseException] = None
+    resp: Optional[httpx.Response] = None
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        try:
+            resp = await client.post(f"{p.url}/v1/chat/completions",
+                                     json=with_model(body, p), headers=p.headers)
+        except httpx.RequestError as e:
+            exc = e
+        if p.is_default or not _retryable(exc, resp.status_code if resp is not None else None):
+            if exc is not None:
+                raise exc
+            return resp
+        d = _DEFAULT_PROFILE
+        logger.warning("role %s: %s unavailable (%s); falling back to %s", role, p.slug,
+                       exc or f"HTTP {resp.status_code}", d.model)
+        return await client.post(f"{d.url}/v1/chat/completions",
+                                 json=with_model(body, d), headers=d.headers)
