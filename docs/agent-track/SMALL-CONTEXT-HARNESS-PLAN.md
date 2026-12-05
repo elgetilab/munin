@@ -613,6 +613,34 @@ differ, this section wins.
   - plus error results reaching the main context, turn tokens, and repair
     success rate.
 
+**Built 2026-12-05 (d48b0e3), under test.**
+- `code_repair.py`: `repair` for `run_python`, `repair_latex` for
+  `compile_latex`.
+- `run_python` and `compile_latex` split the sandbox call from the
+  post-processing. A Python exception, or a build with no PDF, goes to the
+  repair loop on the `repair` role:
+  - for `run_python`: at most 2 runs, with the tools `run_script`,
+    `list_files` and `head_file`;
+  - for `compile_latex`: at most 3 builds, with search/replace edits and
+    `view_source`.
+- The payload is then the repaired run's, with `repaired` (the original
+  error, the change, a diff) and `resulting_code`, or the original with
+  `repair_tried`.
+- `_base_source` and `edit_python` prefer `resulting_code`, so later edits
+  patch the code that ran. `compute` opts out, because it has its own
+  repair loop.
+- Changes from the plan:
+  - Automatic under `MUNIN_RUN_REPAIR=on` (default off), not a `fix=true`
+    argument, because the model rarely picks an optional mode.
+  - No separate static gate: the kernel reports a syntax error as an
+    exception anyway.
+- Live smoke on the two most failure-prone userfail cases: 4 repairs, 4
+  fixed.
+- A/B under way. Same image on both arms (repair off on :8086, on on :8087):
+  - userfail: the 38 cases with code-tool failures in at least 2 of the 12
+    recent runs, 5 replicates;
+  - lab S8, 3 replicates.
+
 ### 3.3 Deep Research with Flash as lead (first Flash application)
 
 - `dr_lead` runs on Flash: decomposition, screening decisions, conflict

@@ -349,6 +349,9 @@ services:
       - MUNIN_ROLE_COMPUTE_LEAD=${MUNIN_ROLE_COMPUTE_LEAD:-}
       - MUNIN_ROLE_REPAIR=${MUNIN_ROLE_REPAIR:-}
       - MUNIN_ROLE_WORKER=${MUNIN_ROLE_WORKER:-}
+      # Repair a failed run_python script or a LaTeX build without a PDF inside
+      # the tool (code_repair.py, plan Phase 3.2). off unless set to on.
+      - MUNIN_RUN_REPAIR=${MUNIN_RUN_REPAIR:-off}
       # Whether the backbone takes images (vision.model_sees_images): the
       # profile's LLM_VISION when set, else text-only when vLLM runs with
       # --language-model-only. A text-only model sent an image fails the turn.
