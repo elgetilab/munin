@@ -199,3 +199,44 @@ def test_latex_bad_edit_is_reported_and_builds_are_bounded(model):
     rep = asyncio.run(code_repair.repair_latex(TEX, NO_PDF, build))
     assert not rep.ok and rep.runs == code_repair.MAX_COMPILES == len(built)
     assert "builds" in code_repair.annotate_latex(TEX, NO_PDF, rep)["repair_tried"]
+
+
+# -- vetting (3.2 round 2) ------------------------------------------------------
+
+LONG = ("import numpy as np\nx = np.loadtxt('inputs/a.txt')\ny = x * 2\nz = y.sum()\n"
+        "w = z / len(x)\nprint(z)\nprint(w)\nnp.savetxt('out.txt', y)\n")
+
+
+@pytest.mark.parametrize("candidate, why", [
+    (LONG.replace("a.txt", "b.txt"), None),
+    (LONG.replace("np.loadtxt('inputs/a.txt')", "np.random.rand(10)"), "random"),
+    (LONG.replace("y = x * 2\n", "try:\n    y = x * 2\nexcept Exception:\n    y = x\n"), "try/except"),
+    (LONG.replace("print(w)\n", ""), "prints or saves less"),
+    ("import numpy as np\nx = np.loadtxt('inputs/a.txt')\nprint(x.sum())\nprint(0)\n"
+     "np.savetxt('out.txt', x)\n", "removes"),
+    (LONG.replace("y = x * 2", "# y = x * 2").replace("z = y.sum()", "# z = y.sum()")
+         .replace("w = z / len(x)", "# w = z / len(x)"), "removes"),
+])
+def test_vet(candidate, why):
+    got = code_repair.vet(LONG, candidate)
+    assert (got is None) if why is None else (why in got)
+    assert code_repair.vet(BROKEN, FIXED) is None
+
+
+def test_a_rejected_candidate_is_not_run_and_counts_as_a_run(model):
+    faked = BROKEN.replace("pd.read_csv('data.csv')", "pd.DataFrame({'Time': [1.0]})  # placeholder")
+    model += [_reply(calls=[_call("run_script", {"code": faked})]),
+              _reply(calls=[_call("run_script", {"code": FIXED}, 1)])]
+    exec_fn, ran = _kernel({FIXED: OK})
+    rep = asyncio.run(code_repair.repair(BROKEN, FAIL, exec_fn))
+    assert rep.ok and rep.runs == 2 and faked not in ran and ran == [FIXED]
+
+
+def test_only_rejections_end_as_repair_tried(model):
+    faked = BROKEN.replace("pd.read_csv('data.csv')", "pd.DataFrame({'Time': [1.0]})  # dummy")
+    model += [_reply(calls=[_call("run_script", {"code": faked})]),
+              _reply(calls=[_call("run_script", {"code": faked + "\n"}, 1)])]
+    exec_fn, ran = _kernel({})
+    rep = asyncio.run(code_repair.repair(BROKEN, FAIL, exec_fn))
+    assert not rep.ok and ran == []
+    assert "rejected" in code_repair.annotate(BROKEN, FAIL, rep)["repair_tried"]["note"]

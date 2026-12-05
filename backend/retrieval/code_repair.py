@@ -12,7 +12,9 @@ What the repair model gets: the script, the error, the tails of stderr and
 stdout, and three tools that work in the conversation's own kernel:
 ``run_script`` (at most ``MAX_RUNS`` runs), ``list_files`` and ``head_file``
 (the commonest failures are a wrong file name or column). It is told to make
-the smallest fix and keep what the script computes and writes.
+the smallest fix and keep what the script computes and writes, and
+``vet`` rejects a candidate that deletes computation, adds random or
+placeholder data, adds try/except or prints and saves less, before it runs.
 
 ``repair_latex`` does the same for a compile_latex build that produced no
 PDF, with search/replace edits and at most ``MAX_COMPILES`` builds.
@@ -25,6 +27,7 @@ import difflib
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Optional
 
@@ -44,15 +47,16 @@ SYSTEM = (
     "You fix a Python script that raised an error in a persistent Jupyter-style "
     "kernel (the user's uploads are files in the working directory or under "
     "inputs/). Make the smallest change that fixes the error. Keep what the "
-    "script computes, the files it writes, their names and what it prints. Do "
-    "not add features, do not remove the failing part, and do not replace real "
-    "data with made-up values. If the error is about a file or a column, call "
-    "list_files or head_file first. Then call run_script with the COMPLETE "
-    "corrected script. When it runs, reply with one sentence saying what you "
-    "changed. If it cannot be fixed without changing what the script does, "
-    "reply CANNOT FIX and why."
+    "script computes, the files it writes, their names and what it prints. "
+    "Your script is checked before it runs and REJECTED if it deletes or comments "
+    "out lines of the computation, adds random, dummy or placeholder data, adds "
+    "try/except, or prints or saves less than before. If the error is about a "
+    "file or a column, call list_files or head_file first and use the real name. "
+    "Then call run_script with the COMPLETE corrected script. When it runs, reply "
+    "with one sentence saying what you changed. If the only way to make it run "
+    "changes what the script computes (the data or column does not exist, the "
+    "method cannot work), do not run anything: reply CANNOT FIX and why."
 )
-
 
 def repair_on() -> bool:
     return (os.environ.get("MUNIN_RUN_REPAIR") or "off").strip().lower() in ("on", "1", "true")
@@ -76,6 +80,52 @@ def diff(old: str, new: str) -> str:
     text = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
                                         "ran", "repaired", n=1))
     return text if len(text) <= DIFF_CHARS else text[:DIFF_CHARS] + "\n... [diff cut]"
+
+
+# -- vetting a candidate --------------------------------------------------------
+# A repair that makes a script run by computing something else is worse than
+# none: the main loop gets a clean result for a different computation and no
+# error to tell it so (3.2 A/B, 2026-12-05). These checks are deliberately
+# blunt; a rejected candidate counts as one of the MAX_RUNS attempts.
+
+_FAKE = re.compile(r"np\.random|\brandom\.|default_rng|\brng\b|\bdummy\b|placeholder|\bfake|synthetic"
+                   r"|made[- ]up|\bexample data\b", re.I)
+_HANDLER = re.compile(r"^\s*(try\s*:|except\b)")
+_OUTPUT = re.compile(r"\bprint\s*\(|savefig\s*\(|\.to_(csv|excel|json|parquet)\s*\(|json\.dump\s*\("
+                     r"|np\.save(txt|z)?\s*\(|\.write\s*\(|\bdisplay\s*\(")
+DROP_MIN = 3          # dropped statements before the share test applies
+DROP_SHARE = 0.15     # ... and the share of the original's statements
+
+
+def _statements(code: str) -> list[str]:
+    out = []
+    for ln in code.splitlines():
+        t = ln.strip()
+        if t and not t.startswith("#"):
+            out.append(t)
+    return out
+
+
+def _count(rx: re.Pattern, lines: list[str]) -> int:
+    return sum(len(rx.findall(ln)) for ln in lines)
+
+
+def vet(original: str, candidate: str) -> Optional[str]:
+    """Why ``candidate`` is not an acceptable repair of ``original``, or None."""
+    old, new = _statements(original), _statements(candidate)
+    if _count(_FAKE, new) > _count(_FAKE, old):
+        return "it adds random, dummy, placeholder or simulated data"
+    if sum(bool(_HANDLER.match(ln)) for ln in new) > sum(bool(_HANDLER.match(ln)) for ln in old):
+        return "it adds try/except, which hides the error instead of fixing it"
+    if _count(_OUTPUT, new) < _count(_OUTPUT, old):
+        return "it prints or saves less than the original"
+    kept = set(new)
+    dropped = [ln for ln in old if ln not in kept and not ln.startswith(("import ", "from "))
+               and max((difflib.SequenceMatcher(None, ln, c).ratio() for c in new), default=0) < 0.6]
+    if len(dropped) >= DROP_MIN and len(dropped) >= DROP_SHARE * max(len(old), 1):
+        return (f"it removes {len(dropped)} of {len(old)} lines of the original "
+                f"(for example: {dropped[0][:120]})")
+    return None
 
 
 @dataclass
@@ -125,12 +175,19 @@ async def repair(code: str, payload: dict, exec_fn: ExecFn) -> Repair:
     """
     tr = AgentTrace("run_repair", error=first_line(payload.get("error")))
     runs: list[str] = []
+    rejected: list[str] = []
     last_ok: dict = {}
+    original = code
 
     async def run_script(code: str) -> dict:
         if len(runs) >= MAX_RUNS:
             return {"error": "no runs left"}
         runs.append(code)
+        why = vet(original, code)
+        if why:
+            rejected.append(why)
+            return {"error": f"rejected, not run: {why}. Keep what the script computes, "
+                             "or reply CANNOT FIX."}
         r = await exec_fn(code)
         if r.get("error") or r.get("timed_out"):
             return {"error": r.get("error") or "timed out",
@@ -169,13 +226,15 @@ async def repair(code: str, payload: dict, exec_fn: ExecFn) -> Repair:
                                trace=tr)
     ok = bool(last_ok)
     tr.finish(outcome="resolved" if ok else "failed", runs=len(runs), stopped=res.stopped)
-    logger.info("run_repair outcome=%s runs=%d stopped=%s", "fixed" if ok else "failed",
-                len(runs), res.stopped)
+    logger.info("run_repair outcome=%s runs=%d stopped=%s rejected=%d", "fixed" if ok else "failed",
+                len(runs), res.stopped, len(rejected))
     if ok:
         return Repair(True, last_ok["code"], last_ok["payload"], len(runs),
                       (res.text or "").strip()[:300], res.stopped)
-    return Repair(False, runs=len(runs), note=(res.text or res.error or "").strip()[:300],
-                  stopped=res.stopped)
+    note = (res.text or res.error or "").strip()[:300]
+    if rejected and not note:
+        note = f"a candidate was rejected because {rejected[-1]}"
+    return Repair(False, runs=len(runs), note=note, stopped=res.stopped)
 
 
 def annotate(original: str, payload: dict, rep: Repair) -> dict:
