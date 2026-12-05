@@ -79,7 +79,10 @@ def stamps(base: str) -> dict:
 
 # -- run ----------------------------------------------------------------------
 
-def replay(case: Case, store: Path, base: str, keep: bool = False) -> dict:
+def replay(case: Case, store: Path, base: str, keep: bool = False,
+           egress: Optional[str] = None) -> dict:
+    """Replay one case. ``egress`` overrides the case's own setting ("off" for runs
+    that must not spend the paid Brave key)."""
     from ..labanalysis.client import LabClient
 
     rec: dict = {"id": case.id, "turns": [], "artifacts": [], "error": None,
@@ -87,7 +90,7 @@ def replay(case: Case, store: Path, base: str, keep: bool = False) -> dict:
                  "retrieval_image": retrieval_image(),
                  "prompts": [t.text for t in case.turns]}
     # persona "munin" = the router path the web UI uses; None would be raw model mode.
-    client = LabClient(base=base, user=EVAL_USER, persona="munin", egress=case.egress)
+    client = LabClient(base=base, user=EVAL_USER, persona="munin", egress=egress or case.egress)
     cid: Optional[str] = None
     docs: list[dict] = []
     seen: set[str] = set()
@@ -158,12 +161,14 @@ def cmd_run(args) -> int:
     meta_path = out_dir / "meta.json"
     if not meta_path.exists():
         meta_path.write_text(json.dumps({"tag": args.tag, **stamps(args.base),
+                                         **({"egress_override": "off"} if args.no_egress else {}),
                                          "started": datetime.now(timezone.utc).isoformat()}, indent=1))
     print(f"[run] {len(cases)} cases, {len(done)} already done, {len(todo)} to run")
 
     def one(c: Case):
         t0 = time.monotonic()
-        r = replay(c, store, args.base, keep=args.keep)
+        r = replay(c, store, args.base, keep=args.keep,
+                   egress="off" if args.no_egress else None)
         print(f"[run] {c.id} mech={'PASS' if r['mech_pass'] else 'FAIL'} "
               f"{time.monotonic() - t0:.0f}s {r['error'] or ''}", flush=True)
         return r
@@ -489,6 +494,8 @@ def main(argv=None) -> int:
     r.add_argument("--workers", type=int, default=2)
     r.add_argument("--base", default=os.environ.get("MUNIN_RETRIEVAL_URL", "http://127.0.0.1:8080"))
     r.add_argument("--keep", action="store_true", help="keep the eval chats (debugging)")
+    r.add_argument("--no-egress", action="store_true",
+                   help="force egress off for every case (no paid Brave or other web calls)")
     j = sub.add_parser("judge")
     j.add_argument("--tag", required=True)
     j.add_argument("--batch", help="collect this already submitted batch id instead of creating one")
