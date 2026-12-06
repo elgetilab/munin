@@ -666,6 +666,33 @@ differ, this section wins.
   `repair_tried`; the prompt says to keep what the script computes and
   answer CANNOT FIX otherwise; rerun the same A/B.
 
+**Round 2 (b27b857, measured 2026-12-06): vetting did not change the outcome; 3.2 is shelved.**
+- `vet` rejects a candidate before it runs if it deletes computation, adds
+  random or placeholder data, adds try/except, or prints or saves less; a
+  rejection uses one of the 2 runs. The prompt asks for CANNOT FIX instead.
+- Same design, both arms rerun together on `munin-retrieval:repair32b-test`,
+  userfail with `--no-egress` (no paid Brave calls; 4 of the 38 cases had
+  egress on in round 1).
+- Mechanism: 271 repairs, 130 fixed (48%); a candidate was rejected in 29,
+  of which 1 still ended fixed. Code-tool results with an error in the main
+  loop 30% off, 20% on. Tool calls per case 17.5 vs 18.5.
+- Userfail (`2026-12-05_rep2-{off,on}-r1..5`): pass 10.0 vs 8.2 (z = -1.1),
+  mechanical 5.4 vs 5.2, rubric 4.6 vs 3.0 (z = -1.4), criteria 55.6 vs
+  53.8. Pooled over both rounds (10 runs per arm): pass 9.9 vs 8.0
+  (z = -1.8), rubric 4.4 vs 2.8 (z = -2.3).
+- Lab S8 (`2026-12-06_s8-rep2{off,on}`): 71/78 vs 73/78, paired 3/1,
+  p = 0.63. Over both rounds 7 fail->pass, 3 pass->fail.
+- The userfail shortfall is not where repair acts: by case, over both
+  rounds, cases with 10 or more repairs 31 vs 28 passes of 130, 1 to 9
+  repairs 50 vs 37 of 190, never repaired 18 vs 15 of 60. So it does not
+  follow the number of repairs, and the vetting (which removed the
+  suspicious repairs) did not move it.
+- Decision: `MUNIN_RUN_REPAIR` stays off and 3.2 is shelved; the code stays
+  (off by default, tested). Repair does what it should mechanically, and
+  S8 leans its way, but two rounds give no gain on userfail and lean
+  against it on rubric. Not pursued further now: the cause of a dip that
+  does not follow repair activity would need its own A/A-style run.
+
 ### 3.3 Deep Research with Flash as lead (first Flash application)
 
 - `dr_lead` runs on Flash: decomposition, screening decisions, conflict
