@@ -1,0 +1,101 @@
+{
+ "note": "Phase 3.3 Deep Research A/B questions, written for the eval (not from user chats); the 24 of 32 drafts with the highest top-10 vector score in the corpus (2026-12-06).",
+ "questions": [
+  {
+   "id": "dr01",
+   "question": "How does DEER/PELDOR spectroscopy determine distance distributions in proteins, and what limits its accuracy?"
+  },
+  {
+   "id": "dr02",
+   "question": "What are the trade-offs between nitroxide and gadolinium spin labels for pulsed EPR distance measurements?"
+  },
+  {
+   "id": "dr03",
+   "question": "How do NMR relaxation dispersion experiments characterise conformational exchange in proteins?"
+  },
+  {
+   "id": "dr04",
+   "question": "What can paramagnetic relaxation enhancement (PRE) NMR reveal about transient protein states?"
+  },
+  {
+   "id": "dr05",
+   "question": "How do residual dipolar couplings constrain protein structure and dynamics in NMR?"
+  },
+  {
+   "id": "dr06",
+   "question": "What are the main approaches for studying intrinsically disordered proteins by NMR and how do they compare?"
+  },
+  {
+   "id": "dr07",
+   "question": "How does solid-state NMR with magic-angle spinning contribute to the structure determination of amyloid fibrils?"
+  },
+  {
+   "id": "dr08",
+   "question": "How has dynamic nuclear polarization improved the sensitivity of solid-state NMR, and what are its limitations?"
+  },
+  {
+   "id": "dr09",
+   "question": "How do lipid composition and membrane curvature affect the function of membrane proteins?"
+  },
+  {
+   "id": "dr10",
+   "question": "What methods are used to determine the structure of membrane proteins in a native-like lipid environment?"
+  },
+  {
+   "id": "dr11",
+   "question": "How accurate are current molecular dynamics force fields for simulating intrinsically disordered proteins?"
+  },
+  {
+   "id": "dr12",
+   "question": "How do Markov state models extract kinetics from molecular dynamics simulations?"
+  },
+  {
+   "id": "dr13",
+   "question": "How does cryo-EM resolve conformational heterogeneity in macromolecular complexes?"
+  },
+  {
+   "id": "dr14",
+   "question": "How have AlphaFold-style structure predictions been combined with experimental data such as NMR, EPR or cryo-EM?"
+  },
+  {
+   "id": "dr15",
+   "question": "How is single-molecule FRET used to study protein conformational dynamics, and what are its pitfalls?"
+  },
+  {
+   "id": "dr16",
+   "question": "What determines the folding pathways of small proteins, and how are folding intermediates detected experimentally?"
+  },
+  {
+   "id": "dr17",
+   "question": "How do allosteric signals propagate through protein structures, and how are allosteric networks identified?"
+  },
+  {
+   "id": "dr18",
+   "question": "How does hydrogen-deuterium exchange mass spectrometry report on protein dynamics?"
+  },
+  {
+   "id": "dr19",
+   "question": "How do G protein-coupled receptors activate, and what structural changes accompany activation?"
+  },
+  {
+   "id": "dr20",
+   "question": "What is known about the mechanism of transport in ABC transporters?"
+  },
+  {
+   "id": "dr21",
+   "question": "How are site-directed spin labeling and EPR used to study membrane protein topology and dynamics?"
+  },
+  {
+   "id": "dr22",
+   "question": "How do chaperones such as Hsp70 and Hsp90 assist protein folding?"
+  },
+  {
+   "id": "dr23",
+   "question": "How is time-resolved X-ray crystallography used to capture enzyme reaction intermediates?"
+  },
+  {
+   "id": "dr24",
+   "question": "How are metalloproteins characterised by EPR spectroscopy?"
+  }
+ ]
+}

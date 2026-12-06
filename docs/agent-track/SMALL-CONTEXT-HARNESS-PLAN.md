@@ -702,6 +702,31 @@ differ, this section wins.
 - **Test:** the DR and LitQA2 tracks, Flash-led against Sage-led. The Sage-led
   result stays the small-group headline.
 
+**Test design (agreed 2026-12-06).** LitQA2 goes through the research chat
+persona, not Deep Research, so it moves to 3.4. The old DR gate (3 questions,
+judged by the local model under test) cannot compare two lead models.
+- Setup: Basalt (Qwen3.8-Flash-Next, Hugin `start-basalt.sh`) on `gpu:batch`
+  as a test job under a personal key, the eval instance down for the
+  duration; Sage is the main vLLM (:8000), shared with users, so one research
+  job at a time across both arms. The runner waits out the nightly 02:00 to
+  06:00 vLLM stop. Weekly reboot of 2026-12-07 skipped for the run.
+- Arms: one image (`munin-retrieval:dr33-test`). Sage-led: every role on
+  the default backbone. Flash-led: `MUNIN_ROLE_DR_LEAD` on a test-only
+  profile (`qwen3.8-flash-next`, 64k, thinking off for the lead calls as
+  today); reads and extraction (`source`) stay on Sage in both.
+- Questions: 24 research questions written for the eval
+  (`benchmarks/munin_bench/deep_research/questions_ab.json`), the
+  best-covered 24 of 32 drafts by top-10 vector score. Egress off (no paid
+  web search). 2 replicates per arm, the two arms alternating per question.
+- Funnel sized for concurrency 1 (timed on a smoke job first).
+- Primary measure: a blind pairwise Opus judge per question and replicate
+  (grounding, coverage, accuracy, synthesis, usefulness, overall; X/Y order
+  balanced by hash), sign test on the wins.
+- Guards: sub-questions resolved, share of notes with a verbatim quote,
+  full-text read share, citations per report, wall time, tokens by model,
+  and fallbacks to Sage when Flash was unreachable.
+- Runner: `python -m munin_bench.deep_research.ab run|judge|score`.
+
 ### 3.4 Flash as orchestrator for chat
 
 - Map `orchestrator` to Flash per persona, behind a flag, with workers on
