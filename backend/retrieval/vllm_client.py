@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import email.utils
+import json
 import logging
 import random
 import time
@@ -253,6 +254,27 @@ async def _post_json_once(body: dict, prof, *, timeout: float, foreground: bool,
         raise VLLMRequestError("vllm_post_json: retries exhausted (unreachable)")
 
 
+def _inband_error(line: Optional[str]) -> Optional[str]:
+    """The message of an SSE ``data:`` line that carries an error and no
+    choices, else None. vLLM sends ``{"error": {...}}``; Basalt sends
+    ``{"error": {"message": ...}}`` once its stream headers are out."""
+    if not line or not line.startswith("data:"):
+        return None
+    payload = line[5:].strip()
+    if not payload.startswith("{"):
+        return None
+    try:
+        chunk = json.loads(payload)
+    except ValueError:
+        return None
+    if not isinstance(chunk, dict) or chunk.get("choices") or not chunk.get("error"):
+        return None
+    err = chunk["error"]
+    if isinstance(err, dict):
+        return str(err.get("message") or err)
+    return str(err)
+
+
 @asynccontextmanager
 async def vllm_post_stream(
     body: dict, *, purpose: Optional[str] = None, role: Optional[str] = None
@@ -298,6 +320,7 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str]
     t0 = time.monotonic()
     # Client lifetime spans the entire context so the response iterator
     # stays valid while the caller consumes it.
+    committed = False
     async with httpx.AsyncClient(timeout=None) as client:
         for attempt in range(max_attempts):
             try:
@@ -355,6 +378,18 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str]
                             f"vLLM stream dropped before first byte: {e}",
                             transient=True)
 
+                    # An error the server reports inside a 200 stream as its
+                    # first line (vLLM, and Basalt once its headers are out)
+                    # is a failed request, not an empty answer: raise so the
+                    # role fallback runs. A context overflow is not transient:
+                    # the caller refits it instead.
+                    err = _inband_error(first_line)
+                    if err is not None:
+                        observe_vllm_request(purpose, "transport_error")
+                        raise VLLMRequestError(
+                            f"vLLM stream error: {err}",
+                            transient="context" not in err.lower())
+
                     async def _replay() -> AsyncIterator[str]:
                         if first_line is not None:
                             yield first_line
@@ -364,9 +399,17 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str]
                     observe_vllm_request(
                         purpose, "success", time.monotonic() - t0
                     )
+                    committed = True
                     yield _replay()
                     return
             except httpx.RequestError as e:
+                # A failure while the caller reads a committed stream is thrown
+                # back in at the yield above. Resending then would POST the
+                # request a second time and yield twice (contextlib raises
+                # "generator didn't stop after athrow()"), so it goes to the
+                # caller as it is.
+                if committed:
+                    raise
                 # Connection-level failure before a status code arrived.
                 if attempt + 1 < max_attempts:
                     observe_vllm_request(purpose, "transient_retry")

@@ -1476,6 +1476,13 @@ async def _stream_vllm_once(
 
                     choices = chunk.get("choices") or []
                     if not choices:
+                        # An error inside the committed stream (Basalt reports
+                        # a failure after its headers this way) ends the call
+                        # with that error instead of an empty answer.
+                        if chunk.get("error"):
+                            err = chunk["error"]
+                            msg = err.get("message") if isinstance(err, dict) else None
+                            raise VLLMRequestError(f"vLLM stream error: {msg or err}")
                         continue
                     choice = choices[0]
                     delta = choice.get("delta") or {}

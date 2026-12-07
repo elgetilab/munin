@@ -699,8 +699,10 @@ def minimal_wrap_up_messages(
 
 
 def is_ctx_overflow(text: str) -> bool:
-    """True if `text` is vLLM's context-length rejection message."""
-    return "maximum context length" in (text or "").lower()
+    """True if `text` is a context-length rejection: vLLM's ("maximum context
+    length") or Basalt's ("request exceeds the context window")."""
+    low = (text or "").lower()
+    return "maximum context length" in low or "exceeds the context window" in low
 
 
 def halve_max_tokens(body: dict) -> bool:
@@ -725,7 +727,12 @@ def halve_max_tokens(body: dict) -> bool:
 #          Every observed instance satisfied 65536 + 1 - 2048 == 63489 exactly.
 #          Refitting from it cannot converge (it moves with max_tokens), which
 #          is the trap main.py::_raw_prompt_tokens documents. Unusable.
-_EXACT_PROMPT_TOKENS_RE = re.compile(r"input length \((\d+)\)\s+exceeds", re.I)
+#
+# Basalt counts the prompt with the engine's own tokenizer and says so in both
+# of its shapes: "prompt (N tokens) + max tokens (M) exceeds the context (C)"
+# and "prompt (N tokens) leaves no room to answer". N is measured. Usable.
+_EXACT_PROMPT_TOKENS_RE = re.compile(
+    r"input length \((\d+)\)\s+exceeds|prompt \((\d+) tokens\)", re.I)
 
 
 def parse_exact_prompt_tokens(text: str) -> Optional[int]:
@@ -741,7 +748,7 @@ def parse_exact_prompt_tokens(text: str) -> Optional[int]:
     if not match:
         return None
     try:
-        return int(match.group(1))
+        return int(match.group(1) or match.group(2))
     except (TypeError, ValueError):
         return None
 
