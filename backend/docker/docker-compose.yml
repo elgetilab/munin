@@ -342,8 +342,9 @@ services:
       - SAMPLING_CODE=${SAMPLING_CODE:-}
       # Roles mapped to models (llm_roles.py, small-context plan Phase 3.0).
       # Blank = the active backbone above, which is how a single-model install
-      # runs. `<slug>@<base_url>` sends that role to config/models/<slug>.env
-      # served at base_url, e.g. MUNIN_ROLE_DR_LEAD=basalt@http://host.docker.internal:8003.
+      # runs. `<slug>@<base_url>` sends that role to config/roles/<slug>.env
+      # (role-only models such as Basalt's) or config/models/<slug>.env, served
+      # at base_url, e.g. MUNIN_ROLE_DR_LEAD=basalt@http://host.docker.internal:8003.
       - MUNIN_ROLE_ORCHESTRATOR=${MUNIN_ROLE_ORCHESTRATOR:-}
       - MUNIN_ROLE_DR_LEAD=${MUNIN_ROLE_DR_LEAD:-}
       - MUNIN_ROLE_COMPUTE_LEAD=${MUNIN_ROLE_COMPUTE_LEAD:-}

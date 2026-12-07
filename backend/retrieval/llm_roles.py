@@ -13,8 +13,10 @@ Configuration, one variable per role that should differ from the default:
     MUNIN_ROLE_<ROLE>=<slug>@<base_url>     e.g. basalt@http://host.docker.internal:8003
     MUNIN_ROLE_<ROLE>=default               (or unset) the active backbone
 
-``<slug>`` names a profile in ``config/models/<slug>.env`` (the same files
-``deploy.sh model`` uses), which supplies the served model name, how its
+``<slug>`` names a profile in ``config/roles/<slug>.env`` (role-only models,
+such as one served by Basalt rather than vLLM; ``MUNIN_ROLE_PROFILES_PATH``)
+or else ``config/models/<slug>.env`` (the backbones ``deploy.sh model`` can
+activate), which supplies the served model name, how its
 reasoning is switched off, its effort and thinking budget, its context window
 and its sampling. The URL is separate because an instance's port is chosen at
 deploy time. ``MUNIN_ROLE_<ROLE>_API_KEY`` sets a Bearer key for a hosted
@@ -64,6 +66,8 @@ class Profile:
     thinking_budget: int = 0
     window: int = 65536
     sampling: dict = field(default_factory=dict)
+    budget_field: str = "thinking_token_budget"   # database.BUDGET_FIELDS
+    decode_tok_s: float = 0.0     # slowest decode rate to plan timeouts for; 0 = fixed timeouts
 
     @property
     def is_default(self) -> bool:
@@ -80,7 +84,8 @@ class Profile:
     def budget(self, max_tokens: Optional[int] = None) -> dict:
         """`database.thinking_budget_fields` with this profile's budget."""
         return database.thinking_budget_fields(budget=self.thinking_budget,
-                                               max_tokens=max_tokens)
+                                               max_tokens=max_tokens,
+                                               field=self.budget_field)
 
 
 def _window_from(env: Mapping[str, str], default: int = 65536) -> int:
@@ -103,11 +108,26 @@ def default_profile() -> Profile:
     )
 
 
+def _decode_rate(slug: str, prof: Mapping[str, str]) -> float:
+    raw = (prof.get("LLM_DECODE_TOK_S") or "").strip()
+    try:
+        val = float(raw) if raw else 0.0
+    except ValueError:
+        val = -1.0
+    if val < 0:
+        raise ValueError(f"model profile {slug!r}: LLM_DECODE_TOK_S={raw!r} is not a rate >= 0")
+    return val
+
+
 def profile_from(slug: str, url: str, prof: Mapping[str, str],
                  api_key: str = "") -> Profile:
-    """A profile from a parsed config/models/<slug>.env. Pure, for tests."""
+    """A profile from a parsed config/{roles,models}/<slug>.env. Pure, for tests."""
     if not prof.get("MODEL_NAME"):
         raise ValueError(f"model profile {slug!r} has no MODEL_NAME")
+    budget_field = (prof.get("LLM_THINKING_BUDGET_FIELD") or "").strip() or "thinking_token_budget"
+    if budget_field not in database.BUDGET_FIELDS:
+        raise ValueError(f"model profile {slug!r}: LLM_THINKING_BUDGET_FIELD={budget_field!r}; "
+                         f"expected one of {database.BUDGET_FIELDS}")
     return Profile(
         slug=slug,
         url=url.rstrip("/"),
@@ -118,14 +138,20 @@ def profile_from(slug: str, url: str, prof: Mapping[str, str],
         thinking_budget=database._env_int("LLM_THINKING_BUDGET", env=prof),
         window=_window_from(prof),
         sampling=database.resolve_sampling_profile(prof),
+        budget_field=budget_field,
+        decode_tok_s=_decode_rate(slug, prof),
     )
 
 
 def resolve_roles(env: Optional[Mapping[str, str]] = None,
-                  profiles_dir: Optional[str] = None) -> dict[str, Profile]:
-    """{role: Profile} from MUNIN_ROLE_* variables. Pure function of its inputs."""
+                  profiles_dir: Optional[str] = None,
+                  roles_dir: Optional[str] = None) -> dict[str, Profile]:
+    """{role: Profile} from MUNIN_ROLE_* variables. Pure function of its inputs.
+
+    A slug is looked up in ``roles_dir`` first, then ``profiles_dir``."""
     env = os.environ if env is None else env
     profiles_dir = profiles_dir or model_facts.PROFILES_DIR
+    roles_dir = roles_dir or model_facts.ROLE_PROFILES_DIR
     known = {f"MUNIN_ROLE_{r.upper()}" for r in ROLES}
     stray = sorted(k for k in env if k.startswith("MUNIN_ROLE_")
                    and k not in known and not k.endswith("_API_KEY"))
@@ -141,10 +167,14 @@ def resolve_roles(env: Optional[Mapping[str, str]] = None,
         slug, sep, url = spec.partition("@")
         if not sep or not slug or not url:
             raise ValueError(f"MUNIN_ROLE_{role.upper()}={spec!r}; expected <slug>@<base_url>")
-        path = os.path.join(profiles_dir, f"{slug}.env")
-        prof = model_facts.parse_env_file(path)
+        paths = [os.path.join(d, f"{slug}.env") for d in (roles_dir, profiles_dir)]
+        prof = {}
+        for path in paths:
+            prof = model_facts.parse_env_file(path)
+            if prof:
+                break
         if not prof:
-            raise ValueError(f"MUNIN_ROLE_{role.upper()}: no model profile at {path}")
+            raise ValueError(f"MUNIN_ROLE_{role.upper()}: no model profile at {' or '.join(paths)}")
         out[role] = profile_from(slug, url, prof,
                                  (env.get(f"MUNIN_ROLE_{role.upper()}_API_KEY") or "").strip())
     return out

@@ -152,3 +152,65 @@ def test_vllm_post_stream_falls_back_before_the_first_line(monkeypatch, flash_wo
             return [ln async for ln in lines if ln]
     assert asyncio.run(run()) == ['data: {"x": 1}', "data: [DONE]"]
     assert flash_worker[-1][1] == llm_for(None).model
+
+
+# -- role-only profiles and the budget field (Phase 3.4b) -----------------------
+
+ROLE_ENV = Path(__file__).resolve().parents[2] / "config" / "roles" / "qwen3.8-flash-next.env"
+
+
+def test_the_default_profile_still_sends_vllms_budget_key():
+    p = llm_for(None)
+    assert p.budget_field == "thinking_token_budget" and p.decode_tok_s == 0
+    assert database.thinking_budget_fields(budget=100, enabled=True) == {"thinking_token_budget": 100}
+
+
+def test_a_profile_with_basalts_budget_key():
+    from model_facts import parse_env_file
+    p = profile_from("qwen3.8-flash-next", "http://basalt:1", parse_env_file(str(ROLE_ENV)))
+    assert (p.budget_field, p.thinking_budget, p.decode_tok_s, p.window) == (
+        "reasoning_budget_tokens", 8192, 30.0, 65536)
+    fields = database.thinking_budget_fields(budget=p.thinking_budget, enabled=True,
+                                             max_tokens=2048, field=p.budget_field)
+    assert fields == {"reasoning_budget_tokens": 1024}     # capped at half of max_tokens
+    assert p.effort() in ({}, {"chat_template_kwargs": {"reasoning_effort": "medium"}})
+    assert p.sampling["default"]["temperature"] == 1.0
+
+
+@pytest.mark.parametrize("env, msg", [
+    ({"LLM_THINKING_BUDGET_FIELD": "budget"}, "LLM_THINKING_BUDGET_FIELD"),
+    ({"LLM_DECODE_TOK_S": "fast"}, "LLM_DECODE_TOK_S"),
+    ({"LLM_DECODE_TOK_S": "-3"}, "LLM_DECODE_TOK_S"),
+])
+def test_bad_profile_values_fail_at_resolve(env, msg):
+    with pytest.raises(ValueError, match=msg):
+        profile_from("x", "http://x", {"MODEL_NAME": "m", **env})
+
+
+def test_the_roles_directory_wins_over_the_models_directory(tmp_path):
+    roles, models = tmp_path / "roles", tmp_path / "models"
+    roles.mkdir()
+    models.mkdir()
+    (roles / "flash.env").write_text("MODEL_NAME=from-roles\n")
+    (models / "flash.env").write_text("MODEL_NAME=from-models\n")
+    (models / "only.env").write_text("MODEL_NAME=only-models\n")
+    env = {"MUNIN_ROLE_ORCHESTRATOR": "flash@http://f:1", "MUNIN_ROLE_WORKER": "only@http://o:1"}
+    got = resolve_roles(env, profiles_dir=str(models), roles_dir=str(roles))
+    assert got["orchestrator"].model == "from-roles" and got["worker"].model == "only-models"
+    with pytest.raises(ValueError, match="no model profile"):
+        resolve_roles({"MUNIN_ROLE_WORKER": "none@http://x"}, profiles_dir=str(models),
+                      roles_dir=str(roles))
+
+
+def test_role_profiles_are_cited_but_never_a_backbone(tmp_path, monkeypatch):
+    import model_facts
+    roles, models = tmp_path / "roles", tmp_path / "models"
+    roles.mkdir()
+    models.mkdir()
+    (roles / "qwen3.8-flash-next.env").write_text(ROLE_ENV.read_text())
+    monkeypatch.setattr(model_facts, "ROLE_PROFILES_DIR", str(roles))
+    monkeypatch.setattr(model_facts, "PROFILES_DIR", str(models))
+    assert "qwen3.8-flash-next" in model_facts.catalog()
+    # deploy.sh activates config/models/<slug>.env only
+    deploy = (Path(__file__).resolve().parents[2] / "deploy.sh").read_text()
+    assert "config/roles" not in deploy

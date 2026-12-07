@@ -231,15 +231,22 @@ def _env_int(name: str, default: int = 0, env=None) -> int:
 LLM_THINKING_BUDGET = _env_int("LLM_THINKING_BUDGET")
 
 
+# The request key that carries the budget: vLLM's, or Basalt's (which ignores
+# vLLM's). A role profile names its own with LLM_THINKING_BUDGET_FIELD.
+BUDGET_FIELDS = ("thinking_token_budget", "reasoning_budget_tokens")
+
+
 def thinking_budget_fields(budget: int = None, enabled: bool = None,
-                           max_tokens: int = None) -> dict:
+                           max_tokens: int = None,
+                           field: str = "thinking_token_budget") -> dict:
     """`{"thinking_token_budget": N}` for a thinking-on request, or `{}`.
 
     Splat next to `reasoning_effort_fields()`. Gated by LLM_THINKING_TOGGLE
     (the same non-OpenAI passthrough gate) and off when the budget is 0.
     `max_tokens`, when given, caps the budget at half of it so a call with a
     small output cap still keeps room for the answer after a forced stop.
-    `budget` / `enabled` exist so a test can pin the branches.
+    `budget` / `enabled` exist so a test can pin the branches. `field` is
+    the key to send it under (BUDGET_FIELDS).
     """
     if not (LLM_THINKING_TOGGLE if enabled is None else enabled):
         return {}
@@ -248,7 +255,7 @@ def thinking_budget_fields(budget: int = None, enabled: bool = None,
         return {}
     if max_tokens:
         value = min(value, max(1, max_tokens // 2))
-    return {"thinking_token_budget": int(value)}
+    return {field: int(value)}
 
 
 def thinking_off(body: dict, enabled: bool = None) -> dict:
