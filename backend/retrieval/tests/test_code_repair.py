@@ -124,10 +124,11 @@ def _stub_exec(monkeypatch, results):
 def test_run_python_returns_the_repaired_run(monkeypatch, conv, model):
     monkeypatch.setenv("MUNIN_RUN_REPAIR", "on")
     _stub_exec(monkeypatch, {FIXED: OK})
-    model += [_reply(calls=[_call("run_script", {"code": FIXED})]), _reply("fixed the path")]
+    # the loop stops as soon as the script runs, so no description is asked for
+    model += [_reply(calls=[_call("run_script", {"code": FIXED})])]
     res = asyncio.run(sandbox.run_python(BROKEN))
     assert res["stdout"] == "4.5\n" and not res.get("error")
-    assert res["resulting_code"] == FIXED and res["repaired"]["change"] == "fixed the path"
+    assert res["resulting_code"] == FIXED and res["repaired"]["change"]
     # the repaired code is what edit_python patches next
     assert asyncio.run(sandbox._base_source(conv)) == FIXED
 
@@ -192,9 +193,11 @@ def test_latex_repair_with_edits(model):
 
 def test_latex_bad_edit_is_reported_and_builds_are_bounded(model):
     miss = [{"old_str": "not in the source", "new_str": "x"}]
-    noop = [{"old_str": "Hello", "new_str": "Hi"}]
+    # each edit applies (its old_str stays in the source) and the build still fails
     model += [_reply(calls=[_call("patch_and_compile", {"edits": miss})])]
-    model += [_reply(calls=[_call("patch_and_compile", {"edits": noop}, i)]) for i in range(1, 6)]
+    model += [_reply(calls=[_call("patch_and_compile", {"edits": [
+        {"old_str": "\\begin{document}", "new_str": f"\\begin{{document}}%{i}"}]}, i)])
+        for i in range(1, 6)]
     build, built = _builder()
     rep = asyncio.run(code_repair.repair_latex(TEX, NO_PDF, build))
     assert not rep.ok and rep.runs == code_repair.MAX_COMPILES == len(built)

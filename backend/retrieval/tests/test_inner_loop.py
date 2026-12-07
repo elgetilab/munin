@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import sys
 from pathlib import Path
@@ -34,7 +35,7 @@ def model(monkeypatch):
     bodies: list = []
 
     async def fake(body, **kw):
-        bodies.append((body, kw))
+        bodies.append((copy.deepcopy(body), kw))    # the loop keeps appending to its list
         return script.pop(0)
     monkeypatch.setattr(vllm_client, "vllm_post_json", fake)
     return script, bodies
