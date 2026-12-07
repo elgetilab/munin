@@ -1571,6 +1571,16 @@ deploy_model_activate() {
         exit 1
     fi
 
+    # 3b. The failover router (llm-failover) health-checks the primary by
+    #     MODEL NAME (FAILOVER_PRIMARY_MODEL, read at container start). Left on
+    #     the old name it sees the new backbone as "failing" and keeps every
+    #     turn on the Claude standby: on 2026-12-07 the switch to qwen4 left it
+    #     on sage-a1.5. Recreate it with the new profile whenever it runs.
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx munin-llm-failover; then
+        echo "[model] Recreating llm-failover with primary model $MODEL_NAME..."
+        run "cd $MUNIN_DOCKER && docker compose --profile llm-failover up -d --force-recreate --no-deps llm-failover"
+    fi
+
     # 4. vLLM: restart now, or say what still serves.
     local serving; serving=$(model_served_by http://127.0.0.1:8000)
     if [ "$do_restart" = "1" ]; then
