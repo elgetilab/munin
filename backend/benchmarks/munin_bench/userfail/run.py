@@ -45,19 +45,59 @@ INFRA_ERRORS = ("RemoteProtocolError", "ReadError", "ConnectError", "ConnectTime
 
 
 def infra_error(rec: dict) -> bool:
+    if rec.get("infra"):     # e.g. the case overlapped the nightly vLLM stop
+        return True
     return bool(rec.get("error")) and rec["error"].split(":", 1)[0] in INFRA_ERRORS
 
 
-def retrieval_image() -> Optional[str]:
+# The nightly 02:00-06:00 vLLM stop (cron, local time). No case starts inside
+# the quiet window, and a case whose run overlaps the stop is an infrastructure
+# error: rerun on resume, left out of the rates.
+VLLM_STOP = ("02:00", "06:00")
+
+
+def _minutes(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def in_window(t: datetime, window: tuple[str, str]) -> bool:
+    lo, hi, now = _minutes(window[0]), _minutes(window[1]), t.hour * 60 + t.minute
+    return lo <= now < hi if lo <= hi else (now >= lo or now < hi)
+
+
+def overlaps_stop(start: datetime, end: datetime, stop: tuple[str, str] = VLLM_STOP) -> bool:
+    """True if [start, end] (local times) touches the stop window."""
+    if in_window(start, stop) or in_window(end, stop):
+        return True
+    t = start.replace(second=0, microsecond=0)
+    while t < end:                                   # cases are minutes long
+        if in_window(t, stop):
+            return True
+        t = t.fromtimestamp(t.timestamp() + 600)
+    return False
+
+
+def wait_quiet(window: Optional[tuple[str, str]], log=print) -> None:
+    """Sleep while the local time is inside ``window``."""
+    said = False
+    while window and in_window(datetime.now(), window):
+        if not said:
+            log(f"[run] quiet window {window[0]}-{window[1]}, waiting")
+            said = True
+        time.sleep(60)
+
+
+def retrieval_image(container: str = "munin-retrieval") -> Optional[str]:
     try:
-        img = subprocess.run(["docker", "inspect", "-f", "{{.Image}}", "munin-retrieval"],
+        img = subprocess.run(["docker", "inspect", "-f", "{{.Image}}", container],
                              capture_output=True, text=True, timeout=10).stdout.strip()
         return img[:19] or None
     except OSError:
         return None
 
 
-def stamps(base: str) -> dict:
+def stamps(base: str, container: str = "munin-retrieval") -> dict:
     out: dict = {"harness": {}, "model": {}}
     try:
         out["harness"]["git_sha"] = subprocess.run(
@@ -65,13 +105,15 @@ def stamps(base: str) -> dict:
             capture_output=True, text=True, timeout=10).stdout.strip() or None
     except OSError:
         out["harness"]["git_sha"] = None
-    out["harness"]["retrieval_image"] = retrieval_image()
+    out["harness"]["retrieval_image"] = retrieval_image(container)
+    out["harness"]["container"] = container
     try:
         facts = httpx.get(f"{base}/api/system", timeout=10).json()
         b = facts.get("backbone") or {}
         out["model"] = {"served_name": b.get("served_name"), "display": b.get("display"),
                         "revision": (b.get("revision") or "")[:12] or None,
                         "fallback_active": bool((facts.get("fallback") or {}).get("active"))}
+        out["roles"] = facts.get("roles")
     except (httpx.HTTPError, ValueError):
         pass
     return out
@@ -80,14 +122,14 @@ def stamps(base: str) -> dict:
 # -- run ----------------------------------------------------------------------
 
 def replay(case: Case, store: Path, base: str, keep: bool = False,
-           egress: Optional[str] = None) -> dict:
+           egress: Optional[str] = None, container: str = "munin-retrieval") -> dict:
     """Replay one case. ``egress`` overrides the case's own setting ("off" for runs
     that must not spend the paid Brave key)."""
     from ..labanalysis.client import LabClient
 
     rec: dict = {"id": case.id, "turns": [], "artifacts": [], "error": None,
                  "conversation_id": None, "started": datetime.now(timezone.utc).isoformat(),
-                 "retrieval_image": retrieval_image(),
+                 "retrieval_image": retrieval_image(container),
                  "prompts": [t.text for t in case.turns]}
     # persona "munin" = the router path the web UI uses; None would be raw model mode.
     client = LabClient(base=base, user=EVAL_USER, persona="munin", egress=egress or case.egress)
@@ -106,7 +148,8 @@ def replay(case: Case, store: Path, base: str, keep: bool = False,
             rec["conversation_id"] = cid
             rec["turns"].append({"answer": tr.answer, "tools": tr.tools, "error": tr.error,
                                  "seconds": tr.seconds, "tool_results": tr.tool_results,
-                                 "revision_notes": tr.revision_notes})
+                                 "revision_notes": tr.revision_notes,
+                                 "routing": tr.routing, "done": tr.done})
             if not cid:
                 raise RuntimeError("no conversation id")
             for a in client.artifacts(cid):
@@ -160,15 +203,24 @@ def cmd_run(args) -> int:
     todo = [c for c in cases if c.id not in done]
     meta_path = out_dir / "meta.json"
     if not meta_path.exists():
-        meta_path.write_text(json.dumps({"tag": args.tag, **stamps(args.base),
+        meta_path.write_text(json.dumps({"tag": args.tag, **stamps(args.base, args.container),
                                          **({"egress_override": "off"} if args.no_egress else {}),
                                          "started": datetime.now(timezone.utc).isoformat()}, indent=1))
     print(f"[run] {len(cases)} cases, {len(done)} already done, {len(todo)} to run")
 
+    quiet = None if args.quiet == "none" else tuple(args.quiet.split("-"))
+
     def one(c: Case):
+        wait_quiet(quiet)
+        if args.wait_url:
+            from ..deep_research.ab import wait_backbone
+            wait_backbone(args.wait_url)
         t0 = time.monotonic()
+        started = datetime.now()
         r = replay(c, store, args.base, keep=args.keep,
-                   egress="off" if args.no_egress else None)
+                   egress="off" if args.no_egress else None, container=args.container)
+        if overlaps_stop(started, datetime.now()):
+            r["infra"] = "overlapped the nightly vLLM stop"
         print(f"[run] {c.id} mech={'PASS' if r['mech_pass'] else 'FAIL'} "
               f"{time.monotonic() - t0:.0f}s {r['error'] or ''}", flush=True)
         return r
@@ -494,6 +546,12 @@ def main(argv=None) -> int:
     r.add_argument("--workers", type=int, default=2)
     r.add_argument("--base", default=os.environ.get("MUNIN_RETRIEVAL_URL", "http://127.0.0.1:8080"))
     r.add_argument("--keep", action="store_true", help="keep the eval chats (debugging)")
+    r.add_argument("--container", default="munin-retrieval",
+                   help="container behind --base, for the image stamp (a test arm)")
+    r.add_argument("--wait-url", default=None,
+                   help="wait before each case until this URL answers 200 (the backbone)")
+    r.add_argument("--quiet", default="01:30-06:00",
+                   help="local HH:MM-HH:MM in which no case starts ('none' to disable)")
     r.add_argument("--no-egress", action="store_true",
                    help="force egress off for every case (no paid Brave or other web calls)")
     j = sub.add_parser("judge")

@@ -156,6 +156,9 @@ def _agentic_one(q: dict, base_url: str, email: str, deadline: int = 900) -> dic
     # chat_service one(): {"error": ...}). Local-stream signal, no web dep.
     tool_events: list[dict] = []
     deadline_hit = False
+    stream_id: str | None = None
+    routing: dict = {}
+    done: dict = {}
     t0 = time.time()
     resp = urllib.request.urlopen(req, timeout=60)
     try:
@@ -164,6 +167,9 @@ def _agentic_one(q: dict, base_url: str, email: str, deadline: int = 900) -> dic
                 deadline_hit = True
                 break
             line = raw.decode("utf-8", "replace").rstrip("\n")
+            if line.startswith("id:") and not stream_id:
+                stream_id = line[3:].strip().rsplit("-", 1)[0] or None   # <stream_id>-<seq>
+                continue
             if line.startswith("event:"):
                 ev = line[6:].strip(); continue
             if not line.startswith("data:"):
@@ -199,15 +205,42 @@ def _agentic_one(q: dict, base_url: str, email: str, deadline: int = 900) -> dic
                     for t in found:
                         if t not in seen:
                             seen.add(t); contexts.append(t)
+            if ev == "routing":
+                routing = {k: o.get(k) for k in ("profile", "method", "orchestrator", "decides")}
             if ev == "done":
+                done = o
                 break
     finally:
         resp.close()
+    # A closed stream keeps running in the background (stream registry), so a
+    # deadline hit must cancel the turn explicitly or it loads the model on.
+    cancelled = _cancel(base_url, email, stream_id) if deadline_hit else None
+    usage = done.get("usage") or {}
     return {"qid": q["qid"], **_verdict(mcq, content, deadline_hit=deadline_hit),
-            "tool_calls": n_calls, "deadline_hit": deadline_hit,
-            "elapsed_s": round(time.time() - t0, 2), "prompt_tokens": None,
-            "completion_tokens": None, "answer": content, "contexts": contexts,
+            "tool_calls": n_calls, "deadline_hit": deadline_hit, "cancelled": cancelled,
+            "elapsed_s": round(time.time() - t0, 2),
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "models": done.get("models"), "usage_by_model": done.get("usage_by_model"),
+            "orchestrator": done.get("orchestrator"), "routing": routing or None,
+            "answer": content, "contexts": contexts,
             "tool_events": tool_events}
+
+
+def _cancel(base_url: str, email: str, stream_id: str | None) -> bool | None:
+    """POST /api/chat/completions/{id}/cancel; None when no id was seen."""
+    import urllib.error
+    import urllib.request
+    if not stream_id:
+        return None
+    req = urllib.request.Request(
+        base_url.rstrip("/") + f"/api/chat/completions/{stream_id}/cancel", data=b"",
+        headers={**gateway_headers(), "X-Munin-Email": email}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status in (200, 204)
+    except (urllib.error.URLError, OSError):
+        return False
 
 
 def _direct_extras(r: dict) -> dict:
