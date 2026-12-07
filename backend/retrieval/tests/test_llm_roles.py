@@ -60,6 +60,11 @@ def test_misconfiguration_fails_at_resolve(tmp_path, env, msg):
         resolve_roles(env, profiles_dir=str(tmp_path))
 
 
+def test_the_role_profiles_path_is_not_a_stray_role_variable(tmp_path):
+    roles = resolve_roles({"MUNIN_ROLE_PROFILES_PATH": str(tmp_path)}, profiles_dir=str(tmp_path))
+    assert roles["orchestrator"].is_default
+
+
 def test_unknown_role_name_is_a_programming_error():
     with pytest.raises(ValueError, match="unknown role"):
         llm_for("planner")

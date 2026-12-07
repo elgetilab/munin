@@ -162,7 +162,8 @@ def resolve_roles(env: Optional[Mapping[str, str]] = None,
     roles_dir = roles_dir or model_facts.ROLE_PROFILES_DIR
     known = ({f"MUNIN_ROLE_{r.upper()}" for r in ROLES}
              | {f"MUNIN_ROLE_{r.upper()}_API_KEY" for r in ROLES}
-             | {f"MUNIN_ROLE_ORCHESTRATOR{s}" for s in ORCH_SETTINGS})
+             | {f"MUNIN_ROLE_ORCHESTRATOR{s}" for s in ORCH_SETTINGS}
+             | {"MUNIN_ROLE_PROFILES_PATH"})                       # read by model_facts
     stray = sorted(k for k in env if k.startswith("MUNIN_ROLE_") and k not in known)
     if stray:
         raise ValueError(f"unknown role variable(s) {stray}; roles are {list(ROLES)}, "
