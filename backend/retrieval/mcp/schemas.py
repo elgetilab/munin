@@ -159,7 +159,7 @@ MCP_TOOLS = {
     },
     "llm_summarize": {
         "name": "llm_summarize",
-        "description": "Use an LLM (Qwen3-30B) to summarize or extract information from text. Useful for processing long documents or extracting specific information.",
+        "description": "Use the worker model to summarize or extract information from text. Useful for processing long documents or extracting specific information.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1211,9 +1211,9 @@ MCP_TOOLS = {
         "name": "tool_search",
         "description": (
             "Discover tools that are NOT in your current tool list. Your "
-            "schema only carries a small core set (paper/web search, "
-            "source, run_python, create_artifact, calculate, "
-            "ask_clarification). Many other "
+            "schema only carries a small core set (search, source, compute, "
+            "web_search, run_python, create_artifact, calculate, "
+            "ask_clarification, the plan tools). Many other "
             "capabilities exist but are hidden until you search for them: "
             "citation-graph traversal, Semantic Scholar lookups, LaTeX "
             "compilation, artifact editing, conversation memory, project "
