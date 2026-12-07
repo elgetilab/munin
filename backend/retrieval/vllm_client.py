@@ -37,7 +37,7 @@ import random
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Callable, Optional
 
 import httpx
 
@@ -45,7 +45,7 @@ from metrics import observe_vllm_request
 
 logger = logging.getLogger(__name__)
 
-from llm_roles import llm_for, with_model
+from llm_roles import current_turn_model, llm_for, with_model
 from mcp.context import current_sse_emitter
 
 # ------------------------------------------------------------------
@@ -72,20 +72,53 @@ class VLLMRequestError(RuntimeError):
         self.transient = transient
 
 
+# Fields a caller shapes per model (sampling, effort, budget): fn(profile, body)
+# -> the fields to merge into the body for that profile (Phase 3.4).
+Shape = Callable[..., dict]
+
+
 def _profiles(role: Optional[str]) -> list:
-    """The role's profile, then the default backbone when they differ."""
+    """The role's profile, then the default backbone when they differ.
+
+    For the orchestrator, the turn's own model (llm_roles.TurnModel) when a
+    turn has bound one; without a bound turn, the process-wide mapping."""
     p = llm_for(role)
+    if role == "orchestrator":
+        tm = current_turn_model.get()
+        if tm is not None:
+            tm.calls += 1
+            p = tm.profile
     return [p] if p.is_default else [p, llm_for(None)]
 
 
-def _addressed(body: dict, prof, role: Optional[str]) -> dict:
-    """``body`` for ``prof``. A call with no role is sent exactly as given."""
-    return body if role is None else with_model(body, prof)
+def _merge(body: dict, extra: dict) -> dict:
+    """``body`` with ``extra`` merged in; ``chat_template_kwargs`` and other
+    dicts are merged key by key, so a persona's passthrough keys survive."""
+    out = dict(body)
+    for k, v in extra.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = {**out[k], **v}
+        else:
+            out[k] = v
+    return out
 
 
-def _log_fallback(role, prof, err) -> None:
+def _addressed(body: dict, prof, role: Optional[str], shape: Optional[Shape] = None) -> dict:
+    """``body`` for ``prof``. A call with no role is sent exactly as given;
+    ``shape`` adds that model's own sampling, effort and budget."""
+    if role is None:
+        return body
+    out = with_model(body, prof)
+    return _merge(out, shape(prof, out)) if shape is not None else out
+
+
+def _log_fallback(role, prof, err, reason: str = "transport") -> None:
     logger.warning("role %s: %s (%s) unavailable (%s); falling back to the default backbone",
                    role, prof.slug, prof.model, err)
+    if role == "orchestrator":
+        tm = current_turn_model.get()
+        if tm is not None:
+            tm.downgrade(reason)     # the rest of the turn stays on the default
 
 
 def _parse_retry_after(value: Optional[str]) -> Optional[float]:
@@ -166,6 +199,7 @@ async def vllm_post_json(
     foreground: bool = True,
     purpose: Optional[str] = None,
     role: Optional[str] = None,
+    shape: Optional[Shape] = None,
 ) -> dict:
     """Non-streaming POST to ``/v1/chat/completions``. Returns parsed JSON
     on success. Raises ``VLLMRequestError`` on permanent failure or after
@@ -186,7 +220,7 @@ async def vllm_post_json(
     profiles = _profiles(role)
     for i, prof in enumerate(profiles):
         try:
-            return await _post_json_once(_addressed(body, prof, role), prof,
+            return await _post_json_once(_addressed(body, prof, role, shape), prof,
                                          timeout=timeout, foreground=foreground,
                                          purpose=purpose)
         except VLLMRequestError as e:
@@ -277,7 +311,8 @@ def _inband_error(line: Optional[str]) -> Optional[str]:
 
 @asynccontextmanager
 async def vllm_post_stream(
-    body: dict, *, purpose: Optional[str] = None, role: Optional[str] = None
+    body: dict, *, purpose: Optional[str] = None, role: Optional[str] = None,
+    shape: Optional[Shape] = None,
 ) -> AsyncIterator[AsyncIterator[str]]:
     """Streaming POST to ``/v1/chat/completions``. Yields an async iterator
     of raw SSE lines; the caller parses the ``data:`` prefix, JSON, and
@@ -301,7 +336,7 @@ async def vllm_post_stream(
     committed = False
     for i, prof in enumerate(profiles):
         try:
-            async with _stream_once(_addressed(body, prof, role), prof,
+            async with _stream_once(_addressed(body, prof, role, shape), prof,
                                     purpose=purpose) as lines:
                 committed = True
                 yield lines

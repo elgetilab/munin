@@ -29,6 +29,7 @@ is down at request time falls back to the default profile (``post_chat`` and
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import os
 from dataclasses import dataclass, field
@@ -52,6 +53,12 @@ ROLES = (
 )
 
 DEFAULT = "default"
+
+# Settings that exist for the orchestrator only (Phase 3.4): which routed
+# profiles it serves, who decides delegation, and its overload guard (3.4d).
+ORCH_SETTINGS = ("_PERSONAS", "_DECIDES", "_MAX_INFLIGHT", "_QUEUE_S", "_TTFT_S",
+                 "_ATTEMPTS", "_COOLDOWN_S")
+DECIDES = ("harness", "model")
 
 
 @dataclass(frozen=True)
@@ -152,11 +159,13 @@ def resolve_roles(env: Optional[Mapping[str, str]] = None,
     env = os.environ if env is None else env
     profiles_dir = profiles_dir or model_facts.PROFILES_DIR
     roles_dir = roles_dir or model_facts.ROLE_PROFILES_DIR
-    known = {f"MUNIN_ROLE_{r.upper()}" for r in ROLES}
-    stray = sorted(k for k in env if k.startswith("MUNIN_ROLE_")
-                   and k not in known and not k.endswith("_API_KEY"))
+    known = ({f"MUNIN_ROLE_{r.upper()}" for r in ROLES}
+             | {f"MUNIN_ROLE_{r.upper()}_API_KEY" for r in ROLES}
+             | {f"MUNIN_ROLE_ORCHESTRATOR{s}" for s in ORCH_SETTINGS})
+    stray = sorted(k for k in env if k.startswith("MUNIN_ROLE_") and k not in known)
     if stray:
-        raise ValueError(f"unknown role variable(s) {stray}; roles are {list(ROLES)}")
+        raise ValueError(f"unknown role variable(s) {stray}; roles are {list(ROLES)}, "
+                         f"and {list(ORCH_SETTINGS)} exist for ORCHESTRATOR only")
     base = default_profile()
     out: dict[str, Profile] = {}
     for role in ROLES:
@@ -180,8 +189,30 @@ def resolve_roles(env: Optional[Mapping[str, str]] = None,
     return out
 
 
+@dataclass(frozen=True)
+class OrchestratorConfig:
+    """Where the orchestrator mapping applies (Phase 3.4)."""
+    personas: Optional[frozenset] = None    # routed profile ids; None = every one
+    decides: str = "harness"                # who chooses delegation: harness | model
+
+
+def resolve_orchestrator(env: Optional[Mapping[str, str]] = None) -> OrchestratorConfig:
+    """MUNIN_ROLE_ORCHESTRATOR_PERSONAS / _DECIDES. Pure function of ``env``.
+
+    ``_DECIDES`` does not depend on the mapping, so "Sage with the model's tool
+    descriptions" is a valid control arm."""
+    env = os.environ if env is None else env
+    raw = (env.get("MUNIN_ROLE_ORCHESTRATOR_PERSONAS") or "").strip()
+    personas = frozenset(x.strip() for x in raw.split(",") if x.strip()) or None
+    decides = (env.get("MUNIN_ROLE_ORCHESTRATOR_DECIDES") or "harness").strip()
+    if decides not in DECIDES:
+        raise ValueError(f"MUNIN_ROLE_ORCHESTRATOR_DECIDES={decides!r}; expected one of {DECIDES}")
+    return OrchestratorConfig(personas=personas, decides=decides)
+
+
 _DEFAULT_PROFILE = default_profile()
 _ROLES = resolve_roles()
+_ORCH = resolve_orchestrator()
 
 
 def llm_for(role: Optional[str]) -> Profile:
@@ -194,9 +225,75 @@ def llm_for(role: Optional[str]) -> Profile:
         raise ValueError(f"unknown role {role!r}; roles are {list(ROLES)}") from None
 
 
+@dataclass
+class TurnModel:
+    """The model serving one chat turn's main loop (Phase 3.4).
+
+    Set once per turn after routing and mutated in place, so a fallback that
+    ``vllm_client`` makes is seen by the rest of the turn: once a call falls
+    back, the turn stays on the default backbone and never alternates."""
+    profile: Profile
+    decides: str = "harness"
+    persona: Optional[dict] = None
+    mapped: bool = False        # the turn started on a non-default profile
+    calls: int = 0
+    fallbacks: int = 0
+    reason: str = ""
+    downgraded: bool = False
+
+    def downgrade(self, reason: str) -> None:
+        self.fallbacks += 1
+        self.reason = reason
+        if not self.profile.is_default:
+            self.profile = _DEFAULT_PROFILE
+            self.downgraded = True
+
+    def summary(self) -> dict:
+        """For the turn's ``done`` event and the eval runners."""
+        return {"slug": self.profile.slug if not self.downgraded else "default",
+                "model": self.profile.model, "decides": self.decides,
+                "mapped": self.mapped, "calls": self.calls, "fallbacks": self.fallbacks,
+                "reason": self.reason, "downgraded": self.downgraded}
+
+
+current_turn_model: contextvars.ContextVar[Optional[TurnModel]] = contextvars.ContextVar(
+    "current_turn_model", default=None)
+
+
+def orchestrator_for(persona_id: Optional[str], persona: Optional[dict] = None) -> TurnModel:
+    """The main-loop model for a turn routed to ``persona_id``: the mapped
+    orchestrator profile when that profile is in MUNIN_ROLE_ORCHESTRATOR_PERSONAS
+    (unset = every profile), else the default backbone."""
+    p = _ROLES["orchestrator"]
+    if not p.is_default and _ORCH.personas is not None and persona_id not in _ORCH.personas:
+        p = _DEFAULT_PROFILE
+    return TurnModel(profile=p, decides=_ORCH.decides, persona=persona, mapped=not p.is_default)
+
+
+def orchestrator_config() -> OrchestratorConfig:
+    return _ORCH
+
+
+def main_loop_window() -> int:
+    """The window every main-loop budget derives from: the smaller of the
+    default backbone's and the orchestrator's, so a turn that falls back to
+    the default mid-way still fits."""
+    return min(_DEFAULT_PROFILE.window, _ROLES["orchestrator"].window)
+
+
 def describe() -> dict:
-    """{role: "slug (model) @ url"} for /api/system and the startup banner."""
+    """{role: "slug (model) @ url"} for the startup banner (has the URL)."""
     return {r: f"{p.slug} ({p.model}) @ {p.url}" for r, p in _ROLES.items()}
+
+
+def public_roles() -> dict:
+    """{role: {slug, model}} plus the orchestrator scope, for /api/system and
+    the eval runners. No URLs or keys."""
+    out: dict = {r: {"slug": p.slug, "model": p.model} for r, p in _ROLES.items()}
+    out["orchestrator"].update({
+        "personas": sorted(_ORCH.personas) if _ORCH.personas else None,
+        "decides": _ORCH.decides})
+    return out
 
 
 def with_model(body: dict, p: Profile) -> dict:

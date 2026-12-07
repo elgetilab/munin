@@ -725,9 +725,13 @@ async def api_system():
     # No fallback block: LLM_BASE_URL is not the llm-failover proxy, or the
     # proxy did not answer, so no hosted model is named.
     standby = (fallback or {}).get("standby_model")
-    return model_facts.system_facts(served=served, fallback=fallback,
-                                    paper_encoder=database.PAPER_ENCODER,
-                                    fallback_model=standby)
+    facts = model_facts.system_facts(served=served, fallback=fallback,
+                                     paper_encoder=database.PAPER_ENCODER,
+                                     fallback_model=standby)
+    # Roles mapped to models (slug and model only), stamped by the eval runners.
+    import llm_roles
+    facts["roles"] = llm_roles.public_roles()
+    return facts
 
 
 @app.get("/api/status")
@@ -4555,6 +4559,11 @@ async def startup():
     print(f"  SearXNG: {SEARXNG_URL}")
     print(f"  vLLM:    {VLLM_URL}")
     import llm_roles
+    import personas as _personas
+    _scope = llm_roles.orchestrator_config().personas
+    _unknown = sorted(p for p in (_scope or ()) if _personas.get_persona(p) is None)
+    if _unknown:
+        raise RuntimeError(f"MUNIN_ROLE_ORCHESTRATOR_PERSONAS names unknown profile(s) {_unknown}")
     _mapped = {r: d for r, d in llm_roles.describe().items() if not llm_roles.llm_for(r).is_default}
     print("  Roles:   " + ("; ".join(f"{r} -> {d}" for r, d in _mapped.items())
                            if _mapped else "all on the default backbone"))

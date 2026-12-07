@@ -23,7 +23,7 @@ import os
 import re
 from typing import Any, Optional
 
-from llm_roles import llm_for
+from llm_roles import llm_for, main_loop_window
 import asyncio
 
 from chat_store import get_conversation, get_messages_after_index, update_summary
@@ -54,9 +54,11 @@ SUMMARY_TOKEN_BUDGET = 1200
 # budget must be re-fit to the room the (current) prompt leaves before each vLLM
 # call or a heavy fan-out turn overflows. (CONTEXT-BUDGET-FIX-SCOPE.md, Tier 1.)
 # Phase 3.0: the window of the model serving the main loop (the orchestrator
-# role), which is VLLM_MAX_MODEL_LEN unless that role is mapped to another
-# profile. Every main-loop budget below derives from it.
-MAX_MODEL_LEN = llm_for("orchestrator").window
+# role). Phase 3.4: the smaller of that and the default backbone's, because a
+# turn mapped to another model falls back to the default mid-turn and must
+# still fit. VLLM_MAX_MODEL_LEN when the role is not mapped. Every main-loop
+# budget below derives from it.
+MAX_MODEL_LEN = main_loop_window()
 # Cushion for the gap between our token count and vLLM's chat-template framing.
 CTX_MARGIN = int(os.getenv("VLLM_CTX_MARGIN", "512"))
 # A turn whose prompt leaves less than this for output isn't worth running.

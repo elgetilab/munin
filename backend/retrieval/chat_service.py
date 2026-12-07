@@ -47,7 +47,9 @@ import vision
 import doc_outline
 import site_config
 from database import VLLM_MODEL_NAME, reasoning_effort_fields, thinking_budget_fields
-from vllm_client import vllm_post_json, vllm_post_stream, VLLMRequestError
+from vllm_client import vllm_post_json, vllm_post_stream, VLLMRequestError, _merge
+import llm_roles
+from llm_roles import current_turn_model
 from usage_tracker import (
     current_model_tally,
     current_usage_aggregator,
@@ -653,6 +655,43 @@ def _error_sse(message: str) -> dict:
     return _sse("error", {"message": message})
 
 
+# --- Per-model request fields (Phase 3.4) ------------------------------------
+
+def _orch_shape(*, thinking: bool, extra: Optional[dict] = None):
+    """How a main-loop request is shaped for the model that serves it, or
+    None when the turn runs on the default backbone (the bodies are then
+    built exactly as before 3.4).
+
+    A turn mapped to another orchestrator model gets that model's sampling,
+    effort and budget field, and, if the call falls back, the default's: the
+    shape is applied per profile inside vllm_client. ``thinking=False`` is for
+    the forced helpers, which only repair format: on a mapped model they run
+    with thinking off; on the default they send sampling only, as before.
+    """
+    tm = current_turn_model.get()
+    if tm is None or not tm.mapped:
+        return None
+    persona = tm.persona or {}
+
+    def shape(prof, body: dict) -> dict:
+        out = {k: v for k, v in persona_module.sampling_params(
+            persona, profile=prof.sampling).items() if k != "max_tokens"}
+        if thinking:
+            out = _merge(out, prof.effort())
+            out.update(prof.budget(body.get("max_tokens")))
+        elif not prof.is_default:
+            out = _merge(out, prof.thinking_off())
+        if extra:
+            out.update(extra)
+        return out
+    return shape
+
+
+def _persona_max_tokens(sampling: dict) -> dict:
+    """The one key of ``sampling`` that is the persona's, not the model's."""
+    return {"max_tokens": sampling["max_tokens"]} if "max_tokens" in sampling else {}
+
+
 # --- vLLM tool-call converters ------------------------------------------------
 
 def _openai_tools_schema(persona: Optional[dict] = None) -> list[dict]:
@@ -991,11 +1030,12 @@ async def _force_clarification_retry(
             # bounds.
             "max_tokens": 2048,
         }
-        body.update(sampling)
+        shape = _orch_shape(thinking=False)
+        body.update(sampling if shape is None else _persona_max_tokens(sampling))
         try:
             d = await vllm_post_json(
                 body, timeout=60.0, purpose="forced_clarification",
-                role="orchestrator",
+                role="orchestrator", shape=shape,
             )
         except VLLMRequestError as e:
             logger.warning(
@@ -1075,21 +1115,26 @@ async def _wrap_up_repeat_retry(
         "stream": False,
         "max_tokens": chat_context.DEFAULT_MAX_OUTPUT_TOKENS,
     }
-    body.update(sampling)
-    body["frequency_penalty"] = 0.5
-    for _key, _value in reasoning_effort_fields().items():
-        _existing = body.get(_key)
-        if isinstance(_existing, dict) and isinstance(_value, dict):
-            _existing.update(_value)
-        else:
-            body[_key] = _value
+    shape = _orch_shape(thinking=True, extra={"frequency_penalty": 0.5})
+    if shape is None:
+        body.update(sampling)
+        body["frequency_penalty"] = 0.5
+        for _key, _value in reasoning_effort_fields().items():
+            _existing = body.get(_key)
+            if isinstance(_existing, dict) and isinstance(_value, dict):
+                _existing.update(_value)
+            else:
+                body[_key] = _value
+    else:
+        body.update(_persona_max_tokens(sampling))
     body["max_tokens"] = chat_context.fit_max_tokens(
         wrap_up_messages, body.get("max_tokens")
     )
-    body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
+    if shape is None:
+        body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
     try:
         d = await vllm_post_json(body, timeout=120.0, purpose="chat_wrap_up_retry",
-                                 role="orchestrator")
+                                 role="orchestrator", shape=shape)
     except VLLMRequestError as e:
         logger.warning("wrap-up repeat retry failed: %s", e)
         return None
@@ -1162,14 +1207,15 @@ async def _force_required_tool_retry(
             # which are the largest realistic argument size.
             "max_tokens": 8000,
         }
-        body.update(sampling)
+        shape = _orch_shape(thinking=False)
+        body.update(sampling if shape is None else _persona_max_tokens(sampling))
         body["max_tokens"] = chat_context.fit_max_tokens(
             nudged_messages, 8000, extra_tokens=schema_tokens
         )
         try:
             d = await vllm_post_json(
                 body, timeout=60.0, purpose="forced_required",
-                role="orchestrator",
+                role="orchestrator", shape=shape,
             )
         except VLLMRequestError as e:
             logger.warning(
@@ -1419,14 +1465,17 @@ async def _stream_vllm_once(
         # can override via params.max_tokens.
         "max_tokens": chat_context.DEFAULT_MAX_OUTPUT_TOKENS,
     }
-    body.update(sampling)
+    # A turn on a mapped orchestrator model gets its sampling, effort and
+    # budget per model inside vllm_client (Phase 3.4); otherwise as before.
+    shape = _orch_shape(thinking=True)
+    body.update(sampling if shape is None else _persona_max_tokens(sampling))
     # Pin how hard the model thinks on this user-facing turn
     # (database.LLM_REASONING_EFFORT, default "medium"; the model's own default
     # is xhigh, which burns most of the output budget on the <think> trace and
     # can run out mid-thought, returning an empty answer). Merged INTO any
     # existing chat_template_kwargs rather than assigned over them, so a persona
     # that sets its own passthrough keeps it.
-    for _key, _value in reasoning_effort_fields().items():
+    for _key, _value in (reasoning_effort_fields() if shape is None else {}).items():
         _existing = body.get(_key)
         if isinstance(_existing, dict) and isinstance(_value, dict):
             _existing.update(_value)
@@ -1449,10 +1498,11 @@ async def _stream_vllm_once(
         # thinking_token_budget). Re-applied on every attempt because a refit
         # below can shrink max_tokens, and the budget never takes more than
         # half of it, so a forced stop still leaves room for the answer.
-        body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
+        if shape is None:
+            body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
         try:
-            async with vllm_post_stream(body, purpose=purpose,
-                                        role="orchestrator") as line_iter:
+            async with vllm_post_stream(body, purpose=purpose, role="orchestrator",
+                                        shape=shape) as line_iter:
                 emitted_tool_ids: set[int] = set()
                 tag_filter = AnswerTagStreamFilter()
                 content_chars = 0
@@ -2782,6 +2832,10 @@ async def stream_chat_completion(
     # Logging + tool scoping pick up the ROUTED profile via this ContextVar
     # (Q5: the routed profile's allowlist applies, not the pin's).
     current_persona.set(persona_id)
+    # The model serving this turn's main loop (Phase 3.4): the mapped
+    # orchestrator for this routed profile, or the default backbone.
+    turn_model = llm_roles.orchestrator_for(persona_id, persona)
+    current_turn_model.set(turn_model)
     # Routing decision SSE — emitted before the first model call so the
     # frontend + routing eval can read the active profile. Replaces the
     # retired persona_changed/delegated events (A4).
@@ -2790,6 +2844,8 @@ async def stream_chat_completion(
         "pin": pin_id,
         "method": routing_method,
         "confidence": round(routing_confidence, 3),
+        "orchestrator": turn_model.profile.slug,
+        "decides": turn_model.decides,
     })
     # Deferred-tool unlock set (P1 #7). Fresh per request: tool_search
     # adds discovered tools here and _openai_tools_schema unions them
@@ -4233,6 +4289,8 @@ async def stream_chat_completion(
                 # (tool_calls[].step_text) and the message holds the answer.
                 # False: the message holds all of the turn's text, as before.
                 "narration_in_log": narration_in_log,
+                # Which model ran the main loop and whether it fell back.
+                "orchestrator": turn_model.summary(),
             },
         )
 
