@@ -64,7 +64,7 @@ from answer_tags import AnswerTagStreamFilter, clean_reply, cut_loop, has_repeat
 import turn_results
 import citecheck
 import source_ledger
-from mcp.schemas import MCP_TOOLS, CORE_TOOLS
+from mcp.schemas import MCP_TOOLS, CORE_TOOLS, MODEL_NOTES
 from mcp.executor import execute_mcp_tool, partition_by_concurrency_safety
 import hooks as hooks_module
 from mcp.tools import clarification as clarification_tool
@@ -736,17 +736,26 @@ def _openai_tools_schema(persona: Optional[dict] = None) -> list[dict]:
     resident = set(persona_module.resident_tools(persona)) if persona else set()
     unlocked = current_unlocked_tools.get() or set()
     visible = CORE_TOOLS | resident | unlocked
+    # Phase 3.4e: with decides=model the main-loop model chooses delegation
+    # itself and gets each agent tool's MODEL_NOTES. Fixed for the whole turn
+    # (a fallback does not change it), so every call of the turn, and the
+    # history budget sized at turn start, see the same schema.
+    tm = current_turn_model.get()
+    notes = MODEL_NOTES if tm is not None and tm.decides == "model" else {}
 
     tools: list[dict] = []
     for name, spec in MCP_TOOLS.items():  # registry order for stable output
         if name not in visible:
             continue
         params = spec.get("inputSchema", {"type": "object"})
+        description = spec.get("description", "")
+        if name in notes:
+            description = f"{description}\n\n{notes[name]}"
         tools.append({
             "type": "function",
             "function": {
                 "name": name,
-                "description": spec.get("description", ""),
+                "description": description,
                 "parameters": params,
             },
         })
