@@ -854,6 +854,32 @@ passes 130/130 files and the benchmarks unit tests 294.
 - Before the A/B: cut Flash's thinking (effort `low` or a 2048 budget,
   checked on the slow cases), and handle the Basalt memory creep (resubmit
   between blocks or a higher `--mem`).
+- Findings so far, in short:
+  - Flash is a reliable orchestrator under the 3.4 harness: no errors, no
+    fallbacks, the overload guard falls back as designed.
+  - It is fast per call (first delta under 2 s at the median, 30+ tok/s at
+    4 streams) but slow per case, because it thinks at length on long
+    userfail turns. Short cases and LitQA2 are as fast as Sage or faster.
+  - Basalt needs more than 80G for 4 slots, and its anonymous memory keeps
+    growing under load (82.0 to 84.6 GiB over C2).
+- Paused 2026-12-07 for a CUDA update: Basalt job 1116, the test container
+  `munin-retrieval-o34b` and the forwarder `munin-flash-fwd` were stopped.
+  To resume:
+  - Basalt, from /opt/cluster/scripts/basalt as vi, keeper still on hold:
+    `sbatch --mem=88G --time=3-00:00:00 -o ~/basalt-logs/basalt-%j.out
+    -e ~/basalt-logs/basalt-%j.err --export=ALL,BASALT_KEY_FILE=$HOME/.config/munin-flash/api-key
+    start-basalt.sh`.
+  - Forwarder: `python /fwd.py 172.17.0.1 8001 8202` in a host-network
+    python:3.12-alpine container.
+  - Arm B: image `munin-retrieval:o34-test` (rebuild from
+    `backend/retrieval` at 2bc373f or later), env = the production
+    container's env with `MUNIN_INSTANCE=o34b`, `VLLM_URL` straight to Sage
+    on :8000 (not `llm-failover`), and the orchestrator mapping, key and
+    guard settings above; mounts as production plus the Sage tokenizer on
+    `/models/qwen` and `backend/config/roles` on `/roles` (read-only).
+  - LitQA2 runs under `/opt/munin/services/pipeline/venv/bin/python` with
+    `PYTHONPATH=~/.cache/munin_bench_deps:.`; read the arm's `/metrics`
+    through `docker exec` (the host gets a 307).
 
 ### 3.5 `compute` as a job agent on the combined cluster
 
