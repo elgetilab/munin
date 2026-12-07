@@ -830,7 +830,30 @@ passes 130/130 files and the benchmarks unit tests 294.
     `_EXACT_PROMPT_TOKENS_RE` reads 65480.
   - Proposed: `MAX_INFLIGHT=3`, `TTFT_S=60` (2x the overall p99); watch the
     job's `memory.peak` through C2 and the A/B.
-- Next: C2, then the A/B, each after a go-ahead.
+- C2 (2026-12-07, arm B on `munin-retrieval:o34-test` :8087, Flash
+  orchestrator `decides=model`, `MAX_INFLIGHT=3`, `TTFT_S=60`, workers on
+  Sage :8000, egress off, not judged):
+  - Fix found on the way: the strict role check rejected
+    `MUNIN_ROLE_PROFILES_PATH`, so the container exited at startup
+    (`2bc373f`).
+  - 10 userfail cases at workers 1 and 2: 0 turn errors, 0 fallbacks, no
+    turn at the 1800 s cap; mechanical 8/10 both times.
+  - Case wall time: median 394 s at workers 1 against 126 s for Sage on the
+    same cases in the 2026-12-02 A/A (3.1x; criterion 2x, FAIL). Long cases
+    drive it (1270 s against 195 to 436 s); the median turn writes about
+    18.7k completion tokens. Workers 2 roughly doubles the long cases.
+  - Gate run (`MAX_INFLIGHT=1`, 4 cases, workers 2): 4 `busy` fallbacks,
+    all turns finished on Sage, 0 errors. PASS.
+  - LitQA2, 10 questions at concurrency 1: 8 correct, 1 abstain, 1
+    incorrect, 876 s in all, 0 fallbacks, no deadline hit. First delta under
+    5 s on 63 of 67 Flash calls, all under 10 s.
+  - First-delta histograms for the userfail blocks were lost (the snapshot
+    read `/metrics` from the host, which redirects); the turn records are
+    complete.
+  - Basalt peak rose from 82.0 to 84.6 GiB over C2 (88G limit).
+- Before the A/B: cut Flash's thinking (effort `low` or a 2048 budget,
+  checked on the slow cases), and handle the Basalt memory creep (resubmit
+  between blocks or a higher `--mem`).
 
 ### 3.5 `compute` as a job agent on the combined cluster
 
