@@ -1089,23 +1089,30 @@ stage_tokenizer() {
     load_model_env
     echo "[tokenizer] Staging $MODEL_NAME tokenizer for retrieval..."
     run "install -d -m 0755 $TOKENIZER_HOST_DIR"
-    if [ -f "$MODEL_PATH/tokenizer.json" ]; then
-        run "install -m 0644 $MODEL_PATH/tokenizer.json \
+    # TOKENIZER_FILE (optional profile key) is the tokenizers-library file
+    # relative to the checkpoint, for a model whose served tokenizer is not a
+    # root tokenizer.json (Qwen4: tiktoken.model, with Qwen's own
+    # tokenizer-compat/tokenizer.json for counting). Its siblings travel with it.
+    local tok_rel=${TOKENIZER_FILE:-tokenizer.json}
+    local tok_src=$MODEL_PATH/$tok_rel
+    local tok_dir; tok_dir=$(dirname "$tok_src")
+    if [ -f "$tok_src" ]; then
+        run "install -m 0644 $tok_src \
             $TOKENIZER_HOST_DIR/tokenizer.json"
-        if [ -f "$MODEL_PATH/tokenizer_config.json" ]; then
-            run "install -m 0644 $MODEL_PATH/tokenizer_config.json \
+        if [ -f "$tok_dir/tokenizer_config.json" ]; then
+            run "install -m 0644 $tok_dir/tokenizer_config.json \
                 $TOKENIZER_HOST_DIR/tokenizer_config.json"
         fi
         # Some checkpoints (gpt-oss) carry a special_tokens_map.json the
         # tokenizers library consults; harmless when absent.
-        if [ -f "$MODEL_PATH/special_tokens_map.json" ]; then
-            run "install -m 0644 $MODEL_PATH/special_tokens_map.json \
+        if [ -f "$tok_dir/special_tokens_map.json" ]; then
+            run "install -m 0644 $tok_dir/special_tokens_map.json \
                 $TOKENIZER_HOST_DIR/special_tokens_map.json"
         fi
         echo "[OK] tokenizer staged to $TOKENIZER_HOST_DIR" \
-             "(sha256 $(sha256sum "$MODEL_PATH/tokenizer.json" | cut -c1-12) from $MODEL_PATH)"
+             "(sha256 $(sha256sum "$tok_src" | cut -c1-12) from $tok_src)"
     else
-        echo "[WARN] $MODEL_PATH/tokenizer.json not found"
+        echo "[WARN] $tok_src not found"
         echo "       (checkpoint not downloaded yet) - retrieval will use"
         echo "       the char-heuristic fallback until a later deploy."
     fi
@@ -1420,6 +1427,35 @@ model_served_by() {
         || echo "offline"
 }
 
+apply_model_overlay() {
+    # Reads the loaded profile: MODEL_OVERLAY_ID / _REVISION / _FILES.
+    [ -n "${MODEL_OVERLAY_ID:-}" ] || return 0
+    local marker=$MODEL_PATH/.munin-overlay
+    local want="$MODEL_OVERLAY_ID@$MODEL_OVERLAY_REVISION: $MODEL_OVERLAY_FILES"
+    if [ -f "$marker" ] && [ "$(cat "$marker")" = "$want" ]; then
+        echo "[model] overlay already applied ($MODEL_OVERLAY_ID@${MODEL_OVERLAY_REVISION:0:8})"
+        return 0
+    fi
+    echo "[model] Overlaying from $MODEL_OVERLAY_ID@${MODEL_OVERLAY_REVISION:0:8}: $MODEL_OVERLAY_FILES"
+    local stage=$MODEL_PATH/.overlay-stage f
+    run "rm -rf $stage && install -d -m 0755 $stage"
+    # shellcheck disable=SC2086  # MODEL_OVERLAY_FILES is a word list
+    run "$DEFAULT_VLLM_VENV/bin/hf download $MODEL_OVERLAY_ID $MODEL_OVERLAY_FILES --revision $MODEL_OVERLAY_REVISION --local-dir $stage" || return 1
+    for f in $MODEL_OVERLAY_FILES; do
+        if [ "$DRY_RUN" != "1" ] && [ ! -f "$stage/$f" ]; then
+            echo "[ERROR] overlay file $f missing from $MODEL_OVERLAY_ID@$MODEL_OVERLAY_REVISION"; return 1
+        fi
+        # Keep the checkpoint's own copy once, beside it, for the record.
+        if [ -f "$MODEL_PATH/$f" ] && [ ! -f "$MODEL_PATH/$f.orig" ]; then
+            run "cp -p $MODEL_PATH/$f $MODEL_PATH/$f.orig"
+        fi
+        run "install -m 0644 $stage/$f $MODEL_PATH/$f"
+    done
+    run "rm -rf $stage"
+    if [ "$DRY_RUN" != "1" ]; then printf '%s' "$want" > "$marker"; fi
+    echo "[OK] overlay applied"
+}
+
 deploy_model_activate() {
     local slug=$1; shift
     local do_download=0 do_restart=0 arg
@@ -1453,6 +1489,12 @@ deploy_model_activate() {
             exit 1
         fi
     fi
+    # 1b. Overlay files from another repo (optional profile keys), e.g. a
+    #     community quant whose generation_config.json dropped an EOS id:
+    #     replace those files with the upstream model's own. Re-applied while
+    #     the marker does not name this exact overlay, so an edit to the keys
+    #     takes effect on the next activate.
+    apply_model_overlay || exit 1
     # The profile's vLLM build must be installed before the switch: activating
     # a profile whose venv is missing would leave the next vLLM start failing.
     if [ ! -x "$VLLM_VENV/bin/vllm" ]; then

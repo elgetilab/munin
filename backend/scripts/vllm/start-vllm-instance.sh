@@ -3,10 +3,13 @@
 #SBATCH --partition=gputraining
 #SBATCH --gres=gpu:batch:1
 #SBATCH --cpus-per-task=6
-#SBATCH --mem=16G
+#SBATCH --mem=64G
 #SBATCH --time=14-00:00:00
 #SBATCH --output=/opt/munin/logs/vllm-inst-%x-%j.out
 #SBATCH --error=/opt/munin/logs/vllm-inst-%x-%j.err
+# --mem 64G (was 16G until 2026-12-07): Qwen4 keeps its 20.5B-parameter n-gram
+# table in pinned host RAM (~19 GiB at FP8, engine RSS ~35 GiB); the cgroup
+# limit counts it, so 16G OOM-kills the load. Other backbones use far less.
 
 # ==============================================================================
 # MUNIN vLLM SECONDARY INSTANCE - SLURM JOB SCRIPT

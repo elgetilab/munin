@@ -3,10 +3,13 @@
 #SBATCH --partition=vllm-serving
 #SBATCH --gres=gpu:vllm:1,gpu:batch:1
 #SBATCH --cpus-per-task=12
-#SBATCH --mem=32G
+#SBATCH --mem=64G
 #SBATCH --time=20:00:00
 #SBATCH --output=/opt/munin/logs/vllm-service-%j.out
 #SBATCH --error=/opt/munin/logs/vllm-service-%j.err
+# --mem 64G (was 32G until 2026-12-07): Qwen4 keeps its 20.5B-parameter n-gram
+# table in pinned host RAM (~19 GiB at FP8, engine RSS ~35 GiB); the cgroup
+# limit counts it, so 16G OOM-kills the load. Other backbones use far less.
 
 # ==============================================================================
 # MUNIN VLLM SERVICE - MULTI-GPU (TENSOR-PARALLEL) SLURM JOB SCRIPT

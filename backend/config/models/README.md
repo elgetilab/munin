@@ -40,6 +40,8 @@ switch refuses a file with a missing key rather than guessing.
 | `MODEL_REF_AUTHOR`, `MODEL_REF_TITLE`, `MODEL_REF_YEAR`, `MODEL_REF_URL` | the reference people cite for the model, from its card's BibTeX |
 | `MODEL_REF_ARXIV` | blank, or the arXiv id of that reference |
 | `LLM_VISION` | optional; `0` for a text-only backbone (Sage-A1.5, gpt-oss), which the backend then sends no images: plot feedback relies on the text `figure_summary`, attached images become a note and an input file for code. Blank decides from `VLLM_EXTRA_ARGS` (`--language-model-only` means text-only) |
+| `TOKENIZER_FILE` | optional; the tokenizers-library file retrieval budgets with, relative to the checkpoint. Blank or absent = `tokenizer.json`. For a model whose served tokenizer is something else (Qwen4: `tiktoken.model`, so `tokenizer-compat/tokenizer.json`, Qwen's own copy). Its `tokenizer_config.json` and `special_tokens_map.json` siblings are staged with it |
+| `MODEL_OVERLAY_ID`, `MODEL_OVERLAY_REVISION`, `MODEL_OVERLAY_FILES` | optional, all three or none; after the checkpoint is in place, `model activate` downloads these files (space-separated, repo-relative) from `MODEL_OVERLAY_ID` at the pinned revision and installs them over the checkpoint's own copies (kept as `*.orig`). For a community quant that ships a wrong file, e.g. Qwen4's quant dropping EOS 248046 from `generation_config.json`. A `.munin-overlay` marker makes it a no-op until the keys change |
 
 The sampling values are part of the system under test: every committed
 benchmark number for a backbone was produced under that backbone's profile,

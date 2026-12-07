@@ -287,7 +287,9 @@ both SLURM scripts source the active profile at job start, so the 6 AM cron
 comes up on it too. After the restart read `GPU KV cache size` in the job
 `.out`: the pool must cover `VLLM_MAX_NUM_SEQS_* x VLLM_MAX_MODEL_LEN`.
 
-Shipped profiles: `sage-a1.5`, `qwen3.8-27b` (the paper's backbone),
+Shipped profiles: `qwen4-35b-a3b` (production since 2026-12-07; vLLM
+0.35 dev build, driver 595+), `sage-a1.5` (production 2026-11-12 to
+2026-12-07, the rollback), `qwen3.8-27b` (the paper's backbone),
 `gpt-oss-20b`, `qwen3.6-35b-a3b` (record). Each also carries display and
 citation keys (`MODEL_DISPLAY`, `MODEL_REF_*`), which the docs and the
 publication-usage summary read; `model activate` appends the switch to

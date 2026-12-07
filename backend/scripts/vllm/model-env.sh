@@ -100,6 +100,14 @@ munin_validate_model_env() {
         enable_thinking|effort_low|none) ;;
         *) echo "[model-env] $file: LLM_THINKING_MODE=$v (expected enable_thinking|effort_low|none)"; rc=1 ;;
     esac
+    # Optional overlay: all three keys or none (deploy.sh apply_model_overlay).
+    local ov_id ov_rev ov_files
+    ov_id=$(bash -c ". '$file'; printf '%s' \"\$MODEL_OVERLAY_ID\"" 2>/dev/null)
+    ov_rev=$(bash -c ". '$file'; printf '%s' \"\$MODEL_OVERLAY_REVISION\"" 2>/dev/null)
+    ov_files=$(bash -c ". '$file'; printf '%s' \"\$MODEL_OVERLAY_FILES\"" 2>/dev/null)
+    if [ -n "$ov_id$ov_rev$ov_files" ] && { [ -z "$ov_id" ] || [ -z "$ov_rev" ] || [ -z "$ov_files" ]; }; then
+        echo "[model-env] $file: MODEL_OVERLAY_ID, MODEL_OVERLAY_REVISION and MODEL_OVERLAY_FILES go together"; rc=1
+    fi
     # Optional thinking budget: a non-negative integer (blank = none).
     v=$(bash -c ". '$file'; printf '%s' \"\$LLM_THINKING_BUDGET\"" 2>/dev/null)
     case "$v" in
@@ -125,6 +133,10 @@ munin_load_model_env() {
     VLLM_VENV=
     LLM_THINKING_BUDGET=
     VLLM_REASONING_END_STR=
+    TOKENIZER_FILE=
+    MODEL_OVERLAY_ID=
+    MODEL_OVERLAY_REVISION=
+    MODEL_OVERLAY_FILES=
     # shellcheck disable=SC1090
     set -a; . "$file"; set +a
 
