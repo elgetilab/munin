@@ -727,6 +727,39 @@ judged by the local model under test) cannot compare two lead models.
   and fallbacks to Sage when Flash was unreachable.
 - Runner: `python -m munin_bench.deep_research.ab run|judge|score`.
 
+**Result (2026-12-06/07): no difference; DR stays Sage-led.** 96 jobs, 0
+errors (one Sage job hit a dropped connection and passed on retry), 0 Brave
+calls, 0 fallbacks from Flash to Sage. Funnel: 4 sub-questions, 3 reads each,
+2 snowball reads at depth 1.
+
+| Pairwise, Flash-led vs Sage-led (48 pairs) | Flash wins | Sage wins | ties | sign p |
+|---|---|---|---|---|
+| grounding | 16 | 12 | 20 | 0.57 |
+| coverage | 21 | 24 | 3 | 0.77 |
+| accuracy | 17 | 13 | 18 | 0.58 |
+| synthesis | 24 | 16 | 8 | 0.27 |
+| usefulness | 23 | 23 | 2 | 1.0 |
+| overall | 23 | 24 | 1 | 1.0 |
+
+- The replicates disagree: overall Flash 14-9 in replicate 1, Sage 15-9 in
+  replicate 2; the same arm won both replicates on only 11 of 24 questions.
+  The per-question winner is noise at this funnel.
+- Guards (Sage-led / Flash-led): sub-questions resolved 0.93 / 0.88,
+  quoted notes 1.0 / 1.0, full-text reads 0.87 / 0.85, citations 7.0 / 7.3,
+  notes 36 / 34, report 18.6k / 18.3k characters, median wall time about
+  4.5 min both (15 s polling), lead tokens 676k / 644k over 48 jobs (the
+  job tally counts only the about 12 lead calls, not the Sage reads).
+- Reading: the lead calls are a small share of the work; report quality is
+  set by what the Sage reads extract. A stronger lead buys nothing here, so
+  small groups lose nothing by running DR on Sage alone. The lever is the
+  read and extraction side (see the evidence-judge bug below), not the lead.
+- Found on the way, both arms equally: the source agent's evidence judge
+  cannot parse Sage's `<1: 5>` score format and falls back to cosine order
+  (about 100 warnings per arm over 48 jobs). Not fixed yet.
+- Records: private store, `runs/2026-12-06_dr-{sage,flash}-r{1,2}`, judge
+  rows in `runs/dr_judged/2026-12-06_dr-r{1,2}.jsonl`. No scorecard (the
+  questions are eval-written, but the runner writes to the private store).
+
 ### 3.4 Flash as orchestrator for chat
 
 - Map `orchestrator` to Flash per persona, behind a flag, with workers on
