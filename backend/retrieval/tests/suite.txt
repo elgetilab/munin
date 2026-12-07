@@ -33,9 +33,9 @@ test_chat_context_fit.py                 hermetic
 test_chatdb_txn.py                       hermetic
 test_citation_audit.py                   hermetic
 test_citecheck.py                        hermetic
-test_code_repair.py                      hermetic
-test_inner_loop.py                       hermetic
-test_llm_roles.py                        hermetic
+test_code_repair.py                      hermetic        pytest
+test_inner_loop.py                       hermetic        pytest
+test_llm_roles.py                        hermetic        pytest
 test_source_ledger.py                    hermetic
 test_clarification_persistence.py        hermetic
 test_compaction.py                       hermetic
@@ -117,6 +117,7 @@ test_source_evidence.py                  hermetic,live
 test_source_robustness.py                hermetic
 test_stop_hook_event_order.py            hermetic
 test_stream_error_persistence.py         hermetic
+test_stream_error_paths.py               hermetic        pytest
 test_stream_registry.py                  hermetic
 test_stream_resume_gate.py               hermetic
 test_structure_route.py                  hermetic
