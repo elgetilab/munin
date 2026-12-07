@@ -76,6 +76,7 @@ class Profile:
     sampling: dict = field(default_factory=dict)
     budget_field: str = "thinking_token_budget"   # database.BUDGET_FIELDS
     decode_tok_s: float = 0.0     # slowest decode rate to plan timeouts for; 0 = fixed timeouts
+    vision: Optional[bool] = None  # takes image input; None = the backbone's own setting (vision.py)
 
     @property
     def is_default(self) -> bool:
@@ -116,6 +117,17 @@ def default_profile() -> Profile:
     )
 
 
+def _vision_from(prof: Mapping[str, str]) -> bool:
+    """Image input, read as model_facts does: LLM_VISION decides when set,
+    otherwise a vLLM started with --language-model-only is text-only."""
+    v = (prof.get("LLM_VISION") or "").strip().lower()
+    if v in ("0", "false", "no", "off"):
+        return False
+    if v in ("1", "true", "yes", "on"):
+        return True
+    return "--language-model-only" not in (prof.get("VLLM_EXTRA_ARGS") or "")
+
+
 def _decode_rate(slug: str, prof: Mapping[str, str]) -> float:
     raw = (prof.get("LLM_DECODE_TOK_S") or "").strip()
     try:
@@ -148,6 +160,7 @@ def profile_from(slug: str, url: str, prof: Mapping[str, str],
         sampling=database.resolve_sampling_profile(prof),
         budget_field=budget_field,
         decode_tok_s=_decode_rate(slug, prof),
+        vision=_vision_from(prof),
     )
 
 

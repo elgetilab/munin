@@ -276,3 +276,28 @@ def test_public_roles_has_no_urls(monkeypatch):
     pub = llm_roles.public_roles()
     assert pub["orchestrator"]["model"] == FLASH.model and "decides" in pub["orchestrator"]
     assert "http" not in json.dumps(pub)
+
+
+# -- image input follows the turn's model (found in the 3.4 eval, 2026-12-07) ----------
+
+def test_a_text_only_orchestrator_turn_sends_no_images(monkeypatch):
+    import vision
+    monkeypatch.setenv("LLM_VISION", "1")                 # the backbone sees images
+    text_only = llm_roles.profile_from("flash", "http://flash:1",
+                                       {"MODEL_NAME": "qwen3.8-flash-next", "LLM_VISION": "0"})
+    tm = llm_roles.TurnModel(profile=text_only, mapped=True)
+    ctx = contextvars.copy_context()
+    assert ctx.run(lambda: (llm_roles.current_turn_model.set(tm), vision.model_sees_images())[1]) is False
+    tm.downgrade("busy")                                  # back on the backbone: images again
+    assert ctx.run(vision.model_sees_images) is True
+    assert vision.model_sees_images() is True             # no turn model: the backbone decides
+
+
+def test_profile_vision_is_read_like_model_facts():
+    def v(prof):
+        return llm_roles.profile_from("x", "http://x", {"MODEL_NAME": "m", **prof}).vision
+    assert v({}) is True
+    assert v({"LLM_VISION": "0"}) is False
+    assert v({"VLLM_EXTRA_ARGS": "--language-model-only"}) is False
+    assert v({"LLM_VISION": "1", "VLLM_EXTRA_ARGS": "--language-model-only"}) is True
+    assert llm_roles.llm_for(None).vision is None
