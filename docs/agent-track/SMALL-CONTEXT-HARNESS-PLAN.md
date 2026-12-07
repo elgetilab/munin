@@ -772,6 +772,48 @@ calls, 0 fallbacks from Flash to Sage. Funnel: 4 sub-questions, 3 reads each,
 - **Test:** the full userfail suite at run level against the Sage
   orchestrator, plus the targeted subsets, reported separately.
 
+**Build (2026-12-07, approved plan: `PHASE-3.4-PLAN-DRAFT.md`).** All seven
+slices are committed, each with hermetic tests; the retrieval hermetic tier
+passes 130/130 files and the benchmarks unit tests 294.
+- 3.4a `5a6618b`: no resend after a stream is committed (a mid-stream drop
+  POSTed twice and failed with "generator didn't stop after athrow()",
+  reproduced by test on the old code), in-band stream errors raise, Basalt's
+  overflow texts refit from its measured prompt size. Applies to every
+  install.
+- 3.4b `ae6d030`: profiles name their budget key and decode rate; role-only
+  profiles live in `backend/config/roles/` (never a vLLM backbone, still
+  cited); `qwen3.8-flash-next.env` with the pack's own sampling (temperature
+  1.0, top_p 0.95, top_k 20, min_p 0, read from the pack 2026-12-07).
+- 3.4c `3a4865e`: the main-loop model is chosen per routed profile; a turn
+  on the default builds its requests exactly as before (no shape is passed);
+  a mapped turn gets per-model sampling, effort and budget, and a fallback
+  keeps the rest of the turn on the default.
+- 3.4d `6333905`: overload guard (gate, first-token deadline past role chunks
+  and keep-alives, 2 quiet attempts, timeouts scaled by decode rate,
+  breaker), fallbacks counted by reason, first-token histogram, tokens by
+  model in `done`.
+- Text fix `14dee54` (default schema, seen by Sage): `tool_search` names
+  today's core set, `llm_summarize` no longer names Qwen3-30B.
+- 3.4e `d1c98c4`: with `decides=model` the agent tools carry delegation
+  notes. Deviation from the draft: the notes live in a separate
+  `MODEL_NOTES` map appended to the description, not a `description_model`
+  key inside each tool entry, so the registry and its import-time
+  validation are untouched. Cost about 620 tokens (host count, personas not
+  loaded); measure per profile in C2 and set arm B's
+  `VLLM_DEFAULT_SCHEMA_TOKENS` from it.
+- 3.4f `be3b84b`: runners record routing and `done`, the arm's container and
+  roles; userfail waits on the backbone and a 01:30 to 06:00 quiet window
+  and reruns cases that overlap the stop; LitQA2 fills tokens and cancels at
+  the deadline; `ablation.pair` for the paired LitQA2 compare.
+- 3.4g `83a1c0b`: `munin_bench.capacity.orch_load`. Deviation: its default
+  output cap is 4096 with a 2048 budget (the draft said 16384 and 8192) so C1
+  stays near an hour; pass `--max-tokens 16384 --budget 8192` for the full
+  shape.
+- Found on the way: four 3.1/3.2 tests had never run under pytest in CI
+  (`suite.txt` lacked the runner tag) and their expectations were stale;
+  fixed in `49bdb8d`.
+- Next: the live steps (C1, C2, then the A/B), each after a go-ahead.
+
 ### 3.5 `compute` as a job agent on the combined cluster
 
 **3.5a Decisions still open:**
