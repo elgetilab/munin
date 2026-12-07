@@ -52,6 +52,7 @@ import llm_roles
 from llm_roles import current_turn_model
 from usage_tracker import (
     current_model_tally,
+    current_model_usage,
     current_usage_aggregator,
     primary_model,
     record_usage,
@@ -685,6 +686,29 @@ def _orch_shape(*, thinking: bool, extra: Optional[dict] = None):
             out.update(extra)
         return out
     return shape
+
+
+def _observe_first_token(seconds: float) -> None:
+    """munin_llm_first_token_seconds for a main-loop call (every model)."""
+    tm = current_turn_model.get()
+    slug = tm.profile.slug if tm is not None else "default"
+    with contextlib.suppress(Exception):
+        from metrics import observe_first_token
+        observe_first_token("orchestrator", slug, seconds)
+
+
+def _count_midstream(acc) -> None:
+    """A mapped orchestrator call that failed after it started answering:
+    no fallback is possible (it would emit twice), so the turn errors and the
+    failure is counted as ``midstream``."""
+    tm = current_turn_model.get()
+    if tm is None or not tm.mapped or tm.downgraded:
+        return
+    if not (acc.content_parts or acc.thinking_parts or acc.tool_calls):
+        return
+    tm.reason = "midstream"
+    with contextlib.suppress(Exception):
+        llm_roles.observe_fallback("orchestrator", tm.profile.slug, "midstream")
 
 
 def _persona_max_tokens(sampling: dict) -> dict:
@@ -1493,6 +1517,8 @@ async def _stream_vllm_once(
         body["tool_choice"] = "auto"
 
     refit_attempts = 0
+    t_call = time.monotonic()
+    first_token_seen = False
     while True:
         # Cap the <think> trace (database.LLM_THINKING_BUDGET, vLLM's
         # thinking_token_budget). Re-applied on every attempt because a refit
@@ -1541,6 +1567,10 @@ async def _stream_vllm_once(
                     # `delta.reasoning` (NOT `delta.reasoning_content`).
                     # Accept both names so we survive a future vLLM rename.
                     reasoning = delta.get("reasoning") or delta.get("reasoning_content")
+                    if not first_token_seen and (reasoning or delta.get("content")
+                                                 or delta.get("tool_calls")):
+                        first_token_seen = True
+                        _observe_first_token(time.monotonic() - t_call)
                     if reasoning:
                         acc.thinking_parts.append(reasoning)
                         yield ("thinking", {"content": reasoning}, acc)
@@ -1671,8 +1701,10 @@ async def _stream_vllm_once(
                 yield ("error", {"message": chat_context.CONTEXT_FULL_MESSAGE,
                                  "reason": chat_context.CONTEXT_FULL_REASON}, acc)
             else:
+                _count_midstream(acc)
                 yield ("error", {"message": str(e)}, acc)
         except Exception as e:
+            _count_midstream(acc)
             yield ("error", {"message": f"vLLM streaming failed: {e}"}, acc)
         break
 
@@ -3148,6 +3180,8 @@ async def stream_chat_completion(
     usage_token = current_usage_aggregator.set(usage_agg)
     model_tally: dict[str, int] = {}
     model_tally_token = current_model_tally.set(model_tally)
+    model_usage: dict[str, dict] = {}
+    model_usage_token = current_model_usage.set(model_usage)
     try:
         turn_schema_tokens = chat_context.tools_schema_tokens(_openai_tools_schema(persona))
         messages, compact_info = await chat_context.assemble_context(
@@ -4289,8 +4323,10 @@ async def stream_chat_completion(
                 # (tool_calls[].step_text) and the message holds the answer.
                 # False: the message holds all of the turn's text, as before.
                 "narration_in_log": narration_in_log,
-                # Which model ran the main loop and whether it fell back.
+                # Which model ran the main loop and whether it fell back,
+                # and the tokens each model used (Phase 3.4).
                 "orchestrator": turn_model.summary(),
+                "usage_by_model": model_usage,
             },
         )
 
@@ -4412,6 +4448,8 @@ async def stream_chat_completion(
             current_usage_aggregator.reset(usage_token)
         with contextlib.suppress(ValueError, LookupError):
             current_model_tally.reset(model_tally_token)
+        with contextlib.suppress(ValueError, LookupError):
+            current_model_usage.reset(model_usage_token)
         # P1 #12 turn-counter. Always emit, including the "error" default
         # when an unhandled exception punched out of the try without
         # classification. Persona name is best-effort.

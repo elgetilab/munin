@@ -32,6 +32,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Mapping, Optional
 
@@ -191,9 +192,37 @@ def resolve_roles(env: Optional[Mapping[str, str]] = None,
 
 @dataclass(frozen=True)
 class OrchestratorConfig:
-    """Where the orchestrator mapping applies (Phase 3.4)."""
+    """Where the orchestrator mapping applies, and its overload guard (Phase 3.4).
+
+    The guard applies only to a non-default orchestrator profile:
+    ``max_inflight`` main-loop calls at once per endpoint (the server's slot
+    count), waiting at most ``queue_s`` for one before the call goes to the
+    default backbone (``busy``); a stream must show its first token within
+    ``ttft_s`` (``ttft``); ``attempts`` tries per call instead of 5; after a
+    ``ttft``, ``transport`` or ``status`` fallback the profile is skipped for
+    ``cooldown_s`` (``breaker``)."""
     personas: Optional[frozenset] = None    # routed profile ids; None = every one
     decides: str = "harness"                # who chooses delegation: harness | model
+    max_inflight: int = 4
+    queue_s: float = 2.0
+    ttft_s: float = 60.0
+    attempts: int = 2
+    cooldown_s: float = 60.0
+
+
+def _num(env: Mapping[str, str], suffix: str, default: float, *, whole: bool = False,
+         minimum: float = 0.0) -> float:
+    name = f"MUNIN_ROLE_ORCHESTRATOR{suffix}"
+    raw = (env.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        val = int(raw) if whole else float(raw)
+    except ValueError:
+        val = None
+    if val is None or val < minimum:
+        raise ValueError(f"{name}={raw!r}; expected a {'whole ' if whole else ''}number >= {minimum:g}")
+    return val
 
 
 def resolve_orchestrator(env: Optional[Mapping[str, str]] = None) -> OrchestratorConfig:
@@ -207,7 +236,13 @@ def resolve_orchestrator(env: Optional[Mapping[str, str]] = None) -> Orchestrato
     decides = (env.get("MUNIN_ROLE_ORCHESTRATOR_DECIDES") or "harness").strip()
     if decides not in DECIDES:
         raise ValueError(f"MUNIN_ROLE_ORCHESTRATOR_DECIDES={decides!r}; expected one of {DECIDES}")
-    return OrchestratorConfig(personas=personas, decides=decides)
+    return OrchestratorConfig(
+        personas=personas, decides=decides,
+        max_inflight=int(_num(env, "_MAX_INFLIGHT", 4, whole=True, minimum=1)),
+        queue_s=_num(env, "_QUEUE_S", 2.0),
+        ttft_s=_num(env, "_TTFT_S", 60.0, minimum=1),
+        attempts=int(_num(env, "_ATTEMPTS", 2, whole=True, minimum=1)),
+        cooldown_s=_num(env, "_COOLDOWN_S", 60.0))
 
 
 _DEFAULT_PROFILE = default_profile()
@@ -260,13 +295,36 @@ current_turn_model: contextvars.ContextVar[Optional[TurnModel]] = contextvars.Co
     "current_turn_model", default=None)
 
 
+# Breaker: endpoint URL -> monotonic time until which it is skipped.
+_down_until: dict[str, float] = {}
+
+
+def mark_down(p: Profile, seconds: Optional[float] = None) -> None:
+    """Skip ``p`` for new turns for the cooldown (after ttft/transport/status)."""
+    _down_until[p.url] = time.monotonic() + (_ORCH.cooldown_s if seconds is None else seconds)
+
+
+def is_down(p: Profile) -> bool:
+    return _down_until.get(p.url, 0.0) > time.monotonic()
+
+
+def observe_fallback(role: str, slug: str, reason: str) -> None:
+    import metrics  # lazy: prometheus_client is a service dependency
+    metrics.observe_role_fallback(role, slug, reason)
+
+
 def orchestrator_for(persona_id: Optional[str], persona: Optional[dict] = None) -> TurnModel:
     """The main-loop model for a turn routed to ``persona_id``: the mapped
     orchestrator profile when that profile is in MUNIN_ROLE_ORCHESTRATOR_PERSONAS
-    (unset = every profile), else the default backbone."""
+    (unset = every profile) and its breaker is closed, else the default
+    backbone. The first turn after the cooldown tries the mapped model again."""
     p = _ROLES["orchestrator"]
     if not p.is_default and _ORCH.personas is not None and persona_id not in _ORCH.personas:
         p = _DEFAULT_PROFILE
+    if not p.is_default and is_down(p):
+        observe_fallback("orchestrator", p.slug, "breaker")
+        return TurnModel(profile=_DEFAULT_PROFILE, decides=_ORCH.decides, persona=persona,
+                         fallbacks=1, reason="breaker")
     return TurnModel(profile=p, decides=_ORCH.decides, persona=persona, mapped=not p.is_default)
 
 

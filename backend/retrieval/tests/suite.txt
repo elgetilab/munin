@@ -36,6 +36,7 @@ test_citecheck.py                        hermetic
 test_code_repair.py                      hermetic        pytest
 test_inner_loop.py                       hermetic        pytest
 test_llm_roles.py                        hermetic        pytest
+test_orchestrator_guard.py               hermetic        pytest
 test_orchestrator_turn.py                hermetic        pytest
 test_source_ledger.py                    hermetic
 test_clarification_persistence.py        hermetic

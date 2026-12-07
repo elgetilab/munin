@@ -36,6 +36,13 @@ PERSONA = {"id": "research", "params": {"sampling_class": "default",
 
 
 @pytest.fixture(autouse=True)
+def fresh_guard(monkeypatch):
+    """No breaker or gate state carried between tests."""
+    monkeypatch.setattr(llm_roles, "_down_until", {})
+    monkeypatch.setattr(vllm_client, "_gates", {})
+
+
+@pytest.fixture(autouse=True)
 def thinking_toggle(monkeypatch):
     """Effort and budget fields are gated by LLM_THINKING_TOGGLE; on, as in production."""
     monkeypatch.setattr(database, "LLM_THINKING_TOGGLE", True)
@@ -181,7 +188,7 @@ def test_a_fallback_keeps_the_rest_of_the_turn_on_the_default(monkeypatch):
             asyncio.run(vllm_client.vllm_post_json({"messages": []}, role="orchestrator"))
     _bind(tm)(two_calls)
     default_host = httpx.URL(llm_for(None).url).host
-    assert hosts.count("flash") == vllm_client.MAX_ATTEMPTS_FOREGROUND   # first call only
+    assert hosts.count("flash") == llm_roles.orchestrator_config().attempts   # first call only
     assert hosts[-2:] == [default_host, default_host]
     assert tm.downgraded and tm.fallbacks == 1 and tm.calls == 2
     assert tm.summary()["slug"] == "default" and tm.profile.is_default

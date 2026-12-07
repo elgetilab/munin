@@ -45,6 +45,7 @@ from metrics import observe_vllm_request
 
 logger = logging.getLogger(__name__)
 
+import llm_roles
 from llm_roles import current_turn_model, llm_for, with_model
 from mcp.context import current_sse_emitter
 
@@ -67,9 +68,12 @@ class VLLMRequestError(RuntimeError):
     unreachable or overloaded, so another endpoint may still serve the
     request (the role fallback below)."""
 
-    def __init__(self, msg: str = "", *, transient: bool = False):
+    def __init__(self, msg: str = "", *, transient: bool = False, reason: str = ""):
         super().__init__(msg)
         self.transient = transient
+        # Why a transient failure happened, for the role fallback counter:
+        # transport | status | ttft | slow | busy (Phase 3.4).
+        self.reason = reason or ("transport" if transient else "")
 
 
 # Fields a caller shapes per model (sampling, effort, budget): fn(profile, body)
@@ -112,13 +116,94 @@ def _addressed(body: dict, prof, role: Optional[str], shape: Optional[Shape] = N
     return _merge(out, shape(prof, out)) if shape is not None else out
 
 
-def _log_fallback(role, prof, err, reason: str = "transport") -> None:
-    logger.warning("role %s: %s (%s) unavailable (%s); falling back to the default backbone",
-                   role, prof.slug, prof.model, err)
+def _log_fallback(role, prof, err, reason: str = "") -> None:
+    reason = reason or getattr(err, "reason", "") or "transport"
+    logger.warning("role %s: %s (%s) unavailable (%s: %s); falling back to the default backbone",
+                   role, prof.slug, prof.model, reason, err)
     if role == "orchestrator":
+        llm_roles.observe_fallback(role, prof.slug, reason)
+        if reason in ("ttft", "transport", "status"):
+            llm_roles.mark_down(prof)    # new turns skip it for the cooldown
         tm = current_turn_model.get()
         if tm is not None:
             tm.downgrade(reason)     # the rest of the turn stays on the default
+
+
+# -- overload guard for a mapped orchestrator (Phase 3.4d) ---------------------
+# Only a non-default orchestrator profile is guarded; every other call keeps
+# the behaviour above. Basalt queues rather than refusing, so overload has to
+# be seen here: a process-wide gate per endpoint and a first-token deadline.
+
+_gates: dict[str, asyncio.Semaphore] = {}
+
+
+def _guarded(role: Optional[str], prof) -> bool:
+    return role == "orchestrator" and not prof.is_default
+
+
+async def _admit(prof) -> Optional[asyncio.Semaphore]:
+    """A slot on ``prof``'s gate, or VLLMRequestError(busy) after queue_s."""
+    cfg = llm_roles.orchestrator_config()
+    sem = _gates.get(prof.url)
+    if sem is None:
+        sem = _gates[prof.url] = asyncio.Semaphore(cfg.max_inflight)
+    try:
+        await asyncio.wait_for(sem.acquire(), timeout=cfg.queue_s)
+    except asyncio.TimeoutError:
+        raise VLLMRequestError(f"{prof.slug}: all {cfg.max_inflight} slots busy",
+                               transient=True, reason="busy") from None
+    _inflight(prof, 1)
+    return sem
+
+
+def _release(prof, sem: Optional[asyncio.Semaphore]) -> None:
+    if sem is not None:
+        sem.release()
+        _inflight(prof, -1)
+
+
+def _inflight(prof, delta: int) -> None:
+    try:
+        from metrics import llm_role_inflight
+        llm_role_inflight.labels(slug=prof.slug).inc(delta)
+    except Exception:  # noqa: BLE001 - metrics never break a call
+        pass
+
+
+def _guard_settings(role, prof, body: dict, timeout: Optional[float]) -> dict:
+    """Per-call settings for ``prof``: today's for an unguarded call."""
+    if not _guarded(role, prof):
+        return {}
+    cfg = llm_roles.orchestrator_config()
+    out: dict = {"max_attempts": cfg.attempts, "quiet": True, "ttft_s": cfg.ttft_s}
+    if timeout is not None:
+        mt = body.get("max_tokens")
+        if prof.decode_tok_s and isinstance(mt, int):
+            timeout = max(timeout, 30.0 + mt / prof.decode_tok_s)
+        out.update(timeout=timeout, slow_fails=True)
+    return out
+
+
+def _meaningful(line: Optional[str]) -> bool:
+    """A stream line that shows the model started answering (or failed)."""
+    if not line or not line.startswith("data:"):
+        return False
+    payload = line[5:].strip()
+    if payload == "[DONE]":
+        return True
+    try:
+        chunk = json.loads(payload)
+    except ValueError:
+        return False
+    if not isinstance(chunk, dict):
+        return False
+    if chunk.get("error"):
+        return True
+    for ch in chunk.get("choices") or []:
+        d = (ch or {}).get("delta") or {}
+        if d.get("content") or d.get("reasoning") or d.get("reasoning_content") or d.get("tool_calls"):
+            return True
+    return False
 
 
 def _parse_retry_after(value: Optional[str]) -> Optional[float]:
@@ -182,9 +267,11 @@ async def _sleep_with_event(
     max_attempts: int,
     retry_after: Optional[str],
     reason: str,
+    quiet: bool = False,
 ) -> None:
     delay = _compute_delay(attempt, retry_after)
-    _emit_retrying(attempt, max_attempts, delay, reason)
+    if not quiet:    # a guarded call falls back instead of telling the user it waits
+        _emit_retrying(attempt, max_attempts, delay, reason)
     logger.warning(
         "vLLM retrying (%s) in %.2fs (attempt %d/%d)",
         reason, delay, attempt + 1, max_attempts,
@@ -219,21 +306,34 @@ async def vllm_post_json(
     retries are exhausted."""
     profiles = _profiles(role)
     for i, prof in enumerate(profiles):
+        sem = None
         try:
-            return await _post_json_once(_addressed(body, prof, role, shape), prof,
-                                         timeout=timeout, foreground=foreground,
-                                         purpose=purpose)
+            if _guarded(role, prof):
+                sem = await _admit(prof)
+            sent = _addressed(body, prof, role, shape)
+            kw = {"timeout": timeout, **_guard_settings(role, prof, sent, timeout)}
+            kw.pop("ttft_s", None)
+            return await _post_json_once(sent, prof, foreground=foreground,
+                                         purpose=purpose, **kw)
         except VLLMRequestError as e:
             if not e.transient or i + 1 == len(profiles):
                 raise
             _log_fallback(role, prof, e)
+        finally:
+            _release(prof, sem)
     raise VLLMRequestError("vllm_post_json: no profile (unreachable)")
 
 
 async def _post_json_once(body: dict, prof, *, timeout: float, foreground: bool,
-                          purpose: Optional[str]) -> dict:
-    """One endpoint, with its retry budget: the body of vllm_post_json before roles."""
-    max_attempts = MAX_ATTEMPTS_FOREGROUND if foreground else MAX_ATTEMPTS_BACKGROUND
+                          purpose: Optional[str], max_attempts: Optional[int] = None,
+                          quiet: bool = False, slow_fails: bool = False) -> dict:
+    """One endpoint, with its retry budget: the body of vllm_post_json before roles.
+
+    ``slow_fails``: a read timeout is not retried but raised at once as
+    transient (``slow``), so a guarded call falls back instead of waiting
+    the timeout out several times."""
+    max_attempts = max_attempts or (MAX_ATTEMPTS_FOREGROUND if foreground
+                                    else MAX_ATTEMPTS_BACKGROUND)
     t0 = time.monotonic()
     async with httpx.AsyncClient(timeout=timeout) as client:
         for attempt in range(max_attempts):
@@ -244,6 +344,10 @@ async def _post_json_once(body: dict, prof, *, timeout: float, foreground: bool,
                     json=body,
                 )
             except httpx.RequestError as e:
+                if slow_fails and isinstance(e, httpx.ReadTimeout):
+                    observe_vllm_request(purpose, "transport_error")
+                    raise VLLMRequestError(f"no reply within {timeout:.0f}s",
+                                           transient=True, reason="slow")
                 if attempt + 1 < max_attempts:
                     observe_vllm_request(purpose, "transient_retry")
                     await _sleep_with_event(
@@ -251,12 +355,13 @@ async def _post_json_once(body: dict, prof, *, timeout: float, foreground: bool,
                         max_attempts,
                         None,
                         reason=f"vllm {type(e).__name__}",
+                        quiet=quiet,
                     )
                     continue
                 observe_vllm_request(purpose, "transport_error")
                 raise VLLMRequestError(
                     f"vLLM unreachable after {max_attempts} attempts: {e}",
-                    transient=True)
+                    transient=True, reason="transport")
             if r.status_code in RETRYABLE_STATUS:
                 if attempt + 1 < max_attempts:
                     observe_vllm_request(purpose, "transient_retry")
@@ -265,12 +370,13 @@ async def _post_json_once(body: dict, prof, *, timeout: float, foreground: bool,
                         max_attempts,
                         r.headers.get("retry-after"),
                         reason=f"vllm {r.status_code}",
+                        quiet=quiet,
                     )
                     continue
                 observe_vllm_request(purpose, "transport_error")
                 raise VLLMRequestError(
                     f"vLLM returned {r.status_code} after {max_attempts} "
-                    f"attempts: {r.text[:300]}", transient=True)
+                    f"attempts: {r.text[:300]}", transient=True, reason="status")
             if r.status_code != 200:
                 observe_vllm_request(purpose, "permanent")
                 raise VLLMRequestError(
@@ -335,9 +441,13 @@ async def vllm_post_stream(
     profiles = _profiles(role)
     committed = False
     for i, prof in enumerate(profiles):
+        sem = None
         try:
-            async with _stream_once(_addressed(body, prof, role, shape), prof,
-                                    purpose=purpose) as lines:
+            if _guarded(role, prof):
+                sem = await _admit(prof)    # held until the stream is drained
+            sent = _addressed(body, prof, role, shape)
+            async with _stream_once(sent, prof, purpose=purpose,
+                                    **_guard_settings(role, prof, sent, None)) as lines:
                 committed = True
                 yield lines
                 return
@@ -345,13 +455,22 @@ async def vllm_post_stream(
             if committed or not e.transient or i + 1 == len(profiles):
                 raise
             _log_fallback(role, prof, e)
+        finally:
+            _release(prof, sem)
 
 
 @asynccontextmanager
-async def _stream_once(body: dict, prof, *, purpose: Optional[str]
+async def _stream_once(body: dict, prof, *, purpose: Optional[str],
+                       max_attempts: Optional[int] = None, quiet: bool = False,
+                       ttft_s: Optional[float] = None,
                        ) -> AsyncIterator[AsyncIterator[str]]:
-    """One endpoint, with its retry budget: the body of vllm_post_stream before roles."""
-    max_attempts = MAX_ATTEMPTS_FOREGROUND
+    """One endpoint, with its retry budget: the body of vllm_post_stream before roles.
+
+    ``ttft_s`` (a guarded call): commit only on the first line that shows the
+    model answering (a delta, an error or the end), within that many seconds.
+    Basalt sends a role-only chunk at once and keep-alives while it queues,
+    so committing on any line would never fall back."""
+    max_attempts = max_attempts or MAX_ATTEMPTS_FOREGROUND
     t0 = time.monotonic()
     # Client lifetime spans the entire context so the response iterator
     # stays valid while the caller consumes it.
@@ -377,12 +496,14 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str]
                                 max_attempts,
                                 response.headers.get("retry-after"),
                                 reason=f"vllm {response.status_code}",
+                                quiet=quiet,
                             )
                             continue
                         observe_vllm_request(purpose, "transport_error")
                         raise VLLMRequestError(
                             f"vLLM returned {response.status_code} after "
-                            f"{max_attempts} attempts: {body_text}", transient=True)
+                            f"{max_attempts} attempts: {body_text}", transient=True,
+                            reason="status")
                     if response.status_code != 200:
                         text = (await response.aread()).decode(errors="ignore")[:300]
                         observe_vllm_request(purpose, "permanent")
@@ -394,10 +515,27 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str]
                     # the status code and the first data byte is still
                     # retryable. Once first_line is bound we're committed.
                     line_iter = response.aiter_lines()
+                    head: list[str] = []
+
+                    async def _read_head() -> None:
+                        while True:
+                            try:
+                                line = await line_iter.__anext__()
+                            except StopAsyncIteration:
+                                return
+                            head.append(line)
+                            if ttft_s is None or _meaningful(line):
+                                return
                     try:
-                        first_line = await line_iter.__anext__()
-                    except StopAsyncIteration:
-                        first_line = None
+                        if ttft_s is None:
+                            await _read_head()
+                        else:
+                            await asyncio.wait_for(_read_head(), timeout=ttft_s)
+                    except asyncio.TimeoutError:
+                        observe_vllm_request(purpose, "transport_error")
+                        raise VLLMRequestError(
+                            f"no first token within {ttft_s:.0f}s", transient=True,
+                            reason="ttft") from None
                     except httpx.RequestError as e:
                         if attempt + 1 < max_attempts:
                             observe_vllm_request(purpose, "transient_retry")
@@ -406,19 +544,20 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str]
                                 max_attempts,
                                 None,
                                 reason=f"vllm {type(e).__name__}",
+                                quiet=quiet,
                             )
                             continue
                         observe_vllm_request(purpose, "transport_error")
                         raise VLLMRequestError(
                             f"vLLM stream dropped before first byte: {e}",
-                            transient=True)
+                            transient=True, reason="transport")
 
                     # An error the server reports inside a 200 stream as its
                     # first line (vLLM, and Basalt once its headers are out)
                     # is a failed request, not an empty answer: raise so the
                     # role fallback runs. A context overflow is not transient:
                     # the caller refits it instead.
-                    err = _inband_error(first_line)
+                    err = next((m for m in map(_inband_error, head) if m), None)
                     if err is not None:
                         observe_vllm_request(purpose, "transport_error")
                         raise VLLMRequestError(
@@ -426,8 +565,8 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str]
                             transient="context" not in err.lower())
 
                     async def _replay() -> AsyncIterator[str]:
-                        if first_line is not None:
-                            yield first_line
+                        for line in head:
+                            yield line
                         async for line in line_iter:
                             yield line
 
@@ -453,12 +592,13 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str]
                         max_attempts,
                         None,
                         reason=f"vllm {type(e).__name__}",
+                        quiet=quiet,
                     )
                     continue
                 observe_vllm_request(purpose, "transport_error")
                 raise VLLMRequestError(
                     f"vLLM unreachable after {max_attempts} attempts: {e}",
-                    transient=True)
+                    transient=True, reason="transport")
         raise VLLMRequestError(
             "vllm_post_stream: retries exhausted (unreachable)"
         )
