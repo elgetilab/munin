@@ -812,7 +812,25 @@ passes 130/130 files and the benchmarks unit tests 294.
 - Found on the way: four 3.1/3.2 tests had never run under pytest in CI
   (`suite.txt` lacked the runner tag) and their expectations were stale;
   fixed in `49bdb8d`.
-- Next: the live steps (C1, C2, then the A/B), each after a go-ahead.
+- C1 (2026-12-07, Basalt job 1116 at `--mem=88G`, par 4, ctx 65536):
+  - A first try under 80G (job 1114) was stopped by the watchdog at 79.5
+    GiB; the job's anonymous memory grows with each new concurrent stream
+    and is not freed, so 80G leaves no room for 4 slots.
+  - 204 calls, prompts 8k to 50k tokens, 1 to 4 streams, cold join: 0
+    errors, 0 in-band errors, 78 to 84% of each prompt cached.
+  - Decode per stream: about 100/70/43/33 tok/s at 1/2/3/4 streams (8k);
+    32 tok/s at 40k x4. Passes the 30 tok/s criterion.
+  - First delta p50 1.4 to 1.8 s everywhere. p95 stays under 5 s only at 8k
+    and single streams; it reaches 23/30/40 s at 40k with 2/3/4 streams
+    (queued prefill). Overall p99 29.7 s, max 43.8 s.
+  - Memory: 77.1 GiB at start, peak 81.9 GiB, still rising slowly at the end
+    (about 0.5 GiB per step), 6.1 GiB under the 88G limit.
+  - Overflow probe: Basalt answers HTTP 400 "request exceeds the context
+    window: prompt (65480 tokens) ..."; `is_ctx_overflow` matches it and
+    `_EXACT_PROMPT_TOKENS_RE` reads 65480.
+  - Proposed: `MAX_INFLIGHT=3`, `TTFT_S=60` (2x the overall p99); watch the
+    job's `memory.peak` through C2 and the A/B.
+- Next: C2, then the A/B, each after a go-ahead.
 
 ### 3.5 `compute` as a job agent on the combined cluster
 
