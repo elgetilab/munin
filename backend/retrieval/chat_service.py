@@ -65,6 +65,7 @@ import turn_results
 import citecheck
 import source_ledger
 import skills
+import handoff_hints
 from mcp.schemas import MCP_TOOLS, CORE_TOOLS, MODEL_NOTES
 from mcp.executor import execute_mcp_tool, partition_by_concurrency_safety
 import hooks as hooks_module
@@ -3158,6 +3159,9 @@ async def stream_chat_completion(
     # attachments and the message; tool calls later in the turn add more.
     # Before the schema is sized, since a note unlocks `guide`.
     skills_turn = skills.TurnSkills()
+    # Hand-off hints (MUNIN_HANDOFF_HINTS, off by default): web_search URLs
+    # seen this turn and the ones already hinted.
+    handoff_turn = handoff_hints.TurnHandoffs()
     if skills.enabled():
         new_msg = skills.apply_turn_start(
             new_msg, conversation.get("id"), user_attachments, typed_text,
@@ -3919,6 +3923,12 @@ async def stream_chat_completion(
                     for tc in tool_calls
                 ],
             })
+            _handoffs: dict = {}
+            if handoff_hints.enabled():
+                _handoffs = handoff_hints.after_tools(
+                    tool_calls, results, handoff_turn, turn_model.decides,
+                    lambda: any((t.get("function") or {}).get("name") == "source"
+                                for t in _openai_tools_schema(persona)))
             for res in results:
                 _n_before = len(ledger.entries) if ledger is not None else 0
                 # Annotate the full result (the ledger keeps all metadata),
@@ -3930,6 +3940,8 @@ async def stream_chat_completion(
                 # The first ids of a turn that started without a sources
                 # block bring the citing rule with them (Ledger.block).
                 _note = ledger.rule_note(_n_before) if ledger is not None else None
+                if res["id"] in _handoffs:
+                    _note = f"{_note}\n\n{_handoffs[res['id']]}" if _note else _handoffs[res["id"]]
                 messages.append({
                     "role": "tool",
                     "tool_call_id": res["id"],

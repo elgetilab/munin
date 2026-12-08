@@ -42,6 +42,7 @@ test_orchestrator_turn.py                hermetic        pytest
 test_source_ledger.py                    hermetic
 test_skills.py                           hermetic        pytest
 test_search_gather.py                    hermetic        pytest
+test_handoff_hints.py                    hermetic        pytest
 test_clarification_persistence.py        hermetic
 test_compaction.py                       hermetic
 test_compile_latex_args.py               hermetic
