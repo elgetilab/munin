@@ -240,9 +240,10 @@ interface TaskLogProps {
  * arguments and result, the reasoning, and the retrieved documents.
  */
 export function TaskLog({ thinking, toolCalls, ragContext, thinkingDuration, isStreaming }: TaskLogProps) {
-  // Open while the turn streams, so narration that moves out of the answer
-  // when a tool starts stays in view; a finished reply starts collapsed.
-  const [open, setOpen] = useState(!!isStreaming);
+  // Collapsed until the user opens it, also while the turn streams: the line
+  // itself says what is running ("Searching papers…"), and the steps stay one
+  // click away instead of pushing the answer down until it finishes.
+  const [open, setOpen] = useState(false);
   const panelId = useId();
   const hasContent = thinking || (toolCalls && toolCalls.length > 0) || ragContext;
   if (!hasContent) return null;
