@@ -118,7 +118,7 @@ def _norm_corpus(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _norm_oa(rows: list[dict]) -> list[dict]:
+def _norm_oa(rows: list[dict], spans: bool = False) -> list[dict]:
     out = []
     for r in rows:
         snippet = (r.get("tldr") or r.get("abstract") or "")[:300]
@@ -128,6 +128,9 @@ def _norm_oa(rows: list[dict]) -> list[dict]:
                     "authors": (r.get("authors") or [])[:6],
                     "open_access_pdf": r.get("open_access_pdf"),
                     "local_pdf_available": r.get("local_pdf_available", False)})
+        if spans:
+            # S2's tldr is model-written: a verbatim span comes from the abstract only.
+            out[-1]["span"] = (r.get("abstract") or "")[:600]
     return out
 
 
@@ -402,12 +405,13 @@ def _wants_answer(query: str) -> bool:
 async def search(query: str, filters: Optional[dict] = None,
                  depth: str = "normal", top_k: int = 10,
                  read: int = 0, extra_queries: Any = None,
-                 language: Optional[str] = None) -> dict:
+                 language: Optional[str] = None, *, spans: bool = False) -> dict:
     """Find and rank evidence for a topic across corpus / OA / web tiers.
 
     depth: 'normal' (corpus + scholarly) | 'deep' (+ web). Web also requires
     egress to permit it. language: the web tier's result language ('en'
     default, 'de'; web.WEB_LANGUAGES); the scholarly tiers ignore it. See module docstring for the full contract.
+    spans: OA hits also carry `span`, their abstract (search_gather quotes it).
     """
     from mcp.tools.papers import paper_search, semantic_scholar_search
     from mcp.tools.query_expansion import expand_queries
@@ -512,7 +516,7 @@ async def search(query: str, filters: Optional[dict] = None,
             if do_web:
                 web_res = results[idx] if not isinstance(results[idx], Exception) else {}
 
-    oa_hits = _norm_oa((oa_res or {}).get("results", []))
+    oa_hits = _norm_oa((oa_res or {}).get("results", []), spans=spans)
     web_hits = _norm_web((web_res or {}).get("results", []))
 
     # Stage 2b: the corpus AND OA both missed and the web was not permitted by

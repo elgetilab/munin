@@ -15,6 +15,7 @@ any of the three are missing.
 
 from __future__ import annotations
 
+import search_gather
 import skills
 
 from ._dispatch import register_tool
@@ -115,6 +116,11 @@ async def _source(arguments: dict) -> dict:
 
 @register_tool("search")
 async def _search(arguments: dict) -> dict:
+    if search_gather.enabled() and arguments.get("mode") == "gather":
+        return await search_gather.gather(
+            arguments.get("query"), arguments.get("target_n", search_gather.TARGET_DEFAULT),
+            filters=arguments.get("filters"), depth=arguments.get("depth", "normal"),
+            language=arguments.get("language"), seeds=arguments.get("queries"))
     return await search(
         query=arguments.get("query"),
         filters=arguments.get("filters"),

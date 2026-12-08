@@ -10,6 +10,7 @@ Each tool has:
 import os
 from urllib.parse import urlparse
 
+import search_gather
 import site_config
 import skills
 
@@ -1444,6 +1445,12 @@ GUIDE_TOOL = {
 }
 if skills.enabled():
     MCP_TOOLS["guide"] = GUIDE_TOOL
+
+# search(mode="gather", target_n) (MUNIN_SEARCH_GATHER, search_gather.py).
+# Only in the schema with the flag on.
+if search_gather.enabled():
+    MCP_TOOLS["search"]["description"] += search_gather.SCHEMA_NOTE
+    MCP_TOOLS["search"]["inputSchema"]["properties"].update(search_gather.SCHEMA_PROPS)
 
 # MUNIN_DISABLED_TOOLS removes tools a deployment cannot serve (no corpus, no
 # LaTeX), so the model is not offered them and tool_search cannot find them.

@@ -50,6 +50,7 @@ ROLES = (
     "dr_lead",        # Deep Research: decompose, screen, synthesise, TL;DR
     "compute_lead",   # compute: plan and write code
     "repair",         # bounded repair loops (compute today, run_python in 3.2)
+    "gather",         # search(mode="gather"): proposes queries until target_n sources
     "worker",         # reads, extraction, query expansion, summaries, checks
 )
 
@@ -361,7 +362,9 @@ def describe() -> dict:
 def public_roles() -> dict:
     """{role: {slug, model}} plus the orchestrator scope, for /api/system and
     the eval runners. No URLs or keys."""
-    out: dict = {r: {"slug": p.slug, "model": p.model} for r, p in _ROLES.items()}
+    import search_gather
+    out: dict = {r: {"slug": p.slug, "model": p.model} for r, p in _ROLES.items()
+                 if r != "gather" or search_gather.enabled()}   # listed with its flag on
     out["orchestrator"].update({
         "personas": sorted(_ORCH.personas) if _ORCH.personas else None,
         "decides": _ORCH.decides})
