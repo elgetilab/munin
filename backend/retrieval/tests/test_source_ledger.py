@@ -263,13 +263,41 @@ def test_typed_doi_in_table_and_prose_becomes_id() -> bool:
     return _check("a typed ledger DOI in a table or prose becomes its id; unknown DOIs and link definitions stay", ok, out)
 
 
+def test_doi_in_a_url_and_linked_ids() -> bool:
+    """Chat e6f85d26 (2026-12-08): a DOI inside a publisher or aggregator URL was
+    replaced by its id, and a linked id "[S8](url)" kept the model's URL after
+    the rendered link: ".../papers/[[8]](https://doi.org/...)" and "[[4]](u)(u)"."""
+    led = Ledger()
+    led.add("paper", "doi:10.1007/s12551-025-01361-3", {"doi": "10.1007/s12551-025-01361-3", "year": 2025,
+            "title": "Unraveling allosteric signaling of GPCRs by single-molecule fluorescence"})
+    front = "https://www.frontiersin.org/journals/endocrinology/articles/10.3389/fendo.2023.1137604/full"
+    led.add("paper", "url:" + front, {"title": "Allosteric modulation of G protein-coupled receptor", "url": front})
+    led.add("paper", "doi:10.1074/jbc.r115.662759", {"doi": "10.1074/jbc.r115.662759", "year": 2015,
+            "title": "Novel Allosteric Modulators of G Protein-coupled Receptors"})
+    text = ("Single molecules [S1]. [Article](https://link.springer.com/article/10.1007/s12551-025-01361-3)\n"
+            f"A class A review ([S2]({front})) and the JBC review "
+            "([S3](https://app.cochat.ai/papers/10.1074/jbc.r115.662759)), which covers it.\n"
+            "Unknown [S9](https://example.org/x) stays a link.")
+    mid, notes = led.reconcile(text)
+    out, _ = led.render(mid)
+    body = out.split("\n\n**References**")[0]
+    ok = (notes["dois_to_ids"] == 0
+          and "[Article](https://link.springer.com/article/10.1007/s12551-025-01361-3)" in body
+          and f"A class A review ([[2]]({front})) and" in body
+          and "the JBC review ([[3]](https://doi.org/10.1074/jbc.r115.662759)), which" in body
+          and "cochat" not in body and "[S9](https://example.org/x)" in body
+          and body.count("[[") == 3)
+    return _check("a DOI inside a non-doi.org URL is left alone; a linked id renders as one link", ok, out)
+
+
 def main() -> int:
     tests = [test_annotate_assigns_stable_ids, test_render_numbers_links_and_references,
              test_render_leaves_code_and_plain_text, test_artifacts, test_artifacts_in_tool_results_and_block, test_elided_result_keeps_source_ids,
              test_same_paper_twice_is_one_reference,
              test_block_budget, test_no_block_until_sources_then_rule_in_tool_result,
              test_user_dois, test_enrich_and_miskeyed_doi, test_typed_reference_is_replaced,
-             test_typed_doi_in_table_and_prose_becomes_id, test_persistence_roundtrip]
+             test_typed_doi_in_table_and_prose_becomes_id, test_doi_in_a_url_and_linked_ids,
+             test_persistence_roundtrip]
     results = []
     for t in tests:
         try:
