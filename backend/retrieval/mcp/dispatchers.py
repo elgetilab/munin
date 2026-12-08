@@ -15,6 +15,8 @@ any of the three are missing.
 
 from __future__ import annotations
 
+import skills
+
 from ._dispatch import register_tool
 from .tools import (
     ask_clarification,
@@ -463,6 +465,16 @@ async def _ask_clarification(arguments: dict) -> dict:
 @register_tool("tool_search")
 async def _tool_search(arguments: dict) -> dict:
     return await tool_search(query=arguments.get("query", ""))
+
+
+async def _guide(arguments: dict) -> dict:
+    from .tools.guide import guide
+    return await guide(name=arguments.get("name"), file=arguments.get("file"))
+
+
+# Registered only with MUNIN_SKILLS on, as schemas.py adds it to MCP_TOOLS.
+if skills.enabled():
+    register_tool("guide")(_guide)
 
 
 # ---------------------------------------------------------------------------

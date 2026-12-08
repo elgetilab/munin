@@ -64,6 +64,7 @@ from answer_tags import AnswerTagStreamFilter, clean_reply, cut_loop, has_repeat
 import turn_results
 import citecheck
 import source_ledger
+import skills
 from mcp.schemas import MCP_TOOLS, CORE_TOOLS, MODEL_NOTES
 from mcp.executor import execute_mcp_tool, partition_by_concurrency_safety
 import hooks as hooks_module
@@ -3153,6 +3154,14 @@ async def stream_chat_completion(
             _sandbox_tool.new_turn(conversation["id"])
         except Exception as e:  # never fail a turn over a hint
             logger.info("retype new_turn skipped: %s", e)
+    # Skills (MUNIN_SKILLS, off by default): the harness picks them from the
+    # attachments and the message; tool calls later in the turn add more.
+    # Before the schema is sized, since a note unlocks `guide`.
+    skills_turn = skills.TurnSkills()
+    if skills.enabled():
+        new_msg = skills.apply_turn_start(
+            new_msg, conversation.get("id"), user_attachments, typed_text,
+            skills_turn, current_unlocked_tools.get())
 
     # --- Save-always wrapper (chat 3951063c, 2026-05-08) ---
     # Persist the assistant turn no matter how this function exits:
@@ -3926,6 +3935,10 @@ async def stream_chat_completion(
                     "tool_call_id": res["id"],
                     "content": f"{_content}\n\n{_note}" if _note else _content,
                 })
+            if skills.enabled():
+                skills.apply_after_tools(
+                    messages, conversation.get("id"), user_attachments, typed_text,
+                    final_tool_calls, skills_turn, current_unlocked_tools.get())
 
             # §3 plot-critique feedback loop: if any of the results were
             # run_python calls that produced image artifacts, inject a
@@ -4286,6 +4299,9 @@ async def stream_chat_completion(
             terminal_reason = "max_turns"
         else:
             terminal_reason = "done"
+        # A skill body counts as had only once its turn has run through.
+        if skills.enabled() and terminal_reason in ("done", "max_turns"):
+            skills.commit(skills_turn, conversation.get("id"))
 
         # P2 #23/#25: fire stop hooks BEFORE yielding `done`. The
         # per-iteration tool emitter (lines ~2200) has already been

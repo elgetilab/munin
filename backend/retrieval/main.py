@@ -94,6 +94,7 @@ from mcp.endpoints import router as mcp_router
 import chat_store
 import personas as persona_module
 import chat_service
+import skills
 import document_store
 from upload_tracker import UploadTracker
 import user_profile_store
@@ -1828,6 +1829,8 @@ async def api_chat_completions(request: Request):
             raise _error_404("Conversation not found")
         if await chat_store.delete_messages_from(conversation_id, replace_from) is None:
             raise _error_404("Message not found in this conversation")
+        if skills.enabled():  # MUNIN_SKILLS: the dropped turns' bodies may be needed again
+            skills.forget(conversation_id)
 
     # P1 #10: the listener and the work are decoupled via a Stream in
     # the registry. The chat_service generator runs as its own task,

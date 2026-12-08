@@ -353,6 +353,9 @@ services:
       # Repair a failed run_python script or a LaTeX build without a PDF inside
       # the tool (code_repair.py, plan Phase 3.2). off unless set to on.
       - MUNIN_RUN_REPAIR=${MUNIN_RUN_REPAIR:-off}
+      # Skills selected in code plus the guide tool (skills.py, plan 3.6);
+      # the store is /app/config/skills. off unless set to on.
+      - MUNIN_SKILLS=${MUNIN_SKILLS:-off}
       # Whether the backbone takes images (vision.model_sees_images): the
       # profile's LLM_VISION when set, else text-only when vLLM runs with
       # --language-model-only. A text-only model sent an image fails the turn.

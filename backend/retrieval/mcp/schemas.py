@@ -11,6 +11,7 @@ import os
 from urllib.parse import urlparse
 
 import site_config
+import skills
 
 # The paper host the model is told never to construct links on. Rendered from
 # MUNIN_PUBLIC_URL so the reference deployment's text is unchanged.
@@ -1412,6 +1413,37 @@ MCP_TOOLS = {
         "is_concurrency_safe": False
     }
 }
+
+# Skills (MUNIN_SKILLS, skills.py). Only in the catalog with the flag on.
+# DEFERRED, not in CORE_TOOLS: a turn no skill matches would pay its prefill
+# for nothing. The harness unlocks it (current_unlocked_tools) in the turn
+# whose message or tool result names it; tool_search skips it (tool_search.py).
+GUIDE_TOOL = {
+    "name": "guide",
+    "description": (
+        "Load a skill: the procedure notes for one kind of task (for example "
+        "LaTeX documents, labkit fits, EPR, citation export). The harness names "
+        "the skills that match a message; call guide(name) before starting that "
+        "task, and guide(name, file) for a detail file the skill names. An "
+        "unknown name returns the valid names."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "name": {
+                "type": "string",
+                "description": "Skill name, as the harness named it (e.g. 'latex').",
+            },
+            "file": {
+                "type": "string",
+                "description": "Optional detail file the skill names; omit for the skill itself.",
+            },
+        },
+        "required": ["name"],
+    },
+}
+if skills.enabled():
+    MCP_TOOLS["guide"] = GUIDE_TOOL
 
 # MUNIN_DISABLED_TOOLS removes tools a deployment cannot serve (no corpus, no
 # LaTeX), so the model is not offered them and tool_search cannot find them.
