@@ -1609,6 +1609,18 @@ deploy_model_activate() {
             grep -h "GPU KV cache size\|Maximum concurrency\|Mxfp4 MoE backend" \
                 "/opt/munin/logs/vllm-service-$job.out" | tail -3 | sed 's/^/       /'
         fi
+        # The router left vLLM during the restart and returns only after a run
+        # of healthy probes plus a 60 s hold; probing before then hits the
+        # standby and raises a false window warning (2026-12-08). Wait for it.
+        if [ "$DRY_RUN" != "1" ] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx munin-llm-failover; then
+            local route="" k
+            for k in $(seq 1 36); do
+                route=$(docker exec munin-retrieval python3 -c 'import json,urllib.request; print(json.load(urllib.request.urlopen("http://llm-failover:8000/v1/models", timeout=5))["munin_llm"]["route"])' 2>/dev/null || echo "?")
+                [ "$route" = "primary" ] && break
+                sleep 5
+            done
+            echo "[model] llm-failover route: $route"
+        fi
         # A real ~40k-token completion against production: never in a dry run.
         if [ "$DRY_RUN" != "1" ] && [ -x "$CLUSTER_SCRIPTS/check-context-window.sh" ]; then
             "$CLUSTER_SCRIPTS/check-context-window.sh" "$VLLM_MAX_MODEL_LEN" || true
