@@ -45,6 +45,7 @@ SEARCH = {
 
 
 def _check(name: str, ok: bool, detail: str = "") -> bool:
+    ok = bool(ok)   # an `a and b` chain can yield None or "", which main would not count as failed
     print(f"[{'PASS' if ok else 'FAIL'}] {name}{(' --- ' + detail) if detail and not ok else ''}")
     return ok
 
@@ -153,11 +154,11 @@ def test_no_block_until_sources_then_rule_in_tool_result() -> bool:
     led = Ledger()
     empty = led.block()
     n = len(led.entries)
-    led.annotate({"papers": [{"title": "A paper", "doi": "10.1/a"}]})
+    led.annotate({"papers": [{"title": "A paper", "doi": "10.1000/a"}]})
     note = led.rule_note(n)
     again = led.rule_note(n)
     led2 = Ledger()
-    led2.annotate({"papers": [{"title": "A paper", "doi": "10.1/a"}]})
+    led2.annotate({"papers": [{"title": "A paper", "doi": "10.1000/a"}]})
     blk = led2.block()
     late = led2.rule_note(0)
     return _check("no sources block while the ledger is empty; the first ids bring the rule once; "
