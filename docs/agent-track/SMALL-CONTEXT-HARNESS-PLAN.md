@@ -974,6 +974,71 @@ the job fits in the kernel.
 - Harness hand-offs for `decides: harness`, for example a `web_search` then
   `web_fetch` on the same hit leads to a `source` hint.
 
+**Built (2026-12-08, branch `varghele/coding-improvements`, not deployed,
+not pushed).** Each item has its own flag, off by default; with the flag
+off the model-visible tool catalog is byte-identical to before (tested).
+Hermetic suite 133/133 files after the last commit.
+
+- **Skills** (`MUNIN_SKILLS`, 5965862):
+  - A skills store (labkit, LaTeX, citation export, EPR), a code-side
+    selector and a deferred `guide(name)` tool.
+  - The model gets a one-line index; a body is injected only on a clear
+    winner: two kinds of signal (attachment, tool, keyword) and a lead of
+    2 points over the next match.
+  - Bodies count as used only when the turn ends done or max_turns;
+    Retry and Edit clear the conversation's skills.
+  - `guide` is left out of `tool_search`; it is reachable only when the
+    harness unlocks it.
+  - Flag-off identity: catalog probe against a stub `skills.py`, plus an
+    AST test that every `skills.X` use sits under `if skills.enabled()`.
+  - Tests: `test_skills.py`, 46 tests.
+  - Open issues:
+    - Ephemeral chats get a new conversation id each request, so a body
+      can be injected again every turn.
+    - `guide()` marks the skill used at once, not when the turn completes;
+      a failed turn then leaves only the index line for later turns.
+    - `compute` does not load skills yet.
+    - The trigger lists in the four SKILL.md files need review.
+    - No shipped skill has a detail file; `guide(name, file=...)` is tested
+      only on a temporary store.
+    - A lone .DSC/.DTA upload with no EPR wording gets the index line, not
+      the EPR body (the labkit upload hint still fires).
+    - The commit message is 165 characters; it could be shortened before
+      pushing.
+- **Gather** (`MUNIN_SEARCH_GATHER`, 0a38bc8):
+  - `search(mode="gather", target_n)` runs a bounded inner loop with the
+    `gather` role and returns verbatim spans, ledger sids and an `ex_`
+    handle.
+  - The result is fitted under the tool-result limit (aim 7,000 chars):
+    quotes shortened first, then items dropped from the end; `found` and
+    the handle count only the items shown.
+  - Each item carries the key the ledger used (DOI, URL or `paper_id`).
+  - The gather fails only if every search failed; the `gather` role shows
+    in `/api/system` only with the flag on.
+  - Tests: `test_search_gather.py`, 19 tests.
+  - Open issues:
+    - Cost not measured on the real model: worst case 6 gather-model calls
+      plus 10 searches, each with its own query expansion.
+    - No tool-level turn budget; bounds are the inner loop's token cap,
+      MAX_STEPS=6, MAX_SEARCHES=10 and a 300 s deadline.
+    - Sources beyond what fits are dropped from the result and the handle.
+- **Hand-off hint** (`MUNIN_HANDOFF_HINTS`, 9143e14):
+  - A `web_fetch` on a URL from that turn's `web_search` gets a hint
+    pointing to `source(refs, mode=qa)`, once per URL per turn, on
+    harness-decided turns with `source` available.
+  - The hint goes after the ledger note, in the tool message only.
+  - Tests: `test_handoff_hints.py`, 17 tests.
+  - Open issues:
+    - A `web_fetch` that errors gets no hint, and its URL can still get
+      one on a later fetch.
+    - Only `web_search` results count as the origin, not the web tier of
+      `search` or other tools.
+    - In a save round (only `run_python` and `edit_python` offered) the
+      hint still names `source`.
+
+Next: A/B on a test image with each flag on vs off (userfail cases +
+LitQA2, egress off), needs a go-ahead.
+
 ### Order
 
 1. 3.0 role configuration, 3.1 inner loop.
