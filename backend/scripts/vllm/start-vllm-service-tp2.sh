@@ -3,11 +3,12 @@
 #SBATCH --partition=vllm-serving
 #SBATCH --gres=gpu:vllm:1,gpu:batch:1
 #SBATCH --cpus-per-task=12
-#SBATCH --mem=64G
+#SBATCH --mem=128G
 #SBATCH --time=20:00:00
 #SBATCH --output=/opt/munin/logs/vllm-service-%j.out
 #SBATCH --error=/opt/munin/logs/vllm-service-%j.err
-# --mem 64G (was 32G until 2026-12-07): Qwen4 keeps its 20.5B-parameter n-gram
+# --mem 128G (64G on 2026-12-07, 32G before): under TP=2 each rank may pin its
+# own copy of Qwen4's n-gram table, so budget two. Qwen4 keeps its 20.5B-parameter n-gram
 # table in pinned host RAM (~19 GiB at FP8, engine RSS ~35 GiB); the cgroup
 # limit counts it, so 16G OOM-kills the load. Other backbones use far less.
 
@@ -98,14 +99,14 @@ if ! declare -F munin_load_model_env > /dev/null; then
 fi
 # MUNIN_MODEL_PROFILE lets an operator start ONE job on a non-active profile
 # (a test start); the persisted default is the active profile.
-munin_load_model_env "${MUNIN_MODEL_PROFILE:-}" || exit 1
+MUNIN_VLLM_MODE=tp2 munin_load_model_env "${MUNIN_MODEL_PROFILE:-}" || exit 1
 
 VLLM_PORT=8000
 
 TENSOR_PARALLEL_SIZE=2
 # Overridable so the large-window variant is one env var away:
 #   MAX_MODEL_LEN=131072 sbatch start-vllm-service-tp2.sh
-MAX_MODEL_LEN=${MAX_MODEL_LEN:-$VLLM_MAX_MODEL_LEN}   # profile window (65536). Native cap 262144 on Qwen3.8.
+MAX_MODEL_LEN=${MAX_MODEL_LEN:-$VLLM_MAX_MODEL_LEN}   # profile window: VLLM_MAX_MODEL_LEN_TP2 if set (model-env.sh), else VLLM_MAX_MODEL_LEN.
 # Retrieval history-trim ceiling = window minus a margin for the answer. Derived
 # so it cannot drift out of step with the window: 65536 -> 60000, 131072 -> 125536.
 BACKEND_MAX_CONTEXT=${BACKEND_MAX_CONTEXT:-$((MAX_MODEL_LEN - 5536))}

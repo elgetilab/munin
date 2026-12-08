@@ -25,6 +25,7 @@ switch refuses a file with a missing key rather than guessing.
 | `VLLM_TOOL_PARSER`, `VLLM_REASONING_PARSER` | must exist in the pinned vLLM build |
 | `VLLM_EXTRA_ARGS` | optional, appended verbatim to `vllm serve` |
 | `VLLM_GPU_MEM_UTIL`, `VLLM_MAX_MODEL_LEN` | serving profile; the window is 65536 for every committed number |
+| `VLLM_MAX_MODEL_LEN_TP2` | optional: the TP=2 window, when it differs. Used when the start script runs TP=2, or (for `model activate` and other callers) when `/opt/munin/logs/vllm_profile` says `tp2`. Blank = `VLLM_MAX_MODEL_LEN` |
 | `VLLM_MAX_NUM_SEQS_SINGLE`, `VLLM_MAX_NUM_SEQS_TP2` | admission cap per profile; the KV gate at start confirms the pool covers it |
 | `LLM_THINKING_MODE` | how sub-tasks turn reasoning off: `enable_thinking`, `effort_low`, `none` |
 | `LLM_REASONING_EFFORT` | user-facing turn effort; blank = do not send |

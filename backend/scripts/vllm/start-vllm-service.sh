@@ -64,7 +64,7 @@ if ! declare -F munin_load_model_env > /dev/null; then
 fi
 # MUNIN_MODEL_PROFILE lets an operator start ONE job on a non-active profile
 # (a test start); the persisted default is the active profile.
-munin_load_model_env "${MUNIN_MODEL_PROFILE:-}" || exit 1
+MUNIN_VLLM_MODE=single munin_load_model_env "${MUNIN_MODEL_PROFILE:-}" || exit 1
 
 VLLM_PORT=8000
 COMPOSE_DIR="/opt/munin"
