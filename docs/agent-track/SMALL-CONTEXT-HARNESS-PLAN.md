@@ -880,6 +880,34 @@ passes 130/130 files and the benchmarks unit tests 294.
   - LitQA2 runs under `/opt/munin/services/pipeline/venv/bin/python` with
     `PYTHONPATH=~/.cache/munin_bench_deps:.`; read the arm's `/metrics`
     through `docker exec` (the host gets a 307).
+- Qwen4 A/B (2026-12-07/08). Production moved to Qwen4-35B-A3B on
+  2026-12-07, so the doer is Qwen4, not Sage. Arm A = Qwen4 alone
+  (`munin-retrieval-q4a` :8086, harness decides); arm B = Flash leads,
+  Qwen4 does (`munin-retrieval-q4b` :8087, settings as C2). Same 10 cases at
+  workers 1 and 2 plus 10 LitQA2 questions, egress off, not judged.
+  - Fix found on the way (`242c648`): Qwen4 reads images, so a Flash-led
+    turn sent `run_python` plots to Basalt, which answered 400 ("started
+    without image input"). A profile now records `vision`; a turn led by a
+    text-only model gets text notes. Arm B was rerun from the start on
+    `munin-retrieval:o34v-test` (tags `2026-12-07_q4v-b-*`); arm A is
+    unaffected.
+  - Mechanical passes: A 10/10 and 5/10, B 8/10 and 8/10 (15/20 against
+    16/20). A's workers-2 failures: two citation warnings (cited a URL or
+    author no tool returned), one empty turn, one missing artifact, one
+    unresolved DOI. B's: the f0127 regex (no integration code) three times,
+    f0125 once (no plot), and f0013 over the time limit (1789 s).
+  - Case wall time, median: workers 1 A 62 s, B 334 s (5.4x); workers 2
+    A 123 s, B 663 s (5.4x). B is faster on only one case (f0062 at
+    workers 1).
+  - LitQA2: A 7 correct, 2 abstain, 1 incorrect, median 18 s per question;
+    B 8 / 1 / 1, median 44 s. 0 fallbacks, 0 deadline hits in both.
+  - Mean first token per orchestrator call: A 0.4 to 0.8 s; B 2.1 to 4.2 s.
+  - 0 turn errors and 0 fallbacks in both arms. Basalt peak 86.2 GiB at the
+    end (88G limit; it was 79.3 GiB at the start), so the creep continues.
+  - Verdict: with Qwen4 as the doer, Flash as chat orchestrator costs about
+    5x the wall time for a gain inside the noise (1 pass, 1 LitQA2
+    question). 3.4 stays off; the Flash thinking test is not worth running
+    for chat. Flash stays a candidate for Deep Research lead (3.3) only.
 
 ### 3.5 `compute` as a job agent on the combined cluster
 
