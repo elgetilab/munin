@@ -1061,6 +1061,22 @@ LitQA2 questions, egress off, not judged):
   off until a reading-list track exists to test it; the hand-off hint
   needs egress-on cases.
 
+Empty answers on uf-f0127 (2026-12-09): in every empty run the first call
+spent the whole 16,384-token output on the <think> trace (finish "length",
+no text, no tool call) and the wrap-up, with the same settings, did it again.
+Fix: `LLM_THINKING_BUDGET=8192` in the Qwen4 profile (cec4d6d) and a
+2048-token thinking cap on a wrap-up that follows such a call (38787fe).
+Test arm `munin-retrieval:o37-test`, skills off, against the base arm above:
+
+- uf-f0127 x8 (6 repeats + workers 1 and 2): 0 empty answers (was 4 of 7).
+  5 of 8 pass; the other 3 answer but miss the integration-code regex, the
+  same content miss Flash-led runs had. The wrap-up cap never fired; the
+  8192 budget alone stopped the runaway.
+- 10 cases: mechanical 9/10 and 10/10 (base 8 and 8); median 69 / 44 s
+  (base 74 / 91).
+- LitQA2: 8 correct, 2 abstain, 0 wrong (base 7 / 2 / 1), median 12 s.
+- Verdict: ship both.
+
 ### Order
 
 1. 3.0 role configuration, 3.1 inner loop.
