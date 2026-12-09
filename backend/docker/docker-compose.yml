@@ -355,8 +355,9 @@ services:
       # the tool (code_repair.py, plan Phase 3.2). off unless set to on.
       - MUNIN_RUN_REPAIR=${MUNIN_RUN_REPAIR:-off}
       # Skills selected in code plus the guide tool (skills.py, plan 3.6);
-      # the store is /app/config/skills. off unless set to on.
-      - MUNIN_SKILLS=${MUNIN_SKILLS:-off}
+      # the store is /app/config/skills. On since 2026-12-09 (3.6 A/B: no
+      # regression); MUNIN_SKILLS=off in the environment turns it off.
+      - MUNIN_SKILLS=${MUNIN_SKILLS:-on}
       # search(mode="gather", target_n): a bounded query loop that collects
       # target_n distinct sources (search_gather.py, plan 3.6). off unless on.
       - MUNIN_SEARCH_GATHER=${MUNIN_SEARCH_GATHER:-off}
