@@ -3,10 +3,13 @@
 #SBATCH --partition=vllm-serving
 #SBATCH --gres=gpu:vllm:1
 #SBATCH --cpus-per-task=12
-#SBATCH --mem=16G
+#SBATCH --mem=64G
 #SBATCH --time=20:00:00
 #SBATCH --output=/opt/munin/logs/vllm-service-%j.out
 #SBATCH --error=/opt/munin/logs/vllm-service-%j.err
+# --mem 64G (was 16G until 2026-12-07): Qwen4 keeps its 20.5B-parameter n-gram
+# table in pinned host RAM (~19 GiB at FP8, engine RSS ~35 GiB); the cgroup
+# limit counts it, so 16G OOM-kills the load. Other backbones use far less.
 
 # ==============================================================================
 # MUNIN VLLM SERVICE - SLURM JOB SCRIPT
@@ -61,7 +64,7 @@ if ! declare -F munin_load_model_env > /dev/null; then
 fi
 # MUNIN_MODEL_PROFILE lets an operator start ONE job on a non-active profile
 # (a test start); the persisted default is the active profile.
-munin_load_model_env "${MUNIN_MODEL_PROFILE:-}" || exit 1
+MUNIN_VLLM_MODE=single munin_load_model_env "${MUNIN_MODEL_PROFILE:-}" || exit 1
 
 VLLM_PORT=8000
 COMPOSE_DIR="/opt/munin"

@@ -3,10 +3,13 @@
 #SBATCH --partition=gputraining
 #SBATCH --gres=gpu:batch:1
 #SBATCH --cpus-per-task=6
-#SBATCH --mem=16G
+#SBATCH --mem=64G
 #SBATCH --time=14-00:00:00
 #SBATCH --output=/opt/munin/logs/vllm-inst-%x-%j.out
 #SBATCH --error=/opt/munin/logs/vllm-inst-%x-%j.err
+# --mem 64G (was 16G until 2026-12-07): Qwen4 keeps its 20.5B-parameter n-gram
+# table in pinned host RAM (~19 GiB at FP8, engine RSS ~35 GiB); the cgroup
+# limit counts it, so 16G OOM-kills the load. Other backbones use far less.
 
 # ==============================================================================
 # MUNIN vLLM SECONDARY INSTANCE - SLURM JOB SCRIPT
@@ -71,7 +74,7 @@ if [ -z "${MUNIN_MODEL_PROFILE:-}" ]; then
 fi
 # The instance never inherits production's tokenizer dir.
 TOKENIZER_HOST_DIR=${TOKENIZER_HOST_DIR:-/opt/munin/data/models/tokenizer-$(basename "${MUNIN_MODEL_PROFILE%.env}")}
-munin_load_model_env "$MUNIN_MODEL_PROFILE" || exit 1
+MUNIN_VLLM_MODE=single munin_load_model_env "$MUNIN_MODEL_PROFILE" || exit 1
 
 INSTANCE_GPU_UTIL=${INSTANCE_GPU_UTIL:-$VLLM_GPU_MEM_UTIL}
 INSTANCE_MAX_NUM_SEQS=${INSTANCE_MAX_NUM_SEQS:-$VLLM_MAX_NUM_SEQS_SINGLE}

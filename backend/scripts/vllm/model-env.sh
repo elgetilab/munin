@@ -100,6 +100,14 @@ munin_validate_model_env() {
         enable_thinking|effort_low|none) ;;
         *) echo "[model-env] $file: LLM_THINKING_MODE=$v (expected enable_thinking|effort_low|none)"; rc=1 ;;
     esac
+    # Optional overlay: all three keys or none (deploy.sh apply_model_overlay).
+    local ov_id ov_rev ov_files
+    ov_id=$(bash -c ". '$file'; printf '%s' \"\$MODEL_OVERLAY_ID\"" 2>/dev/null)
+    ov_rev=$(bash -c ". '$file'; printf '%s' \"\$MODEL_OVERLAY_REVISION\"" 2>/dev/null)
+    ov_files=$(bash -c ". '$file'; printf '%s' \"\$MODEL_OVERLAY_FILES\"" 2>/dev/null)
+    if [ -n "$ov_id$ov_rev$ov_files" ] && { [ -z "$ov_id" ] || [ -z "$ov_rev" ] || [ -z "$ov_files" ]; }; then
+        echo "[model-env] $file: MODEL_OVERLAY_ID, MODEL_OVERLAY_REVISION and MODEL_OVERLAY_FILES go together"; rc=1
+    fi
     # Optional thinking budget: a non-negative integer (blank = none).
     v=$(bash -c ". '$file'; printf '%s' \"\$LLM_THINKING_BUDGET\"" 2>/dev/null)
     case "$v" in
@@ -125,8 +133,29 @@ munin_load_model_env() {
     VLLM_VENV=
     LLM_THINKING_BUDGET=
     VLLM_REASONING_END_STR=
+    TOKENIZER_FILE=
+    MODEL_OVERLAY_ID=
+    MODEL_OVERLAY_REVISION=
+    MODEL_OVERLAY_FILES=
+    VLLM_MAX_MODEL_LEN_TP2=
     # shellcheck disable=SC1090
     set -a; . "$file"; set +a
+
+    # Context window per serving mode. VLLM_MAX_MODEL_LEN is the single-GPU
+    # window; a profile may give TP=2 its own (VLLM_MAX_MODEL_LEN_TP2), since
+    # sharding the weights frees most of each card for KV cache. The mode is
+    # MUNIN_VLLM_MODE when a start script sets it, else the persisted profile
+    # (/opt/munin/logs/vllm_profile), so `model activate` and the 6am start
+    # size retrieval to the window vLLM actually serves.
+    VLLM_MAX_MODEL_LEN_SINGLE=$VLLM_MAX_MODEL_LEN
+    local _mode=${MUNIN_VLLM_MODE:-}
+    if [ -z "$_mode" ] && [ -r "$MUNIN_ROOT/logs/vllm_profile" ]; then
+        _mode=$(tr -d '[:space:]' < "$MUNIN_ROOT/logs/vllm_profile")
+    fi
+    if [ "$_mode" = "tp2" ] && [ -n "$VLLM_MAX_MODEL_LEN_TP2" ]; then
+        VLLM_MAX_MODEL_LEN=$VLLM_MAX_MODEL_LEN_TP2
+    fi
+    export VLLM_MAX_MODEL_LEN
 
     MODEL_PROFILE_FILE=$file
     MODEL_PATH=$MUNIN_MODELS_DIR/$MODEL_DIR

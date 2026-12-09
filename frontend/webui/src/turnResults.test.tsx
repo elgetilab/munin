@@ -157,8 +157,10 @@ describe('the work log carries the narration and the earlier attempt', () => {
     expect(notes[0].textContent).toContain('Earlier attempt (replaced): 6JFQ: structure');
   });
 
-  it('is open while streaming, so narration that left the answer stays visible', () => {
+  it('stays collapsed while streaming; opening it shows the narration that left the answer', () => {
     render(<TaskLog toolCalls={SAVED_AT1R.slice(0, 1)} isStreaming />);
+    expect(screen.queryByTestId('step-text')).toBeNull();
+    fireEvent.click(screen.getByTestId('activity-line'));
     expect(screen.getByTestId('step-text').textContent).toBe(STEP1);
   });
 });

@@ -123,6 +123,16 @@ case "$ACTION" in
 
         # Cancel job
         scancel "$JOB_ID" 2>/dev/null
+        # Wait for the job to leave the queue (COMPLETING lasts ~30 s while
+        # vLLM frees the GPUs). Without this, `stop && start tp2` saw the old
+        # job still listed and skipped the start (2026-12-08).
+        for _ in $(seq 1 60); do
+            squeue -h -j "$JOB_ID" 2>/dev/null | grep -q . || break
+            sleep 2
+        done
+        if squeue -h -j "$JOB_ID" 2>/dev/null | grep -q .; then
+            log "WARNING: job $JOB_ID still in the queue after 120 s"
+        fi
         log "vLLM service stopped (Job ID: $JOB_ID)"
         ;;
 

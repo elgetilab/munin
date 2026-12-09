@@ -52,6 +52,12 @@ _DOI_URL_RE = re.compile(r"^https?://(?:dx\.)?doi\.org/(10\.\d{4,9}/\S+)$", re.I
 # "[S7]", "[S3, S7]", "[S3; A2]"; also the full-width brackets some models use.
 _CITE_RE = re.compile(r"[\[【]\s*((?:[SA]\d{1,4})(?:\s*[,;]\s*[SA]\d{1,4})*)\s*[\]】]")
 _ID_RE = re.compile(r"[SA]\d{1,4}")
+# A citation the model made a link of, "[S8](https://...)": render drops the
+# model's URL for the ledger's (left in place it trailed the rendered link).
+_CITE_LINKED_RE = re.compile(_CITE_RE.pattern + r"(\(\s*https?://[^\s)]*\s*\))?")
+# A URL that is not a doi.org link: a DOI inside it (".../papers/10.1074/...")
+# is part of the address, not a typed DOI.
+_NON_DOI_URL_RE = re.compile(r"https?://(?!(?:dx\.)?doi\.org/)[^\s<>\]\[\x22']+", re.IGNORECASE)
 # A reference the model typed, rewritten by reconcile and filled in by render.
 _PLACE_RE = re.compile(r"\x02(S\d{1,4})\x02")
 _DOI_LINK_RE = re.compile(r"\[([^\]\n]*)\]\(https?://(?:dx\.)?doi\.org/(10\.\d{4,9}/[^)\s]+)\)", re.IGNORECASE)
@@ -301,6 +307,8 @@ class Ledger:
         def repl(m: re.Match) -> str:
             if any(a <= m.start() < b for a, b in fences):
                 return m.group(0)
+            if m.group(2) and not any(s in self.entries for s in _ID_RE.findall(m.group(1))):
+                return m.group(0)   # unknown id with the model's own link: keep the link
             parts = []
             for sid in _ID_RE.findall(m.group(1)):
                 e = self.entries.get(sid)
@@ -327,7 +335,7 @@ class Ledger:
                 for sid in _ID_RE.findall(m.group(1)):
                     if sid in self.entries and self.entries[sid].kind != "artifact":
                         number_of(sid)
-        out = _CITE_RE.sub(repl, content)
+        out = _CITE_LINKED_RE.sub(repl, content)
         # An id the ledger does not know is removed with the space before it.
         out = re.sub(r"[ \t]*\x00", "", out)
         notes["cited"] = len(set(numbers.values()))
@@ -414,6 +422,8 @@ class Ledger:
 
         def bare(m: re.Match) -> str:
             nonlocal n
+            if any(a <= m.start() < b for a, b in urls):
+                return m.group(0)
             raw = m.group(1)
             doi = raw.rstrip(".,;:)")
             sid = self._sid_of_doi(doi)
@@ -423,6 +433,7 @@ class Ledger:
             return f"[{sid}]" + raw[len(doi):]
 
         line = _DOI_LINK_RE.sub(link, line)
+        urls = [(u.start(), u.end()) for u in _NON_DOI_URL_RE.finditer(line)]
         line = _DOI_BARE_RE.sub(bare, line)
         # "DOI: [S3]" and "**DOI: [S3]**" read as "[S3]"; one id per spot.
         line = re.sub(r"\*{0,2}\b(?:DOI|doi)\b\s*:?\s*\*{0,2}\s*(\[S\d+\])\*{0,2}", r"\1", line)
