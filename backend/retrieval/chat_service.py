@@ -47,6 +47,7 @@ import vision
 import doc_outline
 import site_config
 from database import VLLM_MODEL_NAME, reasoning_effort_fields, thinking_budget_fields
+import database
 from vllm_client import vllm_post_json, vllm_post_stream, VLLMRequestError, _merge
 import llm_roles
 from llm_roles import current_turn_model
@@ -1440,6 +1441,30 @@ def _fit_prompt_for_call(
     return messages
 
 
+# Thinking cap for the wrap-up after a call that spent its whole output on
+# the <think> trace (finish_reason "length", no visible text). With the same
+# settings the wrap-up thinks just as long and the answer is empty
+# (uf-f0127 on Qwen4 at effort high, 4 of 7 runs, 2026-12-09).
+WRAP_UP_THINKING_BUDGET = 2048
+
+
+def _call_thinking_budget(override: Optional[int]) -> Optional[int]:
+    """The budget for one call: the deployment's (LLM_THINKING_BUDGET), or
+    the override when that is tighter. None keeps the deployment's."""
+    if not override:
+        return None
+    configured = database.LLM_THINKING_BUDGET
+    return min(override, configured) if configured else override
+
+
+def _wrap_up_thinking_budget(last_finish: Optional[str], last_content: str) -> Optional[int]:
+    """WRAP_UP_THINKING_BUDGET when the last call ran out of tokens without
+    visible text, else None (the wrap-up runs as before)."""
+    if last_finish == "length" and not (last_content or "").strip():
+        return WRAP_UP_THINKING_BUDGET
+    return None
+
+
 async def _stream_vllm_once(
     messages: list[dict],
     sampling: dict,
@@ -1449,6 +1474,7 @@ async def _stream_vllm_once(
     purpose: str = "chat_turn",
     history_end: Optional[int] = None,
     only_tools: Optional[frozenset] = None,
+    thinking_budget: Optional[int] = None,
 ) -> AsyncIterator[tuple[str, dict, _StreamAccumulator]]:
     """
     Make one streaming call to vLLM and yield (event_name, payload, acc)
@@ -1536,7 +1562,9 @@ async def _stream_vllm_once(
         # below can shrink max_tokens, and the budget never takes more than
         # half of it, so a forced stop still leaves room for the answer.
         if shape is None:
-            body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
+            body.update(thinking_budget_fields(
+                budget=_call_thinking_budget(thinking_budget),
+                max_tokens=body.get("max_tokens")))
         try:
             async with vllm_post_stream(body, purpose=purpose, role="orchestrator",
                                         shape=shape) as line_iter:
@@ -4103,12 +4131,18 @@ async def stream_chat_completion(
                 }
             ]
 
+            wrap_budget = _wrap_up_thinking_budget(
+                acc.finish_reason if acc is not None else None, last_turn_content)
+            if wrap_budget:
+                logger.info("last call ran out of tokens with no text; "
+                            "wrap-up thinking capped at %d", wrap_budget)
             wrap_acc: Optional[_StreamAccumulator] = None
             async for event_name, payload, accumulator in _stream_vllm_once(
                 messages=wrap_up_messages,
                 sampling=sampling,
                 enable_tools=False,
                 purpose="chat_wrap_up",
+                thinking_budget=wrap_budget,
             ):
                 wrap_acc = accumulator
                 if event_name == "error":
