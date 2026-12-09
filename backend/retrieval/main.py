@@ -1386,6 +1386,16 @@ def _halve_for_retry(forward: dict) -> bool:
 MODEL_ALIAS = "munin"
 
 
+def _raw_forward_model(requested) -> str:
+    """The model name a raw /v1 request is sent to vLLM with: always the
+    served backbone. vLLM serves one name, so anything else (empty, the
+    "munin" alias, or a backbone a client was configured with before a
+    `model activate`) would get vLLM's 404 and fail over to the hosted
+    standby. A valid key keeps working across model changes; the response's
+    `model` field names the backbone that actually answered."""
+    return VLLM_MODEL_NAME
+
+
 async def _raw_chat_proxy(
     request: Request, body: dict, user_email: str
 ) -> Response:
@@ -1398,9 +1408,14 @@ async def _raw_chat_proxy(
     # serving if the client didn't specify one.
     forward: dict = {k: v for k, v in body.items() if k not in _MUNIN_ONLY_FIELDS}
     # "munin" is the stable alias the docs and client configs use, so they
-    # never name a backbone and survive a `model activate` unchanged.
-    if not forward.get("model") or forward.get("model") == MODEL_ALIAS:
-        forward["model"] = VLLM_MODEL_NAME
+    # never name a backbone and survive a `model activate` unchanged. A model
+    # we do not serve (an older backbone a client still names) gets the
+    # served one too instead of a 404 (_raw_forward_model).
+    requested = forward.get("model")
+    forward["model"] = _raw_forward_model(requested)
+    if requested and requested not in (MODEL_ALIAS, forward["model"]):
+        logger.info("raw /v1: model %r is not served, answering with %r",
+                    str(requested)[:80], forward["model"])
     # Apply Munin's reasoning-effort default (database.LLM_REASONING_EFFORT,
     # "medium") ONLY when the client has not sent its own chat_template_kwargs.
     #
