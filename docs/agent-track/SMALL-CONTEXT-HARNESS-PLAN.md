@@ -1036,8 +1036,30 @@ Hermetic suite 133/133 files after the last commit.
     - In a save round (only `run_python` and `edit_python` offered) the
       hint still names `source`.
 
-Next: A/B on a test image with each flag on vs off (userfail cases +
-LitQA2, egress off), needs a go-ahead.
+A/B 2026-12-09 (image `munin-retrieval:o36-test` at 215b47e, one arm at a
+time on Qwen4 :8000, same 10 userfail cases at workers 1 and 2 plus 10
+LitQA2 questions, egress off, not judged):
+
+| Arm | Mechanical w1 / w2 | Median case s w1 / w2 | LitQA2 correct / abstain / wrong |
+|---|---|---|---|
+| base (all off) | 8 / 8 | 74 / 91 | 7 / 2 / 1 |
+| skills | 8 / 9 | 41 / 67 | 7 / 3 / 0 |
+| gather | 10 / 7 | 89 / 83 | 7 / 2 / 1 |
+
+- 0 turn errors, 0 fallbacks, no deadline hits in any arm.
+- Skills fired: the index line 3 times (latex once, epr twice) and the
+  model called `guide` 5 times; no body was injected (no case met the
+  two-signal rule). The differences are inside run-to-run noise.
+- Gather was never used: the schema carried `mode`/`target_n` (checked in
+  the image) but the model made 0 gather calls in 85 `search` calls. These
+  cases and LitQA2 are single questions, not reading lists, so this arm
+  measured nothing about gather; its numbers are noise.
+- uf-f0127 returned an empty answer in 3 of 6 runs across all arms, and
+  the citation warning (a URL or author no tool returned) recurs on
+  uf-f0044/uf-f0113. Both are Qwen4 behaviour, independent of the flags.
+- Verdict: skills are safe to turn on (no regression, cheap); keep gather
+  off until a reading-list track exists to test it; the hand-off hint
+  needs egress-on cases.
 
 ### Order
 
