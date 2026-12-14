@@ -1,0 +1,18 @@
+[Unit]
+Description=Weekly chat review, Sunday evening (report ready for Monday)
+Documentation=docs/agent-track/REVIEW-LOOP-PLAN.md
+
+[Timer]
+# Monday 00:15 Europe/Berlin: the job reviews the last COMPLETE ISO week
+# (collect.Week.last_complete), so this covers Mon..Sun just ended and the
+# report is there on Monday morning (plan Q1). Sunday 19:00 would have
+# reviewed the week before that. Phase 2's model calls fit before vLLM's
+# 02:00 stop, at a time with no users to slow down.
+OnCalendar=Mon *-*-* 00:15:00 Europe/Berlin
+RandomizedDelaySec=300
+# Phase 1 makes no model calls, so a run caught up at boot is harmless.
+Persistent=true
+Unit=munin-review.service
+
+[Install]
+WantedBy=timers.target

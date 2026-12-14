@@ -1,0 +1,36 @@
+[Unit]
+Description=Munin weekly chat review (phase 1: counts, packets, report, e-mail)
+Documentation=docs/agent-track/REVIEW-LOOP-PLAN.md
+After=network.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+
+# Stdlib-only Python on the host. Reads chats.db read-only and the Report
+# button's files; writes /opt/munin/data/reviews/<week>/ (0700: packets hold
+# verbatim chat text) and a root-only pseudonym map. No model calls in phase 1.
+# Installed by `sudo ./deploy.sh review` (not part of `all`).
+WorkingDirectory=/opt/munin/services/review
+ExecStart=/usr/bin/python3 -m munin_review
+
+# SMTP (REVIEW_SMTP_* or the auth service's SMTP_* names), REVIEW_MAIL_TO,
+# MUNIN_ALERT_WEBHOOK. Missing settings skip the mail or alarm, never the run.
+EnvironmentFile=-/opt/hugin/config/cluster.env
+Environment="REVIEW_OUT=/opt/munin/data/reviews"
+Environment="REVIEW_CHATS_DB=/opt/munin/data/chats.db"
+Environment="REVIEW_REPORTED_DIR=/opt/munin/data/reported"
+TimeoutStartSec=30min
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=munin-review
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ExecStartPre=+/bin/mkdir -p /opt/munin/data/reviews
+ReadWritePaths=/opt/munin/data/reviews
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077

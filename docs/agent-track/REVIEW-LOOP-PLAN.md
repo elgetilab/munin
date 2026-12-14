@@ -1,6 +1,6 @@
 # Automated chat review: a feedback loop for the harness
 
-Status: PLAN, waiting for proceed. Written 2026-12-14.
+Status: PHASE 1 IN PROGRESS (proceed 2026-12-14; Q1-Q4, Q6 defaults accepted, Q5 changed to $5, Q7 with a data-quality caveat). Written 2026-12-14.
 Branch: `varghele/review-loop`.
 Origin: the manual chat review of 2026-12, kept local in `docs/chat-review-2026-12/`. Four Claude agents found, among other things, the Qwen4 claimed-action pattern, the dead standby key and two red CI suites. That review took one afternoon of agent time; this plan makes it a weekly job that uses the running model.
 
@@ -146,12 +146,12 @@ Several findings can be bundled into one fix task.
 Limits for the agent:
 - It works only in its worktree, so it cannot touch the main checkout.
 - Its tools are restricted: no `sudo`, no `docker compose up/down`, no network calls except the Anthropic API and the local stack for evals.
-- A budget cap applies per task (Q5).
+- A budget cap of $5 applies per task (Q5).
 - At most one fix task runs at a time, and eval replays keep the 2-in-flight limit.
 
 ## 8. Scheduling and load
 
-- **Timing.** Stages 1 to 3 run Sunday at 19:00 Europe/Berlin (vLLM is stopped 02:00 to 06:00). Expected load at today's volume (10 to 15 conversations a week, about 70 user turns): about 20 to 40 packets, under an hour of model time.
+- **Timing.** Stages 1 to 3 run Monday at 00:15 Europe/Berlin, over the ISO week just ended (vLLM is stopped 02:00 to 06:00; see Q1). Expected load at today's volume (10 to 15 conversations a week, about 70 user turns): about 20 to 40 packets, under an hour of model time.
 - **Yielding to users.** Triage pauses while a real browser turn is streaming (stream registry count > 0) and resumes when the stack is idle. Review requests use `purpose="review"`, so they show up separately in `munin_vllm_tokens_total`.
 - **Decision worker.** It polls `decisions.jsonl` every 5 minutes, but runs replays and fix-task builds only between 19:00 and 01:30 or at weekends. Sage-era data showed eval load roughly tripling real users' turn latency (22 s against 8 s median). The window is configurable.
 
@@ -180,10 +180,10 @@ Each phase is its own branch and plan check-in. Phase 4 is the riskiest and gets
 
 ## 11. Open questions (defaults in bold)
 
-- **Q1.** Report day and time: **Sunday 19:00**, so the report is there Monday morning.
+- **Q1.** Report day and time: accepted as Sunday 19:00; built as **Monday 00:15**. A Sunday run reviews the last complete week, which is the week before, so the report would lag a week. Monday 00:15 covers the week just ended, is there Monday morning, and leaves phase 2 time before vLLM's 02:00 stop with no users online.
 - **Q2.** Second-judge model: **Opus 5.5**, the same as the userfail judge, so verdicts are comparable. Sonnet 5.5 is cheaper; Q2 can be revisited after the phase 2 calibration.
 - **Q3.** What goes to Claude: **low confidence, high severity, Qwen4 "not a failure" with a mechanical signal, plus a 10% sample** (section 4). The alternative is everything, which is simpler and about 3x the calls.
 - **Q4.** Email decision links: **phase 3 ships dashboard-only decisions and email summaries; one-time decision links come later if the operator wants them.**
-- **Q5.** Fix-task budget: **$10 of API spend per task, and the agent stops and reports when it is reached.** The fix agent runs on the review API key, not the operator's own login.
+- **Q5.** Fix-task budget: **$5 of API spend per task** (operator, 2026-12-14), and the agent stops and reports when it is reached. The fix agent runs on the review API key, not the operator's own login.
 - **Q6.** A promoted case whose conversation the user deletes later: **keep the case, since it is already a pseudonymised test fixture.** The alternative is to drop it too.
-- **Q7.** Admin chats (U2/ADMIN) in the review: **include them as a separate stratum, as this round did.** They are where many feature tests fail first.
+- **Q7.** Admin chats in the review: **included as a separate stratum.** Operator caveat (2026-12-14): admin accounts run tests, so their data is messy and of unknown quality. The admin section is labelled as test traffic, stays out of the headline numbers and the week-over-week regression alerts, and admin packets are written only for hard signals (error markers, audit hits, Report filings), not for regex complaint candidates.

@@ -92,6 +92,10 @@ jobs:
         run: |
           pip install -r backend/llm-failover/requirements.txt -c backend/llm-failover/constraints.txt pytest
           pytest backend/llm-failover/tests -q
+      - name: weekly review job tests (stdlib only)
+        run: |
+          pip install pytest
+          pytest backend/review/tests -q
       - name: api gateway tests
         run: |
           pip install -r frontend/gateway/requirements.txt -c frontend/gateway/constraints.txt pytest

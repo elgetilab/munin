@@ -45,6 +45,7 @@
 #   sudo ./deploy.sh tunnel         - munin-tunnel.service (+ daemon-reload + restart)
 #   sudo ./deploy.sh knowledge      - §15 embedding-map script + nightly timer
 #   sudo ./deploy.sh nightly-tests  - nightly retrieval test runner + 02:30 timer
+#   sudo ./deploy.sh review         - weekly chat review (report + e-mail), Mondays 00:15
 #                                     (not in `all`; needs a `retrieval` deploy
 #                                     first so the image ships tests/run_suite.py)
 #   sudo ./deploy.sh pipeline       - paper_pipeline.py → /opt/cluster/scripts/pipeline/ (§28)
@@ -77,7 +78,7 @@ fi
 MODE=${1:-}
 if [ -z "$MODE" ]; then
     echo "Usage: sudo $0 [--dry-run] <mode>"
-    echo "Modes: all dirs compose personas agents models vllm model instance sudoers maintenance tunnel knowledge nightly-tests pipeline retrieval sandbox searxng monitoring fallback verify"
+    echo "Modes: all dirs compose personas agents models vllm model instance sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox searxng monitoring fallback verify"
     exit 1
 fi
 shift
@@ -872,6 +873,28 @@ deploy_knowledge() {
 # Not part of `all`: the runner tests the DEPLOYED image, which only ships
 # tests/run_suite.py + suite.txt from the first `retrieval` deploy after they
 # were added. Until then the script exits 2 on a precondition failure.
+# review: weekly chat review job + timer (docs/agent-track/REVIEW-LOOP-PLAN.md)
+deploy_review() {
+    echo "[review] Installing the weekly chat review..."
+    need_file "$REPO_DIR/review/munin_review/__main__.py"
+    need_file "$REPO_DIR/config/munin-review.service"
+    need_file "$REPO_DIR/config/munin-review.timer"
+    run "install -d -m 0755 $MUNIN_ROOT/services/review"
+    run "rsync -a --delete --exclude '__pycache__' \
+        $REPO_DIR/review/munin_review/ $MUNIN_ROOT/services/review/munin_review/"
+    run "install -d -m 0700 $MUNIN_DATA/reviews"
+    run "install -m 0644 $REPO_DIR/config/munin-review.service $SYSTEMD_DIR/munin-review.service"
+    run "install -m 0644 $REPO_DIR/config/munin-review.timer $SYSTEMD_DIR/munin-review.timer"
+    run "systemctl daemon-reload"
+    run "systemctl enable munin-review.timer"
+    run "systemctl restart munin-review.timer"
+    echo "[OK] review - timer enabled (Mondays 00:15 Europe/Berlin, the ISO week just ended)"
+    echo "     Reports: $MUNIN_DATA/reviews/<YYYY-Www>/report.md (0700; packets hold chat text)"
+    echo "     E-mail: set REVIEW_MAIL_TO (+ SMTP_* or REVIEW_SMTP_*) in $HUGIN_ENV"
+    echo "     Run now: sudo systemctl start munin-review.service"
+    echo "     One week, no mail: cd $MUNIN_ROOT/services/review && sudo python3 -m munin_review --week 2026-W50 --no-mail"
+}
+
 deploy_nightly_tests() {
     echo "[nightly-tests] Installing nightly_live_tests.sh + timer..."
     need_file "$REPO_DIR/scripts/ci/nightly_live_tests.sh"
@@ -2235,6 +2258,7 @@ case "$MODE" in
     tunnel)       deploy_tunnel ;;
     knowledge)    deploy_knowledge ;;
     nightly-tests) deploy_nightly_tests ;;
+    review)       deploy_review ;;
     pipeline)     deploy_pipeline ;;
     searxng)      deploy_searxng ;;
     sandbox)      deploy_sandbox ;;
@@ -2264,7 +2288,7 @@ case "$MODE" in
         ;;
     *)
         echo "[ERROR] Unknown mode: $MODE"
-        echo "Modes: all dirs compose personas agents models vllm model instance sudoers maintenance tunnel knowledge nightly-tests pipeline retrieval sandbox searxng monitoring fallback verify"
+        echo "Modes: all dirs compose personas agents models vllm model instance sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox searxng monitoring fallback verify"
         exit 1
         ;;
 esac
