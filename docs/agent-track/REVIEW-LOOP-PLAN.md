@@ -1,0 +1,189 @@
+# Automated chat review: a feedback loop for the harness
+
+Status: PLAN, waiting for proceed. Written 2026-12-14.
+Branch: `varghele/review-loop`.
+Origin: the manual chat review of 2026-12, kept local in `docs/chat-review-2026-12/`. Four Claude agents found, among other things, the Qwen4 claimed-action pattern, the dead standby key and two red CI suites. That review took one afternoon of agent time; this plan makes it a weekly job that uses the running model.
+
+## Decisions already made (2026-12-14)
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | Is a weekly automated analysis of stored chats acceptable? | Yes. Users know about it. |
+| D2 | Which model judges? | Qwen4 (production model) first, Claude as a second judge. The operator replaces the Anthropic key. |
+| D3 | Scope | Browser chats only. API traffic goes mostly to the base model and runs inside its callers' own harnesses. |
+| D4 | Who reads, and how are decisions made? | The operator reads the report and decides by email or in the admin dashboard; decisions are then implemented. |
+
+## 1. Goal and non-goals
+
+**Goal.** Every week, find where Munin failed real browser users. Each failure is turned into an evidenced finding, and the operator decides what happens to it. Accepted findings become regression cases and fix tasks, and every fix is measured against the growing case set before anyone merges it.
+
+**Non-goals.**
+- The model never changes its own prompts, tools or code. A single model judging and fixing its own outputs optimises for what it already believes is fine. The claimed-action pattern is exactly what Qwen4 does not see as a failure.
+- No automatic merge and no automatic deploy. Deploys need sudo on hugin, and that stays with the operator.
+- No API-key traffic (D3), no temporary (ephemeral) chats (never stored), and no deleted conversations.
+
+## 2. The loop
+
+```
+ chats.db ─▶ 1 COLLECT ─▶ 2 TRIAGE ─▶ 3 REPORT ─▶ 4 DECIDE ─▶ 5 ACT ─▶ eval set / branch
+ (weekly)    scripts      Qwen4 +     file +      dashboard    eval case: mechanical
+                          Claude      email       (+ email     fix task: agent plans,
+                          2nd judge               link)        operator approves, agent
+                                                               builds + measures,
+                                                               operator merges + deploys
+```
+
+| Stage | Runs where | Model | Output |
+|---|---|---|---|
+| 1 Collect | hugin, systemd timer | none | `metrics.json`, `packets/*.json` |
+| 2 Triage | hugin, same job | Qwen4, then Claude on a subset | `findings.json` |
+| 3 Report | hugin, same job | none | `report.md`, email summary |
+| 4 Decide | admin dashboard (VPS) and email | none | `decisions.jsonl` |
+| 5 Act | hugin, decision worker | Claude (cases, fix tasks) | userfail cases, fix branches, results |
+
+Everything lives under `/opt/munin/data/reviews/<YYYY-Www>/` on the cluster. Chat content never leaves the cluster, except for the pseudonymised excerpts sent to Claude (D2).
+
+## 3. Stage 1: collect (no model)
+
+These are the scripts behind this round's numbers, made into a package. The scratchpad scripts `review/01-failures`, `02-tools`, `03-user-spotted` and `04-usage` hold the logic; they move to `backend/benchmarks/munin_bench/review/collect.py`.
+
+- **Window.** The previous ISO week (Mon to Sun, Europe/Berlin). Browser conversations only. Admin conversations are a separate stratum, and harness accounts are excluded, using the same rules as this round.
+- **Metrics** (`metrics.json`), each with the same figure for last week and the 2026-12 baseline:
+  - Activity: users, conversations, user turns.
+  - Turn failures: error markers by kind (`stream_error`, `context_full`, empty or orphaned turns, Stop).
+  - Latency: p50 and p90 per turn, turns over 5 minutes.
+  - Tool calls: count and failure rate per tool, failures classified as in `02-tools`.
+  - Audit hits: claimed-action (`claim_audit`), invented authors, phantom URLs, citecheck markers.
+  - Language: stray CJK characters, replies in the wrong language.
+  - Feedback: Report-button filings, complaint candidates from the regex shortlist.
+  - Failover: requests routed to the standby, and auth blocks.
+- **Packets.** One JSON file per conversation with at least one signal: a marker, an audit hit, a regex complaint candidate, a Report filing, or abandonment right after an assistant turn. The format is the existing staging packet (`/opt/munin/data/evals/user-failures/staging/packets/`, see `BRIEF.md`): conv, persona, created, title, reported, turns `{i, role, at, text, tools}`. Long texts are cut the same way. Users appear as pseudonyms: a stable `U<n>` from a map that stays on the cluster.
+
+This stage alone is a useful weekly report, so it ships first.
+
+## 4. Stage 2: triage (model)
+
+**Qwen4 pass.** One request per packet, through `vllm_client` with `purpose="review"`, at most 2 in flight. The prompt is the `BRIEF.md` signal list, rewritten to return JSON.
+
+Each finding uses the staging finding schema plus three fields:
+- staging fields: `turn`, `question`, `answer_excerpt`, `user_reaction`, `signals`, `category`, `expected`, `grading_hint`, `severity`, `confidence`;
+- `justified`: yes, no or partly, judged against the preceding assistant turn and its tool results;
+- `evidence`: the turn indices and tool results that decide it;
+- `status`: NEW, KNOWN or RECURRING, matched against the userfail case store and `docs/agent-track/TODO.md` by category and conversation.
+
+**Claude second judge (D2).** Claude re-judges:
+- every finding with `confidence` below 0.7;
+- every finding with severity `high`;
+- every finding where Qwen4 says "not a failure" but a mechanical signal fired (marker, audit hit, Report filing);
+- a random 10% of the rest, to measure drift between the two judges.
+
+Claude gets the same pseudonymised packet. It is called through its own key, `REVIEW_ANTHROPIC_API_KEY`, kept separate from the standby key so a spend limit or a revoked key affects only one of them. Where the two judges disagree, the report shows both verdicts; the operator decides.
+
+**Calibration before go-live (phase 2 gate).** Run stage 2 once over 2026-10-16 to 2026-12-14 and score it against this round's hand labels:
+- 52 coded complaint turns, with justified or not (`complaints.tsv`);
+- 36 confirmed claimed-action turns;
+- 6 conversations abandoned after a bad turn.
+
+| Measure | Gate |
+|---|---|
+| Recall on justified complaints | Qwen4 + Claude ≥ 0.85 |
+| Precision of "justified" | ≥ 0.80 |
+| Claimed-action turns flagged | ≥ 0.90 (the mechanical audit already reaches 35/36) |
+
+The Qwen4-alone numbers are reported too. They tell us how much the second judge is worth.
+
+## 5. Stage 3: report
+
+`report.md` holds:
+- the week against last week and the baseline, with a short line per metric;
+- findings grouped by category, ranked by severity times count;
+- each finding with its conversation prefix, pseudonym, paraphrase, the evidence turn, both verdicts and its status;
+- for RECURRING findings, the earlier case or TODO item it matches.
+
+No verbatim user text appears in the report; packets keep the text on the cluster.
+
+**Email.** A short summary goes to the operator through the existing auth SMTP settings: counts, the top 5 findings, regressions, and a link to the dashboard tab. Regressions are, for example, a doubled claimed-action rate or a tool failure rate up 5 points; these also go to `MUNIN_ALERT_WEBHOOK` when it is set.
+
+## 6. Stage 4: decide (D4)
+
+**Dashboard.** A new admin tab, "Review", lists the weeks. Per finding there are four actions:
+
+| Action | Meaning |
+|---|---|
+| Make it a test case | Becomes a userfail case (stage 5a) |
+| Fix it | Starts a fix task (stage 5b) |
+| Known / won't fix | Recorded with a reason; matching findings are marked KNOWN in later weeks |
+| Wrong finding | Recorded; feeds back into judge calibration |
+
+Several findings can be bundled into one fix task.
+
+**Email decisions.** Email carries the summary and the link. Decisions are made in the dashboard, because acting on an emailed reply would let anyone who can forge a From line start a code-writing agent. If deciding from the inbox matters, the email can carry one-time decision links (signed, expiring after 7 days, single use). These still require an admin login when opened: one click from the mail, with the dashboard's authentication. See Q4.
+
+**Plumbing.**
+- The dashboard calls new retrieval routes `/api/admin/review/*` (list weeks, get report, get finding, post decision) through the gateway and tunnel, the same way the Metrics tab reaches `/api/admin/metrics/*`. They are admin-only, behind the existing role check.
+- Decisions are appended to `decisions.jsonl` in the week's directory.
+
+## 7. Stage 5: act
+
+**5a. Test case (mechanical, safe).**
+1. The decision worker drafts a userfail case from the packet and finding, following `CURATE.md`. Claude writes the rubric and mechanical checks, as for the existing 111 cases.
+2. It validates the case: replay files exist, and the checks parse.
+3. It runs the case x3 with `--no-egress` against production to record a baseline.
+4. The case lands in the store with `source: review-<week>`.
+
+**5b. Fix task (agent, two operator gates).** This follows the plan-first rule the operator already works by.
+1. **Plan.**
+   - A headless Claude Code run (`claude -p`) on hugin, in a fresh worktree from `main`, on branch `review/<week>-<slug>`.
+   - It gets the finding(s), the packets' pseudonymised excerpts, the repo's CLAUDE.md files, and an instruction to write a plan only.
+   - The plan goes to the dashboard: files to change, tests to add, how success will be measured.
+2. **Gate 1, the operator approves the plan.** They can comment and send it back, or reject it.
+3. **Build.**
+   - The agent implements on the branch.
+   - It runs the hermetic test suite, plus the new cases and the related userfail cases x3 as an A/B against `main`.
+   - Its commit rules are the operator's: single-line messages, no push.
+4. **Gate 2, the operator reviews the result.** The dashboard shows the diff summary, test results and A/B numbers. Merging, pushing and deploying stay manual.
+
+Limits for the agent:
+- It works only in its worktree, so it cannot touch the main checkout.
+- Its tools are restricted: no `sudo`, no `docker compose up/down`, no network calls except the Anthropic API and the local stack for evals.
+- A budget cap applies per task (Q5).
+- At most one fix task runs at a time, and eval replays keep the 2-in-flight limit.
+
+## 8. Scheduling and load
+
+- **Timing.** Stages 1 to 3 run Sunday at 19:00 Europe/Berlin (vLLM is stopped 02:00 to 06:00). Expected load at today's volume (10 to 15 conversations a week, about 70 user turns): about 20 to 40 packets, under an hour of model time.
+- **Yielding to users.** Triage pauses while a real browser turn is streaming (stream registry count > 0) and resumes when the stack is idle. Review requests use `purpose="review"`, so they show up separately in `munin_vllm_tokens_total`.
+- **Decision worker.** It polls `decisions.jsonl` every 5 minutes, but runs replays and fix-task builds only between 19:00 and 01:30 or at weekends. Sage-era data showed eval load roughly tripling real users' turn latency (22 s against 8 s median). The window is configurable.
+
+## 9. Privacy (D1)
+
+D1 settles consent. What remains is data handling:
+- **Pseudonyms.** Pseudonyms everywhere outside the packets. The pseudonym map stays in `/opt/munin/data/reviews/pseudonyms.json`, readable by root only.
+- **What goes off the cluster.** Only pseudonymised packet excerpts go to Claude: the triage judge and the case or fix drafting.
+- **Retention.**
+  - Packets are deleted after 90 days unless promoted to a userfail case.
+  - Promoted cases follow the existing case store.
+  - Reports, findings and decisions are kept; they hold no verbatim text.
+- **Deletion.** A conversation the user deletes later is dropped from future collection. Its packet is removed on the next run, unless it was already promoted to a case (Q6).
+
+## 10. Phases
+
+| Phase | Content | Gate to the next |
+|---|---|---|
+| 1 | Stage 1 + 3 without a model: `collect.py`, `report.md`, email summary, systemd timer, tests on a fixture DB | Two weekly reports read by the operator |
+| 2 | Stage 2: Qwen4 triage, Claude second judge, calibration against the 2026-12 hand labels | The gates in section 4 |
+| 3 | Dashboard Review tab, `/api/admin/review/*`, `decisions.jsonl`, stage 5a (test cases) | Two weeks of decisions; cases replay cleanly |
+| 4 | Stage 5b (fix tasks: plan, approve, build, measure) | The first three fix tasks, reviewed end to end |
+| 5 | Regression alerts, trend charts in the Review tab | |
+
+Each phase is its own branch and plan check-in. Phase 4 is the riskiest and gets its own short design note before building.
+
+## 11. Open questions (defaults in bold)
+
+- **Q1.** Report day and time: **Sunday 19:00**, so the report is there Monday morning.
+- **Q2.** Second-judge model: **Opus 5.5**, the same as the userfail judge, so verdicts are comparable. Sonnet 5.5 is cheaper; Q2 can be revisited after the phase 2 calibration.
+- **Q3.** What goes to Claude: **low confidence, high severity, Qwen4 "not a failure" with a mechanical signal, plus a 10% sample** (section 4). The alternative is everything, which is simpler and about 3x the calls.
+- **Q4.** Email decision links: **phase 3 ships dashboard-only decisions and email summaries; one-time decision links come later if the operator wants them.**
+- **Q5.** Fix-task budget: **$10 of API spend per task, and the agent stops and reports when it is reached.** The fix agent runs on the review API key, not the operator's own login.
+- **Q6.** A promoted case whose conversation the user deletes later: **keep the case, since it is already a pseudonymised test fixture.** The alternative is to drop it too.
+- **Q7.** Admin chats (U2/ADMIN) in the review: **include them as a separate stratum, as this round did.** They are where many feature tests fail first.
