@@ -364,7 +364,9 @@ export async function fetchAdminUsage(): Promise<AdminUsage> {
 // ── Admin: weekly chat review (REVIEW-LOOP-PLAN.md) ─────────────────────────
 //
 // The cluster serves the review job's metrics.json: counts, pseudonyms
-// (U12), conversation-id prefixes and signal kinds. Never chat text.
+// (U12), conversation-id prefixes, signal kinds and the judges' paraphrases,
+// plus the operator's decisions and the decision worker's steps. Never chat
+// text.
 
 export interface ReviewTrend {
   users: number | null;
@@ -392,6 +394,53 @@ export interface ReviewWeekSummary {
   packets: number;
   // Judged failures (stage 2); null when the week was not judged.
   failures?: number | null;
+  // Judged failures without a decision yet; null when the week was not judged.
+  undecided?: number | null;
+}
+
+// Per judge: its findings the operator kept (test case, fix) or called wrong.
+export interface ReviewJudgeScore {
+  kept: number;
+  wrong: number;
+}
+
+export interface ReviewWeekList {
+  weeks: ReviewWeekSummary[];
+  judges: Record<string, ReviewJudgeScore>;
+}
+
+export type ReviewAction = 'case' | 'fix' | 'known' | 'wrong';
+
+export interface ReviewDecision {
+  finding: string;
+  action: ReviewAction;
+  reason: string | null;
+  by: string;
+  at: string;
+}
+
+export interface ReviewCaseCheck {
+  type: string;
+  [param: string]: unknown;
+}
+
+// The decision worker's latest step for a finding (REVIEW-LOOP-PLAN.md 10d).
+export interface ReviewWorkerStep {
+  finding: string;
+  step: 'drafted' | 'rejected' | 'needs_attachment' | 'draft_failed' | 'baseline_deferred'
+    | 'baseline_failed' | 'promoted' | 'retired';
+  at: string;
+  decision_at?: string | null;
+  case_id?: string;
+  detail?: string;
+  category?: string;
+  tier?: 'mechanical' | 'rubric';
+  checks?: ReviewCaseCheck[];
+  rubric?: string[];
+  passes?: number;
+  graded?: number;
+  runs?: number;
+  cost_usd?: number;
 }
 
 export interface ReviewFailure {
@@ -405,7 +454,11 @@ export interface ReviewFailure {
   justified: 'yes' | 'no' | 'partly' | 'no_complaint';
   summary: string;
   expected: string;
-  status: 'NEW' | 'KNOWN';
+  status: 'NEW' | 'KNOWN' | 'RECURRING';
+  // The earlier decision the status matched: "<week> <finding id>".
+  status_ref?: string | null;
+  // "<conv prefix>:<turn>"; the key for decisions and worker steps.
+  id?: string;
   judges: string[];
   agreed: boolean | null;
 }
@@ -462,10 +515,12 @@ export interface ReviewWeek {
   packets: number;
   conversations?: ReviewConversation[];
   triage?: ReviewTriage | null;
+  decisions?: Record<string, ReviewDecision>;
+  actions?: Record<string, ReviewWorkerStep>;
 }
 
-async function reviewGet<T>(path: string): Promise<T> {
-  const res = await apiFetch(`${API}/admin/review/${path}`, { credentials: 'include' });
+async function reviewGet<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await apiFetch(`${API}/admin/review/${path}`, { credentials: 'include', ...init });
   if (!res.ok) {
     let detail = '';
     try {
@@ -478,12 +533,24 @@ async function reviewGet<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function fetchReviewWeeks(): Promise<ReviewWeekSummary[]> {
-  return (await reviewGet<{ weeks: ReviewWeekSummary[] }>('weeks')).weeks;
+export async function fetchReviewWeeks(): Promise<ReviewWeekList> {
+  const body = await reviewGet<Partial<ReviewWeekList>>('weeks');
+  return { weeks: body.weeks ?? [], judges: body.judges ?? {} };
 }
 
 export async function fetchReviewWeek(week: string): Promise<ReviewWeek> {
   return reviewGet<ReviewWeek>(`weeks/${encodeURIComponent(week)}`);
+}
+
+export async function postReviewDecision(
+  week: string, finding: string, action: ReviewAction, reason?: string,
+): Promise<ReviewDecision> {
+  const body = await reviewGet<{ decision: ReviewDecision }>(`weeks/${encodeURIComponent(week)}/decisions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ finding, action, ...(reason ? { reason } : {}) }),
+  });
+  return body.decision;
 }
 
 // ── Admin: Users + Groups (P1 #11) ──────────────────────────────────────────

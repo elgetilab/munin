@@ -3,8 +3,11 @@ import {
   Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
-import { fetchReviewWeek, fetchReviewWeeks } from '../../lib/api';
-import type { ReviewConversation, ReviewFailure, ReviewTrend, ReviewTriage, ReviewWeek, ReviewWeekSummary } from '../../lib/api';
+import { fetchReviewWeek, fetchReviewWeeks, postReviewDecision } from '../../lib/api';
+import type {
+  ReviewAction, ReviewConversation, ReviewDecision, ReviewFailure, ReviewJudgeScore, ReviewTrend, ReviewTriage,
+  ReviewWeek, ReviewWeekSummary, ReviewWorkerStep,
+} from '../../lib/api';
 import { seriesColor } from '../../lib/chartPalette';
 import { ErrorNotice } from '../ui/ErrorNotice';
 
@@ -16,6 +19,11 @@ import { ErrorNotice } from '../ui/ErrorNotice';
  * the selected one. Conversations are pointers (id prefix, pseudonym, signal
  * kinds): the chats themselves stay on the cluster. The Monday e-mail links
  * here with ?admin=review&week=YYYY-Www.
+ *
+ * Each judged failure takes a decision (plan 10d): a test case (the cluster's
+ * decision worker drafts and replays it), a fix (phase 4), known / won't fix
+ * (with a reason), or a wrong finding. The worker's latest step shows under
+ * the row.
  */
 
 const GRID = 'var(--color-border)';
@@ -160,11 +168,181 @@ function judgesLabel(r: ReviewFailure): string {
   return r.agreed ? `${who}, agree` : `${who}, differ`;
 }
 
+const rowId = (r: ReviewFailure) => r.id ?? `${r.conv}:${r.turn}`;
+
+const ACTIONS: { action: ReviewAction; label: string }[] = [
+  { action: 'case', label: 'Test case' },
+  { action: 'fix', label: 'Fix' },
+  { action: 'known', label: "Known / won't fix" },
+  { action: 'wrong', label: 'Wrong finding' },
+];
+
+const DECIDED_LABEL: Record<ReviewAction, string> = {
+  case: 'test case',
+  fix: 'fix',
+  known: "known / won't fix",
+  wrong: 'wrong finding',
+};
+
+function statusLabel(r: ReviewFailure): string {
+  const ref = r.status_ref ? ` (decided ${r.status_ref})` : '';
+  if (r.status === 'KNOWN') return `known kind${ref}`;
+  if (r.status === 'RECURRING') return `recurring kind${ref}`;
+  return 'new kind';
+}
+
+// What the decision worker has done, in words. null: nothing to show.
+function stepLabel(decision: ReviewDecision | undefined, step: ReviewWorkerStep | undefined): string | null {
+  if (!decision) return null;
+  const caseStep = step && (step.decision_at == null || step.decision_at <= decision.at || step.step === 'retired');
+  if (decision.action === 'fix') return 'Queued for a fix task (phase 4).';
+  if (decision.action !== 'case') {
+    return step?.step === 'retired' ? `Case ${step.case_id ?? ''} retired.` : null;
+  }
+  if (!step || !caseStep || (step.step === 'retired' && step.decision_at !== decision.at)) {
+    return 'Waiting for the worker to draft a test case.';
+  }
+  const id = step.case_id ?? 'case';
+  switch (step.step) {
+    case 'drafted':
+      return `Case ${id} drafted; replays 3 times in the next window (19:00 to 01:30, weekends).`;
+    case 'baseline_deferred':
+      return `Case ${id}: the stack was unreachable, replays again in the next window.`;
+    case 'promoted':
+      return `Case ${id} is in the case set; baseline ${step.passes ?? 0} of ${step.graded ?? step.runs ?? 3} passed.`;
+    case 'baseline_failed':
+      return `Case ${id}: replay failed (${step.detail ?? 'no detail'}). Decide "Test case" again to redraft.`;
+    case 'rejected':
+      return `No case: ${step.detail ?? 'the drafter rejected it'}. Decide "Test case" again to retry.`;
+    case 'needs_attachment':
+      return `No case: ${step.detail ?? 'an attachment is gone'}.`;
+    case 'draft_failed':
+      return `Drafting failed: ${step.detail ?? 'no detail'}.`;
+    case 'retired':
+      return `Case ${id} retired.`;
+    default:
+      return null;
+  }
+}
+
+function checkLabel(c: { type: string; [k: string]: unknown }): string {
+  const params = Object.entries(c).filter(([k]) => k !== 'type').map(([k, v]) => `${k}=${String(v)}`);
+  return params.length ? `${c.type} (${params.join(', ')})` : c.type;
+}
+
+function Decide({ row, week, decision, step, onDecided }: {
+  row: ReviewFailure;
+  week: string;
+  decision?: ReviewDecision;
+  step?: ReviewWorkerStep;
+  onDecided: (d: ReviewDecision) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [askReason, setAskReason] = useState(false);
+  const [reason, setReason] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const id = rowId(row);
+
+  const decide = (action: ReviewAction, why?: string) => {
+    setBusy(true);
+    setErr(null);
+    postReviewDecision(week, id, action, why)
+      .then(d => {
+        setAskReason(false);
+        setReason('');
+        onDecided(d);
+      })
+      .catch(e => setErr(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  const progress = stepLabel(decision, step);
+  const showCase = step && (step.checks?.length || step.rubric?.length) && decision?.action === 'case';
+
+  return (
+    <div className="mt-1.5 space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Decision for ${id}`}>
+        {ACTIONS.map(a => (
+          <button
+            key={a.action}
+            type="button"
+            disabled={busy}
+            aria-pressed={decision?.action === a.action}
+            onClick={() => (a.action === 'known' ? setAskReason(v => !v) : decide(a.action))}
+            className={`text-[11px] px-2 py-0.5 rounded border ${decision?.action === a.action
+              ? 'border-accent bg-accent/15 text-text-primary'
+              : 'border-border bg-bg-tertiary text-text-secondary hover:text-text-primary'} disabled:opacity-50`}
+          >
+            {a.label}
+          </button>
+        ))}
+        {decision && (
+          <span className="text-[11px] text-text-secondary">
+            Decided: {DECIDED_LABEL[decision.action]}{decision.reason ? ` (${decision.reason})` : ''}
+          </span>
+        )}
+      </div>
+      {askReason && (
+        <form
+          className="flex flex-wrap items-center gap-1.5"
+          onSubmit={e => {
+            e.preventDefault();
+            if (reason.trim()) decide('known', reason.trim());
+          }}
+        >
+          <input
+            aria-label={`Reason for ${id}`}
+            value={reason}
+            maxLength={500}
+            onChange={e => setReason(e.target.value)}
+            placeholder="Why: already tracked, expected behaviour, ..."
+            className="flex-1 min-w-[12rem] px-2 py-0.5 text-xs bg-bg-tertiary border border-border rounded text-text-primary"
+          />
+          <button type="submit" disabled={busy || !reason.trim()}
+            className="text-[11px] px-2 py-0.5 rounded border border-border bg-bg-tertiary text-text-primary disabled:opacity-50">
+            Save
+          </button>
+        </form>
+      )}
+      {err && <p className="text-xs text-error" role="alert">{err}</p>}
+      {progress && <p className="text-xs text-text-secondary" aria-label={`Progress for ${id}`}>{progress}</p>}
+      {showCase ? (
+        <details className="text-xs text-text-secondary">
+          <summary className="cursor-pointer">Case {step.case_id}: {step.tier} {step.category}, checks and rubric</summary>
+          {step.checks?.length ? <p>Checks: {step.checks.map(checkLabel).join('; ')}</p> : null}
+          {step.rubric?.length ? (
+            <ul className="list-disc pl-5">{step.rubric.map(c => <li key={c}>{c}</li>)}</ul>
+          ) : null}
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function JudgeKept({ judges }: { judges: Record<string, ReviewJudgeScore> }) {
+  const parts = Object.entries(judges)
+    .filter(([, s]) => s.kept + s.wrong > 0)
+    .map(([j, s]) => `${j === 'qwen' ? 'Qwen4' : j === 'claude' ? 'Claude' : j} ${s.kept} of ${s.kept + s.wrong}`);
+  if (!parts.length) return null;
+  return (
+    <p className="text-xs text-text-secondary">
+      Your decisions so far, findings kept (test case or fix) per judge: {parts.join(', ')}.
+    </p>
+  );
+}
+
 function justifiedLabel(j: ReviewFailure['justified']): string {
   return j === 'no_complaint' ? '' : j === 'yes' ? 'complaint justified' : j === 'partly' ? 'complaint partly justified' : 'complaint not justified';
 }
 
-function TriageSection({ triage, week }: { triage: ReviewTriage | null | undefined; week: string | null }) {
+function TriageSection({ triage, week, decisions, actions, judges, onDecided }: {
+  triage: ReviewTriage | null | undefined;
+  week: string | null;
+  decisions: Record<string, ReviewDecision>;
+  actions: Record<string, ReviewWorkerStep>;
+  judges: Record<string, ReviewJudgeScore>;
+  onDecided: (d: ReviewDecision) => void;
+}) {
+  const [undecidedOnly, setUndecidedOnly] = useState(false);
   if (!triage) {
     return <p className="text-sm text-text-secondary">This week was not judged (counted only).</p>;
   }
@@ -172,6 +350,8 @@ function TriageSection({ triage, week }: { triage: ReviewTriage | null | undefin
     return <p className="text-sm text-text-secondary">Judging was skipped: {triage.skipped}.</p>;
   }
   const cats = Object.entries(triage.by_category).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name: CATEGORY_LABELS[name] ?? name, n }));
+  const decided = triage.rows.filter(r => decisions[rowId(r)]).length;
+  const shown = undecidedOnly ? triage.rows.filter(r => !decisions[rowId(r)]) : triage.rows;
   return (
     <div className="space-y-3">
       <p className="text-xs text-text-secondary">
@@ -195,9 +375,18 @@ function TriageSection({ triage, week }: { triage: ReviewTriage | null | undefin
               </ResponsiveContainer>
             </ChartCard>
           )}
+          <div className="flex flex-wrap items-center gap-3 text-xs text-text-secondary">
+            <span>{decided} of {triage.rows.length} decided</span>
+            <label className="flex items-center gap-1 cursor-pointer">
+              <input type="checkbox" checked={undecidedOnly} onChange={e => setUndecidedOnly(e.target.checked)} />
+              Undecided only
+            </label>
+          </div>
+          <JudgeKept judges={judges} />
+          {!shown.length && <p className="text-sm text-text-secondary">Every failure this week has a decision.</p>}
           <ul className="space-y-2" aria-label="Judged failures">
-            {triage.rows.map(r => (
-              <li key={`${r.conv}-${r.turn}`} className={`border-l-2 pl-3 py-1 ${SEVERITY_CLASS[r.severity] ?? ''}`}>
+            {shown.map(r => (
+              <li key={rowId(r)} className={`border-l-2 pl-3 py-1 ${SEVERITY_CLASS[r.severity] ?? ''}`}>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-secondary">
                   <span className="font-medium text-text-primary uppercase">{r.severity}</span>
                   <span className="text-text-primary">{CATEGORY_LABELS[r.category] ?? r.category}</span>
@@ -205,10 +394,13 @@ function TriageSection({ triage, week }: { triage: ReviewTriage | null | undefin
                   <span>{r.user}, turn {r.turn}</span>
                   <span>{judgesLabel(r)}</span>
                   {justifiedLabel(r.justified) && <span>{justifiedLabel(r.justified)}</span>}
-                  <span>{r.status === 'KNOWN' ? 'known kind' : 'new kind'}</span>
+                  <span>{statusLabel(r)}</span>
                 </div>
                 <p className="text-sm text-text-primary">{r.summary}</p>
                 <p className="text-xs text-text-secondary">Expected: {r.expected}</p>
+                {week && (
+                  <Decide row={r} week={week} decision={decisions[rowId(r)]} step={actions[rowId(r)]} onDecided={onDecided} />
+                )}
               </li>
             ))}
           </ul>
@@ -222,6 +414,7 @@ function TriageSection({ triage, week }: { triage: ReviewTriage | null | undefin
 
 export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
   const [weeks, setWeeks] = useState<ReviewWeekSummary[] | null>(null);
+  const [judges, setJudges] = useState<Record<string, ReviewJudgeScore>>({});
   const [selected, setSelected] = useState<string | null>(null);
   // Keyed by week, so a switch shows Loading until that week's data is here.
   const [loaded, setLoaded] = useState<ReviewWeek | null>(null);
@@ -231,9 +424,10 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
   useEffect(() => {
     let alive = true;
     fetchReviewWeeks()
-      .then(ws => {
+      .then(({ weeks: ws, judges: js }) => {
         if (!alive) return;
         setWeeks(ws);
+        setJudges(js);
         setError(null);
         setSelected(prev => {
           if (prev && ws.some(w => w.week === prev)) return prev;
@@ -255,6 +449,12 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
   }, [selected]);
 
   const detail = loaded && loaded.week === selected ? loaded : null;
+  // A decision shows at once; the week list (undecided counts, per-judge
+  // kept) is fetched again.
+  const onDecided = (d: ReviewDecision) => {
+    setLoaded(cur => (cur ? { ...cur, decisions: { ...(cur.decisions ?? {}), [d.finding]: d } } : cur));
+    setReloadKey(k => k + 1);
+  };
   const trend = useMemo(() => (weeks ?? []).map(w => ({ week: w.week, ...w.real, failures: w.failures ?? null })), [weeks]);
   const idx = weeks?.findIndex(w => w.week === selected) ?? -1;
   const prev = idx > 0 && weeks ? weeks[idx - 1].real : null;
@@ -295,7 +495,9 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
           className="px-2 py-1 bg-bg-tertiary border border-border rounded text-sm text-text-primary"
         >
           {[...weeks].reverse().map(w => (
-            <option key={w.week} value={w.week}>{w.week}{w.regressions.length ? ' (regressions)' : ''}</option>
+            <option key={w.week} value={w.week}>
+              {w.week}{w.regressions.length ? ' (regressions)' : ''}{w.undecided ? ` (${w.undecided} undecided)` : ''}
+            </option>
           ))}
         </select>
         {detail?.window && (
@@ -432,7 +634,16 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
 
       <section>
         <h2 className="text-base font-medium text-text-primary mb-1">Judged failures</h2>
-        {detail ? <TriageSection triage={detail.triage} week={selected} /> : <div className="text-sm text-text-secondary">Loading...</div>}
+        {detail ? (
+          <TriageSection
+            triage={detail.triage}
+            week={selected}
+            decisions={detail.decisions ?? {}}
+            actions={detail.actions ?? {}}
+            judges={judges}
+            onDecided={onDecided}
+          />
+        ) : <div className="text-sm text-text-secondary">Loading...</div>}
       </section>
 
       <section>

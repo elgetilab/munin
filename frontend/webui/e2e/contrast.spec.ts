@@ -222,12 +222,18 @@ test.describe('contrast', () => {
         { conv: '47d14165', user: 'U10', stratum: 'real', signals: { stream_error: 2, cjk_leak: 3 }, score: 9 },
         { conv: 'aaaa1111', user: 'U2', stratum: 'admin', signals: { tool_failure: 1 }, score: 1 },
       ],
+      decisions: { '0edcaae5:41': { finding: '0edcaae5:41', action: 'case', reason: null, by: 'u1', at: '2026-12-15T09:00:00+00:00' } },
+      actions: { '0edcaae5:41': { finding: '0edcaae5:41', step: 'drafted', case_id: 'uf-r2026W50_1',
+        at: '2026-12-15T09:15:00+00:00', decision_at: '2026-12-15T09:00:00+00:00', category: 'claimed_action',
+        tier: 'rubric', checks: [{ type: 'nonempty' }], rubric: ['Reports the failed edit'] } },
     } }));
     await page.goto('/?admin=review&week=2026-W50');
     await expectProjectTheme(page, info);
     await expect(page.getByText('Regressions against last week')).toBeVisible();
     await expect(page.getByRole('table', { name: 'Conversations to look at' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Judged failures' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Test case' }).first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText(/Case uf-r2026W50_1 drafted/)).toBeVisible();
     expect(new URL(page.url()).search).toBe('');
     await expectReadable(page);
   });

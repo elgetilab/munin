@@ -142,6 +142,105 @@ describe('ReviewTab', () => {
   });
 });
 
+describe('ReviewTab decisions', () => {
+  const decided = (extra: Record<string, unknown>) => {
+    const w = week('2026-W50');
+    return { ...w, ...extra };
+  };
+
+  function mockDecisions(weekBody: Record<string, unknown>, posted: unknown[] = []) {
+    let weekCalls = 0;
+    server.use(
+      http.get('/api/admin/review/weeks', () => {
+        weekCalls += 1;
+        return HttpResponse.json({
+          weeks: [WEEKS.weeks[0], { ...WEEKS.weeks[1], failures: 2, undecided: 1 }],
+          judges: { qwen: { kept: 3, wrong: 1 }, claude: { kept: 4, wrong: 0 } },
+        });
+      }),
+      http.get('/api/admin/review/weeks/:week', () => HttpResponse.json(weekBody)),
+      http.post('/api/admin/review/weeks/:week/decisions', async ({ request, params }) => {
+        const body = (await request.json()) as { finding: string; action: string; reason?: string };
+        posted.push({ week: params.week, ...body });
+        return HttpResponse.json({ decision: { ...body, reason: body.reason ?? null, by: 'u1', at: '2026-12-15T10:00:00+00:00' } });
+      }),
+    );
+    return { weekCalls: () => weekCalls };
+  }
+
+  it('records a test-case decision and shows that the worker will draft it', async () => {
+    const posted: unknown[] = [];
+    const calls = mockDecisions(decided({}), posted);
+    render(<ReviewTab />);
+    const group = await screen.findByRole('group', { name: 'Decision for 0edcaae5:41' });
+    expect(screen.getByText('0 of 2 decided')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /2026-W50 \(regressions\) \(1 undecided\)/ })).toBeInTheDocument();
+    const before = calls.weekCalls();
+    await userEvent.click(within(group).getByRole('button', { name: 'Test case' }));
+    expect(posted).toEqual([{ week: '2026-W50', finding: '0edcaae5:41', action: 'case' }]);
+    expect(await screen.findByText('Decided: test case')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for the worker to draft a test case.')).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Test case' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('1 of 2 decided')).toBeInTheDocument();
+    await waitFor(() => expect(calls.weekCalls()).toBeGreaterThan(before));
+  });
+
+  it("asks for a reason before 'known / won't fix'", async () => {
+    const posted: unknown[] = [];
+    mockDecisions(decided({}), posted);
+    render(<ReviewTab />);
+    const group = await screen.findByRole('group', { name: 'Decision for 47d14165:33' });
+    await userEvent.click(within(group).getByRole('button', { name: "Known / won't fix" }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    expect(posted).toEqual([]);
+    await userEvent.type(screen.getByLabelText('Reason for 47d14165:33'), 'tracked in TODO');
+    await userEvent.click(save);
+    expect(posted).toEqual([{ week: '2026-W50', finding: '47d14165:33', action: 'known', reason: 'tracked in TODO' }]);
+    expect(await screen.findByText("Decided: known / won't fix (tracked in TODO)")).toBeInTheDocument();
+  });
+
+  it('shows the worker steps, the case, the per-judge record and the undecided filter', async () => {
+    const w = week('2026-W50');
+    const rows = w.triage!.rows.map((r, i) => (i === 1
+      ? { ...r, id: '47d14165:33', status: 'RECURRING', status_ref: '2026-W49 abcd1234:5' }
+      : { ...r, id: '0edcaae5:41' }));
+    mockDecisions({
+      ...w,
+      triage: { ...w.triage, rows },
+      decisions: { '0edcaae5:41': { finding: '0edcaae5:41', action: 'case', reason: null, by: 'u1', at: '2026-12-15T09:00:00+00:00' } },
+      actions: {
+        '0edcaae5:41': {
+          finding: '0edcaae5:41', step: 'promoted', case_id: 'uf-r2026W50_1', at: '2026-12-15T21:00:00+00:00',
+          decision_at: '2026-12-15T09:00:00+00:00', category: 'claimed_action', tier: 'rubric',
+          checks: [{ type: 'nonempty' }, { type: 'tool_used', name: 'update_artifact' }],
+          rubric: ['Reports the failed edit instead of claiming success'], passes: 1, graded: 3, runs: 3,
+        },
+      },
+    });
+    render(<ReviewTab />);
+    expect(await screen.findByText('Case uf-r2026W50_1 is in the case set; baseline 1 of 3 passed.')).toBeInTheDocument();
+    expect(screen.getByText('Checks: nonempty; tool_used (name=update_artifact)')).toBeInTheDocument();
+    expect(screen.getByText('Reports the failed edit instead of claiming success')).toBeInTheDocument();
+    expect(screen.getByText('recurring kind (decided 2026-W49 abcd1234:5)')).toBeInTheDocument();
+    expect(screen.getByText(/findings kept \(test case or fix\) per judge: Qwen4 3 of 4, Claude 4 of 4/)).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Undecided only'));
+    const list = screen.getByRole('list', { name: 'Judged failures' });
+    expect(within(list).queryByText('Said the report was updated although the edit failed.')).not.toBeInTheDocument();
+    expect(within(list).getByText('Counted patients wrongly from the table.')).toBeInTheDocument();
+  });
+
+  it('shows a failed decision', async () => {
+    mockDecisions(decided({}));
+    server.use(http.post('/api/admin/review/weeks/:week/decisions', () =>
+      HttpResponse.json({ error: { message: 'no failure 0edcaae5:41 in 2026-W50' } }, { status: 404 })));
+    render(<ReviewTab />);
+    const group = await screen.findByRole('group', { name: 'Decision for 0edcaae5:41' });
+    await userEvent.click(within(group).getByRole('button', { name: 'Wrong finding' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no failure 0edcaae5:41 in 2026-W50');
+  });
+});
+
 describe('takeAdminDeepLink', () => {
   afterEach(() => window.history.replaceState(null, '', '/'));
 
