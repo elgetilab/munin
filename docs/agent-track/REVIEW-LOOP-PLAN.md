@@ -1,6 +1,6 @@
 # Automated chat review: a feedback loop for the harness
 
-Status: PHASE 1 IN PROGRESS (proceed 2026-12-14; Q1-Q4, Q6 defaults accepted, Q5 changed to $5, Q7 with a data-quality caveat). Written 2026-12-14.
+Status: PHASES 1, 1b, 2 LIVE (2026-12-14). Phase 3 planned (section 10d), awaiting proceed. Q1-Q4, Q6 defaults accepted, Q5 changed to $5, Q7 with a data-quality caveat.
 Branch: `varghele/review-loop`.
 Origin: the manual chat review of 2026-12, kept local in `docs/chat-review-2026-12/`. Four Claude agents found, among other things, the Qwen4 claimed-action pattern, the dead standby key and two red CI suites. That review took one afternoon of agent time; this plan makes it a weekly job that uses the running model.
 
@@ -243,6 +243,63 @@ only; no images in the e-mail, only a link.
   precision, claim recall, for Qwen4 alone and with Claude. Results go to
   `reviews/calibration/`.
 
+### Calibration result (2026-12-14, W42-W50)
+
+| | Qwen4 alone | Qwen4 + Claude | Gate |
+|---|---|---|---|
+| Complaint recall | 0.806 | 0.935 | 0.85 |
+| Justified precision | 0.925 | 0.906 | 0.80 |
+| Claim recall | 0.833 | 1.000 | 0.90 |
+
+Scored against the hand labels plus 11 real complaints they had missed, found by reading the 22 "justified, not in the labels" calls (first pass: precision 0.771). Claude cost about $11 for the eight weeks. Phase 2 goes live with Claude on.
+
+## 10d. Phase 3: decisions and test cases (plan, 2026-12-14)
+
+Phase 3 lets the operator decide on each judged failure in the Review tab. A "test case" decision turns the failure into a userfail case that replays cleanly. Fix tasks are phase 4: in phase 3, "fix it" is recorded and shown as queued, nothing more.
+
+**1. Finding ids.** Each merged failure row gets `id = <conv8>:<turn>`, unique within a week. Old weeks get it on read.
+
+**2. API** (retrieval, under the existing admin check).
+- `POST /api/admin/review/weeks/{week}/decisions` with `{finding, action, reason?}`. `action` is one of `case`, `fix`, `known`, `wrong`. The route checks that the finding exists in the week's rows, then appends `{finding, action, reason, by: <admin user id>, at}` to `<week>/decisions.jsonl`. The last decision for a finding wins.
+- `GET /weeks/{week}` adds `decisions` (latest per finding) and `actions` (the worker's results, from `<week>/actions.jsonl`). `GET /weeks` adds an undecided count per week.
+- The routes still never read packets, cases or the pseudonym map. The retrieval container already mounts `/opt/munin/data` read-write.
+
+**3. Review tab.**
+- Each failure row gets four buttons: Test case, Fix, Known / won't fix, Wrong finding. An optional reason is required only for Known.
+- Each row shows a status chip: undecided, decided, case drafting, case ready (baseline 2/3), validation failed (why), queued for fix (phase 4).
+- An "undecided only" filter, plus "12 of 18 decided" in the header.
+- For a drafted case the tab shows its category, checks and rubric (all model-written). The case's turns stay on the cluster, because they are condensed user text.
+
+**4. Decision worker** (`python -m munin_review act`, host timer every 15 minutes, same venv and unit hardening).
+1. It reads every week's `decisions.jsonl` and picks `case` decisions with no result yet.
+2. **Draft.** Claude Opus 5.5, on the review key, gets `CURATE.md`, the packet and the finding, and writes one case JSON. A long conversation is condensed to 1-4 turns, as for the existing 111 cases. Attachments the case needs are copied from `user_docs` into `files/<id>/`; if one is gone, the case stops at "needs attachment". The id is `uf-r<YYYY>W<ww>_<n>`, and `source` records `{review_week, finding, conv, turn}`.
+3. **Validate** with `munin_bench.userfail.cases.parse_case` against the store. If it fails, Claude gets one retry with the error; a second failure is recorded with the error.
+4. **Stage.** The case is written to `staging/review/`, not `cases/`, so suite runs don't pick it up yet.
+5. **Baseline.** Inside the replay window it runs `run --ids <id> --no-egress` three times, judges rubric cases, and records the pass counts. A case that replays without errors moves into `cases/`. Pass or fail doesn't matter, because a failing baseline is the point of a regression case.
+6. Every step appends to `<week>/actions.jsonl` with the case id, step, outcome and cost.
+
+**5. Deploy.** `deploy.sh review` also rsyncs `benchmarks/munin_bench` into the review service, so the worker runs a deployed runner, not the repo checkout. A second unit pair, `munin-review-act.service` and `munin-review-act.timer`, is installed and enabled. anthropic is already in the venv.
+
+**6. Categories.** The userfail store gains `claimed_action`. The review's `wrong_language` maps to the store's `language`.
+
+**7. Status from decisions** (replaces the case-store rule). Today every category already in the 111 cases is marked KNOWN, which says little. New rule, by category, with a link to the decision it matched:
+- KNOWN: an earlier week has a Known / won't fix decision for this category;
+- RECURRING: an earlier week turned this category into a review case or a fix;
+- NEW: otherwise.
+
+**8. Wrong-finding feedback.**
+- `calibrate --decisions` scores the judges against the operator's own decisions: Wrong finding counts against a judge, Test case or Fix counts for it.
+- The Review tab shows, per judge, the share of its decided findings the operator kept.
+
+**9. Mail.** The Monday mail adds a line such as "5 failures from last week are still undecided".
+
+**10. Tests.**
+- Routes: validation, last decision wins, unknown finding rejected, admin-only contract.
+- Worker: fake Claude, a temporary store, validation failure and retry, missing attachment, window gating.
+- Frontend: buttons, chips, the filter.
+
+**Gate to phase 4:** two weeks of decisions, and the review cases replay cleanly.
+
 ## 11. Open questions (defaults in bold)
 
 - **Q1.** Report day and time: accepted as Sunday 19:00; built as **Monday 00:15**. A Sunday run reviews the last complete week, which is the week before, so the report would lag a week. Monday 00:15 covers the week just ended, is there Monday morning, and leaves phase 2 time before vLLM's 02:00 stop with no users online.
@@ -252,3 +309,7 @@ only; no images in the e-mail, only a link.
 - **Q5.** Fix-task budget: **$5 of API spend per task** (operator, 2026-12-14), and the agent stops and reports when it is reached. The fix agent runs on the review API key, not the operator's own login.
 - **Q6.** A promoted case whose conversation the user deletes later: **keep the case, since it is already a pseudonymised test fixture.** The alternative is to drop it too.
 - **Q7.** Admin chats in the review: **included as a separate stratum.** Operator caveat (2026-12-14): admin accounts run tests, so their data is messy and of unknown quality. The admin section is labelled as test traffic, stays out of the headline numbers and the week-over-week regression alerts, and admin packets are written only for hard signals (error markers, audit hits, Report filings), not for regex complaint candidates.
+- **Q8.** Status matching (10d item 7): **by category, with the matched decision shown, so the operator can see why.** The alternative is to have the judge compare each new finding with the earlier decided ones, which is finer but costs a model call per finding.
+- **Q9.** Where a drafted case goes: **into `staging/review/`, and into `cases/` only after a clean baseline replay.** The alternative is straight into `cases/`.
+- **Q10.** When baseline replays run: **19:00 to 01:30 and at weekends** (section 8). Three single-case replays are small, so "immediately" is also defensible.
+- **Q11.** Changing a decision after its case exists: **the case is moved to `staging/review/retired/`, never deleted.** The alternative is to keep the case and only record the new decision.
