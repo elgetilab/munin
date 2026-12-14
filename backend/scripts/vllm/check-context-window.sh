@@ -29,11 +29,44 @@ if [ -z "${MUNIN_GATEWAY_TOKEN:-}" ] && [ -r "$HUGIN_ENV" ]; then
 fi
 export MUNIN_GATEWAY_TOKEN="${MUNIN_GATEWAY_TOKEN:-}"
 
-python3 - "$EXPECTED" "$BACKEND_URL" <<'PY'
+# Wait for the failover router (llm-failover) to route to vLLM again. During a
+# vLLM restart it moves to the hosted standby and comes back only after a run of
+# healthy probes, about 25 s after vLLM answers. A probe sent in that gap is
+# answered by the standby (or refused by it: 401 on 2026-12-14 06:01), which
+# says nothing about the window. CTX_ROUTE_CMD prints the router's `munin_llm`
+# JSON (route, primary_model); empty output or a failure means no router, so
+# the probe goes ahead unchanged.
+ROUTE_WAIT="${CTX_ROUTE_WAIT:-90}"
+ROUTE_POLL="${CTX_ROUTE_POLL:-5}"
+ROUTE_CMD="${CTX_ROUTE_CMD:-docker exec munin-retrieval python3 -c 'import json,urllib.request; print(json.dumps(json.load(urllib.request.urlopen(\"http://llm-failover:8000/v1/models\", timeout=5)).get(\"munin_llm\") or {}))'}"
+ROUTE=""; PRIMARY_MODEL=""
+_route_info() {
+    bash -c "$ROUTE_CMD" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read() or "{}")
+except Exception:
+    d = {}
+print(d.get("route") or "", d.get("primary_model") or "")' 2>/dev/null
+}
+_waited=0
+while :; do
+    read -r ROUTE PRIMARY_MODEL <<< "$(_route_info)"
+    [ -z "$ROUTE" ] || [ "$ROUTE" = "primary" ] && break
+    if [ "$_waited" -ge "$ROUTE_WAIT" ]; then
+        echo "[ctx-check] WARN: llm-failover still routes to '$ROUTE' after ${ROUTE_WAIT}s; skipping assertion (a probe now would test the standby, not vLLM)"
+        exit 0
+    fi
+    sleep "$ROUTE_POLL"; _waited=$((_waited + ROUTE_POLL))
+done
+[ "$_waited" -gt 0 ] && echo "[ctx-check] llm-failover back on vLLM after ${_waited}s"
+
+python3 - "$EXPECTED" "$BACKEND_URL" "$PRIMARY_MODEL" <<'PY'
 import json, os, sys, urllib.request
 
 expected = int(sys.argv[1])
 url = sys.argv[2].rstrip("/") + "/api/chat/completions"
+primary_model = sys.argv[3] if len(sys.argv) > 3 else ""
 
 # Prompt sized to ~55% of the expected window: comfortably inside the right
 # window (leaves ~45% headroom for output) but LARGER than the next-smaller
@@ -85,6 +118,14 @@ except Exception as e:
 
 if not done:
     print("[ctx-check] WARN: no done event captured; skipping assertion")
+    sys.exit(0)
+
+# Answered by anything but vLLM (the router fell back mid-probe): the result
+# says nothing about the window, so don't raise a drift alarm.
+answered_by = done.get("model") or ""
+if primary_model and answered_by and answered_by != primary_model:
+    print(f"[ctx-check] WARN: probe answered by {answered_by!r}, not {primary_model!r} "
+          "(failover standby); skipping assertion")
     sys.exit(0)
 
 u = done.get("usage") or {}

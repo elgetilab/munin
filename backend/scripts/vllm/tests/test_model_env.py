@@ -83,7 +83,16 @@ def check_reasoning() -> int:
     import json
     failures = 0
     with_rc = [p for p in PROFILES if "\nVLLM_REASONING_END_STR=" in "\n" + p.read_text()]
-    plain = [p for p in PROFILES if p not in with_rc]
+    # A budget without an end string (qwen4: vLLM's thinking_token_budget ends
+    # the trace itself) exports the budget and builds no --reasoning-config.
+    budget_only = [p for p in PROFILES if p not in with_rc
+                   and "\nLLM_THINKING_BUDGET=" in "\n" + p.read_text()]
+    for p in budget_only:
+        budget, args = reasoning_after(*with_rc, p)
+        ok = budget.isdigit() and args == []
+        failures += not ok
+        print(f"[{'PASS' if ok else 'FAIL'}] {p.name} (budget only) after {[o.name for o in with_rc]}: budget={budget!r} args={args}")
+    plain = [p for p in PROFILES if p not in with_rc and p not in budget_only]
     for p in with_rc:
         budget, args = reasoning_after(p)
         try:
