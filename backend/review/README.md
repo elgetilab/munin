@@ -2,8 +2,9 @@
 
 Plan and rationale: `docs/agent-track/REVIEW-LOOP-PLAN.md`.
 
-Phase 1 (this code) counts, it does not judge. Every Monday at 00:15
-Europe/Berlin it reviews the ISO week that just ended:
+Every Monday at 00:15 Europe/Berlin it reviews the ISO week that just
+ended. Stage 1 counts; stage 2 (phase 2) has Qwen4 judge every flagged
+real-user conversation and Claude judge again where needed:
 
 - `metrics.json`: real users and admin (test traffic) apart, against last
   week and the 2026-12 baseline;
@@ -14,11 +15,41 @@ Europe/Berlin it reviews the ISO week that just ended:
 - an e-mail summary (`REVIEW_MAIL_TO` plus `SMTP_*` or `REVIEW_SMTP_*` in
   cluster.env) and, on a regression, `MUNIN_ALERT_WEBHOOK`.
 
-Browser chats only. Standard library only, runs on the host:
+Browser chats only. Runs on the host, in its own venv (the anthropic SDK
+and httpx; stage 1 alone is standard library):
 
 ```
-sudo ./deploy.sh review                                   # install + enable the timer
+sudo ./deploy.sh review                                   # install + enable both timers
 sudo systemctl start munin-review.service                 # run now
-cd /opt/munin/services/review && sudo python3 -m munin_review --week 2026-W50 --no-mail
+cd /opt/munin/services/review && sudo venv/bin/python -m munin_review --week 2026-W50 --no-mail
 pytest backend/review/tests -q
+```
+
+## Decisions and the decision worker (phase 3)
+
+The admin Review tab takes a decision per judged failure: test case, fix,
+known / won't fix (with a reason), wrong finding. Retrieval appends them to
+`<week>/decisions.jsonl`; the last one per finding wins.
+
+`munin_review act` (timer `munin-review-act`, every 15 minutes) acts on them:
+
+- **test case**: Claude drafts a userfail case from the packet and the
+  finding (the store's `staging/CURATE.md` brief), the worker copies needed
+  attachments from `user_docs`, validates the case (one retry with the
+  error), and stages it in `<store>/staging/review/`. Inside the replay
+  window (19:00 to 01:30, weekends all day) it replays the case three times
+  with egress off and judges rubric cases; a clean replay moves the case into
+  `<store>/cases/`.
+- a decision changed away from test case retires the case into
+  `staging/review/retired/` (never deleted).
+- **fix** is recorded for phase 4.
+
+Each step goes to `<week>/actions.jsonl`, which the tab shows. Statuses in
+later weeks come from these decisions: KNOWN after known / won't fix,
+RECURRING after a test case or fix, by category.
+
+```
+cd /opt/munin/services/review && sudo venv/bin/python -m munin_review act --now-window   # a pass now
+journalctl -u munin-review-act -n 50
+sudo venv/bin/python -m munin_review calibrate --from 2026-W51 --to 2027-W04 --decisions
 ```

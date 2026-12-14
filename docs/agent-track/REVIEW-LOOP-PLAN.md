@@ -1,6 +1,6 @@
 # Automated chat review: a feedback loop for the harness
 
-Status: PHASES 1, 1b, 2 LIVE (2026-12-14). Phase 3 planned (section 10d), awaiting proceed. Q1-Q4, Q6 defaults accepted, Q5 changed to $5, Q7 with a data-quality caveat.
+Status: PHASES 1, 1b, 2 LIVE (2026-12-14). Phase 3 built 2026-12-15 (section 10d; Q8-Q11 defaults accepted), deploy pending. Q1-Q4, Q6 defaults accepted, Q5 changed to $5, Q7 with a data-quality caveat.
 Branch: `varghele/review-loop`.
 Origin: the manual chat review of 2026-12, kept local in `docs/chat-review-2026-12/`. Four Claude agents found, among other things, the Qwen4 claimed-action pattern, the dead standby key and two red CI suites. That review took one afternoon of agent time; this plan makes it a weekly job that uses the running model.
 
@@ -253,7 +253,7 @@ only; no images in the e-mail, only a link.
 
 Scored against the hand labels plus 11 real complaints they had missed, found by reading the 22 "justified, not in the labels" calls (first pass: precision 0.771). Claude cost about $11 for the eight weeks. Phase 2 goes live with Claude on.
 
-## 10d. Phase 3: decisions and test cases (plan, 2026-12-14)
+## 10d. Phase 3: decisions and test cases (built 2026-12-15)
 
 Phase 3 lets the operator decide on each judged failure in the Review tab. A "test case" decision turns the failure into a userfail case that replays cleanly. Fix tasks are phase 4: in phase 3, "fix it" is recorded and shown as queued, nothing more.
 
