@@ -295,6 +295,8 @@ async def _read_artifact(arguments: dict) -> dict:
     return await read_artifact(
         artifact_id=arguments.get("artifact_id", ""),
         version=arguments.get("version"),
+        offset=arguments.get("offset"),
+        max_chars=arguments.get("max_chars"),
     )
 
 

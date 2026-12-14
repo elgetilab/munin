@@ -721,6 +721,11 @@ def _persona_max_tokens(sampling: dict) -> dict:
 
 # --- vLLM tool-call converters ------------------------------------------------
 
+# Unlocked for the whole request when the conversation has a model-written
+# artifact (see _build_full_system_prompt).
+ARTIFACT_EDIT_TOOLS = frozenset({"read_artifact", "update_artifact", "list_artifacts"})
+
+
 def _openai_tools_schema(persona: Optional[dict] = None) -> list[dict]:
     """
     Translate MCP_TOOLS into the OpenAI ``tools`` array vLLM expects.
@@ -2630,6 +2635,21 @@ async def _build_full_system_prompt(
             if system_prompt
             else memory_block
         )
+
+    # Artifact edit tools are deferred (not CORE), and the unlock set is
+    # fresh per request, so on a follow-up turn the model could not edit the
+    # side-panel document without a tool_search first. It often skipped that
+    # and claimed the edit anyway (chat review 2026-12: 23 "now version N"
+    # replies with no tool call). A conversation that has a model-written
+    # artifact gets them for the whole request.
+    _arts = by_name.get("artifact")
+    if isinstance(_arts, list) and any(
+        (a.get("source") or artifact_store.SOURCE_MODEL_WRITTEN)
+        == artifact_store.SOURCE_MODEL_WRITTEN for a in _arts
+    ):
+        unlocked = current_unlocked_tools.get()
+        if unlocked is not None:
+            unlocked.update(ARTIFACT_EDIT_TOOLS)
 
     if ledger is not None:
         def _artifact_builder(arts):

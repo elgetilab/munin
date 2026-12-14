@@ -776,7 +776,7 @@ MCP_TOOLS = {
     },
     "read_artifact": {
         "name": "read_artifact",
-        "description": "Load the full current (or a specific past) version of an artifact in the current conversation. Use this when you need to see the actual content of an artifact to reason about it, quote it, or decide how to update it. The === ACTIVE ARTIFACTS === block in your system prompt shows only titles and word counts to keep context overhead bounded - this tool is the on-demand fetch for the content itself. For the current draft, omit the version argument; for a historical version, pass version=N where N is between 1 and the artifact's latest_version.",
+        "description": "Load the full current (or a specific past) version of an artifact in the current conversation. Use this when you need to see the actual content of an artifact to reason about it, quote it, or decide how to update it. The === ACTIVE ARTIFACTS === block in your system prompt shows only titles and word counts to keep context overhead bounded - this tool is the on-demand fetch for the content itself. For the current draft, omit the version argument; for a historical version, pass version=N where N is between 1 and the artifact's latest_version. Long artifacts are returned in windows of up to 6000 characters with `total_chars` and `next_offset`; read on with `offset` before editing text you have not seen.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -787,6 +787,10 @@ MCP_TOOLS = {
                 "version": {
                     "type": "integer",
                     "description": "Optional specific version number. Omit to get the latest."
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "Character offset to start reading at. A long artifact comes back in windows of up to 6000 characters; when `next_offset` is in the result, call again with offset=next_offset to read on."
                 }
             },
             "required": ["artifact_id"]

@@ -25,7 +25,7 @@ before dispatching. The HTTP-side counterparts live in
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from text_edits import ARTIFACT_EDITS_EXAMPLE
 
@@ -98,11 +98,51 @@ async def create_artifact(
         return {"error": str(exc)}
 
 
+# A read_artifact window fits the 8,000-character tool-result limit with room
+# for the metadata. Whole rows of 10-12.6k characters were cut by the
+# generic preview, so edits anchored on the unseen tail missed (chat review
+# 2026-12: 28.2% of update_artifact calls failed).
+READ_ARTIFACT_WINDOW = 6000
+
+
+def _window(row: dict, offset: Any, max_chars: Any) -> dict:
+    content = row.get("content") or ""
+    total = len(content)
+    try:
+        start = max(0, int(offset or 0))
+    except (TypeError, ValueError):
+        start = 0
+    try:
+        size = int(max_chars) if max_chars is not None else READ_ARTIFACT_WINDOW
+    except (TypeError, ValueError):
+        size = READ_ARTIFACT_WINDOW
+    size = max(500, min(size, READ_ARTIFACT_WINDOW))
+    if start == 0 and total <= size:
+        return {**row, "total_chars": total}
+    start = min(start, total)
+    end = min(total, start + size)
+    out = {**row, "content": content[start:end], "offset": start,
+           "total_chars": total}
+    if end < total:
+        out["next_offset"] = end
+        out["note"] = (
+            f"Characters {start}-{end} of {total}. Call read_artifact again with "
+            f"offset={end} to read on. Anchor edits (old_str) only on text you "
+            f"have read."
+        )
+    else:
+        out["note"] = f"Characters {start}-{end} of {total} (end of the document)."
+    return out
+
+
 async def read_artifact(
     artifact_id: str,
     version: Optional[int] = None,
+    offset: Optional[int] = None,
+    max_chars: Optional[int] = None,
 ) -> dict:
-    """Load the latest (or a specific) version of an artifact."""
+    """Load the latest (or a specific) version of an artifact, in windows of
+    at most READ_ARTIFACT_WINDOW characters (``offset`` pages through)."""
     import artifact_store
 
     user_email, conv_id, refusal = _require_persistent_conversation()
@@ -119,7 +159,7 @@ async def read_artifact(
     )
     if row is None:
         return {"error": f"artifact not found: {artifact_id!r}"}
-    return row
+    return _window(row, offset, max_chars)
 
 
 async def update_artifact(

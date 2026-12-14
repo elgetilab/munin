@@ -27,6 +27,7 @@ test_artifact_dedup.py                   hermetic
 test_background_streams.py               hermetic
 test_bibref.py                           hermetic
 test_browse_tools.py                     hermetic
+test_artifact_tools_visible.py           hermetic        pytest
 test_build_full_system_prompt.py         hermetic
 test_calculator.py                       hermetic
 test_chat_context_fit.py                 hermetic
