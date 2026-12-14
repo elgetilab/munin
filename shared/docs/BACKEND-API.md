@@ -2079,6 +2079,7 @@ end in `_total`, histograms end in `_seconds`. The default
 | `munin_mcp_tool_duration_seconds` | Histogram | `name` | Wall time of a single tool dispatch (success and failure both observed). |
 | `munin_chat_turns_total` | Counter | `persona`, `terminal_reason` | One increment per call to `stream_chat_completion`, regardless of success. `terminal_reason` is one of `done` / `max_turns` / `stream_error` / `cancelled` / `error`. |
 | `munin_phantom_url_total` | Counter | `kind` | Phantom-URL audit hits in assistant content. `kind` is `artifact` or `paper`. |
+| `munin_claimed_action_total` | Counter | `cls`, `outcome` | Replies claiming an action no tool call in the turn performed (`claim_audit.py`). `cls` is `artifact` (side-panel document said to be updated) or `read` (full read or check against data); `outcome` is `retry` (forced tool-required retry, artifact only) or `annotated` (a `[backend note]` was appended to the saved reply). |
 | `munin_citation_claims_total` | Counter | `outcome` | Author attributions in assistant answers, from the post-turn citation audit. `outcome` is `grounded` (a tool result from the same turn supports it) or `ungrounded`. |
 
 The helpers in `retrieval/metrics.py` are the single import surface for

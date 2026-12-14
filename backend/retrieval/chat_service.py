@@ -59,11 +59,12 @@ from usage_tracker import (
     record_usage,
     aggregate_totals,
 )
-from metrics import observe_citation_claims, observe_citecheck, observe_phantom_urls, observe_turn
+from metrics import observe_citation_claims, observe_citecheck, observe_claimed_action, observe_phantom_urls, observe_turn
 from tool_result import lean_result, truncate_tool_result
 from answer_tags import AnswerTagStreamFilter, clean_reply, cut_loop, has_repeats, strip_answer_tags, tail_is_looping
 import turn_results
 import citecheck
+import claim_audit
 import source_ledger
 import skills
 import handoff_hints
@@ -3543,10 +3544,17 @@ async def stream_chat_completion(
                 # collapsed text (LAB-BUGFIX-PLAN.md Q4).
                 repeat_trigger = (has_repeats(acc.content)
                                   or acc.finish_reason == "repetition")
-                if phantom_trigger or prose_trigger or repeat_trigger:
+                # A completed-tense claim that the side-panel document was
+                # updated, with no document tool anywhere in the turn
+                # (claim_audit.py; chat review 2026-12). No length cap: the
+                # claim often opens a long answer.
+                claim_trigger = "artifact" in claim_audit.claimed_actions(
+                    acc.content, final_tool_calls)
+                if phantom_trigger or prose_trigger or repeat_trigger or claim_trigger:
                     trigger_label = (
                         "phantom_url" if phantom_trigger
                         else "prose_action_promise" if prose_trigger
+                        else "claimed_action" if claim_trigger
                         else "repeated_reply"
                     )
                     logger.info(
@@ -3561,7 +3569,10 @@ async def stream_chat_completion(
                         "Do not write prose explaining your plan — emit the "
                         "tool call directly."
                     )
-                    if repeat_trigger and not prose_trigger:
+                    if claim_trigger and not (phantom_trigger or prose_trigger):
+                        nudge = claim_audit.RETRY_NUDGE
+                        observe_claimed_action("artifact", "retry")
+                    elif repeat_trigger and not prose_trigger:
                         nudge = (
                             "Your previous response repeated the same text "
                             "and called no tool. Call the appropriate tool "
@@ -4300,6 +4311,17 @@ async def stream_chat_completion(
                 _ungrounded_cites,
             )
         observe_citation_claims(_grounded_cites, len(_ungrounded_cites))
+        # Claimed-action audit: a reply that still says it updated the
+        # document, or read or checked something, with no tool in the turn
+        # that did it, gets a note (claim_audit.py). The artifact class had
+        # one forced retry in the loop above; this is what is left after it.
+        if not had_stream_error and not _cancelled():
+            _claims = claim_audit.claimed_actions(final_content, final_tool_calls)
+            if _claims:
+                logger.warning("unbacked action claims in reply: %s", _claims)
+                final_content = claim_audit.annotate(final_content, _claims)
+                for _cls in _claims:
+                    observe_claimed_action(_cls, "annotated")
         if final_content != _streamed_content:
             yield _sse("answer_revised", {"content": final_content, "notes": _cite_notes})
         if ledger is not None and not ephemeral:

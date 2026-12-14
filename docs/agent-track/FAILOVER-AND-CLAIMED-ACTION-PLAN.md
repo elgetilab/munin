@@ -2,7 +2,12 @@
 
 Source: chat review 2026-12 (local, `docs/chat-review-2026-12/00-overview.md`, fixes 1 to 5).
 Branch: `varghele/failover-claims`, cut from `varghele/coding-improvements` (dca3251, the deployed code).
-Status: PLAN, waiting for proceed.
+Status: BUILT 2026-12-14 (proceed given with all defaults). Fixes 1, 3, 5, 4 committed with tests; fix 2 done as a merge into `main` (the admin Users/Metrics frontend commits on `main` kept). Not deployed yet; not pushed.
+
+Notes from the build:
+- Q2 already existed: `artifact_store.build_artifact_summary_block` puts `=== ACTIVE ARTIFACTS ===` (id, title, version, word count) in every turn's system prompt. Nothing added.
+- Step 3 of fix 5 already existed: a missed `old_str` names the edit and the closest lines (`text_edits.py`). Nothing added; the read_artifact `note` covers paging.
+- Fix 4 replay (read-only, `chats.db`): of 36 known claim turns (the review's 32 plus 4 more the detector found and manual reading confirmed), 35 are caught; the miss called `run_python`, which counts as backing on purpose. Other hits: 0 of 497 real and admin assistant turns since 2026-10-16, and 1 of 2,876 older turns (a "read" note on a proposal check, borderline).
 
 ## Fix 1. Failover stops routing to a secondary that answers 401
 

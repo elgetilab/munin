@@ -97,6 +97,13 @@ chat_turns_total = Counter(
     labelnames=("persona", "terminal_reason"),
 )
 
+claimed_action_total = Counter(
+    "munin_claimed_action_total",
+    "Replies that claim an action no tool call in the turn performed "
+    "(claim_audit.py).",
+    labelnames=("cls", "outcome"),  # cls = artifact | read; outcome = retry | annotated
+)
+
 phantom_url_total = Counter(
     "munin_phantom_url_total",
     "Phantom-URL audit hits (model hallucinated a URL no tool produced).",
@@ -156,6 +163,10 @@ def observe_turn(persona: Optional[str], terminal_reason: str) -> None:
         persona=persona or "unknown",
         terminal_reason=terminal_reason,
     ).inc()
+
+
+def observe_claimed_action(cls: str, outcome: str) -> None:
+    claimed_action_total.labels(cls=cls, outcome=outcome).inc()
 
 
 def observe_phantom_urls(kind: str, count: int) -> None:
