@@ -46,6 +46,10 @@ def _settings(args) -> None:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    # one line per API call buries the progress lines; the SDK still logs
+    # retries (anthropic logger, INFO) and failures stay WARNING or above
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     if argv[:1] == ["calibrate"]:
         return calibrate_main(argv[1:])
     return run_main(argv)
