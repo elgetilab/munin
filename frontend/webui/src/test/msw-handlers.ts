@@ -94,6 +94,7 @@ function adminUser(over: Partial<Record<string, unknown>> = {}) {
     name: 'Ada Lovelace',
     role: 'user',
     group: 'ml-research',
+    groups: ['ml-research'],
     username: 'ada',
     primary_email: 'ada@test.com',
     emails: ['ada@test.com'],
@@ -109,7 +110,7 @@ export const MOCK_ADMIN_USERS = [
               role: 'group_leader', username: 'grace', primary_email: 'grace@test.com',
               emails: ['grace@test.com'] }),
   adminUser({ id: 3, first_name: 'Alan', last_name: 'Turing', name: 'Alan Turing',
-              role: 'admin', group: null, username: 'alan', primary_email: 'alan@test.com',
+              role: 'admin', group: null, groups: [], username: 'alan', primary_email: 'alan@test.com',
               emails: ['alan@test.com'] }),
 ];
 

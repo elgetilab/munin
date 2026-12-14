@@ -140,10 +140,86 @@ describe('UsersTab', () => {
     expect(screen.queryByText('Alan')).not.toBeInTheDocument();
   });
 
-  it('labels the single group it shows as the primary one', async () => {
-    render(<UsersTab />);
-    await waitFor(() => expect(screen.getByText('Ada')).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: /primary group/i })).toBeInTheDocument();
+  describe('groups', () => {
+    // Ada is in two groups (primary bio-lab), Grace in one, Alan in none.
+    const MULTI = [
+      { id: 1, first_name: 'Ada', last_name: '', name: 'Ada', role: 'user', group: 'bio-lab',
+        groups: ['bio-lab', 'ml-research'], username: null,
+        primary_email: 'ada@test.com', emails: ['ada@test.com'], created_at: '', updated_at: '' },
+      { id: 2, first_name: 'Grace', last_name: '', name: 'Grace', role: 'user', group: 'ml-research',
+        groups: ['ml-research'], username: null,
+        primary_email: 'grace@test.com', emails: ['grace@test.com'], created_at: '', updated_at: '' },
+      { id: 3, first_name: 'Alan', last_name: '', name: 'Alan', role: 'user', group: null,
+        groups: [], username: null,
+        primary_email: 'alan@test.com', emails: ['alan@test.com'], created_at: '', updated_at: '' },
+    ];
+    const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
+
+    beforeEach(() => {
+      server.use(http.get(`${ADMIN}/users`, () => HttpResponse.json({ users: MULTI })));
+    });
+
+    it('shows every group a user is in, by display name, primary first and marked', async () => {
+      render(<UsersTab />);
+      await waitFor(() => expect(screen.getByText('Ada')).toBeInTheDocument());
+
+      const chips = within(rowOf('Ada')).getAllByRole('button', { name: /show only its members/ });
+      expect(chips.map(c => c.textContent)).toEqual(['Bio Lab', 'ML Research']);
+      expect(chips[0]).toHaveAccessibleName('Bio Lab (primary group): show only its members');
+      expect(chips[1]).toHaveAccessibleName('ML Research: show only its members');
+      expect(within(rowOf('Alan')).queryByRole('button', { name: /show only/ })).not.toBeInTheDocument();
+    });
+
+    it('filters to one group, counting members who have it as a second group', async () => {
+      const user = userEvent.setup();
+      render(<UsersTab />);
+      await waitFor(() => expect(screen.getByText('Ada')).toBeInTheDocument());
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Show users in group' }), 'ml-research');
+      expect(screen.getByText('Ada')).toBeInTheDocument();
+      expect(screen.getByText('Grace')).toBeInTheDocument();
+      expect(screen.queryByText('Alan')).not.toBeInTheDocument();
+      expect(screen.getByText('2 / 3')).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Show users in group' }), 'No group');
+      expect(screen.getByText('Alan')).toBeInTheDocument();
+      expect(screen.queryByText('Ada')).not.toBeInTheDocument();
+    });
+
+    it('filters to a group by clicking its chip', async () => {
+      const user = userEvent.setup();
+      render(<UsersTab />);
+      await waitFor(() => expect(screen.getByText('Ada')).toBeInTheDocument());
+
+      await user.click(within(rowOf('Ada')).getByRole('button', { name: /^Bio Lab/ }));
+      expect(screen.getByRole('combobox', { name: 'Show users in group' })).toHaveValue('bio-lab');
+      expect(screen.queryByText('Grace')).not.toBeInTheDocument();
+    });
+
+    it('opens filtered to the group it was sent to', async () => {
+      render(<UsersTab initialGroup="ml-research" />);
+      await waitFor(() => expect(screen.getByText('Grace')).toBeInTheDocument());
+      expect(screen.queryByText('Alan')).not.toBeInTheDocument();
+    });
+
+    it('finds users by a second group in the text filter', async () => {
+      const user = userEvent.setup();
+      render(<UsersTab />);
+      await waitFor(() => expect(screen.getByText('Ada')).toBeInTheDocument());
+      await user.type(screen.getByRole('textbox', { name: /filter users/i }), 'ML Research');
+      expect(screen.getByText('Ada')).toBeInTheDocument();
+      expect(screen.queryByText('Alan')).not.toBeInTheDocument();
+    });
+
+    it('falls back to the primary group when the auth service does not list groups', async () => {
+      server.use(http.get(`${ADMIN}/users`, () => HttpResponse.json({
+        users: MULTI.map(({ groups: _groups, ...u }) => u),
+      })));
+      render(<UsersTab />);
+      await waitFor(() => expect(screen.getByText('Ada')).toBeInTheDocument());
+      const chips = within(rowOf('Ada')).getAllByRole('button', { name: /show only its members/ });
+      expect(chips.map(c => c.textContent)).toEqual(['Bio Lab']);
+    });
   });
 
   describe('load errors', () => {

@@ -17,7 +17,9 @@ import { ROW_HOVER } from '../ui/themeClasses';
 import { Field, Input, ModalActions, PRIMARY_BUTTON, SECONDARY_BUTTON } from './formControls';
 
 
-export function GroupsTab() {
+// `onShowMembers` opens the Users tab filtered to a group; without it the
+// member count is plain text.
+export function GroupsTab({ onShowMembers }: { onShowMembers?: (slug: string) => void } = {}) {
   const [groups, setGroups] = useState<AdminGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -93,7 +95,17 @@ export function GroupsTab() {
               <tr key={g.slug} className={ROW_HOVER}>
                 <td className="px-3 py-2 text-text-primary">{g.display_name}</td>
                 <td className="px-3 py-2 text-text-secondary font-mono text-xs">{g.slug}</td>
-                <td className="px-3 py-2 text-right text-text-secondary text-xs">{g.member_count}</td>
+                <td className="px-3 py-2 text-right text-text-secondary text-xs">
+                  {onShowMembers && g.member_count > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onShowMembers(g.slug)}
+                      aria-label={`Show the ${g.member_count} members of ${g.display_name} in Users`}
+                      title="Show these members in the Users tab"
+                      className="text-accent hover:underline cursor-pointer"
+                    >{g.member_count}</button>
+                  ) : g.member_count}
+                </td>
                 <td className="px-3 py-2 whitespace-nowrap">
                   <button
                     onClick={() => setEditing(g)}

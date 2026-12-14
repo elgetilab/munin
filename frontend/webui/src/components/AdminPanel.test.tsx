@@ -22,6 +22,22 @@ describe('AdminPanel', () => {
     expect(screen.getByText('Admin Dashboard')).toBeInTheDocument();
   });
 
+  it("opens the Users tab filtered to a group from that group's member count", async () => {
+    const user = userEvent.setup();
+    render(<AdminPanel />);
+    await user.click(screen.getByRole('button', { name: 'Groups' }));
+    await user.click(await screen.findByRole('button', { name: 'Show the 2 members of ML Research in Users' }));
+
+    expect(await screen.findByRole('combobox', { name: 'Show users in group' })).toHaveValue('ml-research');
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+    expect(screen.queryByText('Alan')).not.toBeInTheDocument();
+
+    // Choosing the Users tab itself starts unfiltered.
+    await user.click(screen.getByRole('button', { name: 'Activity' }));
+    await user.click(screen.getByRole('button', { name: 'Users' }));
+    expect(await screen.findByRole('combobox', { name: 'Show users in group' })).toHaveValue('');
+  });
+
   it('surfaces a failed load', async () => {
     server.use(http.get('/api/usage/admin', () => new HttpResponse(null, { status: 500 })));
     render(<AdminPanel />);

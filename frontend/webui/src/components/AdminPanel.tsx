@@ -51,6 +51,17 @@ export function AdminPanel() {
   const setShowAdmin = useUiStore(s => s.setShowAdmin);
   const onClose = () => setShowAdmin(false);
   const [tab, setTab] = useState<AdminTab>('activity');
+  // The group the Users tab opens filtered to, set by following a group's
+  // member count on the Groups tab. Choosing the Users tab itself clears it.
+  const [usersGroup, setUsersGroup] = useState('');
+  const selectTab = (t: AdminTab) => {
+    setUsersGroup('');
+    setTab(t);
+  };
+  const showGroupMembers = (slug: string) => {
+    setUsersGroup(slug);
+    setTab('users');
+  };
   const [activity, setActivity] = useState<AdminActivity | null>(null);
   const [usage, setUsage] = useState<AdminUsage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -130,22 +141,23 @@ export function AdminPanel() {
             tab's underline overlaps by a pixel. */}
         <div className="mb-4 overflow-x-auto">
           <div className="flex gap-1 min-w-max border-b border-border">
-            <TabButton current={tab} value="activity" onClick={setTab}>Activity</TabButton>
-            <TabButton current={tab} value="usage" onClick={setTab}>Usage</TabButton>
-            <TabButton current={tab} value="metrics" onClick={setTab}>Metrics</TabButton>
-            <TabButton current={tab} value="users" onClick={setTab}>Users</TabButton>
-            <TabButton current={tab} value="groups" onClick={setTab}>Groups</TabButton>
-            <TabButton current={tab} value="announcement" onClick={setTab}>Announcement</TabButton>
+            <TabButton current={tab} value="activity" onClick={selectTab}>Activity</TabButton>
+            <TabButton current={tab} value="usage" onClick={selectTab}>Usage</TabButton>
+            <TabButton current={tab} value="metrics" onClick={selectTab}>Metrics</TabButton>
+            <TabButton current={tab} value="users" onClick={selectTab}>Users</TabButton>
+            <TabButton current={tab} value="groups" onClick={selectTab}>Groups</TabButton>
+            <TabButton current={tab} value="announcement" onClick={selectTab}>Announcement</TabButton>
           </div>
         </div>
 
         {/* Content */}
         {tab === 'users' ? (
-          <UsersTab />
+          // Keyed so a new click-through starts from that group's filter.
+          <UsersTab key={usersGroup} initialGroup={usersGroup} />
         ) : tab === 'announcement' ? (
           <AnnouncementTab />
         ) : tab === 'groups' ? (
-          <GroupsTab />
+          <GroupsTab onShowMembers={showGroupMembers} />
         ) : tab === 'metrics' ? (
           <MetricsTab />
         ) : loading ? (

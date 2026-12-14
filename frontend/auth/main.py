@@ -1902,6 +1902,18 @@ def _user_row_to_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "SELECT email FROM user_emails WHERE user_id = ? AND is_primary = 1",
         (row["id"],),
     ).fetchone()
+    # Every group the user belongs to, primary first, then by slug. The
+    # primary is listed even if a stray row left it out of group_members.
+    groups = [
+        r["group_slug"]
+        for r in conn.execute(
+            "SELECT group_slug FROM group_members WHERE user_id = ? ORDER BY group_slug",
+            (row["id"],),
+        ).fetchall()
+    ]
+    primary_group = row["research_group"]
+    if primary_group:
+        groups = [primary_group] + [g for g in groups if g != primary_group]
     return {
         "id": row["id"],
         "first_name": row["first_name"] or "",
@@ -1909,6 +1921,7 @@ def _user_row_to_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "name": _compose_name(row["first_name"], row["last_name"]),
         "role": row["role"],
         "group": row["research_group"],
+        "groups": groups,
         "username": row["username"],
         "emails": emails,
         "primary_email": primary_row["email"] if primary_row else (emails[0] if emails else None),

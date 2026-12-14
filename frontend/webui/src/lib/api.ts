@@ -381,7 +381,11 @@ export interface AdminUser {
   // to change all at once.
   name: string;
   role: AdminRole;
+  // Primary group: the one knowledge-base uploads go to.
   group: string | null;
+  // Every group the user belongs to, primary first. Optional only so a
+  // frontend can run against an auth service that predates the field.
+  groups?: string[];
   username: string | null;
   primary_email: string;
   // Account key all of the user's data is stored under. Set once, never

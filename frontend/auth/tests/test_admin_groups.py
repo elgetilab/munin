@@ -142,6 +142,24 @@ def test_add_member_keeps_existing_primary_group(client, auth_env):
     assert groups["elgeti"] == 1 and groups["smith"] == 1
 
 
+def test_user_list_names_every_group_primary_first(client, auth_env):
+    """/admin/users lists all of a user's groups so the Users tab can show
+    them, with the primary group first whatever its slug sorts as."""
+    cookies = _admin_cookies(auth_env)
+    for slug in ("alpha", "zeta", "mid"):
+        client.post("/admin/groups", cookies=cookies,
+                    json={"slug": slug, "display_name": slug.title()})
+    uid = make_user(auth_env, "alice@example.org", "Alice", group="zeta")
+    loner = make_user(auth_env, "bob@example.org", "Bob")
+    for slug in ("alpha", "mid"):
+        client.post(f"/admin/groups/{slug}/members", cookies=cookies, json={"user_id": uid})
+
+    users = {u["id"]: u for u in client.get("/admin/users", cookies=cookies).json()["users"]}
+    assert users[uid]["group"] == "zeta"
+    assert users[uid]["groups"] == ["zeta", "alpha", "mid"]
+    assert users[loner]["groups"] == []
+
+
 def test_remove_member_repoints_primary_group(client, auth_env):
     cookies = _admin_cookies(auth_env)
     for slug in ("elgeti", "smith"):

@@ -34,6 +34,16 @@ function removeEmailPrompt(user: Pick<AdminUser, 'name' | 'emails' | 'primary_em
   return parts.join('\n\n');
 }
 
+// A user's groups, primary first. Falls back to the primary group alone for
+// an auth service that does not list memberships yet.
+function groupsOf(u: AdminUser): string[] {
+  return u.groups ?? (u.group ? [u.group] : []);
+}
+
+// The group filter's value: every user, users in no group, or one group's slug.
+const ALL_GROUPS = '';
+const NO_GROUP = '__none__';
+
 type SortKey = 'first_name' | 'last_name' | 'primary_email' | 'role' | 'group' | 'emails';
 
 // Rank roles by privilege so the Role column sorts user -> group_leader ->
@@ -48,7 +58,8 @@ function sortValue(u: AdminUser, key: SortKey): string | number {
     case 'last_name': return u.last_name.toLowerCase();
     case 'primary_email': return u.primary_email.toLowerCase();
     case 'role': return ROLE_RANK[u.role];
-    case 'group': return (u.group ?? '').toLowerCase();
+    // By primary group slug; users in no group sort last going up.
+    case 'group': return u.group ? u.group.toLowerCase() : '\uffff';
     case 'emails': return u.emails.length;
   }
 }
@@ -66,7 +77,7 @@ function SortHeader({ label, col, active, dir, onSort, align }: {
       <button
         type="button"
         onClick={() => onSort(col)}
-        className={`inline-flex items-center gap-1 hover:text-text-primary cursor-pointer ${align === 'right' ? 'flex-row-reverse' : ''}`}
+        className={`inline-flex items-center gap-1 whitespace-nowrap hover:text-text-primary cursor-pointer ${align === 'right' ? 'flex-row-reverse' : ''}`}
       >
         <span>{label}</span>
         <span className={active ? 'text-accent' : 'text-text-secondary/40'} aria-hidden>
@@ -78,7 +89,9 @@ function SortHeader({ label, col, active, dir, onSort, align }: {
 }
 
 
-export function UsersTab() {
+// `initialGroup` opens the tab filtered to one group (the Groups tab links
+// here from a group's member count).
+export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string } = {}) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [groups, setGroups] = useState<AdminGroup[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,7 +100,7 @@ export function UsersTab() {
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState('');
-  const [unassignedOnly, setUnassignedOnly] = useState(false);
+  const [groupFilter, setGroupFilter] = useState(initialGroup);
   const [sortKey, setSortKey] = useState<SortKey>('first_name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
@@ -131,11 +144,13 @@ export function UsersTab() {
   }, [reloadKey]);
 
   const groupNames = new Map(groups.map(g => [g.slug, g.display_name]));
+  const groupName = (slug: string) => groupNames.get(slug) ?? slug;
 
   const filtered = users.filter(u => {
-    // "Unassigned" = no primary group. A multi-group member still has a
-    // primary group set, so this surfaces only users with no group at all.
-    if (unassignedOnly && u.group) return false;
+    const ug = groupsOf(u);
+    // "No group" = in no group at all, not merely without a primary one.
+    if (groupFilter === NO_GROUP && ug.length > 0) return false;
+    if (groupFilter !== ALL_GROUPS && groupFilter !== NO_GROUP && !ug.includes(groupFilter)) return false;
     if (!filter) return true;
     const f = filter.toLowerCase();
     return (
@@ -143,8 +158,7 @@ export function UsersTab() {
       u.last_name.toLowerCase().includes(f) ||
       u.name.toLowerCase().includes(f) ||
       u.emails.some(e => e.toLowerCase().includes(f)) ||
-      (u.group ?? '').toLowerCase().includes(f) ||
-      (groupNames.get(u.group ?? '') ?? '').toLowerCase().includes(f)
+      ug.some(g => g.toLowerCase().includes(f) || groupName(g).toLowerCase().includes(f))
     );
   });
 
@@ -175,15 +189,18 @@ export function UsersTab() {
           onChange={e => setFilter(e.target.value)}
           className="w-full sm:w-auto sm:flex-1 min-w-0 bg-bg-secondary border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-text-secondary"
         />
-        <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer select-none whitespace-nowrap">
-          <input
-            type="checkbox"
-            checked={unassignedOnly}
-            onChange={e => setUnassignedOnly(e.target.checked)}
-            className="accent-accent cursor-pointer"
-          />
-          Unassigned only
-        </label>
+        <select
+          value={groupFilter}
+          onChange={e => setGroupFilter(e.target.value)}
+          aria-label="Show users in group"
+          className="bg-bg-secondary border border-border rounded-lg px-2 py-1.5 text-sm text-text-primary cursor-pointer focus:outline-none focus:border-text-secondary"
+        >
+          <option value={ALL_GROUPS}>All groups</option>
+          <option value={NO_GROUP}>No group</option>
+          {groups.map(g => (
+            <option key={g.slug} value={g.slug}>{g.display_name}</option>
+          ))}
+        </select>
         <span className="ml-auto sm:ml-0 text-xs text-text-secondary whitespace-nowrap">{filtered.length} / {users.length}</span>
         <button
           onClick={() => setAdding(true)}
@@ -203,7 +220,7 @@ export function UsersTab() {
               <SortHeader label="Last name" col="last_name" active={sortKey === 'last_name'} dir={sortDir} onSort={toggleSort} />
               <SortHeader label="Primary email" col="primary_email" active={sortKey === 'primary_email'} dir={sortDir} onSort={toggleSort} />
               <SortHeader label="Role" col="role" active={sortKey === 'role'} dir={sortDir} onSort={toggleSort} />
-              <SortHeader label="Primary group" col="group" active={sortKey === 'group'} dir={sortDir} onSort={toggleSort} />
+              <SortHeader label="Groups" col="group" active={sortKey === 'group'} dir={sortDir} onSort={toggleSort} />
               <SortHeader label="Emails" col="emails" active={sortKey === 'emails'} dir={sortDir} onSort={toggleSort} align="right" />
               <th className="px-3 py-2 font-medium w-px sticky right-0 bg-bg-secondary"></th>
             </tr>
@@ -217,7 +234,9 @@ export function UsersTab() {
                 </td>
                 <td className="px-3 py-2 text-text-secondary font-mono text-xs">{u.primary_email}</td>
                 <td className="px-3 py-2"><RoleBadge role={u.role} /></td>
-                <td className="px-3 py-2 text-text-secondary">{u.group ?? <span className="text-text-secondary/50">–</span>}</td>
+                <td className="px-3 py-2">
+                  <GroupChips groups={groupsOf(u)} primary={u.group} name={groupName} onPick={setGroupFilter} />
+                </td>
                 <td className="px-3 py-2 text-right text-text-secondary text-xs">{u.emails.length}</td>
                 <td className="px-3 py-2 whitespace-nowrap sticky right-0 bg-bg-secondary">
                   <button
@@ -231,9 +250,11 @@ export function UsersTab() {
               <tr><td colSpan={7} className="px-3 py-6 text-center text-text-secondary text-sm">
                 {users.length === 0
                   ? 'No users yet.'
-                  : unassignedOnly && !filter
-                    ? 'No unassigned users — everyone belongs to a group.'
-                    : 'No users match the filter.'}
+                  : groupFilter === NO_GROUP && !filter
+                    ? 'No users without a group: everyone belongs to one.'
+                    : groupFilter !== ALL_GROUPS && groupFilter !== NO_GROUP && !filter
+                      ? `No users in ${groupName(groupFilter)}.`
+                      : 'No users match the filter.'}
               </td></tr>
             )}
           </tbody>
@@ -256,6 +277,41 @@ export function UsersTab() {
           onSaved={() => { setAdding(false); load(); }}
         />
       )}
+    </div>
+  );
+}
+
+
+// A user's groups as chips, primary first and marked. Clicking a chip shows
+// only that group's members.
+function GroupChips({ groups, primary, name, onPick }: {
+  groups: string[];
+  primary: string | null;
+  name: (slug: string) => string;
+  onPick: (slug: string) => void;
+}) {
+  if (groups.length === 0) return <span className="text-text-secondary/50">–</span>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {groups.map(g => {
+        const isPrimary = g === primary;
+        return (
+          <button
+            key={g}
+            type="button"
+            onClick={() => onPick(g)}
+            title={isPrimary ? `${g}, primary group. Show only its members` : `${g}. Show only its members`}
+            aria-label={`${name(g)}${isPrimary ? ' (primary group)' : ''}: show only its members`}
+            className={`whitespace-nowrap text-[11px] px-1.5 py-0.5 rounded cursor-pointer transition-colors border ${
+              isPrimary
+                ? 'bg-accent/15 text-accent border-accent/40 hover:bg-accent/25 [[data-theme=light]_&]:text-accent-hover'
+                : 'bg-bg-tertiary text-text-secondary border-border hover:text-text-primary'
+            }`}
+          >
+            {name(g)}
+          </button>
+        );
+      })}
     </div>
   );
 }
