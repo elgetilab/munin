@@ -68,12 +68,37 @@ class VLLMRequestError(RuntimeError):
     unreachable or overloaded, so another endpoint may still serve the
     request (the role fallback below)."""
 
-    def __init__(self, msg: str = "", *, transient: bool = False, reason: str = ""):
+    def __init__(self, msg: str = "", *, transient: bool = False, reason: str = "",
+                 status: Optional[int] = None):
         super().__init__(msg)
         self.transient = transient
+        # Upstream HTTP status when the failure was one, for
+        # user_error_message (the message itself carries the raw body).
+        self.status = status
         # Why a transient failure happened, for the role fallback counter:
         # transport | status | ttft | slow | busy (Phase 3.4).
         self.reason = reason or ("transport" if transient else "")
+
+
+# What a user sees when the model call fails. The exception text carries the
+# upstream body (for the log); shown to users it was raw provider JSON, e.g.
+# Anthropic's auth error labelled "vLLM returned 401" (chat review 2026-12).
+USER_ERROR_UNAVAILABLE = (
+    "The language model is not available right now. Please try again in a few minutes."
+)
+USER_ERROR_BUSY = "The model is busy or restarting. Please try again shortly."
+USER_ERROR_GENERIC = "The model request failed. Please try again."
+
+
+def user_error_message(exc: BaseException) -> tuple[str, str]:
+    """(message, reason) to show for a failed model call. Never includes
+    the upstream response body."""
+    status = getattr(exc, "status", None)
+    if status in (401, 403):
+        return USER_ERROR_UNAVAILABLE, "llm_unavailable"
+    if status in (429, 502, 503, 504, 529) or getattr(exc, "transient", False):
+        return USER_ERROR_BUSY, "llm_busy"
+    return USER_ERROR_GENERIC, "llm_error"
 
 
 # Fields a caller shapes per model (sampling, effort, budget): fn(profile, body)
@@ -376,11 +401,13 @@ async def _post_json_once(body: dict, prof, *, timeout: float, foreground: bool,
                 observe_vllm_request(purpose, "transport_error")
                 raise VLLMRequestError(
                     f"vLLM returned {r.status_code} after {max_attempts} "
-                    f"attempts: {r.text[:300]}", transient=True, reason="status")
+                    f"attempts: {r.text[:300]}", transient=True, reason="status",
+                    status=r.status_code)
             if r.status_code != 200:
                 observe_vllm_request(purpose, "permanent")
                 raise VLLMRequestError(
-                    f"vLLM returned {r.status_code}: {r.text[:300]}"
+                    f"vLLM returned {r.status_code}: {r.text[:300]}",
+                    status=r.status_code,
                 )
             try:
                 data = r.json()
@@ -503,12 +530,13 @@ async def _stream_once(body: dict, prof, *, purpose: Optional[str],
                         raise VLLMRequestError(
                             f"vLLM returned {response.status_code} after "
                             f"{max_attempts} attempts: {body_text}", transient=True,
-                            reason="status")
+                            reason="status", status=response.status_code)
                     if response.status_code != 200:
                         text = (await response.aread()).decode(errors="ignore")[:300]
                         observe_vllm_request(purpose, "permanent")
                         raise VLLMRequestError(
-                            f"vLLM returned {response.status_code}: {text}"
+                            f"vLLM returned {response.status_code}: {text}",
+                            status=response.status_code,
                         )
 
                     # Peek the first line so a transport drop between

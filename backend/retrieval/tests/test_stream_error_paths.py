@@ -174,7 +174,8 @@ def _turn(monkeypatch, lines):
 def test_an_inband_error_after_commit_ends_the_turn_with_it(monkeypatch):
     out = _turn(monkeypatch, [ROLE_ONLY, "", BASALT_ERR, "", "data: [DONE]"])
     errors = [p for n, p in out if n == "error"]
-    assert errors and "engine failed" in errors[0]["message"]
+    assert errors and errors[0]["message"] == vllm_client.USER_ERROR_GENERIC
+    assert "engine failed" not in errors[0]["message"], "upstream text stays in the log"
 
 
 def test_a_normal_stream_is_unchanged(monkeypatch):
@@ -212,3 +213,47 @@ def test_a_basalt_overflow_refits_from_the_measured_size():
     body = {"max_tokens": 4096}
     assert chat_context.refit_max_tokens(body, BASALT_OVER) == "exact"
     assert body["max_tokens"] == (chat_context.MAX_MODEL_LEN - 63000 - chat_context.CTX_MARGIN)
+
+
+# -- what the user sees when the model call fails ---------------------------------
+
+AUTH_BODY = ('{"type":"error","error":{"type":"authentication_error",'
+             '"message":"invalid x-api-key"}}')
+
+
+@pytest.mark.parametrize("exc, message, reason", [
+    (VLLMRequestError(f"vLLM returned 401: {AUTH_BODY}", status=401),
+     vllm_client.USER_ERROR_UNAVAILABLE, "llm_unavailable"),
+    (VLLMRequestError("vLLM returned 403: denied", status=403),
+     vllm_client.USER_ERROR_UNAVAILABLE, "llm_unavailable"),
+    (VLLMRequestError("vLLM returned 503 after 5 attempts: busy", transient=True,
+                      reason="status", status=503),
+     vllm_client.USER_ERROR_BUSY, "llm_busy"),
+    (VLLMRequestError("no reply within 60s", transient=True, reason="ttft"),
+     vllm_client.USER_ERROR_BUSY, "llm_busy"),
+    (VLLMRequestError("vLLM returned 500: Error in input stream", status=500),
+     vllm_client.USER_ERROR_GENERIC, "llm_error"),
+    (RuntimeError("boom"), vllm_client.USER_ERROR_GENERIC, "llm_error"),
+])
+def test_user_error_message_never_carries_the_upstream_body(exc, message, reason):
+    got = vllm_client.user_error_message(exc)
+    assert got == (message, reason)
+    assert "x-api-key" not in got[0] and "{" not in got[0]
+
+
+def test_a_401_from_the_model_reaches_the_user_as_plain_text(monkeypatch):
+    def failing(*a, **k):
+        @asynccontextmanager
+        async def cm():
+            raise VLLMRequestError(f"vLLM returned 401: {AUTH_BODY}", status=401)
+            yield  # pragma: no cover
+        return cm()
+    monkeypatch.setattr(chat_service, "vllm_post_stream", failing)
+
+    async def run():
+        return [(n, p) async for n, p, _ in chat_service._stream_vllm_once(
+            [{"role": "user", "content": "hi"}], {}, enable_tools=False)]
+    errors = [p for n, p in asyncio.run(run()) if n == "error"]
+    assert errors == [{"message": vllm_client.USER_ERROR_UNAVAILABLE, "reason": "llm_unavailable"}]
+    marker = chat_service.apply_stream_error_marker("", errors[0]["message"])
+    assert "authentication" not in marker and "401" not in marker

@@ -48,7 +48,7 @@ import doc_outline
 import site_config
 from database import VLLM_MODEL_NAME, reasoning_effort_fields, thinking_budget_fields
 import database
-from vllm_client import vllm_post_json, vllm_post_stream, VLLMRequestError, _merge
+from vllm_client import vllm_post_json, vllm_post_stream, VLLMRequestError, _merge, user_error_message
 import llm_roles
 from llm_roles import current_turn_model
 from usage_tracker import (
@@ -1741,10 +1741,16 @@ async def _stream_vllm_once(
                                  "reason": chat_context.CONTEXT_FULL_REASON}, acc)
             else:
                 _count_midstream(acc)
-                yield ("error", {"message": str(e)}, acc)
+                # The raw upstream body goes to the log, not to the user
+                # (it was Anthropic's auth JSON during the 2026-12 401s).
+                logger.warning("model call failed: %s", e)
+                message, reason = user_error_message(e)
+                yield ("error", {"message": message, "reason": reason}, acc)
         except Exception as e:
             _count_midstream(acc)
-            yield ("error", {"message": f"vLLM streaming failed: {e}"}, acc)
+            logger.warning("model stream failed: %s: %s", type(e).__name__, e)
+            message, reason = user_error_message(e)
+            yield ("error", {"message": message, "reason": reason}, acc)
         break
 
 
