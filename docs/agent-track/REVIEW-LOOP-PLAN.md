@@ -199,6 +199,19 @@ only; no images in the e-mail, only a link.
   it from the address bar, and opens the dashboard only for an admin.
 - Backfill: run the job once per past week with `--no-mail`, oldest first, so
   each week compares with the one before.
+- Regression alarm tuned on the backfill (2026-12-14). Week-over-week fired in
+  14 of 29 weeks (W22-W50), mostly small-sample swings. Now a week is compared
+  with the median of the previous 4 weeks that had at least 20 replies, needs
+  at least 50 replies itself, and each alarm needs an absolute floor as well as
+  a jump:
+  - tool failure rate at least 7 points over the median, and at least 15 failures;
+  - error markers on at least 4% of replies, at least 5 of them, and at least twice the median rate;
+  - p90 turn time at least 180 s and at least twice the median;
+  - claimed-action notes at least 3, and at least twice the median;
+  - stray CJK characters in at least 5 replies, and at least 3 times the median.
+
+  Replayed on the same 29 weeks: 7 alarm, each a clearly bad week (W24, W28,
+  W30, W31, W33, W35, W50).
 
 ## 11. Open questions (defaults in bold)
 

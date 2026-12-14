@@ -16,7 +16,13 @@ BASELINE = {
     "latency_p90_s": 43.0,
 }
 
-MIN_REPLIES = 20  # below this a week is too small to call a regression
+# Regression alarm (tuned 2026-12-14 on the 29 backfilled weeks W22-W50:
+# week-over-week fired in 14 of them; these rules fire in 7, each a clearly bad
+# week). A week is compared with the median of the previous 4 weeks that had
+# at least MIN_HISTORY_REPLIES replies, and only alarms with MIN_REPLIES itself.
+MIN_REPLIES = 50
+MIN_HISTORY_REPLIES = 20
+HISTORY_WEEKS = 4
 
 # Signal weights for ranking packets in the report and the e-mail.
 WEIGHT = {
@@ -27,27 +33,42 @@ WEIGHT = {
 }
 
 
-def regressions(cur: dict, prev: Optional[dict]) -> list[str]:
-    """Week-over-week alarms on the real-user stratum (admin is test traffic
-    and never alarms, plan Q7)."""
-    if not prev or cur.get("replies", 0) < MIN_REPLIES or prev.get("replies", 0) < MIN_REPLIES:
+def _median(values: list) -> Optional[float]:
+    vals = sorted(v for v in values if v is not None)
+    if not vals:
+        return None
+    mid = len(vals) // 2
+    return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+
+
+def regressions(cur: dict, history: list[dict]) -> list[str]:
+    """Alarms on the real-user stratum against the median of recent weeks
+    (oldest first in ``history``). Admin is test traffic and never alarms
+    (plan Q7). Thresholds need both a relative jump and an absolute floor, so
+    a small week's swing does not page anyone."""
+    if cur.get("replies", 0) < MIN_REPLIES:
         return []
+    hist = [h for h in history if (h or {}).get("replies", 0) >= MIN_HISTORY_REPLIES][-HISTORY_WEEKS:]
+    if len(hist) < 2:
+        return []
+    med = lambda key: _median([h.get(key) for h in hist])  # noqa: E731
     out = []
-    tf, ptf = cur.get("tool_fail_rate"), prev.get("tool_fail_rate")
-    if tf is not None and ptf is not None and tf - ptf >= 0.05 and cur["tool_failures"] >= 5:
-        out.append(f"tool failure rate {ptf:.1%} -> {tf:.1%}")
-    m, pm = sum(cur["marker_counts"].values()), sum(prev["marker_counts"].values())
-    if m >= 3 and cur["marker_rate"] >= 2 * (prev["marker_rate"] or 0) and m > pm:
-        out.append(f"error markers {pm} -> {m} ({cur['marker_rate']:.1%} of replies)")
-    c, pc = cur["claimed_action_notes"], prev["claimed_action_notes"]
-    if c >= 3 and c >= 2 * pc:
-        out.append(f"claimed-action notes {pc} -> {c}")
-    p90, pp90 = cur.get("latency_p90_s"), prev.get("latency_p90_s")
-    if p90 and pp90 and p90 >= 1.5 * pp90 and p90 - pp90 >= 20:
-        out.append(f"p90 turn time {pp90:.0f}s -> {p90:.0f}s")
-    k, pk = cur["cjk_leaks"], prev["cjk_leaks"]
-    if k >= 3 and k >= 2 * max(pk, 1):
-        out.append(f"replies with stray CJK characters {pk} -> {k}")
+    tf, tf_m = cur.get("tool_fail_rate"), med("tool_fail_rate")
+    if tf is not None and tf_m is not None and tf - tf_m >= 0.07 and cur.get("tool_failures", 0) >= 15:
+        out.append(f"tool failure rate {tf:.1%} (4-week median {tf_m:.1%})")
+    markers = sum((cur.get("marker_counts") or {}).values())
+    mr, mr_m = cur.get("marker_rate") or 0, med("marker_rate") or 0
+    if markers >= 5 and mr >= 0.04 and mr >= 2 * mr_m:
+        out.append(f"error markers on {mr:.1%} of replies, {markers} (4-week median {mr_m:.1%})")
+    p90, p90_m = cur.get("latency_p90_s"), med("latency_p90_s")
+    if p90 and p90_m and p90 >= 180 and p90 >= 2 * p90_m:
+        out.append(f"p90 turn time {p90:.0f} s (4-week median {p90_m:.0f} s)")
+    c, c_m = cur.get("claimed_action_notes", 0), med("claimed_action_notes") or 0
+    if c >= 3 and c >= 2 * max(c_m, 1):
+        out.append(f"claimed-action notes {c} (4-week median {c_m:g})")
+    k, k_m = cur.get("cjk_leaks", 0), med("cjk_leaks") or 0
+    if k >= 5 and k >= 3 * max(k_m, 1):
+        out.append(f"replies with stray CJK characters {k} (4-week median {k_m:g})")
     return out
 
 
@@ -120,7 +141,7 @@ def render(week, cur: dict, prev: Optional[dict], admin: dict, harness: dict, pa
              "Complaint candidates are regex hits that stage 2 will judge.",
              ""]
     lines += ["## Regressions", ""]
-    lines += [f"- {a}" for a in alarms] or ["- none" + ("" if prev else " (no previous week to compare)")]
+    lines += [f"- {a}" for a in alarms] or ["- none" + ("" if prev else " (needs two earlier weeks to compare)")]
     lines += ["", "## Real users", "", "| Metric | This week | Last week | 2026-12 baseline |",
               "|---|---|---|---|"]
     for label, key, kind in ROWS:

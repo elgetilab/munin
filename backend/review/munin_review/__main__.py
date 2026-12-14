@@ -42,9 +42,16 @@ def main(argv=None) -> int:
     pseudonyms.save()
     cur = got.strata["real"].metrics()
     admin = got.strata["admin"].metrics()
+    history = []  # oldest first, up to 8 weeks back
+    w = week
+    for _ in range(8):
+        w = w.previous()
+        path = out / w.label / "metrics.json"
+        if path.exists():
+            history.insert(0, json.loads(path.read_text())["real"])
     prev_path = out / week.previous().label / "metrics.json"
     prev = json.loads(prev_path.read_text())["real"] if prev_path.exists() else None
-    alarms = report.regressions(cur, prev)
+    alarms = report.regressions(cur, history)
 
     wdir = out / week.label
     (wdir / "packets").mkdir(parents=True, exist_ok=True)

@@ -188,13 +188,25 @@ def _m(**kw):
     return {**base, **kw}
 
 
-def test_regressions_need_enough_traffic_and_a_real_change():
-    assert report.regressions(_m(), None) == []
-    assert report.regressions(_m(replies=10, tool_fail_rate=0.5), _m()) == []
-    assert report.regressions(_m(tool_fail_rate=0.16, tool_failures=16), _m()) == ["tool failure rate 10.0% -> 16.0%"]
-    alarms = report.regressions(_m(marker_counts={"stream_error": 4}, marker_rate=0.04,
-                                   claimed_action_notes=3, latency_p90_s=70.0, cjk_leaks=3), _m())
-    assert len(alarms) == 4
+def test_regressions_compare_with_the_median_of_recent_weeks():
+    hist = [_m(), _m(tool_fail_rate=0.12), _m(), _m(replies=5, tool_fail_rate=0.9)]  # last one too small to count
+    assert report.regressions(_m(), []) == [], "no history, no alarm"
+    assert report.regressions(_m(tool_fail_rate=0.5, tool_failures=50), [_m()]) == [], "one week is not a baseline"
+    assert report.regressions(_m(replies=40, tool_fail_rate=0.5, tool_failures=20), hist) == [], "too small a week"
+    assert report.regressions(_m(tool_fail_rate=0.19, tool_failures=19), hist) == [
+        "tool failure rate 19.0% (4-week median 10.0%)"]
+    assert report.regressions(_m(tool_fail_rate=0.16, tool_failures=16), hist) == [], "+6 pts is a swing"
+
+
+def test_each_alarm_needs_a_floor_as_well_as_a_jump():
+    hist = [_m(), _m(), _m()]
+    assert report.regressions(_m(marker_counts={"e": 4}, marker_rate=0.04), hist) == []      # under 5 markers
+    assert report.regressions(_m(marker_counts={"e": 6}, marker_rate=0.06), hist) == [
+        "error markers on 6.0% of replies, 6 (4-week median 0.0%)"]
+    assert report.regressions(_m(latency_p90_s=150.0), hist) == [], "slower, but under 180 s"
+    assert report.regressions(_m(latency_p90_s=200.0), hist) == ["p90 turn time 200 s (4-week median 40 s)"]
+    assert report.regressions(_m(cjk_leaks=4), hist) == []
+    assert len(report.regressions(_m(cjk_leaks=7, claimed_action_notes=3), hist)) == 2
 
 
 def test_the_report_has_no_user_text(db, tmp_path):
