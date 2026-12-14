@@ -5,7 +5,11 @@ import {
 } from 'recharts';
 import { metricsQueryRange } from '../../lib/api';
 import type { PromSeries } from '../../lib/api';
-import { formatMetricValue, rateWindowFor, seriesToRows } from '../../lib/metricsSeries';
+import {
+  TIME_RANGES, formatMetricValue, formatSlotTick, formatSlotTitle,
+  isAllEmpty, queryWindow, seriesToRows,
+} from '../../lib/metricsSeries';
+import type { QueryWindow, TimeRange } from '../../lib/metricsSeries';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { seriesColor } from '../../lib/chartPalette';
 
@@ -17,16 +21,13 @@ import { seriesColor } from '../../lib/chartPalette';
  * via recharts. PromQL strings live here in the same file as the
  * panel that consumes them so schema changes (renaming a label,
  * adding a purpose) move atomically with the dashboard.
+ *
+ * The selected range is cut into slots (12 to 30 of them, see
+ * TIME_RANGES), and the count panels show how many events fell in each
+ * slot as stacked bars. Per-second rates read as 0.004 at a lab's
+ * traffic, so counts it is.
  */
 
-
-const TIME_RANGES: Array<{ label: string; minutes: number; stepSeconds: number }> = [
-  { label: '1h', minutes: 60, stepSeconds: 15 },
-  { label: '6h', minutes: 360, stepSeconds: 60 },
-  { label: '24h', minutes: 1440, stepSeconds: 300 },
-  { label: '7d', minutes: 10080, stepSeconds: 1800 },
-  { label: '30d', minutes: 43200, stepSeconds: 7200 },
-];
 
 const AUTO_REFRESH_MS = 30_000;
 
@@ -43,6 +44,8 @@ const TOOLTIP_STYLE = {
   fontSize: 12,
 };
 const TOOLTIP_LABEL_STYLE = { color: 'var(--color-text-primary)' };
+// A long legend scrolls inside this height instead of squeezing the plot.
+const LEGEND_STYLE = { fontSize: 11, maxHeight: 44, overflowY: 'auto' as const };
 
 // ── Panel definitions ──────────────────────────────────────────────────────
 
@@ -50,104 +53,103 @@ interface PanelDef {
   id: string;
   title: string;
   description?: string;
-  // PromQL. `$WINDOW` is replaced by a sensible rate window for the
-  // selected time range (5m, 15m, 1h, ...).
+  // PromQL. `$SLOT` is replaced by the slot length of the selected range
+  // (5m, 15m, 1h, 6h, 1d) and `$RANGE` by the whole range (1h ... 30d).
   query: string;
   // Which label on the returned series becomes the legend / series
   // name. Empty string means "use all labels concat'd" (rare).
   seriesLabel: string;
-  chartType: 'line' | 'bar';
-  yUnit?: 'count' | 'seconds' | 'percent';
-  // What a 'count' value measures. The other kinds label their own values.
+  // 'count': events per slot, stacked bars. 'seconds': a latency, lines.
+  kind: 'count' | 'seconds';
+  // What a count counts, shown as e.g. "calls per hour".
   unit?: string;
+  // Shown when every value is zero or missing: nothing happened.
+  emptyText: string;
 }
 
 const PANELS: PanelDef[] = [
   {
-    id: 'vllm-rate',
+    id: 'vllm-calls',
     title: 'vLLM calls by purpose',
-    description: 'Rate of successful vLLM calls per second, broken down by call site.',
-    query: 'sum by (purpose) (rate(munin_vllm_request_total[$WINDOW]))',
+    description: 'vLLM calls in each time slot, broken down by call site.',
+    query: 'sum by (purpose) (increase(munin_vllm_request_total[$SLOT]))',
     seriesLabel: 'purpose',
-    chartType: 'line',
-    yUnit: 'count',
-    unit: 'calls/s',
+    kind: 'count',
+    unit: 'calls',
+    emptyText: 'No vLLM calls in this window.',
   },
   {
     id: 'vllm-outcomes',
     title: 'vLLM outcomes',
-    description: 'Success vs transient retry vs transport error vs permanent failure.',
-    query: 'sum by (outcome) (rate(munin_vllm_request_total[$WINDOW]))',
+    description: 'Successful calls vs calls that failed after retries.',
+    query: 'sum by (outcome) (increase(munin_vllm_request_total[$SLOT]))',
     seriesLabel: 'outcome',
-    chartType: 'line',
-    yUnit: 'count',
-    unit: 'calls/s',
+    kind: 'count',
+    unit: 'calls',
+    emptyText: 'No vLLM calls in this window.',
   },
   {
     id: 'vllm-p95',
     title: 'vLLM latency p95 by purpose',
-    description: 'p95 wall time of a successful vLLM call (retries not included).',
-    query: 'histogram_quantile(0.95, sum by (purpose, le) (rate(munin_vllm_request_duration_seconds_bucket[$WINDOW])))',
+    description: 'p95 wall time of a successful vLLM call (retries not included). Gaps are slots with no calls.',
+    query: 'histogram_quantile(0.95, sum by (purpose, le) (rate(munin_vllm_request_duration_seconds_bucket[$SLOT])))',
     seriesLabel: 'purpose',
-    chartType: 'line',
-    yUnit: 'seconds',
+    kind: 'seconds',
+    emptyText: 'No vLLM calls in this window.',
   },
   {
     id: 'vllm-tokens',
-    title: 'Token throughput',
-    description: 'Tokens billed per second across all call sites, broken down by direction.',
-    query: 'sum by (direction) (rate(munin_vllm_tokens_total[$WINDOW]))',
-    seriesLabel: 'direction',
-    chartType: 'line',
-    yUnit: 'count',
-    unit: 'tokens/s',
+    title: 'Tokens',
+    description: 'Tokens billed across all call sites: prompt (read) and completion (written).',
+    query: 'sum by (kind) (increase(munin_vllm_tokens_total[$SLOT]))',
+    seriesLabel: 'kind',
+    kind: 'count',
+    unit: 'tokens',
+    emptyText: 'No tokens billed in this window.',
   },
   {
     id: 'chat-turns',
     title: 'Chat turns by terminal_reason',
     description: 'How turns end: done, cancelled, max_turns, stream_error.',
-    query: 'sum by (terminal_reason) (rate(munin_chat_turns_total[$WINDOW]))',
+    query: 'sum by (terminal_reason) (increase(munin_chat_turns_total[$SLOT]))',
     seriesLabel: 'terminal_reason',
-    chartType: 'line',
-    yUnit: 'count',
-    unit: 'turns/s',
+    kind: 'count',
+    unit: 'turns',
+    emptyText: 'No chat turns in this window.',
   },
   {
-    id: 'mcp-tool-rate',
-    title: 'MCP tool calls (top 10)',
-    description: 'Rate of MCP tool dispatches; top 10 tools by volume.',
-    query: 'topk(10, sum by (name) (rate(munin_mcp_tool_total[$WINDOW])))',
+    id: 'mcp-tool-calls',
+    title: 'MCP tool calls (top 8)',
+    description: 'MCP tool dispatches for the 8 busiest tools over the whole range.',
+    // Ranked once over the range (`@ end()`), not per slot: topk at each
+    // step picks a different set and the legend grows to every tool.
+    query: 'sum by (name) (increase(munin_mcp_tool_total[$SLOT])) and on (name) topk(8, sum by (name) (increase(munin_mcp_tool_total[$RANGE] @ end())))',
     seriesLabel: 'name',
-    chartType: 'line',
-    yUnit: 'count',
-    unit: 'calls/s',
+    kind: 'count',
+    unit: 'calls',
+    emptyText: 'No tool calls in this window.',
   },
   {
     id: 'mcp-tool-errors',
-    title: 'MCP tool error rate',
-    description: 'Fraction of MCP dispatches that returned an error, by tool.',
-    query: 'sum by (name) (rate(munin_mcp_tool_total{outcome="error"}[$WINDOW])) / clamp_min(sum by (name) (rate(munin_mcp_tool_total[$WINDOW])), 0.001)',
+    title: 'MCP tool errors',
+    description: 'MCP dispatches that returned an error, by tool.',
+    query: 'sum by (name) (increase(munin_mcp_tool_total{outcome="error"}[$SLOT]))',
     seriesLabel: 'name',
-    chartType: 'line',
-    yUnit: 'percent',
+    kind: 'count',
+    unit: 'errors',
+    emptyText: 'No tool errors in this window.',
   },
   {
     id: 'phantom-urls',
-    title: 'Phantom URLs (per hour)',
+    title: 'Phantom URLs',
     description: 'Hallucinated artifact / paper URLs caught by the post-turn audit.',
-    query: 'sum by (kind) (increase(munin_phantom_url_total[1h]))',
+    query: 'sum by (kind) (increase(munin_phantom_url_total[$SLOT]))',
     seriesLabel: 'kind',
-    chartType: 'bar',
-    yUnit: 'count',
-    unit: 'URLs/hour',
+    kind: 'count',
+    unit: 'URLs',
+    emptyText: 'None caught in this window.',
   },
 ];
-
-
-
-
-// ── Data shape transforms ──────────────────────────────────────────────────
-
 
 
 // ── Components ─────────────────────────────────────────────────────────────
@@ -155,7 +157,16 @@ const PANELS: PanelDef[] = [
 export function MetricsTab() {
   const [rangeIdx, setRangeIdx] = useState(1); // default 6h
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [refreshTick, setRefreshTick] = useState(0);
+  // One window per refresh, shared by every panel, so all charts have the
+  // same slots on their x axes. A new window object is what makes the
+  // panels query again.
+  const [win, setWin] = useState<QueryWindow>(() => queryWindow(TIME_RANGES[1], new Date()));
+  const range = TIME_RANGES[rangeIdx];
+  const refresh = useCallback(() => setWin(queryWindow(range, new Date())), [range]);
+  const selectRange = (i: number) => {
+    setRangeIdx(i);
+    setWin(queryWindow(TIME_RANGES[i], new Date()));
+  };
 
   // Each panel's latest error, or null. When every panel fails the same way
   // (Prometheus is down), one banner replaces eight copies of the message. The
@@ -169,20 +180,19 @@ export function MetricsTab() {
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const id = setInterval(() => setRefreshTick(t => t + 1), AUTO_REFRESH_MS);
+    const id = setInterval(refresh, AUTO_REFRESH_MS);
     return () => clearInterval(id);
-  }, [autoRefresh]);
-
-  const range = TIME_RANGES[rangeIdx];
+  }, [autoRefresh, refresh]);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-1">
+        <div role="group" aria-label="Time range" className="flex items-center gap-1">
           {TIME_RANGES.map((r, i) => (
             <button
               key={r.label}
-              onClick={() => setRangeIdx(i)}
+              onClick={() => selectRange(i)}
+              aria-pressed={i === rangeIdx}
               className={`px-2 py-1 text-xs rounded-md cursor-pointer transition-colors ${
                 i === rangeIdx
                   ? 'bg-bg-tertiary text-text-primary'
@@ -204,7 +214,7 @@ export function MetricsTab() {
             <span>Auto-refresh ({AUTO_REFRESH_MS / 1000}s)</span>
           </label>
           <button
-            onClick={() => setRefreshTick(t => t + 1)}
+            onClick={refresh}
             className="px-2 py-1 rounded-md text-text-secondary hover:bg-bg-tertiary hover:text-text-primary cursor-pointer"
             title="Refresh now"
           >
@@ -216,7 +226,7 @@ export function MetricsTab() {
       {sharedError && (
         <ErrorNotice
           message={`All charts failed to load: ${sharedError}`}
-          onRetry={() => setRefreshTick(t => t + 1)}
+          onRetry={refresh}
         />
       )}
 
@@ -226,7 +236,7 @@ export function MetricsTab() {
             key={panel.id}
             def={panel}
             range={range}
-            refreshTick={refreshTick}
+            win={win}
             collapsed={!!sharedError}
             onResult={reportPanel}
           />
@@ -237,76 +247,96 @@ export function MetricsTab() {
 }
 
 
+// What a panel last loaded, and for which range. Data from another range is
+// not drawn: switching ranges shows "Loading..." until the new data is in,
+// while an auto-refresh of the same range swaps the numbers in place.
+interface Loaded {
+  rangeLabel: string;
+  series: PromSeries[];
+  err: string | null;
+}
+
 function Panel({
-  def, range, refreshTick, collapsed, onResult,
+  def, range, win, collapsed, onResult,
 }: {
   def: PanelDef;
-  range: typeof TIME_RANGES[number];
-  refreshTick: number;
+  range: TimeRange;
+  win: QueryWindow;
   collapsed: boolean;
   onResult: (id: string, err: string | null) => void;
 }) {
-  const [series, setSeries] = useState<PromSeries[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErr(null);
-    try {
-      const end = new Date();
-      const start = new Date(end.getTime() - range.minutes * 60_000);
-      const query = def.query.replaceAll('$WINDOW', rateWindowFor(range.minutes));
-      const resp = await metricsQueryRange(query, start, end, range.stepSeconds);
-      if (resp.status !== 'success') {
-        throw new Error(resp.error || 'query failed');
+  useEffect(() => {
+    // A response for a window that has since been replaced (the admin
+    // switched range while a slow 30d query was out) is dropped.
+    let cancelled = false;
+    (async () => {
+      let series: PromSeries[] = [];
+      let err: string | null = null;
+      try {
+        const query = def.query.replaceAll('$SLOT', range.slot).replaceAll('$RANGE', range.range);
+        const resp = await metricsQueryRange(
+          query, new Date(win.start * 1000), new Date(win.end * 1000), win.step,
+        );
+        if (resp.status !== 'success') {
+          throw new Error(resp.error || 'query failed');
+        }
+        series = resp.data.result;
+      } catch (e) {
+        err = e instanceof Error ? e.message : 'fetch failed';
       }
-      setSeries(resp.data.result);
-      onResult(def.id, null);
-    } catch (e) {
-      const message = e instanceof Error ? e.message : 'fetch failed';
-      setErr(message);
-      setSeries([]);
-      onResult(def.id, message);
-    }
-    setLoading(false);
-  }, [def.id, def.query, range.minutes, range.stepSeconds, onResult]);
+      if (cancelled) return;
+      setLoaded({ rangeLabel: range.label, series, err });
+      onResult(def.id, err);
+    })();
+    return () => { cancelled = true; };
+  }, [def.id, def.query, range, win, onResult]);
 
-  useEffect(() => { load(); }, [load, refreshTick]);
+  const current = loaded && loaded.rangeLabel === range.label ? loaded : null;
 
-  const { rows, names } = useMemo(
-    () => seriesToRows(series, def.seriesLabel),
-    [series, def.seriesLabel],
-  );
+  const { rows, names } = useMemo(() => {
+    const step = win.step;
+    const slots: number[] = [];
+    for (let ts = win.start; ts <= win.end; ts += step) slots.push(ts);
+    // A point at t covers the slot (t - step, t], so it is labelled by the
+    // slot's start.
+    return seriesToRows(current?.series ?? [], def.seriesLabel, slots, ts => formatSlotTick(ts - step, step));
+  }, [current, def.seriesLabel, win]);
 
   if (collapsed) return null;
+
+  const unit = def.unit ? `${def.unit} ${range.slotLabel}` : undefined;
 
   return (
     <div className="bg-bg-secondary border border-border rounded-lg p-3">
       <div className="mb-2">
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-medium text-text-primary">{def.title}</h3>
-          {def.unit && <span className="text-[11px] text-text-tertiary whitespace-nowrap">{def.unit}</span>}
+          {unit && <span className="text-[11px] text-text-tertiary whitespace-nowrap">{unit}</span>}
         </div>
         {def.description && (
           <p className="text-xs text-text-secondary mt-0.5">{def.description}</p>
         )}
       </div>
       <div className="h-56">
-        {loading && rows.length === 0 ? (
+        {!current ? (
           <div className="h-full flex items-center justify-center text-text-secondary text-xs">
             Loading...
           </div>
-        ) : err ? (
+        ) : current.err ? (
           <div className="h-full flex items-center justify-center text-error text-xs px-2 text-center">
-            {err}
+            {current.err}
           </div>
-        ) : rows.length === 0 ? (
+        ) : isAllEmpty(rows, names) ? (
+          // Prometheus returns no series for a counter that never moved in
+          // the window (no tool errors, say), so empty means "none", not
+          // "broken".
           <div className="h-full flex items-center justify-center text-text-secondary text-xs">
-            No data in this window.
+            {def.emptyText}
           </div>
         ) : (
-          <ChartFor def={def} rows={rows} names={names} />
+          <ChartFor def={def} rows={rows} names={names} slotSeconds={win.step} />
         )}
       </div>
     </div>
@@ -314,43 +344,76 @@ function Panel({
 }
 
 
+function formatSeconds(v: number): string {
+  return v >= 1 ? `${v.toFixed(1)}s` : `${(v * 1000).toFixed(0)}ms`;
+}
+
+// increase() extrapolates to the slot edges, so a slot with 3 calls can read
+// 2.96. Whole numbers are what was meant; fractions under 1 stay visible.
+function formatCount(v: number): string {
+  return formatMetricValue(v < 1 ? v : Math.round(v));
+}
+
 function ChartFor({
-  def, rows, names,
+  def, rows, names, slotSeconds,
 }: {
   def: PanelDef;
   rows: Array<Record<string, number | string | null>>;
   names: string[];
+  slotSeconds: number;
 }) {
-  const yFormatter = useMemo(() => {
-    if (def.yUnit === 'percent') {
-      return (v: number) => `${(v * 100).toFixed(0)}%`;
-    }
-    if (def.yUnit === 'seconds') {
-      return (v: number) => v >= 1 ? `${v.toFixed(1)}s` : `${(v * 1000).toFixed(0)}ms`;
-    }
-    return formatMetricValue;
-  }, [def.yUnit]);
+  const yFormatter = def.kind === 'seconds' ? formatSeconds : formatCount;
 
   const tooltipFormatter = (v: unknown) => {
     const value = yFormatter(typeof v === 'number' ? v : Number.parseFloat(String(v)));
     return def.unit ? `${value} ${def.unit}` : value;
   };
+  // The tooltip names the slot in full, with its date.
+  const tooltipLabel = (_: unknown, payload: ReadonlyArray<{ payload?: { _ts?: number } }>) => {
+    const ts = payload?.[0]?.payload?._ts;
+    return typeof ts === 'number' ? formatSlotTitle(ts - slotSeconds, slotSeconds) : '';
+  };
 
-  if (def.chartType === 'bar') {
+  const xAxis = (
+    <XAxis
+      dataKey="time"
+      stroke={AXIS}
+      fontSize={10}
+      tickLine={false}
+      axisLine={false}
+      interval="preserveStartEnd"
+      minTickGap={12}
+    />
+  );
+  const yAxis = (
+    <YAxis
+      stroke={AXIS}
+      fontSize={10}
+      tickFormatter={yFormatter}
+      tickLine={false}
+      axisLine={false}
+      width={45}
+      allowDecimals={def.kind !== 'count'}
+    />
+  );
+
+  if (def.kind === 'count') {
     return (
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
-          <XAxis dataKey="time" stroke={AXIS} fontSize={10} tickLine={false} axisLine={false} />
-          <YAxis stroke={AXIS} fontSize={10} tickFormatter={yFormatter} tickLine={false} axisLine={false} width={45} />
+          {xAxis}
+          {yAxis}
           <Tooltip
             contentStyle={TOOLTIP_STYLE}
             labelStyle={TOOLTIP_LABEL_STYLE}
             formatter={tooltipFormatter}
+            labelFormatter={tooltipLabel}
+            cursor={{ fill: 'var(--color-bg-tertiary)' }}
           />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
+          <Legend wrapperStyle={LEGEND_STYLE} />
           {names.map((name, i) => (
-            <Bar key={name} dataKey={name} fill={seriesColor(i)} />
+            <Bar key={name} dataKey={name} stackId="slot" fill={seriesColor(i)} isAnimationActive={false} />
           ))}
         </BarChart>
       </ResponsiveContainer>
@@ -361,21 +424,25 @@ function ChartFor({
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={rows} margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
-        <XAxis dataKey="time" stroke={AXIS} fontSize={10} tickLine={false} axisLine={false} />
-        <YAxis stroke={AXIS} fontSize={10} tickFormatter={yFormatter} tickLine={false} axisLine={false} width={45} />
+        {xAxis}
+        {yAxis}
         <Tooltip
           contentStyle={TOOLTIP_STYLE}
           labelStyle={TOOLTIP_LABEL_STYLE}
           formatter={tooltipFormatter}
+          labelFormatter={tooltipLabel}
         />
-        <Legend wrapperStyle={{ fontSize: 11 }} />
+        <Legend wrapperStyle={LEGEND_STYLE} />
         {names.map((name, i) => (
           <Line
             key={name}
-            type="monotone"
+            // Straight segments: a curve would draw latencies between
+            // slots that were never measured.
+            type="linear"
             dataKey={name}
             stroke={seriesColor(i)}
-            dot={false}
+            // Dots, so a slot with calls on both sides empty still shows.
+            dot={{ r: 2, fill: seriesColor(i), strokeWidth: 0 }}
             strokeWidth={2}
             connectNulls={false}
             isAnimationActive={false}
@@ -385,4 +452,3 @@ function ChartFor({
     </ResponsiveContainer>
   );
 }
-

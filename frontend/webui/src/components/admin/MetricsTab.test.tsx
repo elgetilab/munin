@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw-server';
 import { MetricsTab } from './MetricsTab';
-import { formatMetricValue, rateWindowFor, seriesToRows } from '../../lib/metricsSeries';
+import {
+  TIME_RANGES, formatMetricValue, formatSlotTick, formatSlotTitle, isAllEmpty, queryWindow, seriesToRows,
+} from '../../lib/metricsSeries';
 import { cloneElement } from 'react';
 import type { ReactElement } from 'react';
 
@@ -20,7 +22,7 @@ vi.mock('recharts', async importOriginal => {
 
 /**
  * MetricsTab tests cover the pure transforms (seriesToRows,
- * rateWindowFor) and an end-to-end render that mocks one
+ * queryWindow, the slot labels) and an end-to-end render that mocks one
  * /api/admin/metrics/query_range response per panel.
  *
  * recharts uses a ResponsiveContainer that measures the parent's
@@ -29,17 +31,63 @@ vi.mock('recharts', async importOriginal => {
  * no data points and that's fine. What we DO assert is:
  *   - The panel titles all appear.
  *   - The fetch goes to the right URL with the right body shape.
- *   - "No data in this window" shows when the response has no series.
+ *   - Each panel's own "nothing happened" text shows when the response
+ *     has no series.
  */
 
 
-describe('rateWindowFor', () => {
-  it('returns 5m for short ranges, 1h for medium, 1d for very long', () => {
-    expect(rateWindowFor(60)).toBe('5m');
-    expect(rateWindowFor(360)).toBe('15m');
-    expect(rateWindowFor(1440)).toBe('1h');
-    expect(rateWindowFor(10080)).toBe('6h');
-    expect(rateWindowFor(43200)).toBe('1d');
+const range = (label: string) => TIME_RANGES.find(r => r.label === label)!;
+
+describe('queryWindow', () => {
+  // 14:07:30 local time.
+  const now = new Date(2026, 11, 14, 14, 7, 30);
+
+  it('ends at the end of the slot in progress, one point per slot', () => {
+    const w = queryWindow(range('1h'), now);
+    expect(new Date(w.end * 1000)).toEqual(new Date(2026, 11, 14, 14, 10, 0));
+    expect(w.step).toBe(300);
+    expect((w.end - w.start) / w.step + 1).toBe(12);
+  });
+
+  it('cuts every range into 12 to 30 slots', () => {
+    for (const r of TIME_RANGES) {
+      const w = queryWindow(r, now);
+      const slots = (w.end - w.start) / w.step + 1;
+      expect(slots).toBe(r.slots);
+      expect(slots).toBeGreaterThanOrEqual(12);
+      expect(slots).toBeLessThanOrEqual(30);
+    }
+  });
+
+  it('ends 6-hour slots on a local 6-hour boundary and days at local midnight', () => {
+    expect(new Date(queryWindow(range('7d'), now).end * 1000)).toEqual(new Date(2026, 11, 14, 18, 0, 0));
+    expect(new Date(queryWindow(range('30d'), now).end * 1000)).toEqual(new Date(2026, 11, 15, 0, 0, 0));
+    // 21:00 rolls over to the next midnight, not to 24:00 of the same day.
+    expect(new Date(queryWindow(range('7d'), new Date(2026, 11, 14, 21, 0, 0)).end * 1000))
+      .toEqual(new Date(2026, 11, 15, 0, 0, 0));
+  });
+});
+
+describe('slot labels', () => {
+  const ts = new Date(2026, 11, 8, 6, 0, 0).getTime() / 1000;
+
+  it('shows the time for short ranges, the weekday for a week, the date for a month', () => {
+    expect(formatSlotTick(ts, 900)).toBe('06:00');
+    expect(formatSlotTick(ts, 21600)).toBe('Tue 06:00');
+    expect(formatSlotTick(ts, 86400)).toBe('Dec 8');
+  });
+
+  it('names the whole slot, with its date, in the tooltip', () => {
+    expect(formatSlotTitle(ts, 3600)).toBe('Dec 8, 06:00 to 07:00');
+    expect(formatSlotTitle(ts, 86400)).toBe('Tue, Dec 8');
+  });
+});
+
+describe('isAllEmpty', () => {
+  it('treats zeros and gaps as nothing happening', () => {
+    expect(isAllEmpty([{ time: 'a', a: 0 }, { time: 'b', a: null }], ['a'])).toBe(true);
+    expect(isAllEmpty([{ time: 'a', a: 0 }, { time: 'b', a: 2 }], ['a'])).toBe(false);
+    expect(isAllEmpty([], [])).toBe(true);
   });
 });
 
@@ -57,6 +105,7 @@ describe('formatMetricValue', () => {
     expect(formatMetricValue(99.6)).toBe('100');
     expect(formatMetricValue(250)).toBe('250');
     expect(formatMetricValue(1500)).toBe('1.5k');
+    expect(formatMetricValue(2_340_000)).toBe('2.34M');
   });
 });
 
@@ -115,6 +164,15 @@ describe('seriesToRows', () => {
     expect(rows[2].b).toBe(null);
   });
 
+  it('gives every slot a row, even one with no data, labelled by the formatter', () => {
+    const series = [
+      { metric: { purpose: 'a' }, values: [[200, '5']] as Array<[number, string]> },
+    ];
+    const { rows } = seriesToRows(series, 'purpose', [100, 200, 300], ts => `t${ts}`);
+    expect(rows.map(r => r.time)).toEqual(['t100', 't200', 't300']);
+    expect(rows.map(r => r.a)).toEqual([null, 5, null]);
+  });
+
   it('parses non-finite values as null', () => {
     const series = [
       {
@@ -154,19 +212,22 @@ describe('MetricsTab rendering', () => {
     expect(await screen.findByText('vLLM calls by purpose')).toBeInTheDocument();
     expect(screen.getByText('vLLM outcomes')).toBeInTheDocument();
     expect(screen.getByText('vLLM latency p95 by purpose')).toBeInTheDocument();
-    expect(screen.getByText('MCP tool calls (top 10)')).toBeInTheDocument();
-    expect(screen.getByText('Phantom URLs (per hour)')).toBeInTheDocument();
+    expect(screen.getByText('MCP tool calls (top 8)')).toBeInTheDocument();
+    expect(screen.getByText('Phantom URLs')).toBeInTheDocument();
 
     // Wait for the round-trips: one POST per panel.
     await waitFor(() => {
       expect(seenQueries.length).toBe(8);
     });
 
-    // The $WINDOW placeholder must have been substituted before send.
-    expect(seenQueries.every(q => !q.includes('$WINDOW'))).toBe(true);
+    // The placeholders must have been substituted before send: the
+    // default 6h range counts per 15 minutes and ranks over 6 hours.
+    expect(seenQueries.every(q => !q.includes('$'))).toBe(true);
+    expect(seenQueries).toContain('sum by (purpose) (increase(munin_vllm_request_total[15m]))');
+    expect(seenQueries.some(q => q.includes('[6h] @ end()'))).toBe(true);
   });
 
-  it('shows "No data" when prometheus returns empty', async () => {
+  it('says nothing happened, per panel, when prometheus returns no series', async () => {
     server.use(
       http.post('/api/admin/metrics/query_range', () =>
         HttpResponse.json({
@@ -178,19 +239,38 @@ describe('MetricsTab rendering', () => {
 
     render(<MetricsTab />);
 
-    await waitFor(() => {
-      const noData = screen.getAllByText('No data in this window.');
-      // 8 panels all empty
-      expect(noData.length).toBe(8);
-    });
+    // A counter that never moved returns no series: no tool errors is good
+    // news, not missing data.
+    expect(await screen.findByText('No tool errors in this window.')).toBeInTheDocument();
+    expect(screen.getByText('None caught in this window.')).toBeInTheDocument();
+    expect(screen.getAllByText('No vLLM calls in this window.')).toHaveLength(3);
+    expect(screen.queryByText('No data in this window.')).not.toBeInTheDocument();
   });
 
-  it('labels what the rate charts measure', async () => {
+  it('says nothing happened when every slot is zero', async () => {
+    server.use(
+      http.post('/api/admin/metrics/query_range', () =>
+        HttpResponse.json({
+          status: 'success',
+          data: { resultType: 'matrix', result: [{ metric: { name: 'search' }, values: [[1700000000, '0']] }] },
+        })
+      ),
+    );
     render(<MetricsTab />);
-    expect(await screen.findAllByText('calls/s')).toHaveLength(3);
-    expect(screen.getByText('tokens/s')).toBeInTheDocument();
-    expect(screen.getByText('turns/s')).toBeInTheDocument();
-    expect(screen.getByText('URLs/hour')).toBeInTheDocument();
+    expect(await screen.findByText('No tool calls in this window.')).toBeInTheDocument();
+  });
+
+  it('labels what each slot counts, in the slot size of the range', async () => {
+    const user = userEvent.setup();
+    render(<MetricsTab />);
+    expect(await screen.findAllByText('calls per 15 min')).toHaveLength(3);
+    expect(screen.getByText('tokens per 15 min')).toBeInTheDocument();
+    expect(screen.getByText('turns per 15 min')).toBeInTheDocument();
+    expect(screen.getByText('errors per 15 min')).toBeInTheDocument();
+    expect(screen.getByText('URLs per 15 min')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '30d' }));
+    expect(await screen.findAllByText('calls per day')).toHaveLength(3);
   });
 
   it('shows one banner, not eight, when every panel fails the same way', async () => {
@@ -250,12 +330,12 @@ describe('MetricsTab rendering', () => {
     expect(screen.getByText('vLLM outcomes')).toBeInTheDocument();
   });
 
-  it('switching time range re-issues all queries', async () => {
+  it('switching time range re-issues all queries with the new slot', async () => {
     const user = userEvent.setup();
-    let calls = 0;
+    const bodies: Array<{ query: string; step: string }> = [];
     server.use(
-      http.post('/api/admin/metrics/query_range', () => {
-        calls += 1;
+      http.post('/api/admin/metrics/query_range', async ({ request }) => {
+        bodies.push((await request.json()) as { query: string; step: string });
         return HttpResponse.json({
           status: 'success',
           data: { resultType: 'matrix', result: [] },
@@ -265,13 +345,49 @@ describe('MetricsTab rendering', () => {
     render(<MetricsTab />);
 
     // Initial render -> 8 calls (one per panel)
-    await waitFor(() => expect(calls).toBe(8));
+    await waitFor(() => expect(bodies.length).toBe(8));
 
-    // Click "24h"
     await user.click(screen.getByRole('button', { name: '24h' }));
+    expect(screen.getByRole('button', { name: '24h' })).toHaveAttribute('aria-pressed', 'true');
 
-    // Another 8 calls fire after the range changes.
-    await waitFor(() => expect(calls).toBe(16));
+    // Another 8 calls fire after the range changes, counting per hour.
+    await waitFor(() => expect(bodies.length).toBe(16));
+    const latest = bodies.slice(8);
+    expect(latest.every(b => b.step === '3600s')).toBe(true);
+    expect(latest.map(b => b.query)).toContain('sum by (purpose) (increase(munin_vllm_request_total[1h]))');
+  });
+
+  it('drops a slow answer for a range that was switched away from', async () => {
+    const user = userEvent.setup();
+    let releaseSlow: () => void = () => {};
+    const slow = new Promise<void>(resolve => { releaseSlow = resolve; });
+    const series = (n: string) => ({
+      status: 'success',
+      data: { resultType: 'matrix', result: [{ metric: { kind: n }, values: [[1700000000, '1']] }] },
+    });
+    server.use(
+      http.post('/api/admin/metrics/query_range', async ({ request }) => {
+        const body = (await request.json()) as { query: string; step: string };
+        if (!body.query.includes('munin_phantom_url_total')) {
+          return HttpResponse.json({ status: 'success', data: { resultType: 'matrix', result: [] } });
+        }
+        // The 6h answer is held until after the 24h one has landed.
+        if (body.step === '900s') {
+          await slow;
+          return HttpResponse.json(series('stale'));
+        }
+        return HttpResponse.json(series('fresh'));
+      }),
+    );
+
+    render(<MetricsTab />);
+    await user.click(screen.getByRole('button', { name: '24h' }));
+    expect(await screen.findByText('fresh')).toBeInTheDocument();
+
+    releaseSlow();
+    await new Promise(r => setTimeout(r, 50));
+    expect(screen.queryByText('stale')).not.toBeInTheDocument();
+    expect(screen.getByText('fresh')).toBeInTheDocument();
   });
 
   // The colours are CSS variables, so a theme switch recolours a chart that is
@@ -305,7 +421,7 @@ describe('MetricsTab rendering', () => {
     // jsdom never runs the bars' grow-in, so the bar chart is checked by its legend:
     // the icon is drawn in the bar's own fill.
     const barChart = container.querySelector('.recharts-bar')?.closest('.recharts-wrapper') as HTMLElement;
-    const barLegend = within(barChart).getByText('paper');
+    const barLegend = within(barChart).getByText('chat_turn');
     expect(barLegend.style.color).toBe('var(--chart-1)');
     expect(barLegend.closest('.recharts-legend-item')?.querySelector('.recharts-legend-icon')).toHaveAttribute('fill', 'var(--chart-1)');
 
