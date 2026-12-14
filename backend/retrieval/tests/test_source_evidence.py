@@ -123,6 +123,19 @@ def test_bracket_tolerance_does_not_swallow_prose():
     return _check("bracket tolerance still rejects prose", got == [-1.0, -1.0], f"got {got}")
 
 
+def test_scores_parse_angle_brackets():
+    """Sage-A1.5 copied the `<n>: <0-10>` template of the old prompt: `<1>: 5`
+    and `<1: 5>`. Every line missed, so the evidence judge fell back to cosine
+    order about 100 times in the 2026-12-06 Deep Research A/B."""
+    got = S._parse_scores("<1>: 5 on-topic but does not state it\n<2: 9> states it\n<3>: 0 irrelevant", 3)
+    return _check("angle-bracket judge numbering parses", got == [5.0, 9.0, 0.0], f"got {got}")
+
+
+def test_scores_need_a_delimiter_after_the_number():
+    got = S._parse_scores("1 5 no delimiter\n<note> 5", 2)
+    return _check("a number without a delimiter is not a score", got == [-1.0, -1.0], f"got {got}")
+
+
 # --- what `scored` actually reports -----------------------------------------
 # These pin the distinction the flag failed to make until 2026-08-31: it keyed
 # on whether the judge CALL succeeded, so a reply that could not be parsed came
@@ -266,6 +279,8 @@ TESTS = [
     test_scores_parse_bracketed_numbering,
     test_scores_parse_mixed_numbering,
     test_bracket_tolerance_does_not_swallow_prose,
+    test_scores_parse_angle_brackets,
+    test_scores_need_a_delimiter_after_the_number,
     test_scored_true_only_when_scores_parsed,
     test_unparseable_judge_reply_is_not_scored,
     test_judge_error_is_distinguishable_from_unparsed,

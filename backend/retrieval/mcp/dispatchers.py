@@ -15,6 +15,9 @@ any of the three are missing.
 
 from __future__ import annotations
 
+import search_gather
+import skills
+
 from ._dispatch import register_tool
 from .tools import (
     ask_clarification,
@@ -113,6 +116,11 @@ async def _source(arguments: dict) -> dict:
 
 @register_tool("search")
 async def _search(arguments: dict) -> dict:
+    if search_gather.enabled() and arguments.get("mode") == "gather":
+        return await search_gather.gather(
+            arguments.get("query"), arguments.get("target_n", search_gather.TARGET_DEFAULT),
+            filters=arguments.get("filters"), depth=arguments.get("depth", "normal"),
+            language=arguments.get("language"), seeds=arguments.get("queries"))
     return await search(
         query=arguments.get("query"),
         filters=arguments.get("filters"),
@@ -463,6 +471,16 @@ async def _ask_clarification(arguments: dict) -> dict:
 @register_tool("tool_search")
 async def _tool_search(arguments: dict) -> dict:
     return await tool_search(query=arguments.get("query", ""))
+
+
+async def _guide(arguments: dict) -> dict:
+    from .tools.guide import guide
+    return await guide(name=arguments.get("name"), file=arguments.get("file"))
+
+
+# Registered only with MUNIN_SKILLS on, as schemas.py adds it to MCP_TOOLS.
+if skills.enabled():
+    register_tool("guide")(_guide)
 
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@
 #   sudo ./deploy.sh compose        - docker/docker-compose.yml
 #   sudo ./deploy.sh personas       - persona JSON + logos (loaded when
 #                                     retrieval starts: follow with `retrieval`)
-#   sudo ./deploy.sh agents         - config/faq.yml + munin.env.template
+#   sudo ./deploy.sh agents         - config/faq.yml + skills/ + munin.env.template
 #   sudo ./deploy.sh models         - stage embedding models (bge-large etc.)
 #   sudo ./deploy.sh vllm           - scripts/vllm/*.sh → /opt/cluster/scripts/llm/,
 #                                     config/models/*.env → /opt/munin/config/models/
@@ -472,6 +472,13 @@ deploy_agents() {
     # picks up admin-curated how-to answers in one step.
     if [ -f "$REPO_DIR/config/faq.yml" ]; then
         run "install -m 0644 $REPO_DIR/config/faq.yml $MUNIN_CONFIG/faq.yml"
+    fi
+
+    # Skills store (retrieval skills.py, read only with MUNIN_SKILLS=on):
+    # /app/config/skills/<name>/SKILL.md. --delete retires removed skills.
+    if [ -d "$REPO_DIR/config/skills" ]; then
+        run "install -d -m 0755 $MUNIN_CONFIG/skills"
+        run "rsync -a --delete --chmod=D0755,F0644 $REPO_DIR/config/skills/ $MUNIN_CONFIG/skills/"
     fi
 
     # Which backbone served when (retrieval /api/system, publication usage).

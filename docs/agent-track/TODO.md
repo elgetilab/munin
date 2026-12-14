@@ -435,6 +435,38 @@ Phase 1 DONE 2026-11-14 (harness, 95 cases, smoke scorecard). Context overflow f
 **Deferred** (Phase 1b, held-out set, the HEAVY multi-backbone re-run):
 [`LAB-DEFERRED.md`](LAB-DEFERRED.md).
 
+## 7. Small-model harness, Phase 3 leftovers  (FUTURE, 2026-12-09)
+
+Background and results: [`SMALL-CONTEXT-HARNESS-PLAN.md`](SMALL-CONTEXT-HARNESS-PLAN.md),
+sections 3.4 to 3.6. Deployed 2026-12-09: skills on, Qwen4 thinking budget
+8192 with a 2048 wrap-up cap. Still open:
+
+- **Gather mode** (`MUNIN_SEARCH_GATHER`, off): Qwen4 never chose it on the
+  userfail cases or LitQA2 (0 of 85 `search` calls). Build a small
+  reading-list track ("find N papers on X", 10 to 15 cases with a checkable
+  count and relevance), then A/B on vs off.
+- **Hand-off hint** (`MUNIN_HANDOFF_HINTS`, off): untested; it fires only on
+  `web_search` then `web_fetch`, so it needs egress-on cases (Brave cost;
+  ask first).
+- **Skills follow-ups:** review each skill's triggers in
+  `backend/config/skills/*/SKILL.md`; let `compute` load skills; ephemeral
+  chats can get a body again every turn (new conversation id per request);
+  add primer design and structures skills.
+- **3.3 Flash as Deep Research lead:** tied with Sage; not re-tested against
+  Qwen4 (needs Basalt back). 3.4 Flash as chat orchestrator is closed: 5.4x
+  slower than Qwen4 alone for no quality gain.
+- **3.5 `compute` as a cluster job agent:** needs decisions on first job
+  types, the submit path (HuginSLURM service) and per-user limits; depends on
+  the two-node plan (sleipnir).
+- **Citation warnings on Qwen4:** uf-f0044 and uf-f0113 recur with a backend
+  warning (a URL or author no tool returned), independent of the flags.
+- **uf-f0127 content miss:** 3 of 8 capped runs answer without naming the
+  integration method; check whether the case's regex or the answer is wrong.
+- **Basalt memory creep:** anonymous memory grew 79 to 86 GiB of 88G over
+  one eval day; resubmit between blocks or raise `--mem` if Basalt returns.
+- **Cleanup:** `/opt/munin/services/retrieval/agents` holds only a root-owned
+  `__pycache__` (deploy prints "cannot delete non-empty directory").
+
 ---
 
 ## Still-current reference (kept at top level)

@@ -43,6 +43,11 @@ class TurnRecord:
     # the post-turn pass (citecheck, source ledger) from `answer_revised`.
     tool_results: list = field(default_factory=list)
     revision_notes: Optional[dict] = None
+    # Which profile and main-loop model served the turn (`routing`), and what
+    # it cost (`done`: usage by purpose and by model, models, terminal reason,
+    # orchestrator fallbacks). Phase 3.4.
+    routing: Optional[dict] = None
+    done: Optional[dict] = None
 
 
 @dataclass

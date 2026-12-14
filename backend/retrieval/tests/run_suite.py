@@ -82,6 +82,10 @@ def _skips(output: str) -> int:
                if ln.lstrip().startswith(("[SKIP]", "SKIP ")))
 
 
+def _fails(output: str) -> int:
+    return sum(1 for ln in output.splitlines() if ln.lstrip().startswith("[FAIL]"))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tier", choices=sorted(TIERS))
@@ -154,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
         skips = _skips(out)
         ok = rc == 0
         note = ""
+        # A file that prints [FAIL] but exits 0 (its own tally missed one) still fails.
+        if ok and _fails(out):
+            ok, note = False, f"  ({_fails(out)} [FAIL] line(s) despite exit 0)"
         # A live check SKIPs when its services are unreachable, which is the
         # right call in CI and a silent green here: in the live tier the
         # services are the point, so a skip is a failure.

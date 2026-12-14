@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 
 # ---------------------------------------------------------------------------
 # Histogram bucket choices — tuned for the actual latency ranges we see.
@@ -55,6 +55,27 @@ vllm_tokens_total = Counter(
     "munin_vllm_tokens_total",
     "Tokens billed per vLLM call site. Mirrors record_usage in usage_tracker.",
     labelnames=("purpose", "kind"),  # kind = prompt | completion
+)
+
+# Phase 3.4: a role mapped to another model (the orchestrator on Flash).
+llm_role_fallback_total = Counter(
+    "munin_llm_role_fallback_total",
+    "Calls of a mapped role that went to the default backbone, by reason "
+    "(busy, ttft, slow, transport, status, breaker, midstream).",
+    labelnames=("role", "slug", "reason"),
+)
+
+llm_role_inflight = Gauge(
+    "munin_llm_role_inflight",
+    "Main-loop calls in flight on a mapped orchestrator endpoint.",
+    labelnames=("slug",),
+)
+
+llm_first_token_seconds = Histogram(
+    "munin_llm_first_token_seconds",
+    "Time from a main-loop call's start to its first non-empty delta.",
+    labelnames=("role", "slug"),
+    buckets=_VLLM_BUCKETS,
 )
 
 mcp_tool_total = Counter(
@@ -169,3 +190,11 @@ def mount_metrics(app) -> None:
     from prometheus_client import make_asgi_app
 
     app.mount("/metrics", make_asgi_app())
+
+
+def observe_role_fallback(role: str, slug: str, reason: str) -> None:
+    llm_role_fallback_total.labels(role=role, slug=slug, reason=reason).inc()
+
+
+def observe_first_token(role: str, slug: str, seconds: float) -> None:
+    llm_first_token_seconds.labels(role=role, slug=slug).observe(seconds)

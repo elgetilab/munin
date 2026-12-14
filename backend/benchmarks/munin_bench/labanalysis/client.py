@@ -31,6 +31,8 @@ EVAL_USER = "eval-lab@munin.local"
 META_EXTS = (".png", ".pdf", ".svg", ".tif", ".tiff")
 MAX_FETCH = 64 * 1024 ** 2   # artifacts larger than this are not re-hashed
 TOOL_RESULT_KEEP = 20_000     # chars of each tool result kept in a record
+DONE_KEYS = ("usage", "usage_by_purpose", "usage_by_model", "models", "model",
+             "terminal_reason", "finish_reason", "orchestrator")
 
 
 class LabClient:
@@ -104,6 +106,11 @@ class LabClient:
                     tr.revision_notes = d.get("notes")
                 elif event == "error":
                     tr.error = str(d.get("message") or d)[:500]
+                elif event == "routing":
+                    tr.routing = {k: d.get(k) for k in ("profile", "method", "orchestrator",
+                                                         "decides")}
+                elif event == "done":
+                    tr.done = {k: d.get(k) for k in DONE_KEYS if k in d}
         tr.seconds = round(time.monotonic() - t0, 1)
         tr.answer = "".join(text)
         return cid, tr

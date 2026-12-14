@@ -26,6 +26,9 @@ from main import (  # noqa: E402
     _is_raw_mode_request,
     _MUNIN_ONLY_FIELDS,
     _header_ephemeral_flag,
+    _raw_forward_model,
+    MODEL_ALIAS,
+    VLLM_MODEL_NAME,
 )
 
 
@@ -257,6 +260,21 @@ TESTS = [
     test_munin_only_fields_covered,
     test_standard_openai_fields_not_stripped,
 ]
+
+
+def test_unserved_model_gets_the_served_backbone() -> bool:
+    """A key configured before a `model activate` still names the old
+    backbone; it must get the served one, not vLLM's 404."""
+    cases = [None, "", MODEL_ALIAS, VLLM_MODEL_NAME, "sage-a1.5",
+             "qwen3.8-flash-next", "gpt-4o", 42]
+    bad = [c for c in cases if _raw_forward_model(c) != VLLM_MODEL_NAME]
+    return _check(
+        "every requested model is answered by the served backbone",
+        not bad, f"not mapped: {bad!r}",
+    )
+
+
+TESTS.append(test_unserved_model_gets_the_served_backbone)
 
 
 def main() -> int:

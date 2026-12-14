@@ -228,7 +228,9 @@ async def _base_source(conv_id: str) -> Optional[str]:
             # run_python carries the source directly. edit_python records the
             # source it produced under `resulting_code` (see below) precisely
             # so this fallback can chain across edits.
-            code = args.get("code") or (call.get("result") or {}).get("resulting_code")
+            # resulting_code first: after an automatic repair it is the code
+            # that actually ran (code_repair, Phase 3.2).
+            code = (call.get("result") or {}).get("resulting_code") or args.get("code")
             if isinstance(code, str) and code.strip():
                 _remember_source(conv_id, code)
                 return code
@@ -246,21 +248,9 @@ def apply_edits(source: str, edits: list) -> tuple[str, dict]:
     return _apply_edits(source, edits, old_key="old", new_key="new")
 
 
-async def run_python(code: str, timeout_s: int = 30) -> dict:
-    if not isinstance(code, str) or not code.strip():
-        return {"error": "code must be a non-empty string"}
-
-    try:
-        timeout_s = int(timeout_s)
-    except (TypeError, ValueError):
-        timeout_s = 30
-    timeout_s = max(1, min(timeout_s, 120))
-
-    user_email, conv_id, refusal = _require_persistent_user_and_conv()
-    if refusal is not None:
-        return refusal
-    assert user_email is not None and conv_id is not None
-
+async def _exec(conv_id: str, code: str, timeout_s: int) -> dict:
+    """One run in the conversation's kernel: the raw sandbox payload, or an
+    ``{"error": ...}`` without ``stderr`` when the sandbox itself failed."""
     try:
         async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
             r = await client.post(
@@ -275,8 +265,48 @@ async def run_python(code: str, timeout_s: int = 30) -> dict:
         return {
             "error": f"sandbox returned {r.status_code}: {r.text[:300]}",
         }
+    return r.json()
 
-    payload = r.json()
+
+async def run_python(code: str, timeout_s: int = 30, repair: bool = True) -> dict:
+    """Run ``code`` in the conversation's kernel.
+
+    ``repair`` (not in the tool schema): with MUNIN_RUN_REPAIR on, a script
+    that raises is repaired inside the tool (code_repair.py, Phase 3.2) and
+    the payload is the repaired run's, with ``repaired`` and
+    ``resulting_code``. Callers with their own repair loop (compute) pass
+    False."""
+    if not isinstance(code, str) or not code.strip():
+        return {"error": "code must be a non-empty string"}
+
+    try:
+        timeout_s = int(timeout_s)
+    except (TypeError, ValueError):
+        timeout_s = 30
+    timeout_s = max(1, min(timeout_s, 120))
+
+    user_email, conv_id, refusal = _require_persistent_user_and_conv()
+    if refusal is not None:
+        return refusal
+    assert user_email is not None and conv_id is not None
+
+    payload = await _exec(conv_id, code, timeout_s)
+    if "stderr" not in payload and payload.get("error"):
+        return payload   # the sandbox failed, not the code
+    repair_fields: dict = {}
+    # Lazy: code_repair -> inner_loop -> chat_context -> vllm_client -> mcp is a cycle at import.
+    import code_repair
+    if repair and code_repair.repair_on() and code_repair.eligible(payload):
+        try:
+            rep = await code_repair.repair(
+                code, payload, lambda c: _exec(conv_id, c, timeout_s))
+        except Exception as e:  # noqa: BLE001 - a broken repair must not lose the run
+            logger.warning("run_repair crashed: %s", e)
+            rep = None
+        if rep is not None:
+            repair_fields = code_repair.annotate(code, payload, rep)
+            if rep.ok:
+                code, payload = rep.code, rep.payload
     # §22 Stage C: register each sandbox-produced artifact in the
     # unified artifacts table so it shows up alongside model-written
     # documents in the side panel and in the model's list_artifacts
@@ -344,6 +374,7 @@ async def run_python(code: str, timeout_s: int = 30) -> dict:
     if retype:
         payload["data_hint"] = retype
         logger.info("data_hint kind=retype conv=%s", conv_id)
+    payload.update(repair_fields)
     return payload
 
 
@@ -470,7 +501,8 @@ async def edit_python(edits: list, timeout_s: int = 30, file: Optional[str] = No
         result.update(stats)
         # Recorded so _base_source can chain across consecutive edits when the
         # in-process cache misses, and so a transcript replay sees what ran.
-        result["resulting_code"] = new_source
+        # A repaired run (code_repair) already set the code that ran.
+        result["resulting_code"] = result.get("resulting_code") or new_source
         result.pop("edit_hint", None)
     return result
 

@@ -23,7 +23,7 @@ import json
 import logging
 from typing import Optional
 
-from database import VLLM_MODEL_NAME, thinking_off_fields
+from llm_roles import llm_for
 from vllm_client import VLLMRequestError, vllm_post_json
 from memory_store import MAX_KEY_CHARS, MAX_VALUE_CHARS
 
@@ -164,7 +164,7 @@ async def extract_memories(
     try:
         data = await vllm_post_json(
             {
-                "model": VLLM_MODEL_NAME,
+                "model": llm_for("worker").model,
                 "messages": messages,
                 "max_tokens": 400,
                 "temperature": 0.1,
@@ -172,11 +172,12 @@ async def extract_memories(
                 # Disable reasoning — classifier is mechanical; any <think>
                 # trace eats the small token budget. Skipped automatically
                 # if the endpoint does not accept the toggle.
-                **thinking_off_fields(),
+                **llm_for("worker").thinking_off(),
             },
             timeout=60.0,
             foreground=False,
             purpose="memory_extract",
+            role="worker",
         )
     except VLLMRequestError as e:
         logger.info("memory_extract: vLLM unavailable, returning []: %s", e)

@@ -23,7 +23,7 @@ import os
 import re
 from typing import Any, Optional
 
-from database import VLLM_MODEL_NAME, thinking_off_fields
+from llm_roles import llm_for, main_loop_window
 import asyncio
 
 from chat_store import get_conversation, get_messages_after_index, update_summary
@@ -53,7 +53,12 @@ SUMMARY_TOKEN_BUDGET = 1200
 # turn start, but tool results accumulate DURING the tool loop, so the output
 # budget must be re-fit to the room the (current) prompt leaves before each vLLM
 # call or a heavy fan-out turn overflows. (CONTEXT-BUDGET-FIX-SCOPE.md, Tier 1.)
-MAX_MODEL_LEN = int(os.getenv("VLLM_MAX_MODEL_LEN", "65536"))
+# Phase 3.0: the window of the model serving the main loop (the orchestrator
+# role). Phase 3.4: the smaller of that and the default backbone's, because a
+# turn mapped to another model falls back to the default mid-turn and must
+# still fit. VLLM_MAX_MODEL_LEN when the role is not mapped. Every main-loop
+# budget below derives from it.
+MAX_MODEL_LEN = main_loop_window()
 # Cushion for the gap between our token count and vLLM's chat-template framing.
 CTX_MARGIN = int(os.getenv("VLLM_CTX_MARGIN", "512"))
 # A turn whose prompt leaves less than this for output isn't worth running.
@@ -696,8 +701,10 @@ def minimal_wrap_up_messages(
 
 
 def is_ctx_overflow(text: str) -> bool:
-    """True if `text` is vLLM's context-length rejection message."""
-    return "maximum context length" in (text or "").lower()
+    """True if `text` is a context-length rejection: vLLM's ("maximum context
+    length") or Basalt's ("request exceeds the context window")."""
+    low = (text or "").lower()
+    return "maximum context length" in low or "exceeds the context window" in low
 
 
 def halve_max_tokens(body: dict) -> bool:
@@ -722,7 +729,12 @@ def halve_max_tokens(body: dict) -> bool:
 #          Every observed instance satisfied 65536 + 1 - 2048 == 63489 exactly.
 #          Refitting from it cannot converge (it moves with max_tokens), which
 #          is the trap main.py::_raw_prompt_tokens documents. Unusable.
-_EXACT_PROMPT_TOKENS_RE = re.compile(r"input length \((\d+)\)\s+exceeds", re.I)
+#
+# Basalt counts the prompt with the engine's own tokenizer and says so in both
+# of its shapes: "prompt (N tokens) + max tokens (M) exceeds the context (C)"
+# and "prompt (N tokens) leaves no room to answer". N is measured. Usable.
+_EXACT_PROMPT_TOKENS_RE = re.compile(
+    r"input length \((\d+)\)\s+exceeds|prompt \((\d+) tokens\)", re.I)
 
 
 def parse_exact_prompt_tokens(text: str) -> Optional[int]:
@@ -738,7 +750,7 @@ def parse_exact_prompt_tokens(text: str) -> Optional[int]:
     if not match:
         return None
     try:
-        return int(match.group(1))
+        return int(match.group(1) or match.group(2))
     except (TypeError, ValueError):
         return None
 
@@ -846,16 +858,17 @@ async def _call_vllm(
     try:
         data = await vllm_post_json(
             {
-                "model": VLLM_MODEL_NAME,
+                "model": llm_for("worker").model,
                 "messages": messages,
                 "max_tokens": max_tokens,
                 "temperature": 0.3,
                 "stream": False,
-                **thinking_off_fields(),
+                **llm_for("worker").thinking_off(),
             },
             timeout=60.0,
             foreground=False,
             purpose=purpose,
+            role="worker",
         )
     except VLLMRequestError:
         return None

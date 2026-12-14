@@ -582,19 +582,19 @@ def mark_unverified(content: str, bad: list[Unit]) -> str:
 
 
 async def _correct(content: str, bad: list[Unit], ungrounded: list[str]) -> Optional[str]:
-    from database import VLLM_MODEL_NAME, thinking_off_fields
+    from llm_roles import llm_for
     from usage_tracker import record_usage
     from vllm_client import VLLMRequestError, vllm_post_json
 
     max_tokens = min(16000, len(content) // 3 + 1500)
     try:
         data = await vllm_post_json(
-            {"model": VLLM_MODEL_NAME,
+            {"model": llm_for("worker").model,
              "messages": [{"role": "system", "content": CORRECT_SYSTEM},
                           {"role": "user", "content": correction_prompt(content, bad, ungrounded)}],
              "max_tokens": max_tokens, "temperature": 0.2, "stream": False,
-             **thinking_off_fields()},
-            timeout=180.0, foreground=True, purpose="citecheck")
+             **llm_for("worker").thinking_off()},
+            timeout=180.0, foreground=True, purpose="citecheck", role="worker")
     except VLLMRequestError as exc:
         logger.warning("citecheck correction call failed: %s", exc)
         return None

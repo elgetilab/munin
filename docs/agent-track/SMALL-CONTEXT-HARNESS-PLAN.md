@@ -374,6 +374,10 @@ and overfull warnings live there); if 2.2a is retried, keep the logs and
 test the id-only drops alone. The saving was small anyway (about 3% of all
 result tokens since the cutover).
 
+Re-read at run level (2026-12-02, see the A/A below) the loss is within
+noise (z = -0.6), so the verdict is "not shown", not "harmful". It stays
+off: the saving does not justify another run.
+
 **2.3 data.** Since the cutover 20 of 189 user messages are 8k tokens or
 more (8 over 16k, 16 conversations), and all of them are attached
 documents inlined by `_resolve_user_content_images`, not pastes. Today a
@@ -402,6 +406,61 @@ On the 32 large attachments since the cutover (already capped at about
 the whole document. Test: userfail 111 x 3, deployed eval vs a 2.3 arm
 (2.2a off; 17 cases carry PDFs), compared overall and on those cases.
 
+**Result: shipped (2026-12-02, main 423d6a7, deployed).** Userfail 111 x 3
+(`2026-12-01_full-{eval23,p23}-r{1,2,3}`): pass 28.3 vs 22.7, criteria
+196 vs 183; run level that is z = -1.4, within noise (see the A/A below).
+22 of the 23 regressed cases carry no attachment, so 2.3 cannot reach them.
+On the 17 attachment cases 2.3 is ahead: passes 9 vs 11, criteria 50 vs 56
+(3 cases fixed, 1 regressed). 78 outlines over the three runs, no errors.
+
+## Measurement: the A/A run and run-level comparison (2026-12-02)
+
+The 2.2a and 2.3 test arms both lost about 12 code_error plus tool_failure
+passes, so the hand-started :8086 arm was suspect. A/A: the deployed image
+(785d245c) on both arms, `2026-12-02_full-{evalaa,aa}-r{1,2,3}`. Result:
+eval 20.3 vs aa 24.7, rubric criteria 177 vs 193 with a sign test of
+p = 0.005, and code cases in the test arm's favour (code_error 5 vs 8). The
+arm is not biased; the case-level tests are wrong. They treat every case and
+run as independent, but runs launched together drift together.
+
+Same-code runs (the eval image 785d245c four times, 85338ee2 twice) put the
+noise in numbers (`noise_model`, variances in passes squared):
+
+| Metric | Replicate | Batch |
+|---|---|---|
+| Pass (of 111) | 6.9 | 6.4 |
+| Mechanical (of 24) | 2.8 | 0.2 |
+| Rubric (of 87) | 3.2 | 7.6 |
+| Criteria (of 349) | 66 | 51 |
+
+The batch term lives in the judged rubric tier; mechanical passes barely
+drift. For 3 vs 3 replicates the standard error of a difference is 4.2
+passes (mechanical 1.5, rubric 4.2, criteria 12), so the full suite
+resolves only effects of about 8 passes (2 se). Re-read at run level,
+every full-suite A/B so far is within noise: ledgercut (2026-11-25,
+criteria +14, z = 1.2; its "rubric +14, p = 0.016" was case-level),
+Phase 1 (ph1, 11-27), 1.4, 2.1, 2.2a (z = -0.6), 2.3 (z = -1.4) and the A/A
+(z = +1.0). The decisions stand on their mechanism and targeted evidence,
+not on the full-suite totals.
+
+What changed in the tooling: `compare` now prints `run_level`, per-run
+totals per arm and the difference against the same-code noise in
+`scorecards/userfail/noise_reference.json` (verdict "within noise" below
+2 se). The case-level fixed/regressed lists stay, for finding cases to
+read; their p values are labelled optimistic. Every new A/A or same-image
+pair goes into the reference.
+
+How to test from here:
+- Targeted subsets with more replicates over full-suite totals: the cases a
+  change can reach, run 5 to 10 times per arm.
+- Lean on the mechanical tier, which has little batch noise.
+- The drift is in the answers, not the judge. All six A/A runs re-judged
+  from their stored records (`2026-12-02_rejudge-{evalaa,aa}-r{1,2,3}`,
+  about $9): verdicts agree on 503 of 522 rubric cases (96%), criteria on
+  2026 of 2094 (97%), per-run rubric passes move by at most 2, and the
+  A/A gap survives (rubric 9.0 vs 13.7, criteria 176 vs 190). Judging each
+  answer more than once would not help; more answers (replicates) would.
+
 ## Phase 2: keep bulk out of the main context
 
 This addresses consumers 1, 2 and 4. The principle is from
@@ -424,7 +483,613 @@ measurement shows.
    The prompt gets a short outline (headings and the first lines of each
    section). The model reads parts with search_user_docs or `source`.
 
-## Phase 3: more of the work inside the existing agents
+## Phase 3: one harness, roles and models (plan 2026-12-04)
+
+Replaces the 2026-12-03 proposal. Background: AGENT-SPECIALISATION-REVIEW.md.
+The original Phase 3 section below is kept for its analysis; where they
+differ, this section wins.
+
+**Decisions (user, 2026-12-04):**
+- **Models.** Qwen3.8 Flash (Basalt) runs continuously. Ideally it is the
+  orchestrator for everything, with Sage as the doer. Deep Research comes
+  first.
+- **Cluster.** The second cluster joins hugin as one combined SLURM cluster.
+  `compute` may run jobs there directly.
+- **`compute` stays and grows into an agent for real computations.** It is
+  not folded into the main loop, and `run_python` is not taken away.
+- **Small research groups run the same harness on Sage alone.**
+
+**Principles:**
+- **Roles, not models, in the code.** Every LLM call names a role, and the
+  deployment maps roles to models. Sage-only is the default mapping, so a
+  small group's install is unchanged.
+- **Who decides follows the model in the role.** With Sage as orchestrator
+  the harness routes: thresholds, hints and fat tools with fixed contracts.
+  With Flash as orchestrator, routing can move into the model, per role
+  (`decides: harness | model`).
+- **Two code paths, different in kind, so they do not compete.**
+  - `run_python` is interactive: seconds, the conversation's kernel and
+    uploads.
+  - `compute` runs jobs: minutes to hours, cluster resources, in the
+    background, delivering an artifact.
+- **Workers return ids, quoted spans and artifacts, not summaries.**
+- **The Sage-only configuration is the headline.** It must not regress.
+  Configurations with Flash are measured and reported separately.
+
+### 3.0 Role configuration
+
+- Add `llm_roles.py`: `llm_for(role)` returns the endpoint, served model
+  name, thinking fields, context window and a fallback.
+- Roles to start with:
+  - `orchestrator` (the main chat loop);
+  - `dr_lead` (Deep Research decompose, screen and synthesis);
+  - `compute_lead`;
+  - `worker` (`search`, `source`, query expansion, extraction);
+  - `repair`.
+- Configuration is `MUNIN_ROLE_<ROLE>=<profile>` with profiles in one file.
+  The default sends every role to Sage.
+- Replace the 13 direct `VLLM_MODEL_NAME`/`VLLM_URL` call sites with
+  `llm_for`.
+- Budgets read the role's window, not a constant: the Phase 1 floor,
+  compaction thresholds, `_fit_prompt_for_call` and the inline caps. Flash's
+  window is not Sage's 64k.
+- Fallback: when a profile's endpoint is down or overloaded, the role falls
+  back to Sage and the trace says so. The `llm-failover` proxy stays for
+  outages of the whole backend.
+- Usage records and traces carry the role and model, so cost and quality
+  can be split by role.
+- **Test:** a no-op on the Sage-only mapping (hermetic suite, plus a
+  mechanical userfail pass to check nothing moved). Then a smoke test of each
+  role on Flash.
+
+**Built 2026-12-04 (a8cf92c).**
+- `llm_roles.py` (`llm_for`, `post_chat`). `vllm_client` takes `role=`
+  and falls back once the role's retries are exhausted, for streams only
+  before the first line.
+- Call sites:
+  - `orchestrator`: the chat loop.
+  - `worker`: summaries, memory, citecheck, `source`, query expansion,
+    equation, `llm_summarize`.
+  - `dr_lead`: Deep Research.
+  - `compute_lead`: `compute`'s first draft.
+  - `repair`: `compute`'s repairs.
+- `chat_context.MAX_MODEL_LEN` comes from the orchestrator role.
+- Compose passes the `MUNIN_ROLE_*` variables, and the startup banner
+  prints the mapping.
+- Not yet per role: the main loop's sampling and effort stay those of the
+  active backbone until 3.4. `main.py`'s raw `/v1` passthrough and health
+  checks stay on the default backbone.
+- Verified:
+  - 124 hermetic test files pass.
+  - Live on a test arm, the default mapping ran 3 userfail cases with no
+    errors.
+  - A mapped worker answered.
+  - A `dr_lead` on a dead port fell back to Sage with a warning.
+
+### 3.1 Shared inner loop
+
+- `run_inner_loop(role, system, tools, max_steps, token_cap, stop)` is built
+  from `_stream_vllm_once`, `_run_tool_calls` and `_fit_prompt_for_call`.
+- It has its own short system prompt (no persona, no ambient blocks), its
+  own message list, and a transcript kept for the trace only.
+- It stops on the step cap, the token cap, a repeated error signature or the
+  caller's `stop` check.
+- It is internal. It is not a model-facing tool.
+
+**Built 2026-12-04.**
+- `inner_loop.py`: `run_inner_loop(role, system, task, tools, max_steps,
+  token_cap, stop, ...)` with `InnerTool(name, description, parameters,
+  fn)`.
+- Results to the model are cut at 6000 characters; the agent keeps the
+  full ones.
+- It stops on answer, stop, max_steps, token_cap (default three quarters of
+  the role's window), stuck (the same tool error twice) or error.
+- It is built on `vllm_post_json` rather than the streaming chat parts: the
+  loop is not user-facing, and non-streaming keeps it independent of
+  `chat_service`.
+- 8 hermetic tests pass.
+- Live on Sage: a read, set, read-to-confirm job finished in 4 steps with
+  correct tool calls.
+
+### 3.2 Checks and repair inside the tools Sage already uses
+
+- **`run_python`:**
+  - Runs the static gate from `compute` (syntax; imports outside the image
+    reported up front).
+  - On an execution error, it runs an internal repair on the `repair` role:
+    at most 2 rounds, stopping on a repeated signature.
+  - It returns the working result plus the diff of what changed and why, or
+    the final error. Failed attempts never reach the main context.
+  - The repaired script is stored as the conversation's current script, so
+    `edit_python` keeps working.
+  - Flag: `MUNIN_RUN_REPAIR`.
+- **`compile_latex(fix=true)`:** the same loop on LaTeX. Compile, read the
+  log, patch by id, at most 3 rounds. It returns the artifact id and the
+  remaining errors.
+- **Test:**
+  - lab suite S8 and the EasySpin set;
+  - userfail code_error, tool_failure and the LaTeX cases;
+  - 5 to 10 replicates per arm, read at run level;
+  - plus error results reaching the main context, turn tokens, and repair
+    success rate.
+
+**Built 2026-12-05 (d48b0e3), measured 2026-12-05: mechanism works, outcome flat; stays off.**
+- `code_repair.py`: `repair` for `run_python`, `repair_latex` for
+  `compile_latex`.
+- `run_python` and `compile_latex` split the sandbox call from the
+  post-processing. A Python exception, or a build with no PDF, goes to the
+  repair loop on the `repair` role:
+  - for `run_python`: at most 2 runs, with the tools `run_script`,
+    `list_files` and `head_file`;
+  - for `compile_latex`: at most 3 builds, with search/replace edits and
+    `view_source`.
+- The payload is then the repaired run's, with `repaired` (the original
+  error, the change, a diff) and `resulting_code`, or the original with
+  `repair_tried`.
+- `_base_source` and `edit_python` prefer `resulting_code`, so later edits
+  patch the code that ran. `compute` opts out, because it has its own
+  repair loop.
+- Changes from the plan:
+  - Automatic under `MUNIN_RUN_REPAIR=on` (default off), not a `fix=true`
+    argument, because the model rarely picks an optional mode.
+  - No separate static gate: the kernel reports a syntax error as an
+    exception anyway.
+- Live smoke on the two most failure-prone userfail cases: 4 repairs, 4
+  fixed.
+- A/B, same image on both arms (repair off on :8086, on on :8087):
+  - userfail: the 38 cases with code-tool failures in at least 2 of the 12
+    recent runs, 5 replicates;
+  - lab S8, 3 replicates.
+
+**Result.**
+- Mechanism: 285 repairs fired (all `run_python`; no LaTeX build failed
+  without a PDF). 174 fixed the script (61%): 131 on the first run, 43 on
+  the second. Of the 111 that failed, 70 ended stuck on the same error.
+- Code-tool results carrying an error in the main loop: 292 of 965 (30%)
+  off, 162 of 957 (17%) on. Tool calls per case 18.9 vs 18.1, time per case
+  unchanged (median 202 s vs 204 s): Sage did not finish sooner.
+- Userfail (`2026-12-05_rep-{off,on}-r1..5`), run level on own replicates:
+  pass 9.8 vs 7.8 (z = -1.3), mechanical 5.6 vs 5.2 (z = -0.4), rubric
+  4.2 vs 2.6 (z = -1.8), criteria 50.8 vs 50.6. All within noise; the
+  direction is down, mostly in cases with 1 to 4 repairs (27 vs 19 passes).
+- Lab S8 (`2026-12-05_s8-rep{off,on}`): 73/78 vs 75/78, paired 4 fail->pass
+  and 2 pass->fail, p = 0.69.
+- What the repairs changed (118 `repaired` payloads readable in the
+  records): on average 4.5 lines added and 9.5 removed; 20 cut 5 or more net
+  lines, 8 only deleted lines, 6 brought in random or placeholder data, 10
+  added try/except. A repair that makes a script run by dropping or faking
+  part of it gives Sage a clean result for a different computation, which
+  fits a rubric dip with fewer visible errors.
+- Decision: `MUNIN_RUN_REPAIR` stays off. Next round (needs a go-ahead): a
+  repair that removes the failing computation, adds random or placeholder
+  data or swallows the error is rejected in code and reported as
+  `repair_tried`; the prompt says to keep what the script computes and
+  answer CANNOT FIX otherwise; rerun the same A/B.
+
+**Round 2 (b27b857, measured 2026-12-06): vetting did not change the outcome; 3.2 is shelved.**
+- `vet` rejects a candidate before it runs if it deletes computation, adds
+  random or placeholder data, adds try/except, or prints or saves less; a
+  rejection uses one of the 2 runs. The prompt asks for CANNOT FIX instead.
+- Same design, both arms rerun together on `munin-retrieval:repair32b-test`,
+  userfail with `--no-egress` (no paid Brave calls; 4 of the 38 cases had
+  egress on in round 1).
+- Mechanism: 271 repairs, 130 fixed (48%); a candidate was rejected in 29,
+  of which 1 still ended fixed. Code-tool results with an error in the main
+  loop 30% off, 20% on. Tool calls per case 17.5 vs 18.5.
+- Userfail (`2026-12-05_rep2-{off,on}-r1..5`): pass 10.0 vs 8.2 (z = -1.1),
+  mechanical 5.4 vs 5.2, rubric 4.6 vs 3.0 (z = -1.4), criteria 55.6 vs
+  53.8. Pooled over both rounds (10 runs per arm): pass 9.9 vs 8.0
+  (z = -1.8), rubric 4.4 vs 2.8 (z = -2.3).
+- Lab S8 (`2026-12-06_s8-rep2{off,on}`): 71/78 vs 73/78, paired 3/1,
+  p = 0.63. Over both rounds 7 fail->pass, 3 pass->fail.
+- The userfail shortfall is not where repair acts: by case, over both
+  rounds, cases with 10 or more repairs 31 vs 28 passes of 130, 1 to 9
+  repairs 50 vs 37 of 190, never repaired 18 vs 15 of 60. So it does not
+  follow the number of repairs, and the vetting (which removed the
+  suspicious repairs) did not move it.
+- Decision: `MUNIN_RUN_REPAIR` stays off and 3.2 is shelved; the code stays
+  (off by default, tested). Repair does what it should mechanically, and
+  S8 leans its way, but two rounds give no gain on userfail and lean
+  against it on rubric. Not pursued further now: the cause of a dip that
+  does not follow repair activity would need its own A/A-style run.
+
+### 3.3 Deep Research with Flash as lead (first Flash application)
+
+- `dr_lead` runs on Flash: decomposition, screening decisions, conflict
+  resolution, section synthesis and the TL;DR.
+- Reads and extraction (`source`, per candidate) stay on `worker` (Sage), in
+  parallel within vLLM capacity.
+- **Test:** the DR and LitQA2 tracks, Flash-led against Sage-led. The Sage-led
+  result stays the small-group headline.
+
+**Test design (agreed 2026-12-06).** LitQA2 goes through the research chat
+persona, not Deep Research, so it moves to 3.4. The old DR gate (3 questions,
+judged by the local model under test) cannot compare two lead models.
+- Setup: Basalt (Qwen3.8-Flash-Next, Hugin `start-basalt.sh`) on `gpu:batch`
+  as a test job under a personal key, the eval instance down for the
+  duration; Sage is the main vLLM (:8000), shared with users, so one research
+  job at a time across both arms. The runner waits out the nightly 02:00 to
+  06:00 vLLM stop. Weekly reboot of 2026-12-07 skipped for the run.
+- Arms: one image (`munin-retrieval:dr33-test`). Sage-led: every role on
+  the default backbone. Flash-led: `MUNIN_ROLE_DR_LEAD` on a test-only
+  profile (`qwen3.8-flash-next`, 64k, thinking off for the lead calls as
+  today); reads and extraction (`source`) stay on Sage in both.
+- Questions: 24 research questions written for the eval
+  (`benchmarks/munin_bench/deep_research/questions_ab.json`), the
+  best-covered 24 of 32 drafts by top-10 vector score. Egress off (no paid
+  web search). 2 replicates per arm, the two arms alternating per question.
+- Funnel sized for concurrency 1 (timed on a smoke job first).
+- Primary measure: a blind pairwise Opus judge per question and replicate
+  (grounding, coverage, accuracy, synthesis, usefulness, overall; X/Y order
+  balanced by hash), sign test on the wins.
+- Guards: sub-questions resolved, share of notes with a verbatim quote,
+  full-text read share, citations per report, wall time, tokens by model,
+  and fallbacks to Sage when Flash was unreachable.
+- Runner: `python -m munin_bench.deep_research.ab run|judge|score`.
+
+**Result (2026-12-06/07): no difference; DR stays Sage-led.** 96 jobs, 0
+errors (one Sage job hit a dropped connection and passed on retry), 0 Brave
+calls, 0 fallbacks from Flash to Sage. Funnel: 4 sub-questions, 3 reads each,
+2 snowball reads at depth 1.
+
+| Pairwise, Flash-led vs Sage-led (48 pairs) | Flash wins | Sage wins | ties | sign p |
+|---|---|---|---|---|
+| grounding | 16 | 12 | 20 | 0.57 |
+| coverage | 21 | 24 | 3 | 0.77 |
+| accuracy | 17 | 13 | 18 | 0.58 |
+| synthesis | 24 | 16 | 8 | 0.27 |
+| usefulness | 23 | 23 | 2 | 1.0 |
+| overall | 23 | 24 | 1 | 1.0 |
+
+- The replicates disagree: overall Flash 14-9 in replicate 1, Sage 15-9 in
+  replicate 2; the same arm won both replicates on only 11 of 24 questions.
+  The per-question winner is noise at this funnel.
+- Guards (Sage-led / Flash-led): sub-questions resolved 0.93 / 0.88,
+  quoted notes 1.0 / 1.0, full-text reads 0.87 / 0.85, citations 7.0 / 7.3,
+  notes 36 / 34, report 18.6k / 18.3k characters, median wall time about
+  4.5 min both (15 s polling), lead tokens 676k / 644k over 48 jobs (the
+  job tally counts only the about 12 lead calls, not the Sage reads).
+- Reading: the lead calls are a small share of the work; report quality is
+  set by what the Sage reads extract. A stronger lead buys nothing here, so
+  small groups lose nothing by running DR on Sage alone. The lever is the
+  read and extraction side (see the evidence-judge bug below), not the lead.
+- Found on the way, both arms equally: the source agent's evidence judge
+  cannot parse Sage's `<1: 5>` score format and falls back to cosine order
+  (about 100 warnings per arm over 48 jobs). Not fixed yet.
+- Records: private store, `runs/2026-12-06_dr-{sage,flash}-r{1,2}`, judge
+  rows in `runs/dr_judged/2026-12-06_dr-r{1,2}.jsonl`. No scorecard (the
+  questions are eval-written, but the runner writes to the private store).
+
+### 3.4 Flash as orchestrator for chat
+
+- Map `orchestrator` to Flash per persona, behind a flag, with workers on
+  Sage.
+- With `decides: model`, the main loop sees the agent tools with richer
+  descriptions and may choose delegation itself. With `decides: harness`
+  (Sage), the 3.6 hand-offs apply.
+- **Capacity check first:** the main-loop concurrency Flash can serve, with
+  fallback to Sage on overload.
+- **Test:** the full userfail suite at run level against the Sage
+  orchestrator, plus the targeted subsets, reported separately.
+
+**Build (2026-12-07, approved plan: `PHASE-3.4-PLAN-DRAFT.md`).** All seven
+slices are committed, each with hermetic tests; the retrieval hermetic tier
+passes 130/130 files and the benchmarks unit tests 294.
+- 3.4a `5a6618b`: no resend after a stream is committed (a mid-stream drop
+  POSTed twice and failed with "generator didn't stop after athrow()",
+  reproduced by test on the old code), in-band stream errors raise, Basalt's
+  overflow texts refit from its measured prompt size. Applies to every
+  install.
+- 3.4b `ae6d030`: profiles name their budget key and decode rate; role-only
+  profiles live in `backend/config/roles/` (never a vLLM backbone, still
+  cited); `qwen3.8-flash-next.env` with the pack's own sampling (temperature
+  1.0, top_p 0.95, top_k 20, min_p 0, read from the pack 2026-12-07).
+- 3.4c `3a4865e`: the main-loop model is chosen per routed profile; a turn
+  on the default builds its requests exactly as before (no shape is passed);
+  a mapped turn gets per-model sampling, effort and budget, and a fallback
+  keeps the rest of the turn on the default.
+- 3.4d `6333905`: overload guard (gate, first-token deadline past role chunks
+  and keep-alives, 2 quiet attempts, timeouts scaled by decode rate,
+  breaker), fallbacks counted by reason, first-token histogram, tokens by
+  model in `done`.
+- Text fix `14dee54` (default schema, seen by Sage): `tool_search` names
+  today's core set, `llm_summarize` no longer names Qwen3-30B.
+- 3.4e `d1c98c4`: with `decides=model` the agent tools carry delegation
+  notes. Deviation from the draft: the notes live in a separate
+  `MODEL_NOTES` map appended to the description, not a `description_model`
+  key inside each tool entry, so the registry and its import-time
+  validation are untouched. Cost about 620 tokens (host count, personas not
+  loaded); measure per profile in C2 and set arm B's
+  `VLLM_DEFAULT_SCHEMA_TOKENS` from it.
+- 3.4f `be3b84b`: runners record routing and `done`, the arm's container and
+  roles; userfail waits on the backbone and a 01:30 to 06:00 quiet window
+  and reruns cases that overlap the stop; LitQA2 fills tokens and cancels at
+  the deadline; `ablation.pair` for the paired LitQA2 compare.
+- 3.4g `83a1c0b`: `munin_bench.capacity.orch_load`. Deviation: its default
+  output cap is 4096 with a 2048 budget (the draft said 16384 and 8192) so C1
+  stays near an hour; pass `--max-tokens 16384 --budget 8192` for the full
+  shape.
+- Found on the way: four 3.1/3.2 tests had never run under pytest in CI
+  (`suite.txt` lacked the runner tag) and their expectations were stale;
+  fixed in `49bdb8d`.
+- C1 (2026-12-07, Basalt job 1116 at `--mem=88G`, par 4, ctx 65536):
+  - A first try under 80G (job 1114) was stopped by the watchdog at 79.5
+    GiB; the job's anonymous memory grows with each new concurrent stream
+    and is not freed, so 80G leaves no room for 4 slots.
+  - 204 calls, prompts 8k to 50k tokens, 1 to 4 streams, cold join: 0
+    errors, 0 in-band errors, 78 to 84% of each prompt cached.
+  - Decode per stream: about 100/70/43/33 tok/s at 1/2/3/4 streams (8k);
+    32 tok/s at 40k x4. Passes the 30 tok/s criterion.
+  - First delta p50 1.4 to 1.8 s everywhere. p95 stays under 5 s only at 8k
+    and single streams; it reaches 23/30/40 s at 40k with 2/3/4 streams
+    (queued prefill). Overall p99 29.7 s, max 43.8 s.
+  - Memory: 77.1 GiB at start, peak 81.9 GiB, still rising slowly at the end
+    (about 0.5 GiB per step), 6.1 GiB under the 88G limit.
+  - Overflow probe: Basalt answers HTTP 400 "request exceeds the context
+    window: prompt (65480 tokens) ..."; `is_ctx_overflow` matches it and
+    `_EXACT_PROMPT_TOKENS_RE` reads 65480.
+  - Proposed: `MAX_INFLIGHT=3`, `TTFT_S=60` (2x the overall p99); watch the
+    job's `memory.peak` through C2 and the A/B.
+- C2 (2026-12-07, arm B on `munin-retrieval:o34-test` :8087, Flash
+  orchestrator `decides=model`, `MAX_INFLIGHT=3`, `TTFT_S=60`, workers on
+  Sage :8000, egress off, not judged):
+  - Fix found on the way: the strict role check rejected
+    `MUNIN_ROLE_PROFILES_PATH`, so the container exited at startup
+    (`2bc373f`).
+  - 10 userfail cases at workers 1 and 2: 0 turn errors, 0 fallbacks, no
+    turn at the 1800 s cap; mechanical 8/10 both times.
+  - Case wall time: median 394 s at workers 1 against 126 s for Sage on the
+    same cases in the 2026-12-02 A/A (3.1x; criterion 2x, FAIL). Long cases
+    drive it (1270 s against 195 to 436 s); the median turn writes about
+    18.7k completion tokens. Workers 2 roughly doubles the long cases.
+  - Gate run (`MAX_INFLIGHT=1`, 4 cases, workers 2): 4 `busy` fallbacks,
+    all turns finished on Sage, 0 errors. PASS.
+  - LitQA2, 10 questions at concurrency 1: 8 correct, 1 abstain, 1
+    incorrect, 876 s in all, 0 fallbacks, no deadline hit. First delta under
+    5 s on 63 of 67 Flash calls, all under 10 s.
+  - First-delta histograms for the userfail blocks were lost (the snapshot
+    read `/metrics` from the host, which redirects); the turn records are
+    complete.
+  - Basalt peak rose from 82.0 to 84.6 GiB over C2 (88G limit).
+- Before the A/B: cut Flash's thinking (effort `low` or a 2048 budget,
+  checked on the slow cases), and handle the Basalt memory creep (resubmit
+  between blocks or a higher `--mem`).
+- Findings so far, in short:
+  - Flash is a reliable orchestrator under the 3.4 harness: no errors, no
+    fallbacks, the overload guard falls back as designed.
+  - It is fast per call (first delta under 2 s at the median, 30+ tok/s at
+    4 streams) but slow per case, because it thinks at length on long
+    userfail turns. Short cases and LitQA2 are as fast as Sage or faster.
+  - Basalt needs more than 80G for 4 slots, and its anonymous memory keeps
+    growing under load (82.0 to 84.6 GiB over C2).
+- Paused 2026-12-07 for a CUDA update: Basalt job 1116, the test container
+  `munin-retrieval-o34b` and the forwarder `munin-flash-fwd` were stopped.
+  To resume:
+  - Basalt, from /opt/cluster/scripts/basalt as vi, keeper still on hold:
+    `sbatch --mem=88G --time=3-00:00:00 -o ~/basalt-logs/basalt-%j.out
+    -e ~/basalt-logs/basalt-%j.err --export=ALL,BASALT_KEY_FILE=$HOME/.config/munin-flash/api-key
+    start-basalt.sh`.
+  - Forwarder: `python /fwd.py 172.17.0.1 8001 8202` in a host-network
+    python:3.12-alpine container.
+  - Arm B: image `munin-retrieval:o34-test` (rebuild from
+    `backend/retrieval` at 2bc373f or later), env = the production
+    container's env with `MUNIN_INSTANCE=o34b`, `VLLM_URL` straight to Sage
+    on :8000 (not `llm-failover`), and the orchestrator mapping, key and
+    guard settings above; mounts as production plus the Sage tokenizer on
+    `/models/qwen` and `backend/config/roles` on `/roles` (read-only).
+  - LitQA2 runs under `/opt/munin/services/pipeline/venv/bin/python` with
+    `PYTHONPATH=~/.cache/munin_bench_deps:.`; read the arm's `/metrics`
+    through `docker exec` (the host gets a 307).
+- Qwen4 A/B (2026-12-07/08). Production moved to Qwen4-35B-A3B on
+  2026-12-07, so the doer is Qwen4, not Sage. Arm A = Qwen4 alone
+  (`munin-retrieval-q4a` :8086, harness decides); arm B = Flash leads,
+  Qwen4 does (`munin-retrieval-q4b` :8087, settings as C2). Same 10 cases at
+  workers 1 and 2 plus 10 LitQA2 questions, egress off, not judged.
+  - Fix found on the way (`242c648`): Qwen4 reads images, so a Flash-led
+    turn sent `run_python` plots to Basalt, which answered 400 ("started
+    without image input"). A profile now records `vision`; a turn led by a
+    text-only model gets text notes. Arm B was rerun from the start on
+    `munin-retrieval:o34v-test` (tags `2026-12-07_q4v-b-*`); arm A is
+    unaffected.
+  - Mechanical passes: A 10/10 and 5/10, B 8/10 and 8/10 (15/20 against
+    16/20). A's workers-2 failures: two citation warnings (cited a URL or
+    author no tool returned), one empty turn, one missing artifact, one
+    unresolved DOI. B's: the f0127 regex (no integration code) three times,
+    f0125 once (no plot), and f0013 over the time limit (1789 s).
+  - Case wall time, median: workers 1 A 62 s, B 334 s (5.4x); workers 2
+    A 123 s, B 663 s (5.4x). B is faster on only one case (f0062 at
+    workers 1).
+  - LitQA2: A 7 correct, 2 abstain, 1 incorrect, median 18 s per question;
+    B 8 / 1 / 1, median 44 s. 0 fallbacks, 0 deadline hits in both.
+  - Mean first token per orchestrator call: A 0.4 to 0.8 s; B 2.1 to 4.2 s.
+  - 0 turn errors and 0 fallbacks in both arms. Basalt peak 86.2 GiB at the
+    end (88G limit; it was 79.3 GiB at the start), so the creep continues.
+  - Verdict: with Qwen4 as the doer, Flash as chat orchestrator costs about
+    5x the wall time for a gain inside the noise (1 pass, 1 LitQA2
+    question). 3.4 stays off; the Flash thinking test is not worth running
+    for chat. Flash stays a candidate for Deep Research lead (3.3) only.
+
+### 3.5 `compute` as a job agent on the combined cluster
+
+**3.5a Decisions still open:**
+- First job types. Default: Python in the sandbox image on CPU nodes, then
+  GPU nodes. Domain codes (MD, DFT and the like) come later, one at a time,
+  each with an image and a validator.
+- Submission path. Default: a submit service in HuginSLURM (deployability
+  rule: the cluster layer lives there). The retrieval container calls it;
+  it never runs `sbatch` with user code itself.
+- Per-user limits: wall time, CPU and GPU hours, concurrent jobs.
+
+**3.5b Cluster side (HuginSLURM):**
+- A submit, status, cancel and fetch API.
+- Jobs run in the sandbox image with the network off and the kernel jail's
+  uid pool. The 2026-09 firejail lesson applies: verify the isolation with
+  live probes.
+- Accounting per user. Outputs land in a staging directory that Munin picks
+  up as artifacts.
+
+**3.5c The agent:**
+- **Brief in:**
+  - a goal;
+  - inputs as handles (uploads, artifacts, `source` extracts);
+  - the resources needed;
+  - acceptance checks.
+- **Loop** (`compute_lead` writes; `repair` fixes, falling back to
+  `compute_lead` after 2 failed repairs):
+  - plan;
+  - write the code with domain skills;
+  - test on a reduced input in the interactive sandbox;
+  - submit;
+  - monitor as a background turn (the existing background-turn and DR job
+    machinery);
+  - collect the results;
+  - check them against the acceptance checks and validators.
+- **Out:** an artifact (code, inputs, outputs, figures), a short result, and
+  `verify_level`:
+  - `tested_small`: the reduced input ran;
+  - `completed`: the job finished;
+  - `checked`: the outputs passed the acceptance checks.
+
+**3.5d Scope and routing:**
+- `compute`'s description becomes jobs. `run_python`'s stays interactive.
+- The harness points to `compute` when `run_python` hits its time limit,
+  when a script asks for resources the kernel does not have, or when the
+  request reads as a simulation or sweep.
+
+**3.5e Small groups:** no cluster means the local sandbox with a longer
+timeout, under the same contract.
+
+**Test:** a new compute track of 10 to 20 cases with checkable outputs:
+simulations, fits on large data, parameter sweeps, spectrum simulation. Run
+it Sage-only and Flash-led, against a `run_python` main-loop baseline where
+the job fits in the kernel.
+
+### 3.6 Carried over from the 2026-12-03 proposal
+
+- `search(mode="gather", target_n)` on the inner loop. It returns ledger ids
+  and a handle.
+- Skills: a store with a code-side selector and one `guide(name)` tool.
+  labkit comes first, then LaTeX, citation export and EPR. `compute` loads
+  them too.
+- Harness hand-offs for `decides: harness`, for example a `web_search` then
+  `web_fetch` on the same hit leads to a `source` hint.
+
+**Built (2026-12-08, branch `varghele/coding-improvements`, not deployed,
+not pushed).** Each item has its own flag, off by default; with the flag
+off the model-visible tool catalog is byte-identical to before (tested).
+Hermetic suite 133/133 files after the last commit.
+
+- **Skills** (`MUNIN_SKILLS`, 5965862):
+  - A skills store (labkit, LaTeX, citation export, EPR), a code-side
+    selector and a deferred `guide(name)` tool.
+  - The model gets a one-line index; a body is injected only on a clear
+    winner: two kinds of signal (attachment, tool, keyword) and a lead of
+    2 points over the next match.
+  - Bodies count as used only when the turn ends done or max_turns;
+    Retry and Edit clear the conversation's skills.
+  - `guide` is left out of `tool_search`; it is reachable only when the
+    harness unlocks it.
+  - Flag-off identity: catalog probe against a stub `skills.py`, plus an
+    AST test that every `skills.X` use sits under `if skills.enabled()`.
+  - Tests: `test_skills.py`, 46 tests.
+  - Open issues:
+    - Ephemeral chats get a new conversation id each request, so a body
+      can be injected again every turn.
+    - `guide()` marks the skill used at once, not when the turn completes;
+      a failed turn then leaves only the index line for later turns.
+    - `compute` does not load skills yet.
+    - The trigger lists in the four SKILL.md files need review.
+    - No shipped skill has a detail file; `guide(name, file=...)` is tested
+      only on a temporary store.
+    - A lone .DSC/.DTA upload with no EPR wording gets the index line, not
+      the EPR body (the labkit upload hint still fires).
+    - The commit message is 165 characters; it could be shortened before
+      pushing.
+- **Gather** (`MUNIN_SEARCH_GATHER`, 0a38bc8):
+  - `search(mode="gather", target_n)` runs a bounded inner loop with the
+    `gather` role and returns verbatim spans, ledger sids and an `ex_`
+    handle.
+  - The result is fitted under the tool-result limit (aim 7,000 chars):
+    quotes shortened first, then items dropped from the end; `found` and
+    the handle count only the items shown.
+  - Each item carries the key the ledger used (DOI, URL or `paper_id`).
+  - The gather fails only if every search failed; the `gather` role shows
+    in `/api/system` only with the flag on.
+  - Tests: `test_search_gather.py`, 19 tests.
+  - Open issues:
+    - Cost not measured on the real model: worst case 6 gather-model calls
+      plus 10 searches, each with its own query expansion.
+    - No tool-level turn budget; bounds are the inner loop's token cap,
+      MAX_STEPS=6, MAX_SEARCHES=10 and a 300 s deadline.
+    - Sources beyond what fits are dropped from the result and the handle.
+- **Hand-off hint** (`MUNIN_HANDOFF_HINTS`, 9143e14):
+  - A `web_fetch` on a URL from that turn's `web_search` gets a hint
+    pointing to `source(refs, mode=qa)`, once per URL per turn, on
+    harness-decided turns with `source` available.
+  - The hint goes after the ledger note, in the tool message only.
+  - Tests: `test_handoff_hints.py`, 17 tests.
+  - Open issues:
+    - A `web_fetch` that errors gets no hint, and its URL can still get
+      one on a later fetch.
+    - Only `web_search` results count as the origin, not the web tier of
+      `search` or other tools.
+    - In a save round (only `run_python` and `edit_python` offered) the
+      hint still names `source`.
+
+A/B 2026-12-09 (image `munin-retrieval:o36-test` at 215b47e, one arm at a
+time on Qwen4 :8000, same 10 userfail cases at workers 1 and 2 plus 10
+LitQA2 questions, egress off, not judged):
+
+| Arm | Mechanical w1 / w2 | Median case s w1 / w2 | LitQA2 correct / abstain / wrong |
+|---|---|---|---|
+| base (all off) | 8 / 8 | 74 / 91 | 7 / 2 / 1 |
+| skills | 8 / 9 | 41 / 67 | 7 / 3 / 0 |
+| gather | 10 / 7 | 89 / 83 | 7 / 2 / 1 |
+
+- 0 turn errors, 0 fallbacks, no deadline hits in any arm.
+- Skills fired: the index line 3 times (latex once, epr twice) and the
+  model called `guide` 5 times; no body was injected (no case met the
+  two-signal rule). The differences are inside run-to-run noise.
+- Gather was never used: the schema carried `mode`/`target_n` (checked in
+  the image) but the model made 0 gather calls in 85 `search` calls. These
+  cases and LitQA2 are single questions, not reading lists, so this arm
+  measured nothing about gather; its numbers are noise.
+- uf-f0127 returned an empty answer in 3 of 6 runs across all arms, and
+  the citation warning (a URL or author no tool returned) recurs on
+  uf-f0044/uf-f0113. Both are Qwen4 behaviour, independent of the flags.
+- Verdict: skills are safe to turn on (no regression, cheap); keep gather
+  off until a reading-list track exists to test it; the hand-off hint
+  needs egress-on cases.
+
+Empty answers on uf-f0127 (2026-12-09): in every empty run the first call
+spent the whole 16,384-token output on the <think> trace (finish "length",
+no text, no tool call) and the wrap-up, with the same settings, did it again.
+Fix: `LLM_THINKING_BUDGET=8192` in the Qwen4 profile (cec4d6d) and a
+2048-token thinking cap on a wrap-up that follows such a call (38787fe).
+Test arm `munin-retrieval:o37-test`, skills off, against the base arm above:
+
+- uf-f0127 x8 (6 repeats + workers 1 and 2): 0 empty answers (was 4 of 7).
+  5 of 8 pass; the other 3 answer but miss the integration-code regex, the
+  same content miss Flash-led runs had. The wrap-up cap never fired; the
+  8192 budget alone stopped the runaway.
+- 10 cases: mechanical 9/10 and 10/10 (base 8 and 8); median 69 / 44 s
+  (base 74 / 91).
+- LitQA2: 8 correct, 2 abstain, 0 wrong (base 7 / 2 / 1), median 12 s.
+- Verdict: ship both.
+
+### Order
+
+1. 3.0 role configuration, 3.1 inner loop.
+2. 3.2 repair in `run_python` and `compile_latex`, which pays off on Sage
+   alone.
+3. 3.3 Deep Research with a Flash lead.
+4. 3.5a decisions and the 3.5b cluster API (HuginSLURM), then the 3.5c
+   agent.
+5. 3.4 Flash orchestrator for chat, after its capacity check.
+6. 3.6 items fitted in where they unblock the above. Skills come before
+   `compute`'s domain work.
+
+## Phase 3 (original, 2026-11): more of the work inside the existing agents
 
 For tasks that need many steps over bulky material, the work runs in its own
 context and only a compact result comes back. This phase extends what already
@@ -515,7 +1180,7 @@ no worse.
 
 | What | Check |
 |---|---|
-| Every phase | User-failure suite (111 x 3, rubric and mechanical), lab suite (S8 and the five new cases), the LitQA2 answer track |
+| Every phase | User-failure suite (111 x 3, rubric and mechanical) read at run level against the same-code noise (resolves about 8 passes), plus a targeted subset with more replicates; lab suite (S8 and the five new cases), the LitQA2 answer track |
 | Phase 0 | The rebuild replay (fewer compactions); the `context_lost` slice |
 | Phase 1 | Turn-start budget per persona, before and after; the regression suites above |
 | Phase 2 | Share of turns over 45k and number of elided results, replayed on stored turns where possible |

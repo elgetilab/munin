@@ -242,14 +242,15 @@
         <div class="wrap">
             <div class="s-head">
                 <h2 id="results">Results</h2>
-                <p class="muted">From the paper: accuracy on LitQA2, 199 literature questions, with the same open model alone and inside Munin.</p>
+                <p class="muted">Accuracy on LitQA2, 199 literature questions, with the same open model alone and inside Munin. Sage-A1.5, the model Munin runs today, was measured after the paper (2026-11-13); the other three are from the paper.</p>
             </div>
             <div class="results">
                 <div class="panel">
                     <div class="tabs" role="tablist" aria-label="Model">
-                        <button role="tab" aria-selected="true" data-model="0">Qwen3.8-27B</button>
-                        <button role="tab" aria-selected="false" data-model="1">Qwen3.6-35B-A3B</button>
-                        <button role="tab" aria-selected="false" data-model="2">gpt-oss-20b</button>
+                        <button role="tab" aria-selected="true" data-model="0">Sage-A1.5</button>
+                        <button role="tab" aria-selected="false" data-model="1">Qwen3.8-27B</button>
+                        <button role="tab" aria-selected="false" data-model="2">Qwen3.6-35B-A3B</button>
+                        <button role="tab" aria-selected="false" data-model="3">gpt-oss-20b</button>
                     </div>
                     <div class="chart" id="chart" role="tabpanel">
                         <div class="row"><div class="label"><b>Model alone</b></div><div class="track"><div class="fill"></div></div><div class="val"></div></div>
@@ -348,8 +349,9 @@
 </footer>
 
 <script>
-    // LitQA2 accuracy, from PAPER.md: model alone, naive RAG, Munin with egress off, Munin full.
-    var DATA = [[0.387, 0.211, 0.663, 0.874], [0.337, 0.126, 0.704, 0.869], [0.407, 0.101, 0.482, 0.563]];
+    // LitQA2 accuracy: model alone, naive RAG, Munin with egress off, Munin full.
+    // Sage-A1.5 from scorecards 2026-11-13_harness-ablation*-sage-a1.5; the rest from PAPER.md.
+    var DATA = [[0.362, 0.171, 0.749, 0.905], [0.387, 0.211, 0.663, 0.874], [0.337, 0.126, 0.704, 0.869], [0.407, 0.101, 0.482, 0.563]];
     var rows = document.querySelectorAll('#chart .row');
     var tabs = document.querySelectorAll('.tabs [role="tab"]');
     function show(m) {

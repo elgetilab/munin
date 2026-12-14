@@ -38,6 +38,9 @@ import sys
 _parents = Path(__file__).resolve().parents
 BACKEND = _parents[2] if len(_parents) > 2 else Path("/nonexistent")
 CHAT_CONTEXT = BACKEND / "retrieval" / "chat_context.py"
+# The default backbone window (chat_context.MAX_MODEL_LEN reads it through the
+# orchestrator role since Phase 3.0).
+LLM_ROLES = BACKEND / "retrieval" / "llm_roles.py"
 MAIN = BACKEND / "retrieval" / "main.py"
 COMPOSE = BACKEND / "docker" / "docker-compose.yml"
 SINGLE = BACKEND / "scripts" / "vllm" / "start-vllm-service.sh"
@@ -226,7 +229,8 @@ def test_python_defaults_match_compose_defaults():
     ctx = _compose_default(compose, "VLLM_MAX_CONTEXT")
     # If the container env is ever unset, the code's own hardcoded fallback must
     # still equal the intended default window (belt-and-braces with compose).
-    assert _getenv_default(cc, "VLLM_MAX_MODEL_LEN", "chat_context MAX_MODEL_LEN") == win
+    assert _getenv_default(_read(LLM_ROLES), "VLLM_MAX_MODEL_LEN",
+                           "llm_roles default window") == win
     assert _getenv_default(cc, "VLLM_MAX_CONTEXT", "chat_context MAX_CONTEXT") == ctx
     # main.py's raw-mode passthrough must budget against the same window as the
     # persona/tool path in chat_context.py.

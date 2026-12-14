@@ -81,7 +81,8 @@ async def start(request: Request) -> dict:
         await chat_store.add_message(conv, "user", question)
     except Exception:  # noqa: BLE001
         pass
-    kw = {k: body[k] for k in ("max_subq", "screen_keep", "read_cap")
+    kw = {k: body[k] for k in ("max_subq", "screen_keep", "read_cap",
+                                "snowball_reads", "snowball_depth")
           if isinstance(body.get(k), int)}
     try:
         job_id = await manager.start_job(

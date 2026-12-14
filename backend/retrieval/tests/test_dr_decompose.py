@@ -11,6 +11,7 @@ sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import deep_research_agent as D
+import llm_roles
 
 QUESTION = "How do optical and microwave DNP compare?"
 
@@ -73,7 +74,8 @@ def _fake_client(monkeypatch, finish_reason):
         async def post(self, *args, **kw):
             return _FakeResponse(finish_reason)
 
-    monkeypatch.setattr(D.httpx, "AsyncClient", Client)
+    # Deep Research posts through llm_roles.post_chat (Phase 3.0 roles).
+    monkeypatch.setattr(llm_roles.httpx, "AsyncClient", Client)
 
 
 def test_llm_warns_when_the_reply_was_cut_off(monkeypatch, caplog):

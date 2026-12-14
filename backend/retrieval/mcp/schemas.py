@@ -10,7 +10,9 @@ Each tool has:
 import os
 from urllib.parse import urlparse
 
+import search_gather
 import site_config
+import skills
 
 # The paper host the model is told never to construct links on. Rendered from
 # MUNIN_PUBLIC_URL so the reference deployment's text is unchanged.
@@ -62,6 +64,71 @@ CORE_TOOLS = frozenset({
     "set_plan",
     "update_plan_item",
 })
+
+# Extra guidance a stronger main-loop model gets when it chooses delegation
+# itself (MUNIN_ROLE_ORCHESTRATOR_DECIDES=model, Phase 3.4e). Appended to the
+# tool's description; the harness texts above are what the default sees. Each
+# note says what the call costs, which model does the work, what comes back
+# and when another tool is the better choice. Bounded by a test (about 1,400
+# tokens over the whole schema).
+MODEL_NOTES = {
+    "source": (
+        "WHEN THE CHOICE IS YOURS: source reads on the small worker model, one "
+        "call of roughly 10 to 60 s per document. Its `outcome` is reliable; its "
+        "summaries are lossy, so for a value use mode='qa' with one precise "
+        "question rather than a summary. Read the one to three documents that "
+        "matter, not every hit. outcome='not_found' means the text does not state "
+        "it: report that instead of reading more papers for the same value. For "
+        "the user's own uploads use search_user_docs. An exhaustive literature "
+        "review belongs in Deep Research, which the user starts: offer it rather "
+        "than chaining many source calls."
+    ),
+    "search": (
+        "WHEN THE CHOICE IS YOURS: one search costs roughly 5 to 40 s and returns "
+        "ranked hits with snippets. read>0 opens the best hits on the small worker "
+        "model and answers from them, which is slower and may miss exact numbers: "
+        "for a precise value prefer read=0, then source(mode='qa') on the one or "
+        "two hits that look right. thin_evidence or an empty tier is a finding to "
+        "report, not a reason to rerun the query with small rewordings. Skip "
+        "search when the user gave a DOI, arXiv id or URL (go to source) or asks "
+        "about an upload (search_user_docs)."
+    ),
+    "compute": (
+        "WHEN THE CHOICE IS YOURS: compute hands the code to a separate model "
+        "that sees only your spec, not this conversation. It runs in this "
+        "conversation's kernel with the same 120 s limit as run_python and is "
+        "unavailable in ephemeral chats. Its advantage is provenance: data from "
+        "source(mode='extract') arrives through data_handle, never retyped. "
+        "Use run_python instead when you can write the code yourself, when the "
+        "work needs the uploads in inputs/ or the kernel's existing variables, or "
+        "when the analysis will be refined over several steps."
+    ),
+    "run_python": (
+        "WHEN THE CHOICE IS YOURS: you write this code, so it can use the whole "
+        "conversation, the uploads in inputs/ and what earlier calls left in the "
+        "kernel. One call runs at most 120 s; split longer work, or tell the user "
+        "it needs a cluster job. Prefer it over compute for analyses of uploaded "
+        "data and anything you will refine; use compute when the numbers come "
+        "from a paper through source(mode='extract')."
+    ),
+    "web_search": (
+        "WHEN THE CHOICE IS YOURS: web_search returns links and snippets only. "
+        "A hit that is a scholarly paper is read with source (by DOI, arXiv id or "
+        "URL), which quotes the full text. For a literature question, search, "
+        "which ranks the corpus and Semantic Scholar above the web, is the better "
+        "first call."
+    ),
+    "web_fetch": (
+        "WHEN THE CHOICE IS YOURS: the summary is written by the small worker "
+        "model and drops details. For an exact number, quote or table pass a "
+        "narrow summary_instruction; for a paper prefer source(mode='qa') with its "
+        "DOI or URL."
+    ),
+    "tool_search": (
+        "WHEN THE CHOICE IS YOURS: describe the capability once; do not search "
+        "once per guessed tool name."
+    ),
+}
 
 MCP_TOOLS = {
     "web_search": {
@@ -159,7 +226,7 @@ MCP_TOOLS = {
     },
     "llm_summarize": {
         "name": "llm_summarize",
-        "description": "Use an LLM (Qwen3-30B) to summarize or extract information from text. Useful for processing long documents or extracting specific information.",
+        "description": "Use the worker model to summarize or extract information from text. Useful for processing long documents or extracting specific information.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1211,9 +1278,9 @@ MCP_TOOLS = {
         "name": "tool_search",
         "description": (
             "Discover tools that are NOT in your current tool list. Your "
-            "schema only carries a small core set (paper/web search, "
-            "source, run_python, create_artifact, calculate, "
-            "ask_clarification). Many other "
+            "schema only carries a small core set (search, source, compute, "
+            "web_search, run_python, create_artifact, calculate, "
+            "ask_clarification, the plan tools). Many other "
             "capabilities exist but are hidden until you search for them: "
             "citation-graph traversal, Semantic Scholar lookups, LaTeX "
             "compilation, artifact editing, conversation memory, project "
@@ -1347,6 +1414,43 @@ MCP_TOOLS = {
         "is_concurrency_safe": False
     }
 }
+
+# Skills (MUNIN_SKILLS, skills.py). Only in the catalog with the flag on.
+# DEFERRED, not in CORE_TOOLS: a turn no skill matches would pay its prefill
+# for nothing. The harness unlocks it (current_unlocked_tools) in the turn
+# whose message or tool result names it; tool_search skips it (tool_search.py).
+GUIDE_TOOL = {
+    "name": "guide",
+    "description": (
+        "Load a skill: the procedure notes for one kind of task (for example "
+        "LaTeX documents, labkit fits, EPR, citation export). The harness names "
+        "the skills that match a message; call guide(name) before starting that "
+        "task, and guide(name, file) for a detail file the skill names. An "
+        "unknown name returns the valid names."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "name": {
+                "type": "string",
+                "description": "Skill name, as the harness named it (e.g. 'latex').",
+            },
+            "file": {
+                "type": "string",
+                "description": "Optional detail file the skill names; omit for the skill itself.",
+            },
+        },
+        "required": ["name"],
+    },
+}
+if skills.enabled():
+    MCP_TOOLS["guide"] = GUIDE_TOOL
+
+# search(mode="gather", target_n) (MUNIN_SEARCH_GATHER, search_gather.py).
+# Only in the schema with the flag on.
+if search_gather.enabled():
+    MCP_TOOLS["search"]["description"] += search_gather.SCHEMA_NOTE
+    MCP_TOOLS["search"]["inputSchema"]["properties"].update(search_gather.SCHEMA_PROPS)
 
 # MUNIN_DISABLED_TOOLS removes tools a deployment cannot serve (no corpus, no
 # LaTeX), so the model is not offered them and tool_search cannot find them.

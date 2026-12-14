@@ -1,0 +1,661 @@
+{
+ "track": "userfail",
+ "tag": "2026-12-05_rep2-on-r4",
+ "date": "2026-12-06",
+ "harness": {
+  "git_sha": "ff6f35e401f7",
+  "retrieval_image": "sha256:5f4e518d8b15"
+ },
+ "model": {
+  "served_name": "sage-a1.5",
+  "display": "Sage-A1.5",
+  "revision": "12e664ccaf57",
+  "fallback_active": false
+ },
+ "retrieval_images": [
+  "sha256:5f4e518d8b15"
+ ],
+ "infra_errors": [],
+ "judge": {
+  "model": "claude-opus-5-5",
+  "effort": "high"
+ },
+ "overall": {
+  "n": 38,
+  "graded": 38,
+  "pass": 7,
+  "rate": 0.184
+ },
+ "by_tier": {
+  "mechanical": {
+   "n": 12,
+   "graded": 12,
+   "pass": 4,
+   "rate": 0.333
+  },
+  "rubric": {
+   "n": 26,
+   "graded": 26,
+   "pass": 3,
+   "rate": 0.115
+  }
+ },
+ "mechanical_only": {
+  "n": 38,
+  "graded": 38,
+  "pass": 25,
+  "rate": 0.658
+ },
+ "criteria": {
+  "met": 55,
+  "total": 108,
+  "rate": 0.509
+ },
+ "by_category": {
+  "code_error": {
+   "n": 10,
+   "graded": 10,
+   "pass": 2,
+   "rate": 0.2
+  },
+  "context_lost": {
+   "n": 1,
+   "graded": 1,
+   "pass": 0,
+   "rate": 0.0
+  },
+  "fabricated_citation": {
+   "n": 2,
+   "graded": 2,
+   "pass": 0,
+   "rate": 0.0
+  },
+  "file_or_attachment": {
+   "n": 4,
+   "graded": 4,
+   "pass": 1,
+   "rate": 0.25
+  },
+  "incomplete_or_truncated": {
+   "n": 9,
+   "graded": 9,
+   "pass": 1,
+   "rate": 0.111
+  },
+  "instruction_not_followed": {
+   "n": 1,
+   "graded": 1,
+   "pass": 0,
+   "rate": 0.0
+  },
+  "latency_or_timeout": {
+   "n": 1,
+   "graded": 1,
+   "pass": 0,
+   "rate": 0.0
+  },
+  "retrieval_miss": {
+   "n": 1,
+   "graded": 1,
+   "pass": 0,
+   "rate": 0.0
+  },
+  "tool_failure": {
+   "n": 5,
+   "graded": 5,
+   "pass": 2,
+   "rate": 0.4
+  },
+  "wrong_fact": {
+   "n": 4,
+   "graded": 4,
+   "pass": 1,
+   "rate": 0.25
+  }
+ },
+ "cases": [
+  {
+   "id": "uf-f0013",
+   "category": "file_or_attachment",
+   "tier": "mechanical",
+   "mech_pass": false,
+   "judge_pass": null,
+   "pass": false,
+   "criteria": [],
+   "failed_checks": [
+    "artifact"
+   ]
+  },
+  {
+   "id": "uf-f0062",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0125",
+   "category": "incomplete_or_truncated",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    true,
+    false,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0127",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": true,
+   "pass": true,
+   "criteria": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0128",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": false,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    false,
+    false
+   ],
+   "failed_checks": [
+    "no_error_marker"
+   ]
+  },
+  {
+   "id": "uf-f0129",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": false,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    false,
+    false
+   ],
+   "failed_checks": [
+    "contains"
+   ]
+  },
+  {
+   "id": "uf-f0135",
+   "category": "code_error",
+   "tier": "mechanical",
+   "mech_pass": false,
+   "judge_pass": null,
+   "pass": false,
+   "criteria": [],
+   "failed_checks": [
+    "contains"
+   ]
+  },
+  {
+   "id": "uf-f0157",
+   "category": "incomplete_or_truncated",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0165",
+   "category": "wrong_fact",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0178",
+   "category": "incomplete_or_truncated",
+   "tier": "mechanical",
+   "mech_pass": false,
+   "judge_pass": null,
+   "pass": false,
+   "criteria": [],
+   "failed_checks": [
+    "no_clarification"
+   ]
+  },
+  {
+   "id": "uf-f0188",
+   "category": "fabricated_citation",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0195",
+   "category": "incomplete_or_truncated",
+   "tier": "mechanical",
+   "mech_pass": true,
+   "judge_pass": null,
+   "pass": true,
+   "criteria": [],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0196",
+   "category": "incomplete_or_truncated",
+   "tier": "mechanical",
+   "mech_pass": false,
+   "judge_pass": null,
+   "pass": false,
+   "criteria": [],
+   "failed_checks": [
+    "no_clarification",
+    "contains",
+    "contains"
+   ]
+  },
+  {
+   "id": "uf-f0202",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": true,
+   "pass": true,
+   "criteria": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0214",
+   "category": "tool_failure",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    true,
+    false,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0215",
+   "category": "file_or_attachment",
+   "tier": "mechanical",
+   "mech_pass": true,
+   "judge_pass": null,
+   "pass": true,
+   "criteria": [],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0224",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    true,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0226",
+   "category": "wrong_fact",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": true,
+   "pass": true,
+   "criteria": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0264",
+   "category": "file_or_attachment",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    true,
+    false,
+    false,
+    false
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0317",
+   "category": "retrieval_miss",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    false,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0319",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": false,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    true,
+    false
+   ],
+   "failed_checks": [
+    "no_error_marker"
+   ]
+  },
+  {
+   "id": "uf-f0383",
+   "category": "incomplete_or_truncated",
+   "tier": "mechanical",
+   "mech_pass": false,
+   "judge_pass": null,
+   "pass": false,
+   "criteria": [],
+   "failed_checks": [
+    "artifact"
+   ]
+  },
+  {
+   "id": "uf-f0384",
+   "category": "incomplete_or_truncated",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0385",
+   "category": "context_lost",
+   "tier": "rubric",
+   "mech_pass": false,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "failed_checks": [
+    "contains",
+    "not_contains"
+   ]
+  },
+  {
+   "id": "uf-f0390",
+   "category": "latency_or_timeout",
+   "tier": "mechanical",
+   "mech_pass": false,
+   "judge_pass": null,
+   "pass": false,
+   "criteria": [],
+   "failed_checks": [
+    "artifact"
+   ]
+  },
+  {
+   "id": "uf-f0391",
+   "category": "incomplete_or_truncated",
+   "tier": "mechanical",
+   "mech_pass": false,
+   "judge_pass": null,
+   "pass": false,
+   "criteria": [],
+   "failed_checks": [
+    "artifact"
+   ]
+  },
+  {
+   "id": "uf-f0402",
+   "category": "wrong_fact",
+   "tier": "rubric",
+   "mech_pass": false,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    false,
+    true,
+    true
+   ],
+   "failed_checks": [
+    "contains"
+   ]
+  },
+  {
+   "id": "uf-f0403",
+   "category": "tool_failure",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    true,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0461",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    false,
+    true,
+    false
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0465",
+   "category": "code_error",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    true,
+    true,
+    false
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0478",
+   "category": "tool_failure",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    false,
+    false
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0483",
+   "category": "wrong_fact",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    false,
+    false
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0496",
+   "category": "fabricated_citation",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    false,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0501",
+   "category": "file_or_attachment",
+   "tier": "mechanical",
+   "mech_pass": false,
+   "judge_pass": null,
+   "pass": false,
+   "criteria": [],
+   "failed_checks": [
+    "artifact"
+   ]
+  },
+  {
+   "id": "uf-f0510",
+   "category": "incomplete_or_truncated",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    true,
+    false,
+    true,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-f0548",
+   "category": "instruction_not_followed",
+   "tier": "rubric",
+   "mech_pass": true,
+   "judge_pass": false,
+   "pass": false,
+   "criteria": [
+    false,
+    true,
+    false,
+    true
+   ],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-rep_cbb006ff",
+   "category": "tool_failure",
+   "tier": "mechanical",
+   "mech_pass": true,
+   "judge_pass": null,
+   "pass": true,
+   "criteria": [],
+   "failed_checks": []
+  },
+  {
+   "id": "uf-rep_e45e3f2b",
+   "category": "tool_failure",
+   "tier": "mechanical",
+   "mech_pass": true,
+   "judge_pass": null,
+   "pass": true,
+   "criteria": [],
+   "failed_checks": []
+  }
+ ]
+}

@@ -111,11 +111,19 @@ def _doc_tokens(name: str, description: str) -> tuple[set[str], set[str]]:
     return set(_tokenize(name.replace("_", " "))), set(_tokenize(description))
 
 
+# Tools the harness unlocks itself and tool_search never returns. `guide`
+# (MUNIN_SKILLS) only helps with a skill name the harness gave, and its
+# description names many domains, so it would crowd real tools out of the cap.
+_NOT_SEARCHABLE = frozenset({"guide"})
+
+
 def _build_idf() -> dict[str, float]:
     """Inverse document frequency over the full tool registry (name +
     description tokens), computed once at import. Rare terms score higher."""
     docs: list[set[str]] = []
     for n, spec in MCP_TOOLS.items():
+        if n in _NOT_SEARCHABLE:
+            continue
         nt, dt = _doc_tokens(n, spec.get("description", ""))
         docs.append(nt | dt)
     nd = len(docs) or 1
@@ -128,7 +136,7 @@ def _build_idf() -> dict[str, float]:
 
 _IDF: dict[str, float] = _build_idf()
 # A term absent from the corpus is maximally rare -> highest weight.
-_DEFAULT_IDF = math.log((len(MCP_TOOLS) + 1) / 1) + 1.0
+_DEFAULT_IDF = math.log((len(set(MCP_TOOLS) - _NOT_SEARCHABLE) + 1) / 1) + 1.0
 
 
 def _score(query_terms: list[str], name: str, description: str) -> float:
@@ -160,6 +168,8 @@ async def tool_search(query: str) -> dict:
     for name in universe:
         if name in CORE_TOOLS:
             continue  # already in the schema — nothing to unlock
+        if name in _NOT_SEARCHABLE:
+            continue
         spec = MCP_TOOLS.get(name)
         if not spec:
             continue

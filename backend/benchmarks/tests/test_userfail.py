@@ -10,7 +10,7 @@ import pytest
 from munin_bench.userfail import checks as ck
 from munin_bench.userfail.cases import CaseError, load_cases, parse_case
 from munin_bench.userfail.judge import build_prompt, cost_usd, parse_verdict, request_params
-from munin_bench.userfail.run import compare, mcnemar_p
+from munin_bench.userfail.run import compare, mcnemar_p, noise_model, run_level, run_totals
 
 
 def _case(**over):
@@ -174,3 +174,36 @@ def test_citations_clean_uses_citecheck(monkeypatch):
     assert ck._REGISTRY["citations_clean"]({}, good)[0]
     assert not ck._REGISTRY["citations_clean"]({}, bad)[0]
     assert not ck._REGISTRY["citations_clean"]({}, marked)[0]
+
+
+def _run(tag, mech, rub):
+    """A scorecard with `mech` mechanical and `rub` rubric passes out of 10 each."""
+    cases = [{"id": f"m{i}", "tier": "mechanical", "pass": i < mech, "criteria": []} for i in range(10)]
+    cases += [{"id": f"r{i}", "tier": "rubric", "pass": i < rub, "criteria": [i < rub, True]}
+              for i in range(10)]
+    return {"tag": tag, "cases": cases}
+
+
+def test_run_totals():
+    t = run_totals(_run("x", 3, 4))
+    assert t == {"pass": 7, "mechanical": 3, "rubric": 4, "criteria": 14}
+
+
+def test_noise_model_separates_batch_from_replicate_noise():
+    # Two same-code groups: replicates agree within a group, the groups sit 4 rubric passes apart.
+    sets = [[[_run("a1", 5, 2), _run("a2", 5, 2), _run("a3", 5, 2)],
+             [_run("b1", 5, 6), _run("b2", 5, 6), _run("b3", 5, 6)]]]
+    n = noise_model(sets)
+    assert n["mechanical"] == {"within": 0.0, "between": 0.0, "df_within": 4, "df_between": 1}
+    assert n["rubric"]["within"] == 0.0 and n["rubric"]["between"] == 8.0
+
+
+def test_run_level_uses_the_batch_term():
+    a = [_run("a", 5, 2)] * 3
+    b = [_run("b", 5, 6)] * 3
+    own = run_level(a, b, None)
+    assert own["rubric"]["diff"] == 4.0 and own["rubric"]["verdict"] == "b better"  # no spread at all
+    noise = {m: {"within": 0.0, "between": 8.0} for m in ("pass", "mechanical", "rubric", "criteria")}
+    ref = run_level(a, b, noise)
+    assert ref["rubric"]["se"] == 4.0 and ref["rubric"]["verdict"] == "within noise"
+    assert ref["a_runs"][0]["rubric"] == 2

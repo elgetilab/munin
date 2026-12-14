@@ -261,7 +261,17 @@ def model_sees_images() -> bool:
     may be provided in one prompt") and the whole turn fails. Seen in
     production 2026-11-13 after the switch to Sage: every plot ended its turn,
     because the plot feedback below sent the image back to the model.
+
+    A turn led by a mapped orchestrator (llm_roles) asks that model's profile
+    instead, until the turn falls back to the backbone. Basalt has no image
+    input and answers an image with a 400, which ended a Flash-led turn in
+    the 3.4 eval on 2026-12-07 once the backbone (Qwen4) could see images.
     """
+    import llm_roles  # lazy: llm_roles imports database, which is heavy at import
+    tm = llm_roles.current_turn_model.get(None)
+    if (tm is not None and getattr(tm, "mapped", False) and not getattr(tm, "downgraded", False)
+            and tm.profile.vision is not None):
+        return tm.profile.vision
     v = os.getenv("LLM_VISION", "").strip().lower()
     if v in ("0", "false", "no", "off"):
         return False

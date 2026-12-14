@@ -44,7 +44,7 @@ import httpx
 import provenance as P
 from agent_trace import AgentTrace
 from url_guard import BlockedURL, guarded_client, read_text_capped
-from database import VLLM_MODEL_NAME, VLLM_URL, thinking_off, thinking_budget_fields, LLM_HEADERS
+from llm_roles import llm_for, post_chat
 import site_config
 
 logger = logging.getLogger(__name__)
@@ -338,22 +338,21 @@ async def _vllm_answer(system: str, user: str, *, max_tokens: int = 4096,
                        enable_thinking: bool = True) -> dict:
     """Direct vLLM call over the FULL text (no llm_summarize 30k truncation).
     Mirrors the ceiling-oracle call that reached 0.82."""
+    prof = llm_for("worker")
     body = {
-        "model": VLLM_MODEL_NAME,
+        "model": prof.model,
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user}],
         "max_tokens": max_tokens, "temperature": temperature, "stream": False,
     }
     if not enable_thinking:
-        thinking_off(body)
+        body.update(prof.thinking_off())
     else:
         # At most half of max_tokens, so a long full-text trace is cut off
         # with room left for the answer instead of returning nothing.
-        body.update(thinking_budget_fields(max_tokens=max_tokens))
+        body.update(prof.budget(max_tokens))
     try:
-        async with httpx.AsyncClient(timeout=300.0) as client:
-            r = await client.post(f"{VLLM_URL}/v1/chat/completions", json=body,
-                                  headers=LLM_HEADERS)
+        r = await post_chat("worker", body, timeout=300.0)
         if r.status_code != 200:
             return {"error": f"vLLM {r.status_code}: {r.text[:200]}"}
         choices = r.json().get("choices") or []
@@ -679,11 +678,22 @@ EVIDENCE_PER_PAPER = int(os.getenv("EVIDENCE_PER_PAPER", "2") or 2)
 
 _EVIDENCE_SYSTEM = (
     "You score passages for whether they ANSWER a question. For each numbered "
-    "passage return one line: `<n>: <0-10> <=15 word reason>`. 10 means the "
+    "passage return one line: the passage number, a colon, a score from 0 "
+    "to 10 and a reason of at most 15 words, for example `3: 7 gives the "
+    "value but for a different mutant`. 10 means the "
     "passage states the answer explicitly; 5 means it is on-topic but does not "
     "state it; 0 means irrelevant. Judge only what the passage SAYS. Never use "
     "outside knowledge. Return nothing but the numbered lines."
 )
+
+
+# `n: s`, `[n]: s`, `[n]. s`, and the angle-bracket shapes Sage-A1.5 copies
+# from the old `<n>: <0-10>` prompt template: `<n>: s` and `<n: s>`. Measured
+# 2026-12-06 in the Phase 3.3 Deep Research A/B: about 100 replies per 48 jobs
+# came back that way and every one fell back to cosine order. A bracket or a
+# delimiter must follow the number, so prose and `n s` stay unscored.
+_SCORE_LINE = re.compile(
+    r"\s*[\[<(]?\s*(\d+)\s*(?:[\]>)]\s*[:.)=-]?|[:.)=-])\s*(\d+(?:\.\d+)?)")
 
 
 def _parse_scores(content: str, n: int) -> list[float]:
@@ -703,7 +713,7 @@ def _parse_scores(content: str, n: int) -> list[float]:
     """
     out = [-1.0] * n
     for line in (content or "").splitlines():
-        m = re.match(r"\s*\[?\s*(\d+)\s*\]?\s*[:.)]\s*(\d+(?:\.\d+)?)", line)
+        m = _SCORE_LINE.match(line)
         if not m:
             continue
         i, sc = int(m.group(1)) - 1, float(m.group(2))

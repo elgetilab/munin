@@ -14,7 +14,8 @@ class Upstreams:
 
     def __init__(self):
         self.primary = "ok"  # ok | down | 400 | 404 | 503 | stream
-        self.secondary = "ok"  # ok | down | 402 | stream
+        self.secondary = "ok"  # ok | down | 401 | 402 | stream
+        self.secondary_upstream_health = 200  # /health/upstream status
         self.seen: list[tuple[str, str, dict]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -28,7 +29,10 @@ class Upstreams:
             return httpx.Response(200, json={"object": "list", "data": [{"id": "qwen3.8-27b"}]})
         if request.url.path == "/health":
             return httpx.Response(200, json={"status": "ok"})
-        if mode in ("400", "404", "503"):
+        if request.url.path == "/health/upstream":
+            code = self.secondary_upstream_health
+            return httpx.Response(code, json={"upstream": "ok" if code == 200 else "auth"})
+        if mode in ("400", "401", "404", "503"):
             return httpx.Response(int(mode), json={"error": {"message": mode}})
         if mode == "402":
             return httpx.Response(402, json={"error": {"message": "spend limit"}})
@@ -232,3 +236,51 @@ def test_sse_usage_across_chunk_boundaries():
     for i in range(0, len(line), 7):
         u.feed(line[i:i + 7])
     assert u.tokens == 10
+
+
+def test_secondary_401_blocks_it_and_the_caller_gets_503(env):
+    c, ups, state = build(env)
+    ups.primary = "down"
+    ups.secondary = "401"
+    r = c.post("/v1/chat/completions", json=CHAT)
+    assert r.status_code == 503, "never relay the provider's auth error"
+    assert "authentication" not in r.text.lower() and "x-api-key" not in r.text.lower()
+    assert r.headers["retry-after"]
+    assert state.secondary_block_reason() == "auth"
+    assert state.secondary.last_ok is not True, "a 401 is not a healthy observation"
+    ups.seen.clear()
+    c.post("/v1/chat/completions", json=CHAT)
+    assert [h for h, _, _ in ups.seen] == ["primary"], "secondary not asked while blocked"
+
+
+def test_primary_401_is_relayed(env):
+    c, ups, state = build(env)
+    ups.primary = "401"
+    r = c.post("/v1/chat/completions", json=CHAT)
+    assert r.status_code == 401
+    assert state.secondary_block_reason() is None
+
+
+def test_credential_probe_marks_secondary_unusable_and_lifts_the_block(env):
+    import asyncio
+    ups = Upstreams()
+    state = FailoverState(fail_after=2, recover_after=2, min_hold_s=0, budget=DailyBudget(limit=0))
+    app = main.create_app(state=state, transport=Transport(ups), start_probe=False)
+    probe = app.state.probe_secondary
+    ups.secondary_upstream_health = 503
+    asyncio.run(probe())
+    assert not state.secondary_usable()
+    state.block_secondary(900, "auth")
+    ups.secondary_upstream_health = 200
+    asyncio.run(probe())
+    assert state.secondary_usable(), "a passing credential probe lifts the auth block"
+
+
+@pytest.mark.parametrize("hour,expected", [(3, 3 * 3600), (5, 3600), (12, 60), (1, 60)])
+def test_retry_after_points_to_the_end_of_the_night_window(monkeypatch, hour, expected):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    monkeypatch.delenv("VLLM_STOP_HOUR", raising=False)
+    monkeypatch.delenv("VLLM_START_HOUR", raising=False)
+    now = datetime(2026, 12, 14, hour, 0, tzinfo=ZoneInfo("Europe/Berlin"))
+    assert main.retry_after_s(now) == expected

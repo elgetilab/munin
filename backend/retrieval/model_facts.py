@@ -65,6 +65,9 @@ PAPER_ENCODERS = {
 }
 UPLOAD_ENCODER = ("BGE-base-en-v1.5", 768)
 PROFILES_DIR = os.getenv("MUNIN_MODEL_PROFILES_PATH", os.path.join(CONFIG_DIR, "models"))
+# Role-only models (llm_roles): served by something other than the vLLM
+# backbone (Basalt), so `deploy.sh model activate` must never pick them up.
+ROLE_PROFILES_DIR = os.getenv("MUNIN_ROLE_PROFILES_PATH", os.path.join(CONFIG_DIR, "roles"))
 
 # Hosted models that answer when the cluster cannot (llm-failover's secondary,
 # the VPS standby). They have no profile; cited the way APA cites a tool.
@@ -298,18 +301,21 @@ def _hosted_entry(name: str) -> dict:
 
 def catalog() -> dict[str, dict]:
     """Every model this deployment knows how to describe, by served name:
-    the installed profiles (/app/config/models/*.env, the active one taking
-    precedence) and the hosted fallbacks. The usage summary uses it to cite
+    the installed profiles (/app/config/models/*.env and the role-only
+    /app/config/roles/*.env, the active one taking precedence) and the hosted
+    fallbacks. The usage summary uses it to cite
     a model that answered in the past but is no longer active."""
     out: dict[str, dict] = {}
     for name in HOSTED_MODELS:
         out[name] = _hosted_entry(name)
-    try:
-        files = sorted(f for f in os.listdir(PROFILES_DIR) if f.endswith(".env"))
-    except OSError:
-        files = []
-    for f in files:
-        p = _cached(os.path.join(PROFILES_DIR, f), lambda q: parse_env_file(q) if q else {})
+    paths = []
+    for d in (ROLE_PROFILES_DIR, PROFILES_DIR):    # a backbone profile wins a name clash
+        try:
+            paths += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith(".env")]
+        except OSError:
+            pass
+    for path in paths:
+        p = _cached(path, lambda q: parse_env_file(q) if q else {})
         if p.get("MODEL_NAME"):
             b = backbone(p)
             b.pop("since", None)

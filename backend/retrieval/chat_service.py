@@ -47,9 +47,13 @@ import vision
 import doc_outline
 import site_config
 from database import VLLM_MODEL_NAME, reasoning_effort_fields, thinking_budget_fields
-from vllm_client import vllm_post_json, vllm_post_stream, VLLMRequestError
+import database
+from vllm_client import vllm_post_json, vllm_post_stream, VLLMRequestError, _merge, user_error_message
+import llm_roles
+from llm_roles import current_turn_model
 from usage_tracker import (
     current_model_tally,
+    current_model_usage,
     current_usage_aggregator,
     primary_model,
     record_usage,
@@ -61,7 +65,9 @@ from answer_tags import AnswerTagStreamFilter, clean_reply, cut_loop, has_repeat
 import turn_results
 import citecheck
 import source_ledger
-from mcp.schemas import MCP_TOOLS, CORE_TOOLS
+import skills
+import handoff_hints
+from mcp.schemas import MCP_TOOLS, CORE_TOOLS, MODEL_NOTES
 from mcp.executor import execute_mcp_tool, partition_by_concurrency_safety
 import hooks as hooks_module
 from mcp.tools import clarification as clarification_tool
@@ -653,6 +659,66 @@ def _error_sse(message: str) -> dict:
     return _sse("error", {"message": message})
 
 
+# --- Per-model request fields (Phase 3.4) ------------------------------------
+
+def _orch_shape(*, thinking: bool, extra: Optional[dict] = None):
+    """How a main-loop request is shaped for the model that serves it, or
+    None when the turn runs on the default backbone (the bodies are then
+    built exactly as before 3.4).
+
+    A turn mapped to another orchestrator model gets that model's sampling,
+    effort and budget field, and, if the call falls back, the default's: the
+    shape is applied per profile inside vllm_client. ``thinking=False`` is for
+    the forced helpers, which only repair format: on a mapped model they run
+    with thinking off; on the default they send sampling only, as before.
+    """
+    tm = current_turn_model.get()
+    if tm is None or not tm.mapped:
+        return None
+    persona = tm.persona or {}
+
+    def shape(prof, body: dict) -> dict:
+        out = {k: v for k, v in persona_module.sampling_params(
+            persona, profile=prof.sampling).items() if k != "max_tokens"}
+        if thinking:
+            out = _merge(out, prof.effort())
+            out.update(prof.budget(body.get("max_tokens")))
+        elif not prof.is_default:
+            out = _merge(out, prof.thinking_off())
+        if extra:
+            out.update(extra)
+        return out
+    return shape
+
+
+def _observe_first_token(seconds: float) -> None:
+    """munin_llm_first_token_seconds for a main-loop call (every model)."""
+    tm = current_turn_model.get()
+    slug = tm.profile.slug if tm is not None else "default"
+    with contextlib.suppress(Exception):
+        from metrics import observe_first_token
+        observe_first_token("orchestrator", slug, seconds)
+
+
+def _count_midstream(acc) -> None:
+    """A mapped orchestrator call that failed after it started answering:
+    no fallback is possible (it would emit twice), so the turn errors and the
+    failure is counted as ``midstream``."""
+    tm = current_turn_model.get()
+    if tm is None or not tm.mapped or tm.downgraded:
+        return
+    if not (acc.content_parts or acc.thinking_parts or acc.tool_calls):
+        return
+    tm.reason = "midstream"
+    with contextlib.suppress(Exception):
+        llm_roles.observe_fallback("orchestrator", tm.profile.slug, "midstream")
+
+
+def _persona_max_tokens(sampling: dict) -> dict:
+    """The one key of ``sampling`` that is the persona's, not the model's."""
+    return {"max_tokens": sampling["max_tokens"]} if "max_tokens" in sampling else {}
+
+
 # --- vLLM tool-call converters ------------------------------------------------
 
 def _openai_tools_schema(persona: Optional[dict] = None) -> list[dict]:
@@ -673,17 +739,26 @@ def _openai_tools_schema(persona: Optional[dict] = None) -> list[dict]:
     resident = set(persona_module.resident_tools(persona)) if persona else set()
     unlocked = current_unlocked_tools.get() or set()
     visible = CORE_TOOLS | resident | unlocked
+    # Phase 3.4e: with decides=model the main-loop model chooses delegation
+    # itself and gets each agent tool's MODEL_NOTES. Fixed for the whole turn
+    # (a fallback does not change it), so every call of the turn, and the
+    # history budget sized at turn start, see the same schema.
+    tm = current_turn_model.get()
+    notes = MODEL_NOTES if tm is not None and tm.decides == "model" else {}
 
     tools: list[dict] = []
     for name, spec in MCP_TOOLS.items():  # registry order for stable output
         if name not in visible:
             continue
         params = spec.get("inputSchema", {"type": "object"})
+        description = spec.get("description", "")
+        if name in notes:
+            description = f"{description}\n\n{notes[name]}"
         tools.append({
             "type": "function",
             "function": {
                 "name": name,
-                "description": spec.get("description", ""),
+                "description": description,
                 "parameters": params,
             },
         })
@@ -991,10 +1066,12 @@ async def _force_clarification_retry(
             # bounds.
             "max_tokens": 2048,
         }
-        body.update(sampling)
+        shape = _orch_shape(thinking=False)
+        body.update(sampling if shape is None else _persona_max_tokens(sampling))
         try:
             d = await vllm_post_json(
-                body, timeout=60.0, purpose="forced_clarification"
+                body, timeout=60.0, purpose="forced_clarification",
+                role="orchestrator", shape=shape,
             )
         except VLLMRequestError as e:
             logger.warning(
@@ -1074,20 +1151,26 @@ async def _wrap_up_repeat_retry(
         "stream": False,
         "max_tokens": chat_context.DEFAULT_MAX_OUTPUT_TOKENS,
     }
-    body.update(sampling)
-    body["frequency_penalty"] = 0.5
-    for _key, _value in reasoning_effort_fields().items():
-        _existing = body.get(_key)
-        if isinstance(_existing, dict) and isinstance(_value, dict):
-            _existing.update(_value)
-        else:
-            body[_key] = _value
+    shape = _orch_shape(thinking=True, extra={"frequency_penalty": 0.5})
+    if shape is None:
+        body.update(sampling)
+        body["frequency_penalty"] = 0.5
+        for _key, _value in reasoning_effort_fields().items():
+            _existing = body.get(_key)
+            if isinstance(_existing, dict) and isinstance(_value, dict):
+                _existing.update(_value)
+            else:
+                body[_key] = _value
+    else:
+        body.update(_persona_max_tokens(sampling))
     body["max_tokens"] = chat_context.fit_max_tokens(
         wrap_up_messages, body.get("max_tokens")
     )
-    body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
+    if shape is None:
+        body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
     try:
-        d = await vllm_post_json(body, timeout=120.0, purpose="chat_wrap_up_retry")
+        d = await vllm_post_json(body, timeout=120.0, purpose="chat_wrap_up_retry",
+                                 role="orchestrator", shape=shape)
     except VLLMRequestError as e:
         logger.warning("wrap-up repeat retry failed: %s", e)
         return None
@@ -1160,13 +1243,15 @@ async def _force_required_tool_retry(
             # which are the largest realistic argument size.
             "max_tokens": 8000,
         }
-        body.update(sampling)
+        shape = _orch_shape(thinking=False)
+        body.update(sampling if shape is None else _persona_max_tokens(sampling))
         body["max_tokens"] = chat_context.fit_max_tokens(
             nudged_messages, 8000, extra_tokens=schema_tokens
         )
         try:
             d = await vllm_post_json(
-                body, timeout=60.0, purpose="forced_required"
+                body, timeout=60.0, purpose="forced_required",
+                role="orchestrator", shape=shape,
             )
         except VLLMRequestError as e:
             logger.warning(
@@ -1356,6 +1441,30 @@ def _fit_prompt_for_call(
     return messages
 
 
+# Thinking cap for the wrap-up after a call that spent its whole output on
+# the <think> trace (finish_reason "length", no visible text). With the same
+# settings the wrap-up thinks just as long and the answer is empty
+# (uf-f0127 on Qwen4 at effort high, 4 of 7 runs, 2026-12-09).
+WRAP_UP_THINKING_BUDGET = 2048
+
+
+def _call_thinking_budget(override: Optional[int]) -> Optional[int]:
+    """The budget for one call: the deployment's (LLM_THINKING_BUDGET), or
+    the override when that is tighter. None keeps the deployment's."""
+    if not override:
+        return None
+    configured = database.LLM_THINKING_BUDGET
+    return min(override, configured) if configured else override
+
+
+def _wrap_up_thinking_budget(last_finish: Optional[str], last_content: str) -> Optional[int]:
+    """WRAP_UP_THINKING_BUDGET when the last call ran out of tokens without
+    visible text, else None (the wrap-up runs as before)."""
+    if last_finish == "length" and not (last_content or "").strip():
+        return WRAP_UP_THINKING_BUDGET
+    return None
+
+
 async def _stream_vllm_once(
     messages: list[dict],
     sampling: dict,
@@ -1365,6 +1474,7 @@ async def _stream_vllm_once(
     purpose: str = "chat_turn",
     history_end: Optional[int] = None,
     only_tools: Optional[frozenset] = None,
+    thinking_budget: Optional[int] = None,
 ) -> AsyncIterator[tuple[str, dict, _StreamAccumulator]]:
     """
     Make one streaming call to vLLM and yield (event_name, payload, acc)
@@ -1416,14 +1526,17 @@ async def _stream_vllm_once(
         # can override via params.max_tokens.
         "max_tokens": chat_context.DEFAULT_MAX_OUTPUT_TOKENS,
     }
-    body.update(sampling)
+    # A turn on a mapped orchestrator model gets its sampling, effort and
+    # budget per model inside vllm_client (Phase 3.4); otherwise as before.
+    shape = _orch_shape(thinking=True)
+    body.update(sampling if shape is None else _persona_max_tokens(sampling))
     # Pin how hard the model thinks on this user-facing turn
     # (database.LLM_REASONING_EFFORT, default "medium"; the model's own default
     # is xhigh, which burns most of the output budget on the <think> trace and
     # can run out mid-thought, returning an empty answer). Merged INTO any
     # existing chat_template_kwargs rather than assigned over them, so a persona
     # that sets its own passthrough keeps it.
-    for _key, _value in reasoning_effort_fields().items():
+    for _key, _value in (reasoning_effort_fields() if shape is None else {}).items():
         _existing = body.get(_key)
         if isinstance(_existing, dict) and isinstance(_value, dict):
             _existing.update(_value)
@@ -1441,14 +1554,20 @@ async def _stream_vllm_once(
         body["tool_choice"] = "auto"
 
     refit_attempts = 0
+    t_call = time.monotonic()
+    first_token_seen = False
     while True:
         # Cap the <think> trace (database.LLM_THINKING_BUDGET, vLLM's
         # thinking_token_budget). Re-applied on every attempt because a refit
         # below can shrink max_tokens, and the budget never takes more than
         # half of it, so a forced stop still leaves room for the answer.
-        body.update(thinking_budget_fields(max_tokens=body.get("max_tokens")))
+        if shape is None:
+            body.update(thinking_budget_fields(
+                budget=_call_thinking_budget(thinking_budget),
+                max_tokens=body.get("max_tokens")))
         try:
-            async with vllm_post_stream(body, purpose=purpose) as line_iter:
+            async with vllm_post_stream(body, purpose=purpose, role="orchestrator",
+                                        shape=shape) as line_iter:
                 emitted_tool_ids: set[int] = set()
                 tag_filter = AnswerTagStreamFilter()
                 content_chars = 0
@@ -1472,6 +1591,13 @@ async def _stream_vllm_once(
 
                     choices = chunk.get("choices") or []
                     if not choices:
+                        # An error inside the committed stream (Basalt reports
+                        # a failure after its headers this way) ends the call
+                        # with that error instead of an empty answer.
+                        if chunk.get("error"):
+                            err = chunk["error"]
+                            msg = err.get("message") if isinstance(err, dict) else None
+                            raise VLLMRequestError(f"vLLM stream error: {msg or err}")
                         continue
                     choice = choices[0]
                     delta = choice.get("delta") or {}
@@ -1480,6 +1606,10 @@ async def _stream_vllm_once(
                     # `delta.reasoning` (NOT `delta.reasoning_content`).
                     # Accept both names so we survive a future vLLM rename.
                     reasoning = delta.get("reasoning") or delta.get("reasoning_content")
+                    if not first_token_seen and (reasoning or delta.get("content")
+                                                 or delta.get("tool_calls")):
+                        first_token_seen = True
+                        _observe_first_token(time.monotonic() - t_call)
                     if reasoning:
                         acc.thinking_parts.append(reasoning)
                         yield ("thinking", {"content": reasoning}, acc)
@@ -1610,9 +1740,17 @@ async def _stream_vllm_once(
                 yield ("error", {"message": chat_context.CONTEXT_FULL_MESSAGE,
                                  "reason": chat_context.CONTEXT_FULL_REASON}, acc)
             else:
-                yield ("error", {"message": str(e)}, acc)
+                _count_midstream(acc)
+                # The raw upstream body goes to the log, not to the user
+                # (it was Anthropic's auth JSON during the 2026-12 401s).
+                logger.warning("model call failed: %s", e)
+                message, reason = user_error_message(e)
+                yield ("error", {"message": message, "reason": reason}, acc)
         except Exception as e:
-            yield ("error", {"message": f"vLLM streaming failed: {e}"}, acc)
+            _count_midstream(acc)
+            logger.warning("model stream failed: %s: %s", type(e).__name__, e)
+            message, reason = user_error_message(e)
+            yield ("error", {"message": message, "reason": reason}, acc)
         break
 
 
@@ -2771,6 +2909,10 @@ async def stream_chat_completion(
     # Logging + tool scoping pick up the ROUTED profile via this ContextVar
     # (Q5: the routed profile's allowlist applies, not the pin's).
     current_persona.set(persona_id)
+    # The model serving this turn's main loop (Phase 3.4): the mapped
+    # orchestrator for this routed profile, or the default backbone.
+    turn_model = llm_roles.orchestrator_for(persona_id, persona)
+    current_turn_model.set(turn_model)
     # Routing decision SSE — emitted before the first model call so the
     # frontend + routing eval can read the active profile. Replaces the
     # retired persona_changed/delegated events (A4).
@@ -2779,6 +2921,8 @@ async def stream_chat_completion(
         "pin": pin_id,
         "method": routing_method,
         "confidence": round(routing_confidence, 3),
+        "orchestrator": turn_model.profile.slug,
+        "decides": turn_model.decides,
     })
     # Deferred-tool unlock set (P1 #7). Fresh per request: tool_search
     # adds discovered tools here and _openai_tools_schema unions them
@@ -3045,6 +3189,17 @@ async def stream_chat_completion(
             _sandbox_tool.new_turn(conversation["id"])
         except Exception as e:  # never fail a turn over a hint
             logger.info("retype new_turn skipped: %s", e)
+    # Skills (MUNIN_SKILLS, off by default): the harness picks them from the
+    # attachments and the message; tool calls later in the turn add more.
+    # Before the schema is sized, since a note unlocks `guide`.
+    skills_turn = skills.TurnSkills()
+    # Hand-off hints (MUNIN_HANDOFF_HINTS, off by default): web_search URLs
+    # seen this turn and the ones already hinted.
+    handoff_turn = handoff_hints.TurnHandoffs()
+    if skills.enabled():
+        new_msg = skills.apply_turn_start(
+            new_msg, conversation.get("id"), user_attachments, typed_text,
+            skills_turn, current_unlocked_tools.get())
 
     # --- Save-always wrapper (chat 3951063c, 2026-05-08) ---
     # Persist the assistant turn no matter how this function exits:
@@ -3081,6 +3236,8 @@ async def stream_chat_completion(
     usage_token = current_usage_aggregator.set(usage_agg)
     model_tally: dict[str, int] = {}
     model_tally_token = current_model_tally.set(model_tally)
+    model_usage: dict[str, dict] = {}
+    model_usage_token = current_model_usage.set(model_usage)
     try:
         turn_schema_tokens = chat_context.tools_schema_tokens(_openai_tools_schema(persona))
         messages, compact_info = await chat_context.assemble_context(
@@ -3800,6 +3957,12 @@ async def stream_chat_completion(
                     for tc in tool_calls
                 ],
             })
+            _handoffs: dict = {}
+            if handoff_hints.enabled():
+                _handoffs = handoff_hints.after_tools(
+                    tool_calls, results, handoff_turn, turn_model.decides,
+                    lambda: any((t.get("function") or {}).get("name") == "source"
+                                for t in _openai_tools_schema(persona)))
             for res in results:
                 _n_before = len(ledger.entries) if ledger is not None else 0
                 # Annotate the full result (the ledger keeps all metadata),
@@ -3811,11 +3974,17 @@ async def stream_chat_completion(
                 # The first ids of a turn that started without a sources
                 # block bring the citing rule with them (Ledger.block).
                 _note = ledger.rule_note(_n_before) if ledger is not None else None
+                if res["id"] in _handoffs:
+                    _note = f"{_note}\n\n{_handoffs[res['id']]}" if _note else _handoffs[res["id"]]
                 messages.append({
                     "role": "tool",
                     "tool_call_id": res["id"],
                     "content": f"{_content}\n\n{_note}" if _note else _content,
                 })
+            if skills.enabled():
+                skills.apply_after_tools(
+                    messages, conversation.get("id"), user_attachments, typed_text,
+                    final_tool_calls, skills_turn, current_unlocked_tools.get())
 
             # §3 plot-critique feedback loop: if any of the results were
             # run_python calls that produced image artifacts, inject a
@@ -3968,12 +4137,18 @@ async def stream_chat_completion(
                 }
             ]
 
+            wrap_budget = _wrap_up_thinking_budget(
+                acc.finish_reason if acc is not None else None, last_turn_content)
+            if wrap_budget:
+                logger.info("last call ran out of tokens with no text; "
+                            "wrap-up thinking capped at %d", wrap_budget)
             wrap_acc: Optional[_StreamAccumulator] = None
             async for event_name, payload, accumulator in _stream_vllm_once(
                 messages=wrap_up_messages,
                 sampling=sampling,
                 enable_tools=False,
                 purpose="chat_wrap_up",
+                thinking_budget=wrap_budget,
             ):
                 wrap_acc = accumulator
                 if event_name == "error":
@@ -4176,6 +4351,9 @@ async def stream_chat_completion(
             terminal_reason = "max_turns"
         else:
             terminal_reason = "done"
+        # A skill body counts as had only once its turn has run through.
+        if skills.enabled() and terminal_reason in ("done", "max_turns"):
+            skills.commit(skills_turn, conversation.get("id"))
 
         # P2 #23/#25: fire stop hooks BEFORE yielding `done`. The
         # per-iteration tool emitter (lines ~2200) has already been
@@ -4222,6 +4400,10 @@ async def stream_chat_completion(
                 # (tool_calls[].step_text) and the message holds the answer.
                 # False: the message holds all of the turn's text, as before.
                 "narration_in_log": narration_in_log,
+                # Which model ran the main loop and whether it fell back,
+                # and the tokens each model used (Phase 3.4).
+                "orchestrator": turn_model.summary(),
+                "usage_by_model": model_usage,
             },
         )
 
@@ -4343,6 +4525,8 @@ async def stream_chat_completion(
             current_usage_aggregator.reset(usage_token)
         with contextlib.suppress(ValueError, LookupError):
             current_model_tally.reset(model_tally_token)
+        with contextlib.suppress(ValueError, LookupError):
+            current_model_usage.reset(model_usage_token)
         # P1 #12 turn-counter. Always emit, including the "error" default
         # when an unhandled exception punched out of the try without
         # classification. Persona name is best-effort.

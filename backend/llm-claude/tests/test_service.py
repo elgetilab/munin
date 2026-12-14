@@ -345,3 +345,28 @@ def test_missing_key_fails_at_startup(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with pytest.raises(SystemExit):
         main.create_app()
+
+
+def test_upstream_health_reports_a_rejected_key_and_caches_it():
+    client, upstream = client_for(api_error(401, "authentication_error", "invalid x-api-key"))
+    r = client.get("/health/upstream")
+    assert r.status_code == 503
+    assert r.json()["upstream"] == "auth"
+    assert client.get("/health/upstream").status_code == 503
+    assert len(upstream.requests) == 1, "cached: the failover probes every few seconds"
+    assert client.get("/health").status_code == 200, "liveness stays local"
+
+
+def test_upstream_health_ok_with_a_working_key():
+    model = {"type": "model", "id": "claude-haiku-5-5", "display_name": "Haiku",
+             "created_at": "2026-01-01T00:00:00Z"}
+    client, upstream = client_for(httpx2.Response(200, json=model))
+    r = client.get("/health/upstream")
+    assert r.status_code == 200 and r.json()["upstream"] == "ok"
+    assert upstream.requests[0].url.path.startswith("/v1/models/")
+
+
+def test_upstream_health_other_errors_are_not_auth():
+    client, _ = client_for(api_error(500, "api_error", "boom"))
+    r = client.get("/health/upstream")
+    assert r.status_code == 503 and r.json()["upstream"] == "error"

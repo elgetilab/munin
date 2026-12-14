@@ -28,7 +28,7 @@ import os
 
 import httpx
 
-from database import VLLM_URL, VLLM_MODEL_NAME, thinking_off_fields, LLM_HEADERS
+from llm_roles import llm_for, post_chat
 
 from ..context import current_user_email
 
@@ -110,19 +110,14 @@ async def transcribe_equation(image_ref: str) -> dict:
     ]
 
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                f"{VLLM_URL}/v1/chat/completions",
-                headers=LLM_HEADERS,
-                json={
-                    "model": VLLM_MODEL_NAME,
-                    "messages": messages,
-                    "max_tokens": 512,
-                    "temperature": 0.2,
-                    "stream": False,
-                    **thinking_off_fields(),
-                },
-            )
+        response = await post_chat("worker", {
+            "model": llm_for("worker").model,
+            "messages": messages,
+            "max_tokens": 512,
+            "temperature": 0.2,
+            "stream": False,
+            **llm_for("worker").thinking_off(),
+        }, timeout=60.0)
     except httpx.TimeoutException:
         return {"error": "vLLM request timed out"}
     except httpx.RequestError as e:

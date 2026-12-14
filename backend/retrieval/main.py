@@ -94,6 +94,7 @@ from mcp.endpoints import router as mcp_router
 import chat_store
 import personas as persona_module
 import chat_service
+import skills
 import document_store
 from upload_tracker import UploadTracker
 import user_profile_store
@@ -725,9 +726,13 @@ async def api_system():
     # No fallback block: LLM_BASE_URL is not the llm-failover proxy, or the
     # proxy did not answer, so no hosted model is named.
     standby = (fallback or {}).get("standby_model")
-    return model_facts.system_facts(served=served, fallback=fallback,
-                                    paper_encoder=database.PAPER_ENCODER,
-                                    fallback_model=standby)
+    facts = model_facts.system_facts(served=served, fallback=fallback,
+                                     paper_encoder=database.PAPER_ENCODER,
+                                     fallback_model=standby)
+    # Roles mapped to models (slug and model only), stamped by the eval runners.
+    import llm_roles
+    facts["roles"] = llm_roles.public_roles()
+    return facts
 
 
 @app.get("/api/status")
@@ -1381,6 +1386,16 @@ def _halve_for_retry(forward: dict) -> bool:
 MODEL_ALIAS = "munin"
 
 
+def _raw_forward_model(requested) -> str:
+    """The model name a raw /v1 request is sent to vLLM with: always the
+    served backbone. vLLM serves one name, so anything else (empty, the
+    "munin" alias, or a backbone a client was configured with before a
+    `model activate`) would get vLLM's 404 and fail over to the hosted
+    standby. A valid key keeps working across model changes; the response's
+    `model` field names the backbone that actually answered."""
+    return VLLM_MODEL_NAME
+
+
 async def _raw_chat_proxy(
     request: Request, body: dict, user_email: str
 ) -> Response:
@@ -1393,9 +1408,14 @@ async def _raw_chat_proxy(
     # serving if the client didn't specify one.
     forward: dict = {k: v for k, v in body.items() if k not in _MUNIN_ONLY_FIELDS}
     # "munin" is the stable alias the docs and client configs use, so they
-    # never name a backbone and survive a `model activate` unchanged.
-    if not forward.get("model") or forward.get("model") == MODEL_ALIAS:
-        forward["model"] = VLLM_MODEL_NAME
+    # never name a backbone and survive a `model activate` unchanged. A model
+    # we do not serve (an older backbone a client still names) gets the
+    # served one too instead of a 404 (_raw_forward_model).
+    requested = forward.get("model")
+    forward["model"] = _raw_forward_model(requested)
+    if requested and requested not in (MODEL_ALIAS, forward["model"]):
+        logger.info("raw /v1: model %r is not served, answering with %r",
+                    str(requested)[:80], forward["model"])
     # Apply Munin's reasoning-effort default (database.LLM_REASONING_EFFORT,
     # "medium") ONLY when the client has not sent its own chat_template_kwargs.
     #
@@ -1824,6 +1844,8 @@ async def api_chat_completions(request: Request):
             raise _error_404("Conversation not found")
         if await chat_store.delete_messages_from(conversation_id, replace_from) is None:
             raise _error_404("Message not found in this conversation")
+        if skills.enabled():  # MUNIN_SKILLS: the dropped turns' bodies may be needed again
+            skills.forget(conversation_id)
 
     # P1 #10: the listener and the work are decoupled via a Stream in
     # the registry. The chat_service generator runs as its own task,
@@ -4554,6 +4576,15 @@ async def startup():
     print(f"  Neo4j:   {NEO4J_URI} {'[OK]' if neo4j else '[UNAVAILABLE]'}")
     print(f"  SearXNG: {SEARXNG_URL}")
     print(f"  vLLM:    {VLLM_URL}")
+    import llm_roles
+    import personas as _personas
+    _scope = llm_roles.orchestrator_config().personas
+    _unknown = sorted(p for p in (_scope or ()) if _personas.get_persona(p) is None)
+    if _unknown:
+        raise RuntimeError(f"MUNIN_ROLE_ORCHESTRATOR_PERSONAS names unknown profile(s) {_unknown}")
+    _mapped = {r: d for r, d in llm_roles.describe().items() if not llm_roles.llm_for(r).is_default}
+    print("  Roles:   " + ("; ".join(f"{r} -> {d}" for r, d in _mapped.items())
+                           if _mapped else "all on the default backbone"))
     print("=" * 60)
     print("\nEndpoints:")
     print("  Core:")

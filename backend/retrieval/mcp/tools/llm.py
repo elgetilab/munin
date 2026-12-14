@@ -7,7 +7,7 @@ Provides:
 
 import httpx
 
-from database import VLLM_URL, VLLM_MODEL_NAME, thinking_off_fields, LLM_HEADERS
+from llm_roles import llm_for, post_chat
 
 
 async def llm_summarize(text: str, instruction: str, max_tokens: int = 1200) -> dict:
@@ -47,38 +47,33 @@ async def llm_summarize(text: str, instruction: str, max_tokens: int = 1200) -> 
     ]
 
     try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{VLLM_URL}/v1/chat/completions",
-                headers=LLM_HEADERS,
-                json={
-                    "model": VLLM_MODEL_NAME,
-                    "messages": messages,
-                    "max_tokens": max_tokens,
-                    "temperature": 0.3,
-                    "stream": False,
-                    # Disable Qwen3 reasoning — a simple summary task would
-                    # otherwise burn the whole token budget inside <think>.
-                    **thinking_off_fields(),
-                },
-            )
+        response = await post_chat("worker", {
+            "model": llm_for("worker").model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": 0.3,
+            "stream": False,
+            # Disable Qwen3 reasoning — a simple summary task would
+            # otherwise burn the whole token budget inside <think>.
+            **llm_for("worker").thinking_off(),
+        }, timeout=120.0)
 
-            if response.status_code != 200:
-                return {
-                    "error": f"vLLM request failed: {response.status_code} - {response.text[:200]}"
-                }
+        if response.status_code != 200:
+            return {
+                "error": f"vLLM request failed: {response.status_code} - {response.text[:200]}"
+            }
 
-            data = response.json()
-            choices = data.get("choices") or []
-            if not choices:
-                return {"error": "vLLM returned no choices"}
+        data = response.json()
+        choices = data.get("choices") or []
+        if not choices:
+            return {"error": "vLLM returned no choices"}
 
-            message = choices[0].get("message") or {}
-            summary = (message.get("content") or "").strip()
-            if not summary:
-                return {"error": "vLLM returned empty content"}
+        message = choices[0].get("message") or {}
+        summary = (message.get("content") or "").strip()
+        if not summary:
+            return {"error": "vLLM returned empty content"}
 
-            return {"summary": summary}
+        return {"summary": summary}
 
     except httpx.TimeoutException:
         return {"error": "vLLM request timed out (model may be loading or offline)"}

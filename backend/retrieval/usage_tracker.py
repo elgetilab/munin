@@ -49,6 +49,13 @@ current_model_tally: ContextVar[Optional[dict]] = ContextVar(
     "current_model_tally", default=None
 )
 
+# Bound beside the tally (Phase 3.4): model name -> summed tokens, so a turn
+# whose main loop ran on one model and its workers on another reports what
+# each model cost, not just which answered most calls.
+current_model_usage: ContextVar[Optional[dict]] = ContextVar(
+    "current_model_usage", default=None
+)
+
 _KEYS = ("prompt_tokens", "completion_tokens", "total_tokens")
 
 
@@ -89,6 +96,12 @@ def record_usage(purpose: str, usage: Optional[dict], model: Optional[str] = Non
     if prompt or completion:
         from metrics import observe_vllm_tokens
         observe_vllm_tokens(purpose, prompt, completion)
+    by_model = current_model_usage.get()
+    if by_model is not None and model and isinstance(model, str):
+        mslot = by_model.setdefault(model, {k: 0 for k in _KEYS})
+        mslot["prompt_tokens"] += prompt
+        mslot["completion_tokens"] += completion
+        mslot["total_tokens"] += int(usage.get("total_tokens", 0) or 0) or (prompt + completion)
     agg = current_usage_aggregator.get()
     if agg is None:
         return

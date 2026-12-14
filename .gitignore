@@ -47,6 +47,8 @@ Thumbs.db
 # Backbone model profiles carry no secrets (checkpoint ids, parsers, sampling)
 # and MUST be committed: deploy.sh model activate reads them from the repo.
 !backend/config/models/*.env
+# Role-only model profiles (llm_roles), same: no secrets, keys come from env.
+!backend/config/roles/*.env
 
 # --- Local artifacts ---
 *.local
