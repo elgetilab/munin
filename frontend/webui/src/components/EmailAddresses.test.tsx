@@ -90,4 +90,11 @@ describe('EmailAddresses', () => {
     expect(await screen.findByText(/Could not load your other addresses/)).toBeInTheDocument();
     expect(screen.getByText('me@uni.de')).toBeInTheDocument();
   });
+
+  it('treats a 200 without the list as a failed load instead of crashing', async () => {
+    server.use(http.get(A, () => HttpResponse.json({})));
+    render(<EmailAddresses fallbackEmail="me@uni.de" />);
+    expect(await screen.findByText(/Could not load your other addresses/)).toBeInTheDocument();
+    expect(screen.getByText('me@uni.de')).toBeInTheDocument();
+  });
 });

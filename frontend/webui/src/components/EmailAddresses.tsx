@@ -33,7 +33,11 @@ export function EmailAddresses({ fallbackEmail }: { fallbackEmail: string }) {
 
   useEffect(() => {
     alive.current = true;
-    fetchMyEmails().then(setData).catch(() => setLoadFailed(true));
+    // A 200 without the list (a proxy page, an older auth service) is a
+    // failed load, not a crash of the whole Settings page.
+    fetchMyEmails()
+      .then((d) => (Array.isArray(d?.emails) ? setData(d) : setLoadFailed(true)))
+      .catch(() => setLoadFailed(true));
     return () => { alive.current = false; };
   }, []);
 
@@ -115,7 +119,7 @@ export function EmailAddresses({ fallbackEmail }: { fallbackEmail: string }) {
           <li key={e.email} className="flex flex-wrap items-center gap-2 px-3 py-2 bg-bg-tertiary border border-border rounded-lg text-sm">
             <span className="font-mono text-xs text-text-primary flex-1 min-w-0 break-all">{e.email}</span>
             {e.primary && (
-              <span className="text-[10px] uppercase tracking-wide text-accent px-1.5 py-0.5 bg-accent/15 rounded">Primary</span>
+              <span className="text-[10px] uppercase tracking-wide text-accent [[data-theme=light]_&]:text-accent-hover px-1.5 py-0.5 bg-accent/15 rounded">Primary</span>
             )}
             {e.current && <span className="text-[11px] text-text-secondary">signed in</span>}
             {!e.primary && (

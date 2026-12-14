@@ -63,6 +63,10 @@ export async function installMocks(page: Page, init: Partial<MockState> = {}): P
 
     if (p.startsWith('/shared/')) return route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
     if (p.endsWith('/auth/me')) return json(route, S.ME);
+    // Settings lists the sign-in addresses (EmailAddresses.tsx).
+    if (p.endsWith('/auth/me/emails') && m === 'GET') {
+      return json(route, { emails: [{ email: S.ME.email, primary: true, current: true }], max: 5 });
+    }
 
     // static boot GETs
     if (p === '/api/status') return json(route, S.STATUS);
