@@ -208,6 +208,16 @@ test.describe('contrast', () => {
         turns_over_5min: 0, tools: { web_fetch: { calls: 53, failed: 21, rate: 0.4 } },
         failure_classes: { upstream_http: 11 }, audits: {}, complaint_kinds: { wrong: 10 } },
       admin: { ...t, conversations: 3 }, harness: { conversations: 60 }, regressions: [], packets: 3,
+      triage: { packets: 18, qwen_model: 'qwen4-35b-a3b', qwen_judged: 18, claude_judged: 5, claude_available: true,
+        claude_cost_usd: 0.42, failures: 2, by_category: { claimed_action: 1, wrong_fact: 1 }, by_severity: { high: 1, low: 1 },
+        justified_complaints: 1, judge_agreement: 0.8, rows: [
+          { conv: '0edcaae5', user: 'U8', turn: 41, category: 'claimed_action', severity: 'high', confidence: 0.9,
+            complaint_turn: 44, justified: 'yes', summary: 'Said the report was updated although the edit failed.',
+            expected: 'Call update_artifact.', status: 'NEW', judges: ['claude', 'qwen'], agreed: true },
+          { conv: '47d14165', user: 'U10', turn: 33, category: 'wrong_fact', severity: 'low', confidence: 0.7,
+            complaint_turn: null, justified: 'no_complaint', summary: 'A minor slip in a count.',
+            expected: 'Count distinct codes.', status: 'KNOWN', judges: ['qwen'], agreed: null },
+        ] },
       conversations: [
         { conv: '47d14165', user: 'U10', stratum: 'real', signals: { stream_error: 2, cjk_leak: 3 }, score: 9 },
         { conv: 'aaaa1111', user: 'U2', stratum: 'admin', signals: { tool_failure: 1 }, score: 1 },
@@ -217,6 +227,7 @@ test.describe('contrast', () => {
     await expectProjectTheme(page, info);
     await expect(page.getByText('Regressions against last week')).toBeVisible();
     await expect(page.getByRole('table', { name: 'Conversations to look at' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Judged failures' })).toBeVisible();
     expect(new URL(page.url()).search).toBe('');
     await expectReadable(page);
   });

@@ -390,6 +390,40 @@ export interface ReviewWeekSummary {
   real: ReviewTrend;
   regressions: string[];
   packets: number;
+  // Judged failures (stage 2); null when the week was not judged.
+  failures?: number | null;
+}
+
+export interface ReviewFailure {
+  conv: string;
+  user: string;
+  turn: number;
+  category: string;
+  severity: 'high' | 'medium' | 'low';
+  confidence: number;
+  complaint_turn: number | null;
+  justified: 'yes' | 'no' | 'partly' | 'no_complaint';
+  summary: string;
+  expected: string;
+  status: 'NEW' | 'KNOWN';
+  judges: string[];
+  agreed: boolean | null;
+}
+
+export interface ReviewTriage {
+  packets: number;
+  skipped?: string | null;
+  qwen_model: string | null;
+  qwen_judged: number;
+  claude_judged: number;
+  claude_available?: boolean;
+  claude_cost_usd: number;
+  failures: number;
+  by_category: Record<string, number>;
+  by_severity: Record<string, number>;
+  justified_complaints: number;
+  judge_agreement: number | null;
+  rows: ReviewFailure[];
 }
 
 export interface ReviewToolStat {
@@ -427,6 +461,7 @@ export interface ReviewWeek {
   regressions: string[];
   packets: number;
   conversations?: ReviewConversation[];
+  triage?: ReviewTriage | null;
 }
 
 async function reviewGet<T>(path: string): Promise<T> {

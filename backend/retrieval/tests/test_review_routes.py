@@ -28,7 +28,8 @@ def client(tmp_path, monkeypatch):
             "week": week, "real": {"users": users, "replies": 100, "tool_fail_rate": 0.1, "tools": {"x": {}}},
             "admin": {}, "regressions": ["x"] if week == "2026-W50" else [], "packets": 1,
             "conversations": [{"conv": "abcd1234", "user": "U1", "stratum": "real",
-                               "signals": {"stream_error": 1}, "score": 3}]}))
+                               "signals": {"stream_error": 1}, "score": 3}],
+            "triage": {"failures": 2, "rows": []} if week == "2026-W50" else None}))
         (d / "packets" / "abcd1234.json").write_text(json.dumps({"turns": [{"text": SECRET}]}))
         (d / "report.md").write_text(SECRET)
     (tmp_path / "pseudonyms.json").write_text(json.dumps({"u10": "U1"}))
@@ -54,6 +55,7 @@ def test_weeks_lists_trend_fields_oldest_first(client):
     assert [w["week"] for w in weeks] == ["2026-W49", "2026-W50"]
     assert weeks[1]["real"]["users"] == 9 and weeks[1]["regressions"] == ["x"]
     assert "tools" not in weeks[1]["real"], "the list carries the trend fields only"
+    assert (weeks[0]["failures"], weeks[1]["failures"]) == (None, 2), "None: a week that was not judged"
 
 
 def test_one_week_is_its_metrics(client):

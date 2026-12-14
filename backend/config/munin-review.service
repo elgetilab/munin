@@ -1,5 +1,5 @@
 [Unit]
-Description=Munin weekly chat review (phase 1: counts, packets, report, e-mail)
+Description=Munin weekly chat review (counts, Qwen4 + Claude judging, report, e-mail)
 Documentation=https://github.com/elgetilab/munin/blob/main/docs/agent-track/REVIEW-LOOP-PLAN.md
 After=network.target
 
@@ -8,12 +8,14 @@ Type=oneshot
 User=root
 Group=root
 
-# Stdlib-only Python on the host. Reads chats.db read-only and the Report
-# button's files; writes /opt/munin/data/reviews/<week>/ (0700: packets hold
-# verbatim chat text) and a root-only pseudonym map. No model calls in phase 1.
+# Python on the host (a venv with the anthropic SDK for the second judge).
+# Reads chats.db read-only and the Report button's files; writes
+# /opt/munin/data/reviews/<week>/ (0700: packets hold verbatim chat text) and a
+# root-only pseudonym map. Judges with Qwen4 on the local vLLM (localhost:8000)
+# and Claude (REVIEW_ANTHROPIC_API_KEY); runs at 00:15, before vLLM's 02:00 stop.
 # Installed by `sudo ./deploy.sh review` (not part of `all`).
 WorkingDirectory=/opt/munin/services/review
-ExecStart=/usr/bin/python3 -m munin_review
+ExecStart=/opt/munin/services/review/venv/bin/python -m munin_review
 
 # SMTP (REVIEW_SMTP_* or the auth service's SMTP_* names), REVIEW_MAIL_TO,
 # MUNIN_ALERT_WEBHOOK. Missing settings skip the mail or alarm, never the run.
@@ -21,7 +23,10 @@ EnvironmentFile=-/opt/hugin/config/cluster.env
 Environment="REVIEW_OUT=/opt/munin/data/reviews"
 Environment="REVIEW_CHATS_DB=/opt/munin/data/chats.db"
 Environment="REVIEW_REPORTED_DIR=/opt/munin/data/reported"
-TimeoutStartSec=30min
+# 6 of vLLM's 8 slots: the run is at 00:15, when nobody is chatting; 2 stay
+# free for anyone who is. A REVIEW_CONCURRENCY in cluster.env overrides this.
+Environment="REVIEW_CONCURRENCY=6"
+TimeoutStartSec=90min
 
 StandardOutput=journal
 StandardError=journal

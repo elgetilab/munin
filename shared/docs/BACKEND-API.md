@@ -1688,15 +1688,23 @@ with chat text and the pseudonym map are never served. Implemented in
 replies, marker_rate, tool_fail_rate, latency_p50_s, latency_p90_s,
 claimed_action_notes, cjk_leaks, wrong_language, complaint_candidates,
 reports, abandoned_after_failure, tool_calls, tool_failures}, "regressions":
-["..."], "packets": 18}]}`. An empty list before the first run.
+["..."], "packets": 18, "failures": 7}]}`. `failures` is the count of judged
+failures (stage 2), `null` for a week that was not judged. An empty list
+before the first run.
 
 **`GET /api/admin/review/weeks/{week}`** - one week's `metrics.json`:
 `{week, window: {start, end}, real: {...all metrics, tools: {name: {calls,
 failed, rate}}, failure_classes, marker_counts, audits, complaint_kinds},
 admin: {...same, test traffic}, harness: {conversations}, regressions,
 packets, conversations: [{conv: "<8-char prefix>", user: "U10", stratum:
-"real"|"admin", signals: {kind: count}, score}]}`. `400` for a malformed
-week, `404` for a week not reviewed.
+"real"|"admin", signals: {kind: count}, score}], triage: null | {packets,
+skipped, qwen_model, qwen_judged, claude_judged, claude_available,
+claude_cost_usd, failures, by_category, by_severity, justified_complaints,
+judge_agreement, rows: [{conv, user, turn, category, severity, confidence,
+complaint_turn, justified: "yes"|"no"|"partly"|"no_complaint", summary,
+expected, status: "NEW"|"KNOWN", judges: ["qwen"|"claude"], agreed}]}}`.
+`summary` and `expected` are the judges' one-sentence paraphrases, never
+quotes. `400` for a malformed week, `404` for a week not reviewed.
 
 The webui shows these on the admin dashboard's Review tab. The job's e-mail
 links to `/?admin=review&week=<week>`, which opens that tab for an admin and

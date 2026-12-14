@@ -1,0 +1,4 @@
+# Stage 1 (collect, report, mail) is standard library only. The Claude second
+# judge (stage 2, munin_review/triage.py) uses the official SDK; versions are
+# pinned with llm-claude's constraints so both services move together.
+anthropic>=2.4,<3

@@ -882,6 +882,12 @@ deploy_review() {
     run "install -d -m 0755 $MUNIN_ROOT/services/review"
     run "rsync -a --delete --exclude '__pycache__' \
         $REPO_DIR/review/munin_review/ $MUNIN_ROOT/services/review/munin_review/"
+    # The Claude second judge needs the anthropic SDK; stage 1 needs nothing.
+    if [ ! -x "$MUNIN_ROOT/services/review/venv/bin/python" ]; then
+        run "/usr/bin/python3 -m venv $MUNIN_ROOT/services/review/venv"
+    fi
+    run "$MUNIN_ROOT/services/review/venv/bin/pip install -q --upgrade \
+        -r $REPO_DIR/review/requirements.txt -c $REPO_DIR/llm-claude/constraints.txt"
     run "install -d -m 0700 $MUNIN_DATA/reviews"
     run "install -m 0644 $REPO_DIR/config/munin-review.service $SYSTEMD_DIR/munin-review.service"
     run "install -m 0644 $REPO_DIR/config/munin-review.timer $SYSTEMD_DIR/munin-review.timer"
@@ -892,7 +898,8 @@ deploy_review() {
     echo "     Reports: $MUNIN_DATA/reviews/<YYYY-Www>/report.md (0700; packets hold chat text)"
     echo "     E-mail: set REVIEW_MAIL_TO (+ SMTP_* or REVIEW_SMTP_*) in $HUGIN_ENV"
     echo "     Run now: sudo systemctl start munin-review.service"
-    echo "     One week, no mail: cd $MUNIN_ROOT/services/review && sudo python3 -m munin_review --week 2026-W50 --no-mail"
+    echo "     One week, no mail: cd $MUNIN_ROOT/services/review && sudo venv/bin/python -m munin_review --week 2026-W50 --no-mail"
+    echo "     Second judge: set REVIEW_ANTHROPIC_API_KEY in $HUGIN_ENV (unset = Qwen4 only)"
 }
 
 deploy_nightly_tests() {

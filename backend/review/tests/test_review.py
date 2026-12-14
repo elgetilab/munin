@@ -231,7 +231,8 @@ def test_mail_and_webhook_skip_quietly_when_unset(monkeypatch):
 def test_cli_writes_the_week(db, tmp_path):
     out = tmp_path / "reviews"
     assert cli.main(["--week", "2026-W50", "--db", str(db), "--out", str(out),
-                     "--reported", str(tmp_path / "none"), "--no-mail"]) == 0
+                     "--reported", str(tmp_path / "none"), "--no-mail",
+                     "--no-triage", "--env-file", str(tmp_path / "no-env")]) == 0
     w = out / "2026-W50"
     m = json.loads((w / "metrics.json").read_text())
     assert m["real"]["users"] == 2 and m["packets"] == 3
@@ -249,5 +250,6 @@ def test_cli_writes_the_week(db, tmp_path):
     assert oct(os.stat(w).st_mode)[-3:] == "700"
     # a rerun replaces the week rather than adding to it
     assert cli.main(["--week", "2026-W50", "--db", str(db), "--out", str(out),
-                     "--reported", str(tmp_path / "none"), "--no-mail"]) == 0
+                     "--reported", str(tmp_path / "none"), "--no-mail",
+                     "--no-triage", "--env-file", str(tmp_path / "no-env")]) == 0
     assert len(list((w / "packets").glob("*.json"))) == 3

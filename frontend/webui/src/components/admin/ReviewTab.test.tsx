@@ -48,6 +48,19 @@ const week = (w: string) => ({
     { conv: '0edcaae5', user: 'U8', stratum: 'real', signals: { complaint_candidate: 1 }, score: 2 },
     { conv: 'aaaa1111', user: 'U2', stratum: 'admin', signals: { tool_failure: 1 }, score: 1 },
   ],
+  triage: w === '2026-W49' ? null : {
+    packets: 18, qwen_model: 'qwen4-35b-a3b', qwen_judged: 18, claude_judged: 5, claude_available: true,
+    claude_cost_usd: 0.42, failures: 2, by_category: { claimed_action: 1, wrong_fact: 1 },
+    by_severity: { high: 1, medium: 1 }, justified_complaints: 1, judge_agreement: 0.8,
+    rows: [
+      { conv: '0edcaae5', user: 'U8', turn: 41, category: 'claimed_action', severity: 'high', confidence: 0.9,
+        complaint_turn: 44, justified: 'yes', summary: 'Said the report was updated although the edit failed.',
+        expected: 'Call update_artifact and report the result.', status: 'NEW', judges: ['claude', 'qwen'], agreed: true },
+      { conv: '47d14165', user: 'U10', turn: 33, category: 'wrong_fact', severity: 'medium', confidence: 0.7,
+        complaint_turn: null, justified: 'no_complaint', summary: 'Counted patients wrongly from the table.',
+        expected: 'Count distinct patient codes.', status: 'KNOWN', judges: ['qwen'], agreed: false },
+    ],
+  },
 });
 
 function mockReview(onWeek?: (w: string) => void) {
@@ -94,6 +107,19 @@ describe('ReviewTab', () => {
       expect(screen.getByText(t)).toBeInTheDocument();
     }
     expect(container.querySelectorAll('svg.recharts-surface').length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('lists the judged failures with both verdicts, and says when a week was not judged', async () => {
+    mockReview();
+    render(<ReviewTab />);
+    const list = await screen.findByRole('list', { name: 'Judged failures' });
+    expect(within(list).getByText('Said the report was updated although the edit failed.')).toBeInTheDocument();
+    expect(within(list).getByText('Claude + Qwen4, agree')).toBeInTheDocument();
+    expect(within(list).getByText('complaint justified')).toBeInTheDocument();
+    expect(within(list).getByText('Qwen4, differ')).toBeInTheDocument();
+    expect(screen.getByText(/Claude judged 5 again, agreeing on 80%/)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Week'), '2026-W49');
+    expect(await screen.findByText('This week was not judged (counted only).')).toBeInTheDocument();
   });
 
   it('says when there is no review yet', async () => {

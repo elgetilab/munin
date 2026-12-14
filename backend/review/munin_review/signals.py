@@ -57,6 +57,44 @@ def audits(content: str) -> list[str]:
     return out
 
 
+# -- claimed actions (the live audit's detector, run over stored replies) -------------
+
+def _claim_audit():
+    """retrieval's claim_audit.py (pure stdlib), so stage 1 flags claimed
+    actions in replies from before the live audit existed (2026-12-14).
+    Looked up in REVIEW_RETRIEVAL_DIR, the deployed retrieval tree, or the
+    repo checkout next to this package. None if not found."""
+    import importlib
+    import os
+    import sys
+    from pathlib import Path
+    for d in (os.environ.get("REVIEW_RETRIEVAL_DIR"), "/opt/munin/services/retrieval",
+              str(Path(__file__).resolve().parents[2] / "retrieval")):
+        if d and (Path(d) / "claim_audit.py").is_file():
+            if d not in sys.path:
+                sys.path.append(d)
+            try:
+                return importlib.import_module("claim_audit")
+            except ImportError:
+                return None
+    return None
+
+
+_CLAIMS = None
+
+
+def claims(content: str, tool_calls: list[dict]) -> list[str]:
+    """claimed_update / claimed_read for a reply that claims an action no
+    tool call in its turn performed."""
+    global _CLAIMS
+    if _CLAIMS is None:
+        _CLAIMS = _claim_audit() or False
+    if not _CLAIMS:
+        return []
+    names = {"artifact": "claimed_update", "read": "claimed_read"}
+    return [names[c] for c in _CLAIMS.claimed_actions(content or "", tool_calls) if c in names]
+
+
 # -- tool calls ---------------------------------------------------------------------
 
 def parse_tool_calls(raw: Optional[str]) -> list[dict]:

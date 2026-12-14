@@ -66,6 +66,8 @@ async def list_weeks() -> dict:
                 "real": {k: real.get(k) for k in TREND_KEYS},
                 "regressions": m.get("regressions") or [],
                 "packets": m.get("packets", 0),
+                # Stage 2: judged failures, None for a week that was not judged.
+                "failures": (m.get("triage") or {}).get("failures"),
             })
     return {"weeks": weeks}
 

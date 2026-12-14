@@ -4,7 +4,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { fetchReviewWeek, fetchReviewWeeks } from '../../lib/api';
-import type { ReviewConversation, ReviewTrend, ReviewWeek, ReviewWeekSummary } from '../../lib/api';
+import type { ReviewConversation, ReviewFailure, ReviewTrend, ReviewTriage, ReviewWeek, ReviewWeekSummary } from '../../lib/api';
 import { seriesColor } from '../../lib/chartPalette';
 import { ErrorNotice } from '../ui/ErrorNotice';
 
@@ -130,6 +130,96 @@ function ConversationTable({ rows, label }: { rows: ReviewConversation[]; label:
   );
 }
 
+const CATEGORY_LABELS: Record<string, string> = {
+  wrong_fact: 'wrong fact',
+  fabricated_citation: 'invented citation',
+  claimed_action: 'claimed action',
+  incomplete_or_truncated: 'incomplete',
+  tool_failure: 'tool failure',
+  code_error: 'code error',
+  instruction_not_followed: 'ignored instruction',
+  file_or_attachment: 'file not used',
+  wrong_language: 'wrong language',
+  over_refusal_or_abstain: 'needless refusal',
+  retrieval_miss: 'retrieval miss',
+  rendering_or_format: 'formatting',
+  latency_or_timeout: 'slow or timed out',
+  context_lost: 'lost context',
+  other: 'other',
+};
+
+const SEVERITY_CLASS: Record<string, string> = {
+  high: 'border-warning text-text-primary',
+  medium: 'border-border text-text-primary',
+  low: 'border-border text-text-secondary',
+};
+
+function judgesLabel(r: ReviewFailure): string {
+  const who = r.judges.map(j => (j === 'qwen' ? 'Qwen4' : 'Claude')).join(' + ');
+  if (r.agreed === null) return who;
+  return r.agreed ? `${who}, agree` : `${who}, differ`;
+}
+
+function justifiedLabel(j: ReviewFailure['justified']): string {
+  return j === 'no_complaint' ? '' : j === 'yes' ? 'complaint justified' : j === 'partly' ? 'complaint partly justified' : 'complaint not justified';
+}
+
+function TriageSection({ triage, week }: { triage: ReviewTriage | null | undefined; week: string | null }) {
+  if (!triage) {
+    return <p className="text-sm text-text-secondary">This week was not judged (counted only).</p>;
+  }
+  if (triage.skipped) {
+    return <p className="text-sm text-text-secondary">Judging was skipped: {triage.skipped}.</p>;
+  }
+  const cats = Object.entries(triage.by_category).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name: CATEGORY_LABELS[name] ?? name, n }));
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-text-secondary">
+        {triage.packets} flagged conversations judged by {triage.qwen_model ?? 'Qwen4'}; Claude judged {triage.claude_judged} again
+        {triage.claude_available === false ? ' (second judge off: no key)' : ''}
+        {triage.judge_agreement != null ? `, agreeing on ${Math.round(triage.judge_agreement * 100)}% of the failures both looked at` : ''}
+        {triage.claude_cost_usd ? `, $${triage.claude_cost_usd.toFixed(2)}` : ''}. Paraphrases, never quotes.
+      </p>
+      {triage.rows.length ? (
+        <>
+          {cats.length > 1 && (
+            <ChartCard title={`Failures by kind in ${week ?? ''}`}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={cats} layout="vertical" margin={{ left: 24 }}>
+                  <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
+                  <XAxis type="number" stroke={AXIS} fontSize={11} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" stroke={AXIS} fontSize={11} width={130} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} />
+                  <Bar dataKey="n" name="Failures" fill={seriesColor(7)} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          )}
+          <ul className="space-y-2" aria-label="Judged failures">
+            {triage.rows.map(r => (
+              <li key={`${r.conv}-${r.turn}`} className={`border-l-2 pl-3 py-1 ${SEVERITY_CLASS[r.severity] ?? ''}`}>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-secondary">
+                  <span className="font-medium text-text-primary uppercase">{r.severity}</span>
+                  <span className="text-text-primary">{CATEGORY_LABELS[r.category] ?? r.category}</span>
+                  <span className="font-mono">{r.conv}</span>
+                  <span>{r.user}, turn {r.turn}</span>
+                  <span>{judgesLabel(r)}</span>
+                  {justifiedLabel(r.justified) && <span>{justifiedLabel(r.justified)}</span>}
+                  <span>{r.status === 'KNOWN' ? 'known kind' : 'new kind'}</span>
+                </div>
+                <p className="text-sm text-text-primary">{r.summary}</p>
+                <p className="text-xs text-text-secondary">Expected: {r.expected}</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="text-sm text-text-secondary">The judges found no failures in this week's flagged conversations.</p>
+      )}
+    </div>
+  );
+}
+
 export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
   const [weeks, setWeeks] = useState<ReviewWeekSummary[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -165,7 +255,7 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
   }, [selected]);
 
   const detail = loaded && loaded.week === selected ? loaded : null;
-  const trend = useMemo(() => (weeks ?? []).map(w => ({ week: w.week, ...w.real })), [weeks]);
+  const trend = useMemo(() => (weeks ?? []).map(w => ({ week: w.week, ...w.real, failures: w.failures ?? null })), [weeks]);
   const idx = weeks?.findIndex(w => w.week === selected) ?? -1;
   const prev = idx > 0 && weeks ? weeks[idx - 1].real : null;
 
@@ -292,6 +382,7 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
                 <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} />
                 <Legend wrapperStyle={LEGEND_STYLE} />
                 {selected && <ReferenceLine x={selected} stroke={AXIS} strokeDasharray="4 2" />}
+                <Bar dataKey="failures" name="Judged failures" fill={seriesColor(11)} />
                 <Bar dataKey="complaint_candidates" name="Complaint candidates" stackId="q" fill={seriesColor(6)} />
                 <Bar dataKey="claimed_action_notes" name="Claimed actions" stackId="q" fill={seriesColor(7)} />
                 <Bar dataKey="wrong_language" name="Wrong language" stackId="q" fill={seriesColor(8)} />
@@ -337,6 +428,11 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
         ) : (
           <p className="text-sm text-text-secondary">{detail.real.tool_calls ?? 0} tool calls, none failed.</p>
         )}
+      </section>
+
+      <section>
+        <h2 className="text-base font-medium text-text-primary mb-1">Judged failures</h2>
+        {detail ? <TriageSection triage={detail.triage} week={selected} /> : <div className="text-sm text-text-secondary">Loading...</div>}
       </section>
 
       <section>

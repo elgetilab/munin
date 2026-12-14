@@ -130,6 +130,7 @@ class Stratum:
     tool_failures: Counter = field(default_factory=Counter)
     failure_classes: Counter = field(default_factory=Counter)
     audits: Counter = field(default_factory=Counter)
+    claims_detected: int = 0
     cjk_leaks: int = 0
     wrong_language: int = 0
     language_pairs: int = 0
@@ -171,6 +172,7 @@ class Stratum:
             "failure_classes": dict(self.failure_classes.most_common()),
             "audits": dict(self.audits),
             "claimed_action_notes": self.audits["claimed_update"] + self.audits["claimed_read"],
+            "claims_detected": self.claims_detected,
             "cjk_leaks": self.cjk_leaks,
             "wrong_language": self.wrong_language,
             "language_pairs": self.language_pairs,
@@ -289,11 +291,18 @@ def _conversation(st: Stratum, cid: str, msgs: list, lo: str, hi: str, user: str
         if not signals.body_without_markers(content or "") and not kinds:
             st.empty_replies += 1
             sig.append({"turn": idx, "kind": "empty_reply"})
-        for a in signals.audits(content or ""):
+        noted = signals.audits(content or "")
+        for a in noted:
             st.audits[a] += 1
             if a != "citecheck_unverified":
                 sig.append({"turn": idx, "kind": a})
         calls = signals.parse_tool_calls(raw_calls)
+        # The live audit's detector over the stored reply: catches claims made
+        # before the audit annotated them (a note already present wins).
+        for k in signals.claims(content or "", calls):
+            st.claims_detected += 1
+            if k not in noted:
+                sig.append({"turn": idx, "kind": k})
         if calls:
             st.tool_turns += 1
             st.calls_per_tool_turn.append(len(calls))

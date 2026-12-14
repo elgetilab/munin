@@ -213,6 +213,36 @@ only; no images in the e-mail, only a link.
   Replayed on the same 29 weeks: 7 alarm, each a clearly bad week (W24, W28,
   W30, W31, W33, W35, W50).
 
+## 10c. Phase 2: judging (built 2026-12-14)
+
+- `munin_review/triage.py`. Qwen4 on the local vLLM (`REVIEW_VLLM_URL`,
+  default `http://localhost:8000`) judges every real-user packet, with
+  thinking on (budget 6000) and the verdict schema enforced by vLLM's
+  structured output. Claude Opus 5.5 (`REVIEW_ANTHROPIC_API_KEY`, effort high,
+  structured outputs, server-side `fallbacks: "default"`) judges again where
+  Qwen4 failed, was unsure (confidence below 0.7), rated a failure high, or
+  found nothing although a hard signal fired, plus a 10% sample seeded by the
+  week. Admin packets are not judged (Q7).
+- Categories are the userfail case store's twelve plus `claimed_action`,
+  `wrong_language` and `other`. `status` is KNOWN when the case store already
+  has that category, else NEW (category-level RECURRING was too coarse to be
+  useful: every week would recur).
+- Outputs: `findings.json` per week (both judges' findings), and
+  `metrics.json` `triage` (counts plus merged failure rows: one row per failed
+  turn, which judges found it, whether they agree). The report, the e-mail
+  (the five worst) and the Review tab ("Judged failures") show the rows.
+  Paraphrases only: the prompt forbids quotes, names and file contents.
+- A failed judge never fails the week; no vLLM means the week is counted, not
+  judged, and says so.
+- The job runs in its own venv (`/opt/munin/services/review/venv`, anthropic
+  pinned with llm-claude's constraints). A manual root run reads
+  `/opt/hugin/config/cluster.env` itself (`--env-file`).
+- Calibration: `python -m munin_review calibrate --from 2026-W42 --to
+  2026-W50 --gold <file>` judges the stored packets and scores them against
+  the 2026-12 hand labels (`calibrate.py`): complaint recall, justified
+  precision, claim recall, for Qwen4 alone and with Claude. Results go to
+  `reviews/calibration/`.
+
 ## 11. Open questions (defaults in bold)
 
 - **Q1.** Report day and time: accepted as Sunday 19:00; built as **Monday 00:15**. A Sunday run reviews the last complete week, which is the week before, so the report would lag a week. Monday 00:15 covers the week just ended, is there Monday morning, and leaves phase 2 time before vLLM's 02:00 stop with no users online.

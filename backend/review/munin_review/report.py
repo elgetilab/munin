@@ -124,6 +124,52 @@ def dashboard_url(week_label: str) -> str:
     return base.replace("{week}", week_label)
 
 
+SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+
+def failures(findings: list[dict]) -> list[dict]:
+    """One row per failed turn: the findings of both judges on the same
+    conversation and turn (within one turn) merged, Claude's wording first.
+    `judges` says who found it; `agreed` is None when only one judge looked."""
+    rows: list[dict] = []
+    for f in sorted(findings, key=lambda f: (f["judge"] != "claude", f["conv"], f["turn"])):
+        same = next((r for r in rows if r["conv"] == f["conv"] and abs(r["turn"] - f["turn"]) <= 1), None)
+        if same:
+            if f["judge"] not in same["judges"]:
+                same["judges"].append(f["judge"])
+            continue
+        rows.append({k: f.get(k) for k in ("conv", "user", "turn", "category", "severity", "confidence",
+                                           "complaint_turn", "justified", "summary", "expected",
+                                           "status", "second_judge")}
+                    | {"judges": [f["judge"]]})
+    for r in rows:
+        r["agreed"] = (len(r["judges"]) == 2) if r["second_judge"] else None
+    rows.sort(key=lambda r: (SEVERITY_ORDER.get(r["severity"], 3), -(r["confidence"] or 0)))
+    return rows
+
+
+def triage_summary(summary: dict, findings: list[dict]) -> dict:
+    """What metrics.json (and so the dashboard) gets from stage 2: counts and
+    the merged failures. Paraphrases only."""
+    rows = failures(findings)
+    by_cat: dict[str, int] = {}
+    by_sev: dict[str, int] = {}
+    for r in rows:
+        by_cat[r["category"]] = by_cat.get(r["category"], 0) + 1
+        by_sev[r["severity"]] = by_sev.get(r["severity"], 0) + 1
+    both = [r for r in rows if r["second_judge"]]
+    return {
+        "packets": summary.get("packets", 0), "skipped": summary.get("skipped"),
+        "qwen_model": summary.get("qwen_model"), "qwen_judged": summary.get("qwen_judged", 0),
+        "claude_judged": summary.get("claude_judged", 0), "claude_available": summary.get("claude_available"),
+        "claude_cost_usd": summary.get("claude_cost_usd", 0),
+        "failures": len(rows), "by_category": by_cat, "by_severity": by_sev,
+        "justified_complaints": sum(1 for r in rows if r["justified"] in ("yes", "partly")),
+        "judge_agreement": (round(sum(1 for r in both if r["agreed"]) / len(both), 2) if both else None),
+        "rows": rows,
+    }
+
+
 def _signal_summary(p: dict) -> str:
     kinds = {}
     for s in p["signals"]:
@@ -132,7 +178,7 @@ def _signal_summary(p: dict) -> str:
 
 
 def render(week, cur: dict, prev: Optional[dict], admin: dict, harness: dict, packets: list[dict],
-           alarms: list[str]) -> str:
+           alarms: list[str], findings: Optional[list[dict]] = None) -> str:
     end = week.end.date().fromordinal(week.end.date().toordinal() - 1)
     lines = [f"# Munin weekly review {week.label}",
              "",
@@ -171,6 +217,23 @@ def render(week, cur: dict, prev: Optional[dict], admin: dict, harness: dict, pa
     for p in ranked:
         lines.append(f"- `{p['conv'][:8]}` {p['user']}: {_signal_summary(p)}")
 
+    rows = failures(findings or [])
+    lines += ["", f"## Judged failures ({len(rows)})", ""]
+    if findings is None:
+        lines.append("Not judged this week (stage 2 off or vLLM unreachable).")
+    elif not rows:
+        lines.append("The judges found no failures in the flagged conversations.")
+    else:
+        lines += ["Qwen4 judged every flagged real-user conversation; Claude judged again where Qwen4 "
+                  "was unsure, rated a failure high, or found nothing despite a hard signal, plus a 10% "
+                  "sample. Paraphrases, never quotes.", ""]
+        for r in rows:
+            who = " + ".join(r["judges"]) + ("" if r["agreed"] is None else
+                                               (", both agree" if r["agreed"] else ", judges differ"))
+            just = "" if r["justified"] == "no_complaint" else f", user complaint justified: {r['justified']}"
+            lines.append(f"- **{r['severity']}** {r['category']} `{r['conv']}` {r['user']} turn {r['turn']} "
+                         f"({who}{just}, {r['status']}): {r['summary']}")
+
     adm_packets = [p for p in packets if p["stratum"] == "admin"]
     lines += ["", "## Admin accounts (test traffic, data quality unknown)", "",
               "Not in the headline and never alarms. Packets only for hard signals.", "",
@@ -185,7 +248,8 @@ def render(week, cur: dict, prev: Optional[dict], admin: dict, harness: dict, pa
     return "\n".join(lines)
 
 
-def summary(week, cur: dict, alarms: list[str], packets: list[dict], report_path: str) -> str:
+def summary(week, cur: dict, alarms: list[str], packets: list[dict], report_path: str,
+            findings: Optional[list[dict]] = None) -> str:
     """Plain-text e-mail body."""
     top = rank([p for p in packets if p["stratum"] == "real"])[:5]
     out = [f"Munin weekly review {week.label}", "",
@@ -200,5 +264,13 @@ def summary(week, cur: dict, alarms: list[str], packets: list[dict], report_path
     out += ["Regressions:"] + ([f"  - {a}" for a in alarms] or ["  none"]) + [""]
     if top:
         out += ["Top conversations:"] + [f"  - {p['conv'][:8]} {p['user']}: {_signal_summary(p)}" for p in top] + [""]
+    rows = failures(findings or [])
+    if rows:
+        out += [f"Judged failures: {len(rows)} ("
+                + ", ".join(f"{n} {s}" for s, n in sorted(
+                    {r['severity']: sum(1 for x in rows if x['severity'] == r['severity']) for r in rows}.items(),
+                    key=lambda kv: SEVERITY_ORDER.get(kv[0], 3))) + "). Worst:"]
+        out += [f"  - {r['severity']} {r['category']} {r['conv']} {r['user']}: {r['summary']}" for r in rows[:5]]
+        out += [""]
     out += [f"Report file and packets (on hugin): {report_path}"]
     return "\n".join(out)
