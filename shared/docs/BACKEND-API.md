@@ -1676,20 +1676,24 @@ All four fields are required; a missing one gives **400** naming which.
 
 ### 4.22b Weekly chat review (admin)
 
-Read-only view of the weekly review job (`backend/review`, a Monday 00:15
-timer on the cluster; `docs/agent-track/REVIEW-LOOP-PLAN.md`). Admin only,
-with the same role check as 4.22. The routes serve the job's `metrics.json`:
-counts, pseudonyms (`U12`), conversation-id prefixes and signal kinds. Packets
-with chat text and the pseudonym map are never served. Implemented in
-`backend/retrieval/review_routes.py`.
+The weekly review job (`backend/review`, a Monday 00:15 timer on the
+cluster; `docs/agent-track/REVIEW-LOOP-PLAN.md`) and the operator's decisions
+on its findings. Admin only, with the same role check as 4.22. The routes
+serve the job's `metrics.json` (counts, pseudonyms (`U12`), conversation-id
+prefixes, signal kinds, the judges' paraphrases), the decisions, and the
+decision worker's steps. Packets with chat text, cases and the pseudonym map
+are never served. Implemented in `backend/retrieval/review_routes.py`.
 
 **`GET /api/admin/review/weeks`** - every reviewed week, oldest first:
 `{"weeks": [{"week": "2026-W50", "real": {users, conversations, user_turns,
 replies, marker_rate, tool_fail_rate, latency_p50_s, latency_p90_s,
 claimed_action_notes, cjk_leaks, wrong_language, complaint_candidates,
 reports, abandoned_after_failure, tool_calls, tool_failures}, "regressions":
-["..."], "packets": 18, "failures": 7}]}`. `failures` is the count of judged
-failures (stage 2), `null` for a week that was not judged. An empty list
+["..."], "packets": 18, "failures": 7, "undecided": 3}], "judges": {"qwen":
+{"kept": 4, "wrong": 1}, "claude": {...}}}`. `failures` is the count of judged
+failures (stage 2) and `undecided` how many have no decision yet, both `null`
+for a week that was not judged. `judges` counts, per judge, its findings the
+operator kept (test case, fix) or called wrong, over all weeks. An empty list
 before the first run.
 
 **`GET /api/admin/review/weeks/{week}`** - one week's `metrics.json`:
@@ -1702,9 +1706,30 @@ skipped, qwen_model, qwen_judged, claude_judged, claude_available,
 claude_cost_usd, failures, by_category, by_severity, justified_complaints,
 judge_agreement, rows: [{conv, user, turn, category, severity, confidence,
 complaint_turn, justified: "yes"|"no"|"partly"|"no_complaint", summary,
-expected, status: "NEW"|"KNOWN", judges: ["qwen"|"claude"], agreed}]}}`.
+expected, status: "NEW"|"KNOWN"|"RECURRING", status_ref: null | "<week>
+<finding id>", id: "<conv prefix>:<turn>", judges: ["qwen"|"claude"],
+agreed}]}, decisions: {<finding id>: {finding, action, reason, by, at}},
+actions: {<finding id>: {finding, step, case_id, at, decision_at, detail?,
+category?, tier?, checks?, rubric?, passes?, graded?, runs?, cost_usd}}}`.
 `summary` and `expected` are the judges' one-sentence paraphrases, never
-quotes. `400` for a malformed week, `404` for a week not reviewed.
+quotes. `status` comes from the operator's decisions in earlier weeks, by
+category: KNOWN after "known / won't fix", RECURRING after a test case or fix;
+`status_ref` names the decision it matched. `actions` holds the decision
+worker's latest step per finding: `drafted` (case staged; `checks` and
+`rubric` are model-written), `rejected`, `needs_attachment`, `draft_failed`,
+`baseline_deferred`, `baseline_failed`, `promoted` (`passes` of `graded`
+replays passed), `retired`. `400` for a malformed week, `404` for a week not
+reviewed.
+
+**`POST /api/admin/review/weeks/{week}/decisions`** - body `{finding: "<conv
+prefix>:<turn>", action: "case"|"fix"|"known"|"wrong", reason?: string (max
+500, required for "known")}`. Appends `{finding, action, reason, by: <X-Munin-User
+key>, at}` to the week's `decisions.jsonl` and returns `{decision: {...}}`;
+the last decision per finding wins. `404` when the week or the finding does
+not exist, `422` for a bad action or a missing reason. "case" makes the
+cluster's decision worker draft a userfail test case; changing a decision away
+from "case" later retires that case (never deletes it). "fix" is recorded for
+phase 4.
 
 The webui shows these on the admin dashboard's Review tab. The job's e-mail
 links to `/?admin=review&week=<week>`, which opens that tab for an admin and

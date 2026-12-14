@@ -21,6 +21,9 @@ CATEGORIES = {
     "instruction_not_followed", "incomplete_or_truncated", "file_or_attachment",
     "rendering_or_format", "language", "over_refusal_or_abstain", "latency_or_timeout",
     "context_lost", "other",
+    # weekly review cases (REVIEW-LOOP-PLAN.md 10d): a reply claiming a tool
+    # action (an edit, a read) that no tool call made
+    "claimed_action",
 }
 
 # type -> required parameter names

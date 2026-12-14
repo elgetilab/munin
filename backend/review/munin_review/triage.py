@@ -22,6 +22,8 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
+from . import decisions
+
 log = logging.getLogger("munin-review")
 
 # The userfail case store's categories (evals/user-failures/cases), plus the
@@ -300,22 +302,12 @@ def needs_second_opinion(packet: dict, qwen: Optional[dict], rng: random.Random)
 
 # -- the week ---------------------------------------------------------------------------------
 
-def known_categories(cases_dir: Path) -> set[str]:
-    cats = set()
-    for f in cases_dir.glob("*.json"):
-        try:
-            c = json.loads(f.read_text()).get("category")
-        except (OSError, ValueError):
-            continue
-        if c:
-            cats.add(c)
-    return cats
-
-
 def judge_week(packets: list[dict], week_label: str, *, base_url: str, use_claude: bool = True,
-               concurrency: Optional[int] = None, history_categories: Optional[set] = None,
-               case_categories: Optional[set] = None) -> dict:
-    """Judge a week's real-user packets. Returns {"findings": [...], "summary": {...}}."""
+               concurrency: Optional[int] = None, prior: Optional[dict] = None) -> dict:
+    """Judge a week's real-user packets. Returns {"findings": [...], "summary": {...}}.
+
+    ``prior`` is decisions.prior_status(): category -> the operator's earlier
+    decision, which sets each finding's status (NEW, KNOWN, RECURRING)."""
     real = [p for p in packets if p["stratum"] == "real"]
     model = vllm_model(base_url)
     out_findings: list[dict] = []
@@ -398,8 +390,6 @@ def judge_week(packets: list[dict], week_label: str, *, base_url: str, use_claud
                 claude[conv] = res
                 summary["claude_judged"] += 1
 
-    history_categories = history_categories or set()
-    case_categories = case_categories or set()
     for p in real:
         q, c = qwen.get(p["conv"]), claude.get(p["conv"])
         user_turns = {t["i"] for t in p["turns"] if t["role"] == "user"}
@@ -413,12 +403,11 @@ def judge_week(packets: list[dict], week_label: str, *, base_url: str, use_claud
                 other = c if judge == "qwen" else q
                 agreed = bool(other) and any(
                     abs(g["turn"] - f["turn"]) <= 1 for g in other.get("findings", []))
-                status = ("RECURRING" if f["category"] in history_categories
-                          else "KNOWN" if f["category"] in case_categories else "NEW")
+                status, status_ref = decisions.status_of(f["category"], prior)
                 out_findings.append({
                     "conv": p["conv"][:8], "user": p["user"], "judge": judge,
                     "second_judge": bool(c) and bool(q), "agreed": agreed if (c and q) else None,
-                    "why_second": c.get("_why") if c else None, "status": status, **f,
+                    "why_second": c.get("_why") if c else None, "status": status, "status_ref": status_ref, **f,
                 })
     cost = (summary["claude_tokens"]["input"] * 4 + summary["claude_tokens"]["output"] * 20) / 1e6
     summary["claude_cost_usd"] = round(cost, 2)

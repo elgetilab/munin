@@ -2,3 +2,6 @@
 # judge (stage 2, munin_review/triage.py) uses the official SDK; versions are
 # pinned with llm-claude's constraints so both services move together.
 anthropic>=2.4,<3
+# The decision worker (munin_review/act.py) replays cases with the userfail
+# runner (benchmarks/munin_bench), which talks to retrieval with httpx.
+httpx>=0.27,<1

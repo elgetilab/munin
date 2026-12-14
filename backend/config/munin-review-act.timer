@@ -1,0 +1,14 @@
+[Unit]
+Description=Munin review decision worker, every 15 minutes
+Documentation=https://github.com/elgetilab/munin/blob/main/docs/agent-track/REVIEW-LOOP-PLAN.md
+
+[Timer]
+# Drafting runs any time (Claude only); replays wait for the window inside
+# the worker (munin_review/act.py in_window).
+OnCalendar=*:0/15
+RandomizedDelaySec=60
+Persistent=false
+Unit=munin-review-act.service
+
+[Install]
+WantedBy=timers.target

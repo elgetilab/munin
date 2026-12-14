@@ -1,5 +1,6 @@
-"""Admin read API for the weekly chat review (review_routes.py): serves
-metrics.json only, behind the admin check."""
+"""Admin API for the weekly chat review (review_routes.py): serves
+metrics.json plus decisions and worker steps, takes decisions, behind the
+admin check."""
 from __future__ import annotations
 
 import json
@@ -29,7 +30,10 @@ def client(tmp_path, monkeypatch):
             "admin": {}, "regressions": ["x"] if week == "2026-W50" else [], "packets": 1,
             "conversations": [{"conv": "abcd1234", "user": "U1", "stratum": "real",
                                "signals": {"stream_error": 1}, "score": 3}],
-            "triage": {"failures": 2, "rows": []} if week == "2026-W50" else None}))
+            "triage": {"failures": 2, "rows": [
+                {"conv": "abcd1234", "turn": 5, "category": "wrong_fact", "judges": ["qwen", "claude"]},
+                {"conv": "abcd1234", "turn": 9, "category": "code_error", "judges": ["claude"]},
+            ]} if week == "2026-W50" else None}))
         (d / "packets" / "abcd1234.json").write_text(json.dumps({"turns": [{"text": SECRET}]}))
         (d / "report.md").write_text(SECRET)
     (tmp_path / "pseudonyms.json").write_text(json.dumps({"u10": "U1"}))
@@ -88,4 +92,56 @@ def test_no_review_dir_is_an_empty_list(tmp_path, monkeypatch):
         return "a"
     app = FastAPI()
     app.include_router(review_routes.router, dependencies=[Depends(admin)])
-    assert TestClient(app).get("/api/admin/review/weeks").json() == {"weeks": []}
+    assert TestClient(app).get("/api/admin/review/weeks").json() == {"weeks": [], "judges": {}}
+
+
+D = "/api/admin/review/weeks/2026-W50/decisions"
+
+
+def test_decision_is_appended_and_the_last_one_wins(client, tmp_path):
+    r = client.post(D, json={"finding": "abcd1234:5", "action": "wrong"}, headers={**H, "X-Munin-User": "u1"})
+    assert r.status_code == 200 and r.json()["decision"]["by"] == "u1"
+    client.post(D, json={"finding": "abcd1234:5", "action": "case"}, headers=H)
+    lines = (tmp_path / "2026-W50" / "decisions.jsonl").read_text().splitlines()
+    assert len(lines) == 2, "append-only"
+    week = client.get("/api/admin/review/weeks/2026-W50", headers=H).json()
+    assert week["decisions"]["abcd1234:5"]["action"] == "case"
+    assert week["triage"]["rows"][0]["id"] == "abcd1234:5", "ids added on read"
+    assert week["actions"] == {}
+
+
+def test_weeks_count_undecided_and_judges_kept(client):
+    client.post(D, json={"finding": "abcd1234:5", "action": "case"}, headers=H)
+    client.post(D, json={"finding": "abcd1234:9", "action": "wrong"}, headers=H)
+    client.post(D, json={"finding": "abcd1234:9", "action": "known", "reason": "tracked"}, headers=H)
+    body = client.get("/api/admin/review/weeks", headers=H).json()
+    w50 = body["weeks"][1]
+    assert w50["undecided"] == 0 and body["weeks"][0]["undecided"] is None
+    # known is neither kept nor wrong; the latest decision counts
+    assert body["judges"] == {"qwen": {"kept": 1, "wrong": 0}, "claude": {"kept": 1, "wrong": 0}}
+
+
+def test_worker_steps_are_served(client, tmp_path):
+    (tmp_path / "2026-W50" / "actions.jsonl").write_text(
+        json.dumps({"finding": "abcd1234:5", "step": "drafted", "case_id": "uf-r2026W50_1"}) + "\n"
+        + json.dumps({"finding": "abcd1234:5", "step": "promoted", "case_id": "uf-r2026W50_1", "passes": 1}) + "\n")
+    week = client.get("/api/admin/review/weeks/2026-W50", headers=H).json()
+    assert week["actions"]["abcd1234:5"]["step"] == "promoted"
+
+
+@pytest.mark.parametrize("body,code", [
+    ({"finding": "abcd1234:6", "action": "case"}, 404),          # not a judged failure
+    ({"finding": "abcd1234:5", "action": "deploy"}, 422),        # not an action
+    ({"finding": "abcd1234:5", "action": "known"}, 422),         # known needs a reason
+    ({"finding": "abcd1234:5", "action": "known", "reason": "  "}, 422),
+])
+def test_bad_decisions(client, tmp_path, body, code):
+    assert client.post(D, json=body, headers=H).status_code == code
+    assert not (tmp_path / "2026-W50" / "decisions.jsonl").exists()
+
+
+def test_decisions_are_admin_only(client, tmp_path):
+    assert client.post(D, json={"finding": "abcd1234:5", "action": "case"}).status_code == 403
+    assert not (tmp_path / "2026-W50" / "decisions.jsonl").exists()
+    assert client.post("/api/admin/review/weeks/2026-W49/decisions",
+                       json={"finding": "abcd1234:5", "action": "case"}, headers=H).status_code == 404

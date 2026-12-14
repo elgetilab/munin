@@ -140,8 +140,8 @@ def failures(findings: list[dict]) -> list[dict]:
             continue
         rows.append({k: f.get(k) for k in ("conv", "user", "turn", "category", "severity", "confidence",
                                            "complaint_turn", "justified", "summary", "expected",
-                                           "status", "second_judge")}
-                    | {"judges": [f["judge"]]})
+                                           "status", "status_ref", "second_judge")}
+                    | {"id": f"{f['conv']}:{f['turn']}", "judges": [f["judge"]]})
     for r in rows:
         r["agreed"] = (len(r["judges"]) == 2) if r["second_judge"] else None
     rows.sort(key=lambda r: (SEVERITY_ORDER.get(r["severity"], 3), -(r["confidence"] or 0)))
@@ -249,8 +249,9 @@ def render(week, cur: dict, prev: Optional[dict], admin: dict, harness: dict, pa
 
 
 def summary(week, cur: dict, alarms: list[str], packets: list[dict], report_path: str,
-            findings: Optional[list[dict]] = None) -> str:
-    """Plain-text e-mail body."""
+            findings: Optional[list[dict]] = None, undecided_before: Optional[tuple] = None) -> str:
+    """Plain-text e-mail body. ``undecided_before`` is (week label, count)
+    for the previous week's failures still waiting for a decision."""
     top = rank([p for p in packets if p["stratum"] == "real"])[:5]
     out = [f"Munin weekly review {week.label}", "",
            f"Full report with charts (admin login): {dashboard_url(week.label)}", "",
@@ -262,6 +263,9 @@ def summary(week, cur: dict, alarms: list[str], packets: list[dict], report_path
            f"Claimed-action notes {cur['claimed_action_notes']}, complaint candidates "
            f"{cur['complaint_candidates']}, reports {cur['reports']}.", ""]
     out += ["Regressions:"] + ([f"  - {a}" for a in alarms] or ["  none"]) + [""]
+    if undecided_before and undecided_before[1]:
+        out += [f"{undecided_before[1]} judged failure(s) from {undecided_before[0]} still await a decision "
+                f"in the Review tab.", ""]
     if top:
         out += ["Top conversations:"] + [f"  - {p['conv'][:8]} {p['user']}: {_signal_summary(p)}" for p in top] + [""]
     rows = failures(findings or [])

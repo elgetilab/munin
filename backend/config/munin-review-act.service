@@ -1,0 +1,39 @@
+[Unit]
+Description=Munin review decision worker (drafts and replays test cases from the operator's decisions)
+Documentation=https://github.com/elgetilab/munin/blob/main/docs/agent-track/REVIEW-LOOP-PLAN.md
+After=network.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+
+# Acts on the Review tab's decisions (<week>/decisions.jsonl): a "test case"
+# decision is drafted by Claude (REVIEW_ANTHROPIC_API_KEY), validated against
+# the userfail store, staged in staging/review/, and replayed three times with
+# egress off inside the replay window (19:00-01:30, weekends all day) against
+# the local retrieval API. Each step goes to <week>/actions.jsonl. At most 5
+# drafts per pass. Installed by `sudo ./deploy.sh review`.
+WorkingDirectory=/opt/munin/services/review
+ExecStart=/opt/munin/services/review/venv/bin/python -m munin_review act
+
+# REVIEW_ANTHROPIC_API_KEY, MUNIN_GATEWAY_TOKEN (the runner's identity header).
+EnvironmentFile=-/opt/hugin/config/cluster.env
+Environment="REVIEW_OUT=/opt/munin/data/reviews"
+Environment="MUNIN_USERFAIL_DIR=/opt/munin/data/evals/user-failures"
+Environment="REVIEW_USER_DOCS=/opt/munin/data/user_docs"
+Environment="REVIEW_BENCH_DIR=/opt/munin/services/review/bench"
+# A pass with three replays of a long case can take a while; the timer does
+# not start a second pass while one runs.
+TimeoutStartSec=3h
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=munin-review-act
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/munin/data/reviews /opt/munin/data/evals/user-failures
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077

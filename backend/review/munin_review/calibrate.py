@@ -89,3 +89,26 @@ def in_window(findings: list[dict], packets: dict, start: str, end: str) -> list
 
 def load_gold(path: Path) -> dict:
     return json.loads(Path(path).read_text())
+
+
+def decision_scores(out: Path, start: str, end: str) -> dict:
+    """The judges against the operator's own decisions (plan 10d item 8):
+    per judge, its findings kept (test case, fix) and called wrong, over the
+    weeks start..end. Known / won't fix counts for neither."""
+    from . import decisions
+    judges: dict[str, dict] = {}
+    for wdir in decisions.week_dirs(out):
+        if not (start <= wdir.name <= end):
+            continue
+        rows = decisions.week_rows(wdir)
+        for fid, d in decisions.latest(decisions.read_jsonl(wdir / "decisions.jsonl")).items():
+            row = rows.get(fid)
+            if not row or d.get("action") not in ("case", "fix", "wrong"):
+                continue
+            for j in row.get("judges") or []:
+                s = judges.setdefault(j, {"kept": 0, "wrong": 0})
+                s["wrong" if d["action"] == "wrong" else "kept"] += 1
+    for s in judges.values():
+        n = s["kept"] + s["wrong"]
+        s["kept_rate"] = round(s["kept"] / n, 3) if n else None
+    return judges

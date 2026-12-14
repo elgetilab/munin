@@ -879,9 +879,17 @@ deploy_review() {
     need_file "$REPO_DIR/review/munin_review/__main__.py"
     need_file "$REPO_DIR/config/munin-review.service"
     need_file "$REPO_DIR/config/munin-review.timer"
+    need_file "$REPO_DIR/config/munin-review-act.service"
+    need_file "$REPO_DIR/config/munin-review-act.timer"
+    need_file "$REPO_DIR/benchmarks/munin_bench/userfail/run.py"
     run "install -d -m 0755 $MUNIN_ROOT/services/review"
     run "rsync -a --delete --exclude '__pycache__' \
         $REPO_DIR/review/munin_review/ $MUNIN_ROOT/services/review/munin_review/"
+    # The decision worker drafts and replays userfail cases with the deployed
+    # runner, not a repo checkout (munin_review/act.py bench()).
+    run "install -d -m 0755 $MUNIN_ROOT/services/review/bench"
+    run "rsync -a --delete --exclude '__pycache__' \
+        $REPO_DIR/benchmarks/munin_bench/ $MUNIN_ROOT/services/review/bench/munin_bench/"
     # The Claude second judge needs the anthropic SDK; stage 1 needs nothing.
     if [ ! -x "$MUNIN_ROOT/services/review/venv/bin/python" ]; then
         run "/usr/bin/python3 -m venv $MUNIN_ROOT/services/review/venv"
@@ -891,10 +899,14 @@ deploy_review() {
     run "install -d -m 0700 $MUNIN_DATA/reviews"
     run "install -m 0644 $REPO_DIR/config/munin-review.service $SYSTEMD_DIR/munin-review.service"
     run "install -m 0644 $REPO_DIR/config/munin-review.timer $SYSTEMD_DIR/munin-review.timer"
+    run "install -m 0644 $REPO_DIR/config/munin-review-act.service $SYSTEMD_DIR/munin-review-act.service"
+    run "install -m 0644 $REPO_DIR/config/munin-review-act.timer $SYSTEMD_DIR/munin-review-act.timer"
     run "systemctl daemon-reload"
-    run "systemctl enable munin-review.timer"
-    run "systemctl restart munin-review.timer"
+    run "systemctl enable munin-review.timer munin-review-act.timer"
+    run "systemctl restart munin-review.timer munin-review-act.timer"
     echo "[OK] review - timer enabled (Mondays 00:15 Europe/Berlin, the ISO week just ended)"
+    echo "     Decision worker: every 15 min (test cases from the Review tab; replays 19:00-01:30 and weekends)"
+    echo "     Worker log: journalctl -u munin-review-act -n 50"
     echo "     Reports: $MUNIN_DATA/reviews/<YYYY-Www>/report.md (0700; packets hold chat text)"
     echo "     E-mail: set REVIEW_MAIL_TO (+ SMTP_* or REVIEW_SMTP_*) in $HUGIN_ENV"
     echo "     Run now: sudo systemctl start munin-review.service"

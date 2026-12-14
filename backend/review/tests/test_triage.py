@@ -131,7 +131,8 @@ def test_judge_week_runs_claude_where_needed_and_skips_admin(vllm, monkeypatch):
     claude = FakeClaude({"conversation_ok": False, "findings": [finding(1, category="claimed_action", severity="high")]})
     monkeypatch.setattr(triage, "claude_client", lambda: claude)
     packets = [packet("aaaa"), packet("bbbb"), packet("cccc"), packet("dddd", stratum="admin")]
-    res = triage.judge_week(packets, "2026-W50", base_url=v.url, case_categories={"wrong_fact"})
+    res = triage.judge_week(packets, "2026-W50", base_url=v.url,
+                             prior={"wrong_fact": {"status": "KNOWN", "ref": "2026-W49 aaaa0000:3"}})
     s = res["summary"]
     assert s["packets"] == 3 and s["qwen_judged"] == 2 and s["qwen_errors"] == 1
     assert s["claude_judged"] == 2, "aaaa (high severity) and cccc (qwen failed); bbbb only by sample chance"
@@ -142,7 +143,8 @@ def test_judge_week_runs_claude_where_needed_and_skips_admin(vllm, monkeypatch):
     assert s["claude_cost_usd"] == round(2 * (1000 * 4 + 200 * 20) / 1e6, 2)
     a = [f for f in res["findings"] if f["conv"].startswith("aaaa")]
     assert {f["judge"] for f in a} == {"qwen", "claude"} and all(f["agreed"] for f in a)
-    assert next(f for f in a if f["judge"] == "qwen")["status"] == "KNOWN"
+    q = next(f for f in a if f["judge"] == "qwen")
+    assert (q["status"], q["status_ref"]) == ("KNOWN", "2026-W49 aaaa0000:3")
     assert next(f for f in a if f["judge"] == "claude")["status"] == "NEW"
     assert not any(f["conv"].startswith("dddd") for f in res["findings"]), "admin is not judged"
 

@@ -4,6 +4,8 @@
     python3 -m munin_review --week 2026-W50 --no-mail
     python3 -m munin_review --week 2026-W50 --no-triage --no-mail
     python3 -m munin_review calibrate --from 2026-W42 --to 2026-W50 --gold gold.json
+    python3 -m munin_review calibrate --from 2026-W51 --to 2027-W02 --decisions
+    python3 -m munin_review act                      # the decision worker (15-minute timer)
 
 Writes <out>/<week>/metrics.json, findings.json, report.md and
 packets/<conv>.json. The week directory is 0700: packets hold verbatim chat
@@ -20,7 +22,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import calibrate, collect, notify, report, triage
+from . import act, calibrate, collect, decisions, notify, report, triage
 
 DEFAULT_ENV = "/opt/hugin/config/cluster.env"
 
@@ -33,8 +35,6 @@ def _common(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--no-claude", action="store_true", help="Qwen4 only, no second judge")
     ap.add_argument("--concurrency", type=int, default=None,
                     help="vLLM requests in flight (default REVIEW_CONCURRENCY or 2; vLLM has 8 slots)")
-    ap.add_argument("--cases", default=os.environ.get("REVIEW_CASES_DIR",
-                                                      "/opt/munin/data/evals/user-failures/cases"))
 
 
 def _settings(args) -> None:
@@ -52,6 +52,8 @@ def main(argv=None) -> int:
         logging.getLogger(name).setLevel(logging.WARNING)
     if argv[:1] == ["calibrate"]:
         return calibrate_main(argv[1:])
+    if argv[:1] == ["act"]:
+        return act.main(argv[1:])
     return run_main(argv)
 
 
@@ -104,7 +106,7 @@ def run_main(argv) -> int:
     if not args.no_triage and os.environ.get("REVIEW_TRIAGE", "on").lower() != "off":
         judged = triage.judge_week(
             got.packets, week.label, base_url=args.vllm, use_claude=not args.no_claude,
-            concurrency=args.concurrency, case_categories=triage.known_categories(Path(args.cases)))
+            concurrency=args.concurrency, prior=decisions.prior_status(out, week.label))
         (wdir / "findings.json").write_text(json.dumps(
             {"week": week.label, "summary": judged["summary"], "findings": judged["findings"]},
             ensure_ascii=False, indent=1))
@@ -128,8 +130,10 @@ def run_main(argv) -> int:
 
     if not args.no_mail:
         subject = f"Munin weekly review {week.label}" + (f": {len(alarms)} regression(s)" if alarms else "")
-        notify.send_mail(subject, report.summary(week, cur, alarms, got.packets,
-                                                 str(wdir / "report.md"), findings))
+        prev_dir = out / week.previous().label
+        notify.send_mail(subject, report.summary(
+            week, cur, alarms, got.packets, str(wdir / "report.md"), findings,
+            undecided_before=(prev_dir.name, decisions.undecided(prev_dir))))
         if alarms:
             notify.post_alarm(f"weekly review {week.label}: " + "; ".join(alarms))
     return 0
@@ -144,7 +148,9 @@ def calibrate_main(argv) -> int:
     ap = argparse.ArgumentParser(prog="munin_review calibrate")
     ap.add_argument("--from", dest="start", required=True, help="first ISO week, e.g. 2026-W42")
     ap.add_argument("--to", dest="end", required=True, help="last ISO week, e.g. 2026-W50")
-    ap.add_argument("--gold", required=True, help="gold labels JSON (ids and turns only)")
+    ap.add_argument("--gold", help="gold labels JSON (ids and turns only)")
+    ap.add_argument("--decisions", action="store_true",
+                    help="score the judges against the operator's decisions instead (no model calls)")
     ap.add_argument("--window", nargs=2, metavar=("START_UTC", "END_UTC"),
                     default=("2026-10-15T22:00:00", "2026-12-13T23:00:00"),
                     help="the gold labels' window; findings outside it are not scored")
@@ -153,8 +159,12 @@ def calibrate_main(argv) -> int:
     _settings(args)
     log = logging.getLogger("munin-review")
     out = Path(args.out)
+    if args.decisions:
+        print(json.dumps(calibrate.decision_scores(out, args.start, args.end), indent=1))
+        return 0
+    if not args.gold:
+        ap.error("--gold is required (or --decisions)")
     gold = calibrate.load_gold(Path(args.gold))
-    cases = triage.known_categories(Path(args.cases))
 
     weeks, w = [], collect.Week.of(args.start)
     last = collect.Week.of(args.end)
@@ -170,7 +180,7 @@ def calibrate_main(argv) -> int:
         if not week_packets:
             continue
         res = triage.judge_week(week_packets, w.label, base_url=args.vllm, concurrency=args.concurrency,
-                                use_claude=not args.no_claude, case_categories=cases)
+                                use_claude=not args.no_claude)
         summaries.append({"week": w.label, **res["summary"]})
         all_findings += res["findings"]
         log.info("calibrate %s: %d findings", w.label, len(res["findings"]))

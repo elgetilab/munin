@@ -1,0 +1,406 @@
+"""Decision worker (REVIEW-LOOP-PLAN.md section 10d, item 4).
+
+    python3 -m munin_review act                # what the 15-minute timer runs
+    python3 -m munin_review act --now-window   # ignore the replay window (manual run)
+
+For every week's latest "case" decision it drafts a userfail case with
+Claude, validates it against the case store, stages it in
+``<store>/staging/review/``, and, inside the replay window, replays it three
+times with egress off. A case whose replays ran without an error moves into
+``<store>/cases/``; pass or fail does not matter, a failing baseline is the
+point of a regression case. A decision changed away from "case" retires the
+case into ``staging/review/retired/`` (plan Q11), never deletes it.
+
+Every step appends to ``<week>/actions.jsonl``. "fix" decisions are only
+recorded here; fix tasks are phase 4.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import importlib
+import json
+import logging
+import os
+import shutil
+import sys
+from pathlib import Path
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+from . import decisions, triage
+
+log = logging.getLogger("munin-review")
+
+DEFAULT_STORE = "/opt/munin/data/evals/user-failures"
+DEFAULT_USER_DOCS = "/opt/munin/data/user_docs"
+TZ = ZoneInfo("Europe/Berlin")
+RUNS = 3
+
+# Steps after which the worker waits for something: a new decision, or the window.
+STAGED = ("drafted", "baseline_deferred")
+HAS_CASE = ("drafted", "baseline_deferred", "promoted", "baseline_failed")
+RETRYABLE = ("draft_failed", "rejected", "needs_attachment", "baseline_failed", "retired")
+
+# The review's categories that the case store names differently.
+STORE_CATEGORY = {"wrong_language": "language"}
+
+
+# -- the runner (munin_bench) ------------------------------------------------------------------
+
+def bench(module: str = "cases"):
+    """munin_bench.userfail.<module> from REVIEW_BENCH_DIR, the deployed copy next to
+    this package, or the repo checkout. Imported late: drafting needs only
+    its case parser, and tests can stub it."""
+    here = Path(__file__).resolve()
+    for d in (os.environ.get("REVIEW_BENCH_DIR"), str(here.parents[1] / "bench"),
+              str(here.parents[2] / "benchmarks")):
+        if d and (Path(d) / "munin_bench" / "userfail").is_dir():
+            if d not in sys.path:
+                sys.path.append(d)
+            break
+    return importlib.import_module(f"munin_bench.userfail.{module}")
+
+
+# -- the replay window ---------------------------------------------------------------------------
+
+def _mins(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def in_window(now: dt.datetime, window: str) -> bool:
+    """Weekends all day, else inside HH:MM-HH:MM (may cross midnight). The
+    nightly vLLM stop (01:30-06:00 for case starts, the runner's own quiet
+    time) is never in the window."""
+    t = now.hour * 60 + now.minute
+    if _mins("01:30") <= t < _mins("06:00"):
+        return False
+    if now.weekday() >= 5:
+        return True
+    a, b = (_mins(x) for x in window.split("-"))
+    return a <= t < b if a <= b else (t >= a or t < b)
+
+
+# -- drafting ---------------------------------------------------------------------------------
+
+def store_categories() -> list[str]:
+    try:
+        return sorted(bench().CATEGORIES)
+    except Exception:   # the schema enum falls back to the review's list
+        return sorted({STORE_CATEGORY.get(c, c) for c in triage.CATEGORIES})
+
+
+CHECK_TYPES = ["nonempty", "no_error_marker", "no_phantom_artifact", "tool_used", "tool_not_used",
+               "artifact", "dois_resolve", "contains", "not_contains", "language",
+               "no_clarification", "max_words", "max_seconds"]
+
+
+def draft_schema(categories: list[str]) -> dict:
+    check = {"type": "object", "additionalProperties": False, "required": ["type"],
+             "properties": {"type": {"type": "string", "enum": CHECK_TYPES},
+                            "name": {"type": "string"}, "ext": {"type": "string"},
+                            "pattern": {"type": "string"}, "lang": {"type": "string"},
+                            "n": {"type": "integer"}}}
+    case = {"type": "object", "additionalProperties": False,
+            "required": ["category", "tier", "egress", "turns", "checks", "rubric", "truth", "notes"],
+            "properties": {
+                "category": {"type": "string", "enum": categories},
+                "tier": {"type": "string", "enum": ["mechanical", "rubric"]},
+                "egress": {"type": "string", "enum": ["off", "on"]},
+                "turns": {"type": "array", "items": {
+                    "type": "object", "additionalProperties": False, "required": ["text", "documents"],
+                    "properties": {"text": {"type": "string"},
+                                   "documents": {"type": "array", "items": {"type": "string"}}}}},
+                "checks": {"type": "array", "items": check},
+                "rubric": {"type": "array", "items": {"type": "string"}},
+                "truth": {"type": ["string", "null"]},
+                "notes": {"type": "string"}}}
+    return {"type": "object", "additionalProperties": False,
+            "required": ["keep", "reject_reason", "case"],
+            "properties": {"keep": {"type": "boolean"}, "reject_reason": {"type": "string"},
+                           "case": case}}
+
+
+API_NOTE = """\
+## How this run differs from the brief above
+You are called through the API for ONE packet, without tools. Do not write
+files: return the JSON object the response schema describes.
+- keep=false and a reject_reason when the brief says to reject; `case` is then
+  ignored (fill it minimally).
+- You cannot search the web. For wrong_fact and fabricated_citation, use only
+  facts established inside the conversation (tool results, the paper text the
+  assistant read, the user's correction). If that is not enough, reject.
+- The worker sets `id`, `source` and attachment paths. For a turn that needs
+  an uploaded file, list its document id(s) (`doc_...`, from the packet's
+  attachments) in that turn's `documents`; otherwise leave it empty.
+- `finding` below is the review's judged failure (a hint: check it against
+  the turns). `failed_turn` is the assistant turn that failed.
+- The packet user is a pseudonym. Keep the user's own words in the turns as
+  the brief says; this stays on the cluster.
+"""
+
+
+def brief(store: Path) -> str:
+    try:
+        text = (store / "staging" / "CURATE.md").read_text()
+    except OSError:
+        text = "# Brief: turn a failure packet into a regression test case\n(CURATE.md missing)\n"
+    return text + "\n" + API_NOTE
+
+
+def _usage_cost(usage) -> float:
+    return (getattr(usage, "input_tokens", 0) * 4 + getattr(usage, "output_tokens", 0) * 20) / 1e6
+
+
+def ask_claude(client, system: str, messages: list[dict], schema: dict) -> tuple[dict, float, str]:
+    """One drafting call: (parsed object, cost in USD, raw text)."""
+    response = client.beta.messages.create(
+        model=triage.CLAUDE_MODEL, max_tokens=16000,
+        betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+        system=system, messages=messages,
+        output_config={"effort": "high", "format": {"type": "json_schema", "schema": schema}})
+    cost = _usage_cost(response.usage)
+    if response.stop_reason == "refusal":
+        raise RuntimeError(f"refused ({getattr(response.stop_details, 'category', None)})")
+    if response.stop_reason == "max_tokens":
+        raise RuntimeError("hit max_tokens")
+    text = next(b.text for b in response.content if b.type == "text")
+    return json.loads(text), cost, text
+
+
+def find_document(user_docs: Path, doc_id: str) -> Optional[Path]:
+    """user_docs/<owner>/<doc id>/<file>."""
+    if not doc_id.startswith("doc_") or "/" in doc_id:
+        return None
+    for d in user_docs.glob(f"*/{doc_id}"):
+        files = [f for f in d.iterdir() if f.is_file()]
+        if files:
+            return files[0]
+    return None
+
+
+def build_case(draft: dict, case_id: str, week: str, fid: str, packet: dict, row: dict,
+               store: Path, user_docs: Path) -> tuple[Optional[dict], Optional[str]]:
+    """The model's draft -> the case JSON (attachments copied). (case, missing doc)."""
+    c = draft["case"]
+    turns = []
+    for t in c["turns"]:
+        att = []
+        for doc in t.get("documents") or []:
+            src = find_document(user_docs, doc)
+            if src is None:
+                return None, doc
+            dst = store / "files" / case_id / src.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            att.append(f"files/{case_id}/{src.name}")
+        turns.append({"text": t["text"], **({"attachments": att} if att else {})})
+    at = next((t.get("at") for t in packet["turns"] if t["i"] == row["turn"]), None) or ""
+    case = {
+        "id": case_id,
+        "source": {"conv": packet["conv"], "turn": row["turn"], "date": at[:10],
+                   "packet": f"review/{week}/{packet['conv'][:8]}", "review_week": week, "finding": fid},
+        "category": STORE_CATEGORY.get(c["category"], c["category"]),
+        "tier": c["tier"], "egress": c["egress"], "turns": turns,
+        "checks": [{k: v for k, v in ch.items() if v is not None} for ch in c["checks"]],
+        "rubric": c["rubric"], "truth": c["truth"], "notes": c["notes"],
+    }
+    return case, None
+
+
+def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dict, row: dict,
+          case_id: str) -> dict:
+    """Draft, copy attachments, validate (one retry with the error). Returns
+    the action record (without finding/at)."""
+    cases = bench()
+    system = brief(store)
+    schema = draft_schema(store_categories())
+    finding = {k: row.get(k) for k in ("category", "severity", "summary", "expected", "justified",
+                                       "complaint_turn")} | {"failed_turn": row["turn"]}
+    messages = [{"role": "user", "content": "finding:\n" + json.dumps(finding, ensure_ascii=False)
+                 + "\n\npacket:\n" + json.dumps(packet, ensure_ascii=False)}]
+    cost = 0.0
+    error = None
+    for attempt in (1, 2):
+        try:
+            obj, c, raw = ask_claude(client, system, messages, schema)
+        except Exception as e:  # SDK errors, refusals, bad JSON
+            return {"step": "draft_failed", "case_id": case_id, "detail": f"{type(e).__name__}: {e}"[:300],
+                    "cost_usd": round(cost, 4)}
+        cost += c
+        if not obj.get("keep"):
+            return {"step": "rejected", "case_id": case_id, "detail": (obj.get("reject_reason") or "")[:300],
+                    "cost_usd": round(cost, 4)}
+        case, missing = build_case(obj, case_id, week, fid, packet, row, store, user_docs)
+        if missing:
+            return {"step": "needs_attachment", "case_id": case_id, "detail": f"{missing} is no longer stored",
+                    "cost_usd": round(cost, 4)}
+        try:
+            cases.parse_case(case, where=case_id, store=store)
+        except cases.CaseError as e:
+            error = str(e)
+            messages += [{"role": "assistant", "content": raw},
+                         {"role": "user", "content": f"The case failed validation: {error}. "
+                                                     "Return a corrected object."}]
+            continue
+        sdir = store / "staging" / "review"
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / f"{case_id}.json").write_text(json.dumps(case, ensure_ascii=False, indent=2))
+        return {"step": "drafted", "case_id": case_id, "category": case["category"], "tier": case["tier"],
+                "egress": case["egress"], "turns": len(case["turns"]),
+                "checks": case["checks"], "rubric": case["rubric"], "attempts": attempt,
+                "cost_usd": round(cost, 4)}
+    return {"step": "draft_failed", "case_id": case_id, "detail": f"validation: {error}"[:300],
+            "cost_usd": round(cost, 4)}
+
+
+# -- baseline -----------------------------------------------------------------------------------
+
+def baseline(case_id: str, store: Path, base: str, api_key: Optional[str], runs: int = RUNS,
+             run_mod=None, judge_mod=None) -> dict:
+    """Replay the staged case ``runs`` times with egress off, judge rubric
+    cases, and promote it on a clean replay."""
+    cases = bench()
+    run_mod = run_mod or bench("run")
+    judge_mod = judge_mod or bench("judge")
+    path = store / "staging" / "review" / f"{case_id}.json"
+    case = cases.parse_case(json.loads(path.read_text()), where=case_id, store=store)
+    out_dir = store / "runs" / f"review-{case_id}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    client = judge_mod.make_client(api_key) if case.rubric else None
+    passes, graded, cost, errors, infra = 0, 0, 0.0, [], False
+    with (out_dir / "records.jsonl").open("a") as fh:
+        for _ in range(runs):
+            started = dt.datetime.now()
+            rec = run_mod.replay(case, store, base, egress="off")
+            if run_mod.overlaps_stop(started, dt.datetime.now()):
+                rec["infra"] = "overlapped the nightly vLLM stop"
+            if run_mod.infra_error(rec):
+                infra = True
+            elif rec.get("error"):
+                errors.append(rec["error"][:200])
+            else:
+                ok = rec["mech_pass"]
+                if case.rubric and ok:   # a mechanical failure already decides the run
+                    v = judge_mod.judge_one(client, case, rec)
+                    rec["judge"] = v
+                    cost += judge_mod.cost_usd(v.get("usage") or {}, batch=False)
+                    ok = ok and bool(v.get("pass"))
+                    if v.get("pass") is None:
+                        errors.append(v.get("error") or "judge gave no verdict")
+                        ok = None
+                if ok is not None:
+                    graded += 1
+                    passes += int(ok)
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    common = {"case_id": case_id, "passes": passes, "graded": graded, "runs": runs, "cost_usd": round(cost, 4)}
+    if infra:
+        return {"step": "baseline_deferred", **common, "detail": "the stack was unreachable; retried next window"}
+    if errors:
+        return {"step": "baseline_failed", **common, "detail": "; ".join(errors)[:300]}
+    (store / "cases").mkdir(exist_ok=True)
+    shutil.move(str(path), store / "cases" / f"{case_id}.json")
+    return {"step": "promoted", **common}
+
+
+def retire(case_id: str, store: Path) -> dict:
+    rdir = store / "staging" / "review" / "retired"
+    for p in (store / "staging" / "review" / f"{case_id}.json", store / "cases" / f"{case_id}.json"):
+        if p.exists():
+            rdir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(p), rdir / p.name)
+            return {"step": "retired", "case_id": case_id, "detail": f"moved from {p.parent.name}/"}
+    return {"step": "retired", "case_id": case_id, "detail": "no case file found"}
+
+
+# -- the pass ---------------------------------------------------------------------------------
+
+def next_case_id(week: str, acts: list[dict]) -> str:
+    year, wk = week.split("-W")
+    used = {a.get("case_id") for a in acts if a.get("case_id")}
+    n = 1
+    while f"uf-r{year}W{wk}_{n}" in used:
+        n += 1
+    return f"uf-r{year}W{wk}_{n}"
+
+
+def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_key: Optional[str],
+             now: dt.datetime, window: str, max_drafts: int = 5, do_baseline: bool = True) -> dict:
+    """One worker pass over every week. Returns counts per step."""
+    counts: dict[str, int] = {}
+    drafts = 0
+    replay_ok = do_baseline and in_window(now, window)
+
+    def record(wdir: Path, fid: str, decision: dict, res: dict) -> None:
+        rec = {"finding": fid, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+               "decision_at": decision.get("at"), **res}
+        decisions.append(wdir / "actions.jsonl", rec)
+        counts[res["step"]] = counts.get(res["step"], 0) + 1
+        log.info("act %s %s: %s %s %s", wdir.name, fid, res["step"], res.get("case_id", ""), res.get("detail", ""))
+
+    for wdir in decisions.week_dirs(out):
+        decided = decisions.latest(decisions.read_jsonl(wdir / "decisions.jsonl"))
+        if not decided:
+            continue
+        acts_all = decisions.read_jsonl(wdir / "actions.jsonl")
+        acts = decisions.latest(acts_all)
+        rows = decisions.week_rows(wdir)
+        for fid, d in decided.items():
+            a = acts.get(fid)
+            step = a["step"] if a else None
+            if d.get("action") != "case":
+                if step in HAS_CASE:
+                    record(wdir, fid, d, retire(a["case_id"], store))
+                continue
+            newer = a is not None and (d.get("at") or "") > (a.get("decision_at") or "")
+            if step is None or (step in RETRYABLE and (newer or step == "retired")):
+                if client is None:
+                    if step != "draft_failed" or a.get("detail") != "no Claude key":
+                        record(wdir, fid, d, {"step": "draft_failed", "detail": "no Claude key"})
+                    continue
+                if drafts >= max_drafts:
+                    continue
+                row = rows.get(fid)
+                ppath = wdir / "packets" / f"{fid.split(':')[0]}.json"
+                if row is None or not ppath.exists():
+                    record(wdir, fid, d, {"step": "draft_failed", "detail": "finding or packet gone"})
+                    continue
+                drafts += 1
+                case_id = next_case_id(wdir.name, acts_all)
+                res = draft(client, store, user_docs, wdir.name, fid, json.loads(ppath.read_text()), row, case_id)
+                record(wdir, fid, d, res)
+                acts_all.append({"case_id": case_id})
+            elif step in STAGED and replay_ok:
+                try:
+                    res = baseline(a["case_id"], store, base, api_key)
+                except Exception as e:
+                    res = {"step": "baseline_failed", "case_id": a["case_id"], "detail": f"{type(e).__name__}: {e}"[:300]}
+                record(wdir, fid, d, res)
+    return counts
+
+
+def main(argv) -> int:
+    ap = argparse.ArgumentParser(prog="munin_review act")
+    ap.add_argument("--out", default=os.environ.get("REVIEW_OUT", "/opt/munin/data/reviews"))
+    ap.add_argument("--store", default=os.environ.get("MUNIN_USERFAIL_DIR", DEFAULT_STORE))
+    ap.add_argument("--user-docs", default=os.environ.get("REVIEW_USER_DOCS", DEFAULT_USER_DOCS))
+    ap.add_argument("--env-file", default="/opt/hugin/config/cluster.env")
+    ap.add_argument("--base", default=None, help="retrieval URL (default MUNIN_RETRIEVAL_URL or http://127.0.0.1:8080)")
+    ap.add_argument("--window", default=os.environ.get("REVIEW_REPLAY_WINDOW", "19:00-01:30"),
+                    help="weekday replay window, local HH:MM-HH:MM (weekends: all day)")
+    ap.add_argument("--now-window", action="store_true", help="replay now, whatever the window")
+    ap.add_argument("--no-baseline", action="store_true", help="draft only")
+    ap.add_argument("--max-drafts", type=int, default=5, help="drafts per pass (bounds spend)")
+    args = ap.parse_args(argv)
+    triage.load_env_file(args.env_file)
+    os.environ.setdefault("MUNIN_USERFAIL_DIR", args.store)   # the runner's own store lookup
+    base = args.base or os.environ.get("MUNIN_RETRIEVAL_URL", "http://127.0.0.1:8080")
+    now = dt.datetime.now(TZ)
+    window = "00:00-23:59" if args.now_window else args.window
+    counts = run_pass(Path(args.out), Path(args.store), Path(args.user_docs), client=triage.claude_client(),
+                      base=base, api_key=os.environ.get("REVIEW_ANTHROPIC_API_KEY") or None,
+                      now=now, window=window, max_drafts=args.max_drafts, do_baseline=not args.no_baseline)
+    if counts:
+        log.info("act: %s", ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
+    return 0
