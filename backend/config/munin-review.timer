@@ -1,6 +1,6 @@
 [Unit]
 Description=Weekly chat review, Sunday evening (report ready for Monday)
-Documentation=docs/agent-track/REVIEW-LOOP-PLAN.md
+Documentation=https://github.com/elgetilab/munin/blob/main/docs/agent-track/REVIEW-LOOP-PLAN.md
 
 [Timer]
 # Monday 00:15 Europe/Berlin: the job reviews the last COMPLETE ISO week

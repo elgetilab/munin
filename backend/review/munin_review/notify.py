@@ -42,6 +42,7 @@ def send_mail(subject: str, body: str) -> bool:
             if user:
                 s.login(user, password)
             s.send_message(msg)
+        log.info("mail sent to %s via %s:%d", to, host, port)
         return True
     except (smtplib.SMTPException, OSError) as e:
         log.warning("mail failed: %s: %s", type(e).__name__, e)
