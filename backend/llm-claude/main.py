@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import os
+import time
 from collections import OrderedDict
 from typing import Any, AsyncIterator, Optional
 
@@ -152,6 +153,30 @@ def create_app(client: Optional[anthropic.AsyncAnthropic] = None) -> FastAPI:
     @app.get("/health")
     async def health() -> dict:
         return {"status": "ok", "model": model}
+
+    # /health answers locally, so a revoked or wrong ANTHROPIC_API_KEY never
+    # shows there: llm-failover probed it and kept routing to a standby that
+    # answered every request with 401 (chat review 2026-12, 1,600+ requests).
+    # This one makes an authenticated call (model metadata, not billed) and
+    # caches the answer, because llm-failover probes every few seconds.
+    upstream_check_s = float(os.environ.get("CLAUDE_UPSTREAM_CHECK_S", "300"))
+    upstream_cache: dict = {"at": None, "status": 200, "body": None}
+
+    @app.get("/health/upstream")
+    async def health_upstream() -> JSONResponse:
+        now = time.monotonic()
+        if upstream_cache["at"] is None or now - upstream_cache["at"] >= upstream_check_s:
+            try:
+                await client.models.retrieve(model)
+                status, body = 200, {"upstream": "ok", "model": model}
+            except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
+                logger.error("upstream credential check failed: HTTP %s", exc.status_code)
+                status, body = 503, {"upstream": "auth", "model": model}
+            except anthropic.APIError as exc:
+                logger.warning("upstream check failed: %s", type(exc).__name__)
+                status, body = 503, {"upstream": "error", "model": model}
+            upstream_cache.update(at=now, status=status, body=body)
+        return JSONResponse(upstream_cache["body"], status_code=upstream_cache["status"])
 
     @app.get("/v1/models")
     async def models() -> dict:

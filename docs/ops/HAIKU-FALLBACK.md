@@ -41,8 +41,19 @@ state machine with no I/O, `main.py` the proxy).
     asks for** (`FAILOVER_PRIMARY_MODEL` = retrieval's `VLLM_MODEL_NAME`). A
     vLLM that is up but serving another name, as during a model switch, is
     down for retrieval's purposes and is treated so.
-  - llm-claude: `GET /health`. Local, costs nothing. It does not prove the API
-    key works; a 402 or 401 on a real request does that (below).
+  - llm-claude: `GET /health/upstream`. Makes an authenticated call (model
+    metadata, not billed), cached for `CLAUDE_UPSTREAM_CHECK_S` (300 s), and
+    answers 503 with `{"upstream": "auth"}` when the key is rejected. Plain
+    `/health` stays local and is only the container liveness check; it stayed
+    green through the 2026-12 revoked-key period, which is why the probe moved.
+- **Rejected credentials.** A 401 or 403 from llm-claude on a real request
+  blocks the secondary for `FAILOVER_AUTH_COOLDOWN_S` (900 s) and the caller
+  gets a 503 with `Retry-After`, never the provider's auth error. A passing
+  credential probe lifts the block early. A 401 from the primary is our own
+  `LLM_API_KEY` and is relayed.
+- **No upstream.** The 503 carries `Retry-After`: the seconds to the end of the
+  nightly vLLM stop while inside it (`VLLM_SCHEDULE_TZ`, `VLLM_STOP_HOUR`,
+  `VLLM_START_HOUR`, the same settings retrieval uses), else 60.
 - **Passive detection.** A real request that cannot connect, or gets 502, 503
   or 504, counts like a failed probe, so a dead vLLM is usually noticed by the
   first request after it died rather than up to 5 s later.
@@ -133,7 +144,8 @@ When neither upstream can answer, `/v1/models` returns 503, retrieval reports
 - Log lines in `docker logs munin-llm-failover`:
   `failover route=secondary model=claude-haiku-5-5 reason='probe ConnectError'`,
   `failover route=primary ...`, `request fallback primary -> secondary (...)`
-  and `secondary spend cap reached (402)`.
+  `secondary spend cap reached (402)`,
+  `secondary rejected our credentials (HTTP 401)` and `no upstream answered`.
 - `GET http://munin-llm-failover:8000/status` (from inside the compose
   network) with streaks, last errors, the block reason and today's tokens.
 - Prometheus at `/metrics`, scraped as job `munin-llm-failover`
@@ -145,7 +157,8 @@ When neither upstream can answer, `/v1/models` returns 503, retrieval reports
   `munin_llm_failover_secondary_tokens_today`,
   `munin_llm_failover_secondary_blocked{reason}`.
   Worth alerting on: `munin_llm_failover_active == 1` for more than 10 min,
-  and `munin_llm_failover_secondary_blocked{reason="spend_cap"} == 1`.
+  `munin_llm_failover_secondary_blocked{reason="spend_cap"} == 1` and
+  `munin_llm_failover_secondary_blocked{reason="auth"} == 1`.
 
 ### Cost guard
 

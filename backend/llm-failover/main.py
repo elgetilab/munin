@@ -29,6 +29,8 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import Any, AsyncIterator, Optional
 
 import httpx
@@ -49,6 +51,11 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 # because one bad request should not move every user to the secondary.
 RETRY_STATUSES = {404, 500, 502, 503, 504}
 PASSIVE_FAIL = {502, 503, 504}
+# The secondary rejecting our credentials. Relayed, these reached users as raw
+# Anthropic auth JSON and API clients as 401s, and `< 500` counted them as
+# healthy (chat review 2026-12: 1,600+ requests from 2026-12-05). They block
+# the secondary like a spend cap does; the credential probe lifts the block.
+AUTH_FAIL = {401, 403}
 
 # vLLM extensions and sampling knobs Claude does not take. llm-claude ignores
 # what it does not read already; dropping them here keeps the request the
@@ -81,6 +88,28 @@ def env_flag(name: str, default: bool) -> bool:
     if raw is None or not raw.strip():
         return default
     return raw.strip().lower() not in ("0", "false", "no", "off")
+
+
+def retry_after_s(now: Optional[datetime] = None) -> int:
+    """Seconds a caller should wait when no upstream can answer: the time to
+    the end of the nightly vLLM stop while inside it (same env and defaults as
+    retrieval's maintenance window), else a minute."""
+    try:
+        zone = ZoneInfo(os.environ.get("VLLM_SCHEDULE_TZ", "Europe/Berlin"))
+    except Exception:
+        return 60
+    stop = int(os.environ.get("VLLM_STOP_HOUR", "2"))
+    start = int(os.environ.get("VLLM_START_HOUR", "6"))
+    local = (now or datetime.now(timezone.utc)).astimezone(zone)
+    if stop == start:
+        return 60
+    inside = (stop <= local.hour < start) if stop < start else (local.hour >= stop or local.hour < start)
+    if not inside:
+        return 60
+    target = local.replace(hour=start, minute=0, second=0, microsecond=0)
+    if target <= local:
+        target += timedelta(days=1)
+    return max(1, int((target - local).total_seconds()))
 
 
 def claude_safe(body: dict, model: str, thinking_mode: str) -> dict:
@@ -166,7 +195,7 @@ class Metrics:
             "# TYPE munin_llm_failover_secondary_blocked gauge",
         ]
         reason = state.secondary_block_reason()
-        for r in ("disabled", "spend_cap", "daily_budget", "unhealthy"):
+        for r in ("disabled", "spend_cap", "auth", "daily_budget", "unhealthy"):
             lines.append(f'munin_llm_failover_secondary_blocked{{reason="{r}"}} {int(reason == r)}')
         lines += [
             "# HELP munin_llm_failover_transitions_total Route changes, by the upstream moved to.",
@@ -210,6 +239,7 @@ def create_app(
     probe_timeout = env_float("FAILOVER_PROBE_TIMEOUT_S", 2.0)
     connect_timeout = env_float("FAILOVER_CONNECT_TIMEOUT_S", 3.0)
     spend_cap_cooldown = env_float("FAILOVER_SPEND_CAP_COOLDOWN_S", 3600.0)
+    auth_cooldown = env_float("FAILOVER_AUTH_COOLDOWN_S", 900.0)
     primary_key = (os.environ.get("LLM_API_KEY") or "").strip()
 
     if state is None:
@@ -267,12 +297,21 @@ def create_app(
         log_move(state.observe_primary(ok, err))
 
     async def probe_secondary() -> None:
+        # /health/upstream makes an authenticated call (llm-claude caches it);
+        # plain /health is local and stayed green with a revoked key.
         try:
-            r = await clients[SECONDARY].get("/health", timeout=probe_timeout)
+            r = await clients[SECONDARY].get("/health/upstream", timeout=probe_timeout)
+            if r.status_code == 404:  # an llm-claude without the endpoint
+                r = await clients[SECONDARY].get("/health", timeout=probe_timeout)
             ok, err = r.status_code == 200, (None if r.status_code == 200 else f"probe HTTP {r.status_code}")
+            if ok and state.blocked_reason == "auth" and state.secondary_block_reason() == "auth":
+                state.block_secondary(0, "auth cleared")
+                logger.warning("secondary credentials accepted again; auth block lifted")
         except httpx.HTTPError as exc:
             ok, err = False, f"probe {type(exc).__name__}"
         log_move(state.observe_secondary(ok, err))
+
+    app.state.probe_secondary = probe_secondary  # for tests
 
     async def probe_loop() -> None:
         while True:
@@ -333,7 +372,8 @@ def create_app(
             if not state.secondary_usable():
                 return JSONResponse({"error": {"message": "no LLM upstream available",
                                                "type": "upstream_unavailable"},
-                                     "munin_llm": munin_llm()}, status_code=503)
+                                     "munin_llm": munin_llm()}, status_code=503,
+                                    headers={"Retry-After": str(retry_after_s())})
         return JSONResponse({
             "object": "list",
             "data": [{"id": primary_model, "object": "model", "created": 0,
@@ -367,6 +407,18 @@ def create_app(
             raise AttemptFailed("spend cap", passive=False, response=Response(
                 content=resp.content, status_code=402,
                 media_type=resp.headers.get("content-type", "application/json")))
+
+        if upstream == SECONDARY and resp.status_code in AUTH_FAIL:
+            await resp.aread()
+            await resp.aclose()
+            state.block_secondary(auth_cooldown, "auth")
+            logger.error("secondary rejected our credentials (HTTP %d); secondary off for %ds",
+                         resp.status_code, int(auth_cooldown))
+            metrics.count(upstream, "auth")
+            observe(upstream, False, f"auth HTTP {resp.status_code}")
+            # No response body: the caller gets the generic 503, never the
+            # provider's auth error.
+            raise AttemptFailed(f"secondary auth HTTP {resp.status_code}", passive=False)
 
         if resp.status_code in RETRY_STATUSES:
             data = await resp.aread()
@@ -469,11 +521,12 @@ def create_app(
                 if exc.passive:
                     observe(upstream, False, exc.reason)
         assert last is not None
+        logger.warning("no upstream answered path=%s last=%s", url, last.reason)
         if last.response is not None:
             return last.response
-        return JSONResponse({"error": {"message": f"LLM upstream unavailable: {last.reason}",
+        return JSONResponse({"error": {"message": "The language model is temporarily unavailable.",
                                        "type": "upstream_unavailable", "code": "upstream_unavailable"}},
-                            status_code=503)
+                            status_code=503, headers={"Retry-After": str(retry_after_s())})
 
     return app
 
