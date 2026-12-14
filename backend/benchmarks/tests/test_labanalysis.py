@@ -443,9 +443,52 @@ def _close_json(a, b, rtol=1e-4):
     return a == b
 
 
+def _numeric_map_allowance(case_dir: Path) -> dict:
+    """truth key -> share of entries a case's numeric_map checks let a
+    regenerated truth miss (1 - min_frac)."""
+    case = json.loads((case_dir / "case.json").read_text())
+    out = {}
+    for turn in case.get("turns", []):
+        for check in turn.get("checks", []):
+            if check.get("type") == "numeric_map" and str(check.get("truth", "")).startswith("truth:"):
+                out[check["truth"][6:]] = 1 - float(check.get("min_frac", 1.0))
+    return out
+
+
+def _truth_matches(stored: dict, fresh: dict, case_dir: Path, name: str) -> None:
+    """Truth values agree to rtol 1e-4, except that a numeric_map may lose as
+    many entries as its own min_frac lets a graded answer lose. Some fits are
+    ill-conditioned: s6_noesy_buildup's 6.8|C-3 sigma lands on one of two
+    minima depending on the scipy build (0.00130 vs 0.00070), and grading
+    already tolerates that through min_frac."""
+    assert stored.keys() == fresh.keys(), name
+    allow = _numeric_map_allowance(case_dir)
+    for key in stored:
+        a, b = stored[key], fresh[key]
+        if _close_json(a, b):
+            continue
+        assert key in allow and isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys(), \
+            f"{name}: {key}"
+        off = [k for k in a if not _close_json(a[k], b[k])]
+        assert len(off) <= allow[key] * len(a), f"{name}: {key} entries off: {off}"
+
+
+def _xlsx_values(data: bytes) -> list:
+    import io
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    return [[[c.value for c in row] for row in ws.iter_rows()] for ws in wb.worksheets]
+
+
 def test_fixtures_regenerate_identically():
+    """Regenerating the fixtures reproduces them. Compared by meaning, not by
+    bytes, where a dependency's build changes the bytes and not the content:
+    JSON numbers to rtol 1e-4 (fit results and a case's atol move in the last
+    digits across numpy/scipy builds), xlsx by cell values (openpyxl's XML
+    serialisation differs with lxml present), BES3T .DTA data as float64
+    arrays. Everything else stays byte-exact."""
     pytest.importorskip("openpyxl")
-    import hashlib
+    import numpy as np
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([sys.executable, str(LAB / "generate" / "build.py"), "--out", tmp],
                        check=True, capture_output=True)
@@ -455,10 +498,19 @@ def test_fixtures_regenerate_identically():
         assert names == sorted(p.relative_to(fresh).as_posix() for p in fresh.rglob("*") if p.is_file())
         for name in names:
             a, b = (stored / name).read_bytes(), (fresh / name).read_bytes()
+            if a == b:
+                continue
             if name.endswith("truth.json"):
+                _truth_matches(json.loads(a), json.loads(b), (stored / name).parent, name)
+            elif name.endswith(".json"):
                 assert _close_json(json.loads(a), json.loads(b)), name
-            elif a != b:
-                assert hashlib.sha256(a).hexdigest() == hashlib.sha256(b).hexdigest(), name
+            elif name.endswith(".xlsx"):
+                assert _xlsx_values(a) == _xlsx_values(b), name
+            elif name.endswith(".DTA"):
+                x, y = np.frombuffer(a, ">f8"), np.frombuffer(b, ">f8")
+                assert x.shape == y.shape and np.allclose(x, y, rtol=1e-9, atol=1e-12 * np.max(np.abs(x))), name
+            else:
+                raise AssertionError(f"{name}: bytes differ")
 
 
 def test_manifest_diff_ignores_saved_size_keys():
