@@ -2,6 +2,7 @@ import { useEffect, useCallback, useRef, useState, useSyncExternalStore } from '
 import { useChatLifecycle } from './hooks/useChatLifecycle';
 import { friendlyError } from './lib/modelError';
 import { useChatStore } from './stores/chatStore';
+import { takeAdminDeepLink } from './lib/adminLink';
 import { useUiStore } from './stores/uiStore';
 import { useUserStore } from './stores/userStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
@@ -212,10 +213,20 @@ export default function App() {
     fetchAnnouncement()
       .then(a => setAnnouncement(a))
       .catch(() => {});
+    // Taken before the request, so the query leaves the address bar at once.
+    const adminLink = takeAdminDeepLink();
     fetchUsageStats()
-      .then(stats => { if (stats.is_admin) setIsAdmin(true); })
+      .then(stats => {
+        if (!stats.is_admin) return;
+        setIsAdmin(true);
+        if (adminLink) {
+          useUiStore.getState().setAdminLink(adminLink);
+          setShowSettings(false);
+          setShowAdmin(true);
+        }
+      })
       .catch(() => {});
-  }, [setAnnouncement, setIsAdmin]);
+  }, [setAnnouncement, setIsAdmin, setShowAdmin, setShowSettings]);
 
   // Load tag catalog on mount
   useEffect(() => {

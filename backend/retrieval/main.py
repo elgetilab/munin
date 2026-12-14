@@ -4653,6 +4653,13 @@ async def _require_admin_email(request: Request) -> str:
     return email
 
 
+# Weekly chat review, read-only (review_routes.py; REVIEW-LOOP-PLAN.md).
+# Mounted here because it shares the Metrics tab's admin check.
+from review_routes import router as review_router  # noqa: E402
+from fastapi import Depends as _Depends  # noqa: E402
+app.include_router(review_router, dependencies=[_Depends(_require_admin_email)])
+
+
 @app.post("/api/admin/metrics/query")
 async def api_admin_metrics_query(request: Request):
     """Proxy a Prometheus instant query.

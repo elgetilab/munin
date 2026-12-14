@@ -190,6 +190,37 @@ test.describe('contrast', () => {
     await expectReadable(page);
   });
 
+  test('the weekly review tab, opened from the e-mail link', async ({ page }, info) => {
+    await installMocks(page);
+    await page.route('**/api/usage/me', (route) => route.fulfill({ json: { ...S.USAGE, is_admin: true } }));
+    const t = {
+      users: 8, conversations: 22, user_turns: 218, replies: 218, marker_rate: 0.023, tool_fail_rate: 0.111,
+      latency_p50_s: 8.6, latency_p90_s: 56.3, claimed_action_notes: 1, cjk_leaks: 7, wrong_language: 9,
+      complaint_candidates: 13, reports: 0, abandoned_after_failure: 2, tool_calls: 631, tool_failures: 70,
+    };
+    await page.route('**/api/admin/review/weeks', (route) => route.fulfill({ json: { weeks: [
+      { week: '2026-W49', real: { ...t, user_turns: 38, tool_fail_rate: 0.078 }, regressions: [], packets: 8 },
+      { week: '2026-W50', real: t, regressions: ['error markers 0 -> 5 (2.3% of replies)'], packets: 18 },
+    ] } }));
+    await page.route('**/api/admin/review/weeks/2026-W50', (route) => route.fulfill({ json: {
+      week: '2026-W50', window: { start: '2026-12-07', end: '2026-12-14' },
+      real: { ...t, new_conversations: 22, marker_counts: { stream_error: 5 }, empty_replies: 1, orphan_turns: 2,
+        turns_over_5min: 0, tools: { web_fetch: { calls: 53, failed: 21, rate: 0.4 } },
+        failure_classes: { upstream_http: 11 }, audits: {}, complaint_kinds: { wrong: 10 } },
+      admin: { ...t, conversations: 3 }, harness: { conversations: 60 }, regressions: [], packets: 3,
+      conversations: [
+        { conv: '47d14165', user: 'U10', stratum: 'real', signals: { stream_error: 2, cjk_leak: 3 }, score: 9 },
+        { conv: 'aaaa1111', user: 'U2', stratum: 'admin', signals: { tool_failure: 1 }, score: 1 },
+      ],
+    } }));
+    await page.goto('/?admin=review&week=2026-W50');
+    await expectProjectTheme(page, info);
+    await expect(page.getByText('Regressions against last week')).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Conversations to look at' })).toBeVisible();
+    expect(new URL(page.url()).search).toBe('');
+    await expectReadable(page);
+  });
+
   test('the Knowledge page', async ({ page }, info) => {
     await installMocks(page);
     await tagsWithContent(page);

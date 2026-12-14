@@ -155,6 +155,25 @@ describe('AdminPanel', () => {
     expect(screen.queryByText('2026-09')).not.toBeInTheDocument();
   });
 
+  it('opens on the Review tab and week a deep link asked for, once', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get('/api/admin/review/weeks', () => HttpResponse.json({ weeks: [
+        { week: '2026-W49', real: {}, regressions: [], packets: 0 },
+        { week: '2026-W50', real: {}, regressions: [], packets: 0 },
+      ] })),
+      http.get('/api/admin/review/weeks/:week', ({ params }) => {
+        asked.push(params.week as string);
+        return HttpResponse.json({ week: params.week, real: { tools: {} }, admin: {}, harness: {}, regressions: [], packets: 0, conversations: [] });
+      }),
+    );
+    act(() => useUiStore.getState().setAdminLink({ tab: 'review', week: '2026-W49' }));
+    render(<AdminPanel />);
+    expect(await screen.findByLabelText('Week')).toHaveValue('2026-W49');
+    await waitFor(() => expect(asked).toEqual(['2026-W49']));
+    expect(useUiStore.getState().adminLink).toBeNull();
+  });
+
   it('has an Announcement tab', async () => {
     const user = userEvent.setup();
     render(<AdminPanel />);

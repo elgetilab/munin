@@ -361,6 +361,96 @@ export async function fetchAdminUsage(): Promise<AdminUsage> {
   return res.json();
 }
 
+// ── Admin: weekly chat review (REVIEW-LOOP-PLAN.md) ─────────────────────────
+//
+// The cluster serves the review job's metrics.json: counts, pseudonyms
+// (U12), conversation-id prefixes and signal kinds. Never chat text.
+
+export interface ReviewTrend {
+  users: number | null;
+  conversations: number | null;
+  user_turns: number | null;
+  replies: number | null;
+  marker_rate: number | null;
+  tool_fail_rate: number | null;
+  latency_p50_s: number | null;
+  latency_p90_s: number | null;
+  claimed_action_notes: number | null;
+  cjk_leaks: number | null;
+  wrong_language: number | null;
+  complaint_candidates: number | null;
+  reports: number | null;
+  abandoned_after_failure: number | null;
+  tool_calls: number | null;
+  tool_failures: number | null;
+}
+
+export interface ReviewWeekSummary {
+  week: string;
+  real: ReviewTrend;
+  regressions: string[];
+  packets: number;
+}
+
+export interface ReviewToolStat {
+  calls: number;
+  failed: number;
+  rate: number;
+}
+
+export interface ReviewMetrics extends ReviewTrend {
+  new_conversations: number;
+  marker_counts: Record<string, number>;
+  empty_replies: number;
+  orphan_turns: number;
+  turns_over_5min: number;
+  tools: Record<string, ReviewToolStat>;
+  failure_classes: Record<string, number>;
+  audits: Record<string, number>;
+  complaint_kinds: Record<string, number>;
+}
+
+export interface ReviewConversation {
+  conv: string;
+  user: string;
+  stratum: 'real' | 'admin';
+  signals: Record<string, number>;
+  score: number;
+}
+
+export interface ReviewWeek {
+  week: string;
+  window?: { start: string; end: string };
+  real: ReviewMetrics;
+  admin: ReviewMetrics;
+  harness: { conversations?: number };
+  regressions: string[];
+  packets: number;
+  conversations?: ReviewConversation[];
+}
+
+async function reviewGet<T>(path: string): Promise<T> {
+  const res = await apiFetch(`${API}/admin/review/${path}`, { credentials: 'include' });
+  if (!res.ok) {
+    let detail = '';
+    try {
+      detail = errorMessage(await res.json());
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(detail || `Review request failed (${res.status})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function fetchReviewWeeks(): Promise<ReviewWeekSummary[]> {
+  return (await reviewGet<{ weeks: ReviewWeekSummary[] }>('weeks')).weeks;
+}
+
+export async function fetchReviewWeek(week: string): Promise<ReviewWeek> {
+  return reviewGet<ReviewWeek>(`weeks/${encodeURIComponent(week)}`);
+}
+
 // ── Admin: Users + Groups (P1 #11) ──────────────────────────────────────────
 //
 // CRUD against the auth service. All endpoints require an admin session

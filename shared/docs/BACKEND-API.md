@@ -1674,6 +1674,34 @@ All four fields are required; a missing one gives **400** naming which.
   syntax error from an auth problem.
 
 
+### 4.22b Weekly chat review (admin)
+
+Read-only view of the weekly review job (`backend/review`, a Monday 00:15
+timer on the cluster; `docs/agent-track/REVIEW-LOOP-PLAN.md`). Admin only,
+with the same role check as 4.22. The routes serve the job's `metrics.json`:
+counts, pseudonyms (`U12`), conversation-id prefixes and signal kinds. Packets
+with chat text and the pseudonym map are never served. Implemented in
+`backend/retrieval/review_routes.py`.
+
+**`GET /api/admin/review/weeks`** - every reviewed week, oldest first:
+`{"weeks": [{"week": "2026-W50", "real": {users, conversations, user_turns,
+replies, marker_rate, tool_fail_rate, latency_p50_s, latency_p90_s,
+claimed_action_notes, cjk_leaks, wrong_language, complaint_candidates,
+reports, abandoned_after_failure, tool_calls, tool_failures}, "regressions":
+["..."], "packets": 18}]}`. An empty list before the first run.
+
+**`GET /api/admin/review/weeks/{week}`** - one week's `metrics.json`:
+`{week, window: {start, end}, real: {...all metrics, tools: {name: {calls,
+failed, rate}}, failure_classes, marker_counts, audits, complaint_kinds},
+admin: {...same, test traffic}, harness: {conversations}, regressions,
+packets, conversations: [{conv: "<8-char prefix>", user: "U10", stratum:
+"real"|"admin", signals: {kind: count}, score}]}`. `400` for a malformed
+week, `404` for a week not reviewed.
+
+The webui shows these on the admin dashboard's Review tab. The job's e-mail
+links to `/?admin=review&week=<week>`, which opens that tab for an admin and
+is removed from the address bar on load.
+
 ### 4.23 Deep Research (in-process agent): `/api/research/*`
 
 The Deep Research users see. A long-running agent that runs **inside the

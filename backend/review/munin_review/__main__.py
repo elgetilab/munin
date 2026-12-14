@@ -55,7 +55,9 @@ def main(argv=None) -> int:
         (wdir / "packets" / f"{p['conv'][:8]}.json").write_text(json.dumps(p, ensure_ascii=False, indent=1))
     (wdir / "metrics.json").write_text(json.dumps(
         {"week": week.label, "real": cur, "admin": admin, "harness": got.harness,
-         "regressions": alarms, "packets": len(got.packets)}, indent=1))
+         "regressions": alarms, "packets": len(got.packets),
+         "conversations": report.pointers(got.packets),
+         "window": {"start": str(week.start.date()), "end": str(week.end.date())}}, indent=1))
     text = report.render(week, cur, prev, admin, got.harness, got.packets, alarms)
     (wdir / "report.md").write_text(text)
     log.info("review %s: %d real users, %d replies, %d packets, %d regressions -> %s",

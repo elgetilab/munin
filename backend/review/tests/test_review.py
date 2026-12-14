@@ -206,6 +206,7 @@ def test_the_report_has_no_user_text(db, tmp_path):
     assert "Admin accounts (test traffic" in text
     body = report.summary(WEEK, cur, [], got.packets, "/x/report.md")
     assert "you didn't" not in body and "Top conversations" in body
+    assert "https://chat.muninai.org/?admin=review&week=2026-W50" in body
 
 
 def test_mail_and_webhook_skip_quietly_when_unset(monkeypatch):
@@ -222,6 +223,15 @@ def test_cli_writes_the_week(db, tmp_path):
     w = out / "2026-W50"
     m = json.loads((w / "metrics.json").read_text())
     assert m["real"]["users"] == 2 and m["packets"] == 3
+    # The dashboard reads metrics.json: pointers only, ranked, no text.
+    convs = m["conversations"]
+    assert [c["stratum"] for c in convs].count("admin") == 1
+    assert set(convs[0]) == {"conv", "user", "stratum", "signals", "score"}
+    assert convs[0]["score"] >= convs[-1]["score"]
+    blob = json.dumps(m)
+    for secret in ("fasse das Paper", "you didn't read it", "u10", "u11"):
+        assert secret not in blob
+    assert m["window"] == {"start": "2026-12-07", "end": "2026-12-14"}
     assert (w / "report.md").read_text().startswith("# Munin weekly review 2026-W50")
     assert len(list((w / "packets").glob("*.json"))) == 3
     assert oct(os.stat(w).st_mode)[-3:] == "700"

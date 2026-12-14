@@ -36,6 +36,9 @@ interface UiState {
   // Modals / panels
   showSettings: boolean;
   showAdmin: boolean;
+  // Where the admin dashboard opens next time, set by a deep link
+  // (?admin=review&week=2026-W50 from the weekly review e-mail). Taken once.
+  adminLink: { tab: string; week: string | null } | null;
   showReportDialog: boolean;
   // Set while the report dialog is about one reply; null for the whole chat.
   reportReply: ReportReplyTarget | null;
@@ -65,6 +68,7 @@ interface UiState {
   // flips that don't benefit from a custom-named action.
   setShowSettings: (open: boolean) => void;
   setShowAdmin: (open: boolean) => void;
+  setAdminLink: (link: { tab: string; week: string | null } | null) => void;
   setShowReportDialog: (open: boolean) => void;
   openReportForReply: (target: ReportReplyTarget) => void;
   setShowInstallBanner: (open: boolean) => void;
@@ -109,6 +113,7 @@ export const useUiStore = create<UiState>()(
     immer((set) => ({
       showSettings: false,
       showAdmin: false,
+      adminLink: null,
       showReportDialog: false,
       reportReply: null,
       showInstallBanner: false,
@@ -128,6 +133,7 @@ export const useUiStore = create<UiState>()(
 
       setShowSettings: (open) => set(state => { state.showSettings = open; }),
       setShowAdmin: (open) => set(state => { state.showAdmin = open; }),
+      setAdminLink: (link) => set(state => { state.adminLink = link; }),
       // Opening from the header, or closing, is about the whole chat again.
       setShowReportDialog: (open) => set(state => { state.showReportDialog = open; state.reportReply = null; }),
       openReportForReply: (target) => set(state => { state.showReportDialog = true; state.reportReply = target; }),
@@ -176,6 +182,7 @@ export function _resetUiStoreForTests(): void {
   useUiStore.setState({
     showSettings: false,
     showAdmin: false,
+    adminLink: null,
     showReportDialog: false,
     reportReply: null,
     showInstallBanner: false,

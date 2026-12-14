@@ -6,6 +6,7 @@ import { UsersTab } from './admin/UsersTab';
 import { GroupsTab } from './admin/GroupsTab';
 import { MetricsTab } from './admin/MetricsTab';
 import { AnnouncementTab } from './admin/AnnouncementTab';
+import { ReviewTab } from './admin/ReviewTab';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { PageHeader } from './ui/PageHeader';
 
@@ -50,7 +51,13 @@ function formatPeriod(period: string): string {
 export function AdminPanel() {
   const setShowAdmin = useUiStore(s => s.setShowAdmin);
   const onClose = () => setShowAdmin(false);
-  const [tab, setTab] = useState<AdminTab>('activity');
+  // A deep link (the weekly review e-mail) picks the first tab and week.
+  const [link] = useState(() => {
+    const l = useUiStore.getState().adminLink;
+    if (l) useUiStore.getState().setAdminLink(null);
+    return l;
+  });
+  const [tab, setTab] = useState<AdminTab>(() => (isAdminTab(link?.tab) ? link.tab : 'activity'));
   // The group the Users tab opens filtered to, set by following a group's
   // member count on the Groups tab. Choosing the Users tab itself clears it.
   const [usersGroup, setUsersGroup] = useState('');
@@ -144,6 +151,7 @@ export function AdminPanel() {
             <TabButton current={tab} value="activity" onClick={selectTab}>Activity</TabButton>
             <TabButton current={tab} value="usage" onClick={selectTab}>Usage</TabButton>
             <TabButton current={tab} value="metrics" onClick={selectTab}>Metrics</TabButton>
+            <TabButton current={tab} value="review" onClick={selectTab}>Review</TabButton>
             <TabButton current={tab} value="users" onClick={selectTab}>Users</TabButton>
             <TabButton current={tab} value="groups" onClick={selectTab}>Groups</TabButton>
             <TabButton current={tab} value="announcement" onClick={selectTab}>Announcement</TabButton>
@@ -160,6 +168,8 @@ export function AdminPanel() {
           <GroupsTab onShowMembers={showGroupMembers} />
         ) : tab === 'metrics' ? (
           <MetricsTab />
+        ) : tab === 'review' ? (
+          <ReviewTab initialWeek={link?.week ?? undefined} />
         ) : loading ? (
           <div className="text-center text-text-secondary text-sm py-12">Loading...</div>
         ) : error && (!activity || !usage) ? (
@@ -181,7 +191,11 @@ export function AdminPanel() {
   );
 }
 
-type AdminTab = 'activity' | 'usage' | 'metrics' | 'users' | 'groups' | 'announcement';
+type AdminTab = 'activity' | 'usage' | 'metrics' | 'review' | 'users' | 'groups' | 'announcement';
+const ADMIN_TABS: AdminTab[] = ['activity', 'usage', 'metrics', 'review', 'users', 'groups', 'announcement'];
+function isAdminTab(t: string | undefined): t is AdminTab {
+  return !!t && (ADMIN_TABS as string[]).includes(t);
+}
 
 // The gateway's "recent" list is everyone seen in the last 24 hours who is not
 // online now. The card and the Activity filter use the same words for it.

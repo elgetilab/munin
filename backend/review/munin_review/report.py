@@ -76,9 +76,31 @@ ROWS = [
 
 
 def rank(packets: list[dict]) -> list[dict]:
-    def score(p):
-        return sum(WEIGHT.get(s["kind"], 1) for s in p["signals"])
-    return sorted(packets, key=score, reverse=True)
+    return sorted(packets, key=lambda p: sum(WEIGHT.get(s["kind"], 1) for s in p["signals"]), reverse=True)
+
+
+def score(p: dict) -> int:
+    return sum(WEIGHT.get(s["kind"], 1) for s in p["signals"])
+
+
+def pointers(packets: list[dict]) -> list[dict]:
+    """The ranked list for metrics.json and the dashboard: a conversation-id
+    prefix, the pseudonym and signal counts. No text."""
+    out = []
+    for p in rank(packets):
+        kinds: dict[str, int] = {}
+        for s in p["signals"]:
+            kinds[s["kind"]] = kinds.get(s["kind"], 0) + 1
+        out.append({"conv": p["conv"][:8], "user": p["user"], "stratum": p["stratum"],
+                    "signals": kinds, "score": score(p)})
+    return out
+
+
+def dashboard_url(week_label: str) -> str:
+    """Where the e-mail links to: the admin dashboard's Review tab."""
+    import os
+    base = os.environ.get("REVIEW_DASHBOARD_URL", "https://chat.muninai.org/?admin=review&week={week}")
+    return base.replace("{week}", week_label)
 
 
 def _signal_summary(p: dict) -> str:
@@ -146,6 +168,7 @@ def summary(week, cur: dict, alarms: list[str], packets: list[dict], report_path
     """Plain-text e-mail body."""
     top = rank([p for p in packets if p["stratum"] == "real"])[:5]
     out = [f"Munin weekly review {week.label}", "",
+           f"Full report with charts (admin login): {dashboard_url(week.label)}", "",
            f"Real users: {cur['users']} users, {cur['conversations']} conversations, "
            f"{cur['user_turns']} user turns.",
            f"Error markers {_fmt(cur['marker_rate'], '%')} of replies, tool failures "
@@ -156,5 +179,5 @@ def summary(week, cur: dict, alarms: list[str], packets: list[dict], report_path
     out += ["Regressions:"] + ([f"  - {a}" for a in alarms] or ["  none"]) + [""]
     if top:
         out += ["Top conversations:"] + [f"  - {p['conv'][:8]} {p['user']}: {_signal_summary(p)}" for p in top] + [""]
-    out += [f"Full report (on hugin): {report_path}"]
+    out += [f"Report file and packets (on hugin): {report_path}"]
     return "\n".join(out)

@@ -1,0 +1,367 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts';
+import { fetchReviewWeek, fetchReviewWeeks } from '../../lib/api';
+import type { ReviewConversation, ReviewTrend, ReviewWeek, ReviewWeekSummary } from '../../lib/api';
+import { seriesColor } from '../../lib/chartPalette';
+import { ErrorNotice } from '../ui/ErrorNotice';
+
+/**
+ * ReviewTab: the weekly chat review (docs/agent-track/REVIEW-LOOP-PLAN.md).
+ *
+ * The review job on the cluster counts each ISO week's failures; this tab
+ * draws its metrics.json. Trends come from every reviewed week, the rest from
+ * the selected one. Conversations are pointers (id prefix, pseudonym, signal
+ * kinds): the chats themselves stay on the cluster. The Monday e-mail links
+ * here with ?admin=review&week=YYYY-Www.
+ */
+
+const GRID = 'var(--color-border)';
+const AXIS = 'var(--color-text-secondary)';
+const TOOLTIP_STYLE = {
+  background: 'var(--color-bg-secondary)',
+  border: '1px solid var(--color-border)',
+  borderRadius: 6,
+  fontSize: 12,
+};
+const TOOLTIP_LABEL_STYLE = { color: 'var(--color-text-primary)' };
+const LEGEND_STYLE = { fontSize: 11 };
+
+const SIGNAL_LABELS: Record<string, string> = {
+  report: 'reported',
+  claimed_update: 'claimed edit',
+  claimed_read: 'claimed read',
+  abandoned: 'abandoned',
+  no_output: 'no output',
+  stream_error: 'stream error',
+  empty_reply: 'empty reply',
+  context_full: 'context full',
+  invented_author: 'invented author',
+  phantom_artifact_url: 'phantom file link',
+  phantom_paper_url: 'phantom paper link',
+  complaint_candidate: 'complaint?',
+  wrong_language: 'wrong language',
+  cjk_leak: 'CJK characters',
+  tool_failure: 'tool failure',
+  orphan: 'unanswered',
+};
+
+const pct = (v: number | null | undefined) => (v == null ? 'n/a' : `${(v * 100).toFixed(1)}%`);
+const secs = (v: number | null | undefined) => (v == null ? 'n/a' : `${v.toFixed(1)} s`);
+const num = (v: number | null | undefined) => (v == null ? 'n/a' : String(v));
+// "2026-W50" -> "W50", for axis ticks.
+const shortWeek = (w: string) => w.slice(5);
+
+interface Tile {
+  label: string;
+  key: keyof ReviewTrend;
+  format: (v: number | null | undefined) => string;
+  // A rise is bad for these, good for none of them; volume tiles are neutral.
+  badWhenUp: boolean;
+}
+
+const TILES: Tile[] = [
+  { label: 'Users', key: 'users', format: num, badWhenUp: false },
+  { label: 'User turns', key: 'user_turns', format: num, badWhenUp: false },
+  { label: 'Error markers', key: 'marker_rate', format: pct, badWhenUp: true },
+  { label: 'Tool failures', key: 'tool_fail_rate', format: pct, badWhenUp: true },
+  { label: 'Turn time p50', key: 'latency_p50_s', format: secs, badWhenUp: true },
+  { label: 'Turn time p90', key: 'latency_p90_s', format: secs, badWhenUp: true },
+  { label: 'Claimed-action notes', key: 'claimed_action_notes', format: num, badWhenUp: true },
+  { label: 'Complaint candidates', key: 'complaint_candidates', format: num, badWhenUp: true },
+];
+
+function Delta({ cur, prev, tile }: { cur: number | null | undefined; prev: number | null | undefined; tile: Tile }) {
+  if (cur == null || prev == null || cur === prev) return null;
+  const up = cur > prev;
+  const diff = tile.format === pct ? `${((cur - prev) * 100).toFixed(1)} pts`
+    : tile.format === secs ? `${(cur - prev).toFixed(1)} s` : String(cur - prev);
+  const sign = up ? '+' : '';
+  const tone = !tile.badWhenUp ? 'text-text-secondary' : up ? 'text-warning' : 'text-text-secondary';
+  return <div className={`text-[11px] ${tone}`}>{sign}{diff} vs last week</div>;
+}
+
+function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="bg-bg-secondary border border-border rounded-lg p-3">
+      <h3 className="text-sm font-medium text-text-primary mb-2">{title}</h3>
+      <div className="h-48">{children}</div>
+    </div>
+  );
+}
+
+function Chips({ signals }: { signals: Record<string, number> }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {Object.entries(signals).map(([kind, n]) => (
+        <span key={kind} className="text-[11px] px-1.5 py-0.5 rounded bg-bg-tertiary border border-border text-text-primary">
+          {SIGNAL_LABELS[kind] ?? kind}{n > 1 ? ` ×${n}` : ''}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ConversationTable({ rows, label }: { rows: ReviewConversation[]; label: string }) {
+  if (!rows.length) return <p className="text-sm text-text-secondary">None this week.</p>;
+  return (
+    <table className="w-full text-sm" aria-label={label}>
+      <thead>
+        <tr className="text-left text-xs text-text-secondary border-b border-border">
+          <th className="py-1.5 pr-3 font-normal">Conversation</th>
+          <th className="py-1.5 pr-3 font-normal">User</th>
+          <th className="py-1.5 pr-3 font-normal">Signals</th>
+          <th className="py-1.5 font-normal text-right">Weight</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(r => (
+          <tr key={r.conv} className="border-b border-border/60 align-top">
+            <td className="py-1.5 pr-3 font-mono text-xs text-text-primary">{r.conv}</td>
+            <td className="py-1.5 pr-3 text-text-primary">{r.user}</td>
+            <td className="py-1.5 pr-3"><Chips signals={r.signals} /></td>
+            <td className="py-1.5 text-right text-text-secondary">{r.score}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
+  const [weeks, setWeeks] = useState<ReviewWeekSummary[] | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  // Keyed by week, so a switch shows Loading until that week's data is here.
+  const [loaded, setLoaded] = useState<ReviewWeek | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    fetchReviewWeeks()
+      .then(ws => {
+        if (!alive) return;
+        setWeeks(ws);
+        setError(null);
+        setSelected(prev => {
+          if (prev && ws.some(w => w.week === prev)) return prev;
+          if (initialWeek && ws.some(w => w.week === initialWeek)) return initialWeek;
+          return ws.length ? ws[ws.length - 1].week : null;
+        });
+      })
+      .catch(e => alive && setError(e instanceof Error ? e.message : String(e)));
+    return () => { alive = false; };
+  }, [initialWeek, reloadKey]);
+
+  useEffect(() => {
+    if (!selected) return;
+    let alive = true;
+    fetchReviewWeek(selected)
+      .then(d => alive && setLoaded(d))
+      .catch(e => alive && setError(e instanceof Error ? e.message : String(e)));
+    return () => { alive = false; };
+  }, [selected]);
+
+  const detail = loaded && loaded.week === selected ? loaded : null;
+  const trend = useMemo(() => (weeks ?? []).map(w => ({ week: w.week, ...w.real })), [weeks]);
+  const idx = weeks?.findIndex(w => w.week === selected) ?? -1;
+  const prev = idx > 0 && weeks ? weeks[idx - 1].real : null;
+
+  const tools = useMemo(() => {
+    const t = detail?.real.tools ?? {};
+    return Object.entries(t)
+      .filter(([, s]) => s.failed > 0)
+      .sort((a, b) => b[1].failed - a[1].failed)
+      .slice(0, 10)
+      .map(([name, s]) => ({ name, failed: s.failed, ok: s.calls - s.failed }));
+  }, [detail]);
+  const classes = useMemo(
+    () => Object.entries(detail?.real.failure_classes ?? {}).map(([name, n]) => ({ name, n })),
+    [detail],
+  );
+  const convs = detail?.conversations ?? [];
+
+  if (error && !weeks) return <ErrorNotice message={error} onRetry={() => setReloadKey(k => k + 1)} className="my-8" />;
+  if (!weeks) return <div className="text-center text-text-secondary text-sm py-12">Loading...</div>;
+  if (!weeks.length) {
+    return (
+      <p className="text-sm text-text-secondary py-8">
+        No review yet. The job runs on the cluster every Monday at 00:15 and covers the week just ended.
+      </p>
+    );
+  }
+
+  const cur = weeks[idx]?.real;
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="text-sm text-text-secondary" htmlFor="review-week">Week</label>
+        <select
+          id="review-week"
+          value={selected ?? ''}
+          onChange={e => setSelected(e.target.value)}
+          className="px-2 py-1 bg-bg-tertiary border border-border rounded text-sm text-text-primary"
+        >
+          {[...weeks].reverse().map(w => (
+            <option key={w.week} value={w.week}>{w.week}{w.regressions.length ? ' (regressions)' : ''}</option>
+          ))}
+        </select>
+        {detail?.window && (
+          <span className="text-xs text-text-secondary">
+            {detail.window.start} to {detail.window.end}, Europe/Berlin. Real users; browser chats only.
+          </span>
+        )}
+      </div>
+
+      {error && <ErrorNotice message={error} onRetry={() => setReloadKey(k => k + 1)} />}
+
+      {weeks[idx]?.regressions.length ? (
+        <div className="border border-warning/50 bg-warning/10 rounded-lg px-4 py-3" role="status">
+          <h3 className="text-sm font-medium text-text-primary mb-1">Regressions against last week</h3>
+          <ul className="list-disc pl-5 text-sm text-text-primary">
+            {weeks[idx].regressions.map(r => <li key={r}>{r}</li>)}
+          </ul>
+        </div>
+      ) : null}
+
+      {cur && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {TILES.map(t => (
+            <div key={t.key} className="bg-bg-secondary border border-border rounded-lg px-3 py-2">
+              <div className="text-xl font-semibold text-text-primary">{t.format(cur[t.key])}</div>
+              <div className="text-xs text-text-secondary">{t.label}</div>
+              <Delta cur={cur[t.key]} prev={prev?.[t.key]} tile={t} />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <section>
+        <h2 className="text-base font-medium text-text-primary mb-3">Trends</h2>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <ChartCard title="Activity per week">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={trend}>
+                <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
+                <XAxis dataKey="week" tickFormatter={shortWeek} stroke={AXIS} fontSize={11} />
+                <YAxis stroke={AXIS} fontSize={11} allowDecimals={false} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} />
+                <Legend wrapperStyle={LEGEND_STYLE} />
+                {selected && <ReferenceLine x={selected} stroke={AXIS} strokeDasharray="4 2" />}
+                <Bar dataKey="user_turns" name="User turns" fill={seriesColor(0)} />
+                <Bar dataKey="users" name="Users" fill={seriesColor(1)} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+          <ChartCard title="Failure rates">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={trend}>
+                <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
+                <XAxis dataKey="week" tickFormatter={shortWeek} stroke={AXIS} fontSize={11} />
+                <YAxis stroke={AXIS} fontSize={11} tickFormatter={v => `${Math.round(v * 100)}%`} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} formatter={v => pct(v as number)} />
+                <Legend wrapperStyle={LEGEND_STYLE} />
+                {selected && <ReferenceLine x={selected} stroke={AXIS} strokeDasharray="4 2" />}
+                <Line dataKey="tool_fail_rate" name="Tool calls failed" stroke={seriesColor(2)} dot={false} connectNulls />
+                <Line dataKey="marker_rate" name="Replies with an error marker" stroke={seriesColor(3)} dot={false} connectNulls />
+              </LineChart>
+            </ResponsiveContainer>
+          </ChartCard>
+          <ChartCard title="Turn time (seconds)">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={trend}>
+                <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
+                <XAxis dataKey="week" tickFormatter={shortWeek} stroke={AXIS} fontSize={11} />
+                <YAxis stroke={AXIS} fontSize={11} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} formatter={v => secs(v as number)} />
+                <Legend wrapperStyle={LEGEND_STYLE} />
+                {selected && <ReferenceLine x={selected} stroke={AXIS} strokeDasharray="4 2" />}
+                <Line dataKey="latency_p50_s" name="p50" stroke={seriesColor(4)} dot={false} connectNulls />
+                <Line dataKey="latency_p90_s" name="p90" stroke={seriesColor(5)} dot={false} connectNulls />
+              </LineChart>
+            </ResponsiveContainer>
+          </ChartCard>
+          <ChartCard title="Quality signals per week">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={trend}>
+                <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
+                <XAxis dataKey="week" tickFormatter={shortWeek} stroke={AXIS} fontSize={11} />
+                <YAxis stroke={AXIS} fontSize={11} allowDecimals={false} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} />
+                <Legend wrapperStyle={LEGEND_STYLE} />
+                {selected && <ReferenceLine x={selected} stroke={AXIS} strokeDasharray="4 2" />}
+                <Bar dataKey="complaint_candidates" name="Complaint candidates" stackId="q" fill={seriesColor(6)} />
+                <Bar dataKey="claimed_action_notes" name="Claimed actions" stackId="q" fill={seriesColor(7)} />
+                <Bar dataKey="wrong_language" name="Wrong language" stackId="q" fill={seriesColor(8)} />
+                <Bar dataKey="cjk_leaks" name="CJK characters" stackId="q" fill={seriesColor(9)} />
+                <Bar dataKey="abandoned_after_failure" name="Abandoned after a failure" stackId="q" fill={seriesColor(10)} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="text-base font-medium text-text-primary mb-3">Tools in {selected}</h2>
+        {!detail ? (
+          <div className="text-sm text-text-secondary">Loading...</div>
+        ) : tools.length ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <ChartCard title="Calls per tool, failed and succeeded">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={tools} layout="vertical" margin={{ left: 24 }}>
+                  <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
+                  <XAxis type="number" stroke={AXIS} fontSize={11} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" stroke={AXIS} fontSize={11} width={110} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} />
+                  <Legend wrapperStyle={LEGEND_STYLE} />
+                  <Bar dataKey="failed" name="Failed" stackId="t" fill={seriesColor(3)} />
+                  <Bar dataKey="ok" name="Succeeded" stackId="t" fill={seriesColor(4)} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+            <ChartCard title="Why calls failed">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={classes} layout="vertical" margin={{ left: 24 }}>
+                  <CartesianGrid stroke={GRID} strokeDasharray="3 3" />
+                  <XAxis type="number" stroke={AXIS} fontSize={11} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" stroke={AXIS} fontSize={11} width={140} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} />
+                  <Bar dataKey="n" name="Calls" fill={seriesColor(2)} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          </div>
+        ) : (
+          <p className="text-sm text-text-secondary">{detail.real.tool_calls ?? 0} tool calls, none failed.</p>
+        )}
+      </section>
+
+      <section>
+        <h2 className="text-base font-medium text-text-primary mb-1">Conversations to look at</h2>
+        <p className="text-xs text-text-secondary mb-3">
+          Ranked by signal weight. Complaint candidates are word matches, not yet judged. The conversations
+          themselves stay on the cluster (reviews/{selected}/packets).
+        </p>
+        {detail && <ConversationTable rows={convs.filter(c => c.stratum === 'real')} label="Conversations to look at" />}
+      </section>
+
+      {detail && (
+        <details className="bg-bg-secondary border border-border rounded-lg px-4 py-3">
+          <summary className="text-sm text-text-primary cursor-pointer">
+            Admin accounts (test traffic, data quality unknown)
+          </summary>
+          <p className="text-xs text-text-secondary mt-2 mb-3">
+            Not in the numbers above and never a regression. Listed only for hard signals.
+            {' '}{detail.admin.conversations ?? 0} conversations, {detail.admin.replies ?? 0} replies,
+            {' '}tool failures {pct(detail.admin.tool_fail_rate)}. Eval accounts excluded:
+            {' '}{detail.harness.conversations ?? 0} conversations.
+          </p>
+          <ConversationTable rows={convs.filter(c => c.stratum === 'admin')} label="Admin conversations" />
+        </details>
+      )}
+    </div>
+  );
+}

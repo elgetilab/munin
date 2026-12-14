@@ -178,6 +178,28 @@ D1 settles consent. What remains is data handling:
 
 Each phase is its own branch and plan check-in. Phase 4 is the riskiest and gets its own short design note before building.
 
+## 10b. Phase 1b: the Review tab (built 2026-12-14)
+
+Operator decisions 2026-12-14: an admin dashboard tab (not a standalone page);
+backfill every week since the gateway log starts; conversations as pointers
+only; no images in the e-mail, only a link.
+
+- `metrics.json` gains `conversations` (ranked pointers: prefix, pseudonym,
+  signal counts, weight) and `window`.
+- Retrieval serves `metrics.json` read-only at `/api/admin/review/weeks[/{week}]`
+  (`review_routes.py`, the Metrics tab's admin check). Packets and the
+  pseudonym map are never read by it.
+- The webui's admin dashboard has a Review tab: week picker, regression box,
+  stat tiles with the change against the previous week, four trend charts
+  (activity, failure rates, turn time, quality signals), tool and failure-cause
+  charts for the week, the ranked conversation list, and the admin stratum
+  folded away.
+- The e-mail's first line links to `https://chat.muninai.org/?admin=review&week=<week>`
+  (`REVIEW_DASHBOARD_URL` overrides). The webui reads `?admin=` once, removes
+  it from the address bar, and opens the dashboard only for an admin.
+- Backfill: run the job once per past week with `--no-mail`, oldest first, so
+  each week compares with the one before.
+
 ## 11. Open questions (defaults in bold)
 
 - **Q1.** Report day and time: accepted as Sunday 19:00; built as **Monday 00:15**. A Sunday run reviews the last complete week, which is the week before, so the report would lag a week. Monday 00:15 covers the week just ended, is there Monday morning, and leaves phase 2 time before vLLM's 02:00 stop with no users online.
