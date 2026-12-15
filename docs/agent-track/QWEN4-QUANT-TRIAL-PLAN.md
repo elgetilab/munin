@@ -142,3 +142,26 @@ numbers in hand.
    abliteration costs quality]
 4. Tell users about the temporary 64k window? [yes, one line on the status
    banner]
+
+## Log
+
+### 2026-12-15, stage 0
+
+- Profiles `qwen4-35b-a3b-nvfp4` (B) and `qwen4-35b-a3b-nvfp4-abl` (C) added
+  (9f686db); both validate. `VLLM_QUANTIZATION=modelopt`: the checkpoints are
+  ModelOpt `MIXED_PRECISION`, which our vLLM build (0.35.0rc1.dev267) parses,
+  and it ships the b12x / FlashInfer FP4 MoE kernels for sm_120.
+- File check against the hub:
+  - B's tokenizer and chat files are byte-identical to Qwen's at `e45bb952`.
+  - C ships older `encoding_qwen4.py`, `tokenization_qwen4.py` and chat
+    template files.
+  - C differs from B in 6 of 11 weight shards; the abliteration is baked in.
+    `lelabs-ablation.safetensors` only records the directions and is not in the
+    weight index, so vLLM does not load it.
+- Two deploy gaps fixed (5385f95):
+  - `instance up` did not apply the tokenizer overlay, only `model activate`
+    did, so arm C would have run its own older tokenizer code;
+  - backbone downloads ignored `MODEL_REVISION`.
+- Downloads at the pinned revisions are running to
+  `~/munin-staging/models/{qwen4-35b-a3b-nvfp4,qwen4-35b-a3b-nvfp4-abl}`, with
+  sha256 lists written beside each directory.
