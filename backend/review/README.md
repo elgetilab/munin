@@ -66,3 +66,17 @@ cd /opt/munin/services/review && sudo venv/bin/python -m munin_review act --now-
 journalctl -u munin-review-act -n 50
 sudo venv/bin/python -m munin_review calibrate --from 2026-W51 --to 2027-W04 --decisions
 ```
+
+## Measuring a branch (plan 10e, step 3)
+
+```
+sudo bash backend/deploy.sh measure <branch or commit> --cases <ids|categories|review|all> [--runs 3] [--tests]
+```
+
+- **Arms.** Builds the ref's `backend/retrieval` into `munin-retrieval:measure-<sha>` and starts it as `munin-retrieval-measure` on `127.0.0.1:8083`. The copy has the ref's `config/skills` and production's environment, and shares production's vLLM.
+- **Replays.** Each case runs on production (before) and the copy (after) at the same moment, `--runs` times, egress off. Rubric cases are judged.
+- **Verdict.** Per case: before and after passes. Overall: better, within noise or worse, from an exact permutation test within cases.
+- **Results.** Printed, and saved to `/opt/munin/data/reviews/measure/`. The copy is removed afterwards; the image is kept unless `--drop-image` is given.
+- **Advisory.** Nothing is merged, deployed or blocked by a result. Works for any branch, including feature work: "what does this do to the known user failures?"
+- **Timing.** Not between 01:30 and 06:00 (vLLM is stopped). Evenings are kindest to users.
+

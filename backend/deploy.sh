@@ -61,6 +61,14 @@
 #   sudo ./deploy.sh verify         - smoke-test /api/status, /api/personas,
 #                                     the paper encoder/collection pairing and
 #                                     the deep research router
+#   sudo ./deploy.sh measure <git ref> --cases <ids|categories|review|all>
+#                                   [--runs 3] [--port 8083] [--tests] [--drop-image]
+#                                   - before and after for a branch: builds it into a
+#                                     test copy of retrieval (own image tag, shares
+#                                     production's vLLM), replays the cases on
+#                                     production and the copy, removes the copy.
+#                                     Results: /opt/munin/data/reviews/measure/.
+#                                     Advisory only (REVIEW-LOOP-PLAN.md 10e).
 #   sudo ./deploy.sh --dry-run <mode> - show what would change, do nothing
 #
 # NOTE: vLLM SLURM job changes only take effect on next submission. Use
@@ -78,14 +86,14 @@ fi
 MODE=${1:-}
 if [ -z "$MODE" ]; then
     echo "Usage: sudo $0 [--dry-run] <mode>"
-    echo "Modes: all dirs compose personas agents models vllm model instance sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox searxng monitoring fallback verify"
+    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox searxng monitoring fallback verify"
     exit 1
 fi
 shift
 
 # `model` takes a sub-command and its own flags; everything else takes none.
 MODEL_ARGS=()
-if [ "$MODE" = "model" ] || [ "$MODE" = "instance" ]; then
+if [ "$MODE" = "model" ] || [ "$MODE" = "instance" ] || [ "$MODE" = "measure" ]; then
     MODEL_ARGS=("$@")
 elif [ $# -gt 0 ]; then
     echo "[ERROR] Unknown argument: $1"
@@ -2255,6 +2263,133 @@ deploy_verify() {
 }
 
 # ------------------------------------------------------------------------------
+# measure: before and after for any git ref (REVIEW-LOOP-PLAN.md 10e, step 3)
+# ------------------------------------------------------------------------------
+# Builds the ref's backend/retrieval into munin-retrieval:measure-<sha> (never
+# :latest), starts it as munin-retrieval-measure next to production with the
+# ref's config/skills mounted over production's, pointed at production's vLLM,
+# replays the chosen userfail cases on both (munin_review measure), and removes
+# the copy. Advisory: nothing is merged, deployed or blocked by the result.
+deploy_measure() {
+    local ref="" cases="" runs=3 port=8083 tests=0 drop=0
+    ref=${MODEL_ARGS[0]:-}
+    [ -n "$ref" ] && [ "${ref#--}" = "$ref" ] || { echo "Usage: sudo $0 measure <git ref> --cases <ids|categories|review|all> [--runs N] [--port P] [--tests] [--drop-image]"; exit 1; }
+    local i=1
+    while [ $i -lt ${#MODEL_ARGS[@]} ]; do
+        case "${MODEL_ARGS[$i]}" in
+            --cases) cases=${MODEL_ARGS[$((i+1))]}; i=$((i+2)) ;;
+            --runs) runs=${MODEL_ARGS[$((i+1))]}; i=$((i+2)) ;;
+            --port) port=${MODEL_ARGS[$((i+1))]}; i=$((i+2)) ;;
+            --tests) tests=1; i=$((i+1)) ;;
+            --drop-image) drop=1; i=$((i+1)) ;;
+            *) echo "[ERROR] measure: unknown flag ${MODEL_ARGS[$i]}"; exit 1 ;;
+        esac
+    done
+    [ -n "$cases" ] || { echo "[ERROR] measure needs --cases (ids, categories, review or all)"; exit 1; }
+    [[ "$runs" =~ ^[1-9][0-9]?$ ]] || { echo "[ERROR] --runs: 1-99"; exit 1; }
+    [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" != 8080 ] || { echo "[ERROR] --port: a free port, not 8080"; exit 1; }
+    local now_min
+    now_min=$(( 10#$(date +%H) * 60 + 10#$(date +%M) ))
+    if [ $now_min -ge 90 ] && [ $now_min -lt 360 ]; then
+        echo "[ERROR] vLLM is stopped 01:30-06:00; measure outside that window."; exit 1
+    fi
+
+    local top sha name=measure work img
+    top="$(cd "$REPO_DIR/.." && pwd)"
+    sha=$(git -c safe.directory='*' -C "$top" rev-parse --short=12 "$ref^{commit}" 2>/dev/null) \
+        || { echo "[ERROR] '$ref' is not a commit in $top"; exit 1; }
+    img="${MUNIN_PREFIX:-munin}-retrieval:measure-$sha"
+    work="$INSTANCES_DIR/$name"
+    echo "[measure] $ref = $sha -> $img, copy on :$port, cases: $cases, $runs runs per arm"
+    check_compose_project || exit 1
+    if curl -sf --max-time 3 "http://127.0.0.1:$port/health" > /dev/null 2>&1; then
+        echo "[ERROR] something already answers on :$port (a measure still running? docker rm -f munin-retrieval-$name)"; exit 1
+    fi
+
+    # the ref's source, exactly as committed
+    run "rm -rf $work/src && install -d -m 0755 $work/src"
+    run "git -c safe.directory='*' -C $top archive $sha backend/retrieval backend/config/skills | tar -x -C $work/src"
+    if [ "$DRY_RUN" = "1" ] || ! docker image inspect "$img" > /dev/null 2>&1; then
+        echo "[measure] building $img ..."
+        run "docker build -q -t $img $work/src/backend/retrieval > /dev/null"
+    else
+        echo "[measure] $img already built"
+    fi
+    if [ "$tests" = "1" ]; then
+        echo "[measure] retrieval tests inside $img (advisory) ..."
+        run "timeout 1200 docker run --rm --network none --entrypoint python $img -m pytest -q -p no:cacheprovider tests/ 2>&1 | tail -5 || true"
+    fi
+
+    # the copy: production's retrieval service with only these keys changed.
+    # Values compose substitutes from the shell (model profile, context window)
+    # are taken from the running production container, so the copy matches it
+    # even when production was started by the vLLM scripts with other values.
+    load_model_env
+    local kv k prod="${MUNIN_PREFIX:-munin}-retrieval"
+    while IFS= read -r kv; do
+        k=${kv%%=*}
+        [ -n "$k" ] && grep -q "\${$k[:}]" "$MUNIN_DOCKER/docker-compose.yml" && export "$kv"
+    done < <(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$prod" 2>/dev/null || true)
+    local rendered
+    rendered=$(mktemp)
+    {
+        echo "# Rendered by deploy.sh measure on $(date -u +%Y-%m-%dT%H:%M:%SZ) for $ref ($sha). Do not edit."
+        echo "services:"
+        echo "  retrieval-$name:"
+        echo "    extends:"
+        echo "      file: docker-compose.yml"
+        echo "      service: retrieval"
+        echo "    container_name: ${MUNIN_PREFIX:-munin}-retrieval-$name"
+        echo "    image: $img"
+        echo "    build: !reset null"
+        echo "    restart: \"no\""
+        echo "    ports: !override"
+        echo "      - \"127.0.0.1:$port:8080\""
+        echo "    volumes:"
+        echo "      - $work/src/backend/config/skills:/app/config/skills:ro"
+        echo "    environment:"
+        echo "      - MUNIN_INSTANCE=$name"
+        echo "    profiles:"
+        echo "      - rag"
+    } > "$rendered"
+    if [ "$DRY_RUN" = "1" ]; then
+        cat "$rendered"; rm -f "$rendered"
+        echo "  [dry-run] compose up retrieval-$name, munin_review measure, compose rm"; return 0
+    fi
+    install -m 0644 "$rendered" "$work/compose.yml"; rm -f "$rendered"
+
+    local cname="${MUNIN_PREFIX:-munin}-retrieval-$name" rc=0
+    # always take the copy down again, also on Ctrl-C
+    trap "instance_compose $name rm -sf retrieval-$name > /dev/null 2>&1 || true" EXIT
+    instance_compose "$name" up -d --no-deps "retrieval-$name" || exit 1
+    echo "[measure] waiting for the copy on :$port ..."
+    for i in $(seq 1 60); do
+        curl -sf --max-time 3 "http://127.0.0.1:$port/health" > /dev/null 2>&1 && break
+        sleep 3
+    done
+    curl -sf --max-time 3 "http://127.0.0.1:$port/health" > /dev/null 2>&1 \
+        || { echo "[ERROR] the copy did not come up"; docker logs --tail 30 "$cname"; exit 1; }
+    # the copy must differ from production only by image, port and MUNIN_INSTANCE
+    local envdiff
+    envdiff=$(diff <(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${MUNIN_PREFIX:-munin}-retrieval" | grep -v '^MUNIN_INSTANCE=' | sort) \
+                   <(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$cname" | grep -v '^MUNIN_INSTANCE=' | sort) \
+              | grep '^[<>]' | cut -d= -f1 | sort -u | tr '\n' ' ' || true)
+    if [ -n "$envdiff" ]; then
+        echo "[WARN] environment differs from production in: $envdiff"
+        echo "       (an env change on the branch, or production was started with other settings)"
+    fi
+
+    (cd "$MUNIN_ROOT/services/review" && venv/bin/python -m munin_review measure \
+        --b "http://127.0.0.1:$port" --b-container "$cname" --cases "$cases" --runs "$runs" \
+        --label "$ref-$sha" --ref "$sha") || rc=$?
+    instance_compose "$name" rm -sf "retrieval-$name" > /dev/null 2>&1 || true
+    trap - EXIT
+    [ "$drop" = "1" ] && docker image rm "$img" > /dev/null 2>&1 || true
+    echo "[measure] copy removed$([ "$drop" = "1" ] && echo ", image dropped" || echo "; image $img kept (--drop-image to remove)")"
+    return $rc
+}
+
+# ------------------------------------------------------------------------------
 # Main
 # ------------------------------------------------------------------------------
 need_root
@@ -2283,7 +2418,7 @@ preflight_cluster_env() {
 }
 
 case "$MODE" in
-    all|compose|retrieval|searxng|sandbox|monitoring|fallback|knowledge|pipeline|instance)
+    all|compose|retrieval|searxng|sandbox|monitoring|fallback|knowledge|pipeline|instance|measure)
         preflight_cluster_env ;;
 esac
 
@@ -2299,6 +2434,7 @@ case "$MODE" in
     knowledge)    deploy_knowledge ;;
     nightly-tests) deploy_nightly_tests ;;
     review)       deploy_review ;;
+    measure)      deploy_measure ;;
     pipeline)     deploy_pipeline ;;
     searxng)      deploy_searxng ;;
     sandbox)      deploy_sandbox ;;
@@ -2328,7 +2464,7 @@ case "$MODE" in
         ;;
     *)
         echo "[ERROR] Unknown mode: $MODE"
-        echo "Modes: all dirs compose personas agents models vllm model instance sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox searxng monitoring fallback verify"
+        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox searxng monitoring fallback verify"
         exit 1
         ;;
 esac

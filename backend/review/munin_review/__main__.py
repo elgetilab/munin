@@ -54,6 +54,9 @@ def main(argv=None) -> int:
         return calibrate_main(argv[1:])
     if argv[:1] == ["act"]:
         return act.main(argv[1:])
+    if argv[:1] == ["measure"]:
+        from . import measure
+        return measure.main(argv[1:])
     return run_main(argv)
 
 
