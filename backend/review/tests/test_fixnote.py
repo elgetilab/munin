@@ -32,6 +32,11 @@ class FakeAgent:
         self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
 
     def create(self, **kw):
+        if "tools" not in kw:   # a case draft (a Fix also drafts a case): reject it, cheaply
+            reply = {"keep": False, "reject_reason": "test", "case": {}}
+            return SimpleNamespace(stop_reason="end_turn", stop_details=None,
+                                   usage=SimpleNamespace(input_tokens=0, output_tokens=0),
+                                   content=[SimpleNamespace(type="text", text=json.dumps(reply))])
         self.calls.append(json.loads(json.dumps(kw["messages"], default=lambda o: o.__dict__)))
         content = self.turns.pop(0)
         stop = "tool_use" if any(b.type == "tool_use" for b in content) else "end_turn"
@@ -130,6 +135,10 @@ def wenv(tmp_path, src):
     return SimpleNamespace(out=out, store=store, docs=docs, src=src)
 
 
+def notes(e, label="2026-W50"):
+    return decisions.read_jsonl(e.out / label / "notes.jsonl")
+
+
 def run(e, client, now=MORNING, **kw):
     return act.run_pass(e.out, e.store, e.docs, client=client, base="http://x", api_key=None, now=now,
                         window="19:00-01:30", src=e.src, **kw)
@@ -138,15 +147,15 @@ def run(e, client, now=MORNING, **kw):
 def test_fix_decision_gets_one_note_redone_on_a_new_decision(wenv):
     week(wenv.out, "2026-W50", [row()], [dec(action="fix")], {"abcd1234": packet()})
     agent = FakeAgent([tool_use("submit_note", NOTE, 1)], [tool_use("submit_note", NOTE, 2)])
-    assert run(wenv, agent) == {"noted": 1}
-    a = actions(wenv)[-1]
+    assert run(wenv, agent) == {"noted": 1, "rejected": 1}, "a Fix also drafts a case"
+    a = notes(wenv)[-1]
     assert a["finding"] == "abcd1234:5" and a["note"]["kind"] == "harness_fix" and a["commit"] == "abc1234"
     intro = agent.calls[0][0]["content"]
     assert '"uf-001"' in intro and "uf-002" not in intro, "linked cases are this kind only"
     assert "user words" not in intro.split("packet:")[0], "case turns are never sent"
     assert run(wenv, agent) == {}, "one note per decision"
     decisions.append(wenv.out / "2026-W50" / "decisions.jsonl", dec(action="fix", at="2026-12-15T11:00:00+00:00"))
-    assert run(wenv, agent) == {"noted": 1}
+    assert run(wenv, agent) == {"noted": 1, "rejected": 1}, "a new decision redoes both"
 
 
 def test_group_fix_is_one_note_with_the_group_turns(wenv):
@@ -154,23 +163,23 @@ def test_group_fix_is_one_note_with_the_group_turns(wenv):
     decs = [dict(dec(f"abcd1234:{t}", "fix"), group="abcd1234:5") for t in (5, 3, 9)]
     week(wenv.out, "2026-W50", rows, decs, {"abcd1234": packet()})
     agent = FakeAgent([tool_use("submit_note", NOTE, 1)])
-    assert run(wenv, agent) == {"noted": 1}
-    assert [a["finding"] for a in actions(wenv)] == ["abcd1234:5"]
+    assert run(wenv, agent) == {"noted": 1, "rejected": 1}
+    assert [a["finding"] for a in notes(wenv)] == ["abcd1234:5"] and [a["finding"] for a in actions(wenv)] == ["abcd1234:5"]
     assert '"group_turns": [3, 5, 9]' in agent.calls[0][0]["content"]
 
 
 def test_notes_per_pass_no_key_and_no_snapshot(wenv):
     week(wenv.out, "2026-W50", [row(turn=t) for t in (1, 3, 5)], [dec(f"abcd1234:{t}", "fix") for t in (1, 3, 5)],
          {"abcd1234": packet()})
-    assert run(wenv, None) == {"note_failed": 3}
+    assert run(wenv, None) == {"note_failed": 3, "draft_failed": 3}
     assert run(wenv, None) == {}, "the missing key is recorded once"
     agent = FakeAgent(*[[tool_use("submit_note", NOTE, i)] for i in range(3)])
     for t in (1, 3, 5):
         decisions.append(wenv.out / "2026-W50" / "decisions.jsonl", dec(f"abcd1234:{t}", "fix", at="2026-12-15T11:00:00+00:00"))
-    assert run(wenv, agent, max_notes=2) == {"noted": 2}
+    assert run(wenv, agent, max_notes=2) == {"noted": 2, "rejected": 3}
     wenv.src = wenv.src.parent / "missing"
     assert run(wenv, agent) == {"note_failed": 1}
-    assert actions(wenv)[-1]["detail"] == "no source snapshot (run deploy.sh review)"
+    assert notes(wenv)[-1]["detail"] == "no source snapshot (run deploy.sh review)"
 
 
 def test_weekly_budget_holds_drafts_too(wenv):
@@ -187,21 +196,34 @@ def test_budget_cap_waits_once(wenv):
     recent = (MORNING - dt.timedelta(days=2)).astimezone(dt.timezone.utc).isoformat()
     decisions.append(w / "actions.jsonl", {"finding": "old", "step": "promoted", "at": recent, "cost_usd": 25})
     agent = FakeAgent([tool_use("submit_note", NOTE, 1)])
-    assert run(wenv, agent) == {"note_waiting": 1}
+    assert run(wenv, agent) == {"note_waiting": 1}, "the case draft waits too"
     assert run(wenv, agent) == {}, "waiting is recorded once"
     later = MORNING + dt.timedelta(days=6)
-    assert run(wenv, agent, now=later) == {"noted": 1}, "old spend falls out of the 7 days"
+    assert run(wenv, agent, now=later) == {"noted": 1, "rejected": 1}, "old spend falls out of the 7 days"
 
 
-def test_case_then_fix_retires_the_case_and_notes(wenv):
+def test_case_then_fix_keeps_the_case_and_adds_a_note(wenv):
     w = week(wenv.out, "2026-W50", [row()], [dec()], {"abcd1234": packet()})
     decisions.append(w / "actions.jsonl", {"finding": "abcd1234:5", "step": "drafted", "case_id": "uf-r2026W50_1",
                                            "at": "2026-12-15T10:05:00+00:00", "decision_at": "2026-12-15T10:00:00+00:00"})
     (wenv.store / "staging" / "review" / "uf-r2026W50_1.json").write_text(json.dumps({"id": "uf-r2026W50_1", "category": "wrong_fact"}))
     decisions.append(w / "decisions.jsonl", dec(action="fix", at="2026-12-15T11:00:00+00:00"))
     agent = FakeAgent([tool_use("submit_note", NOTE, 1)])
-    assert run(wenv, agent) == {"retired": 1, "noted": 1}
-    # and back to a case: the note gives way to a new draft
-    decisions.append(w / "decisions.jsonl", dec(action="case", at="2026-12-15T12:00:00+00:00"))
-    from test_act import FakeClaude, GOOD_CASE
-    assert run(wenv, FakeClaude({"keep": True, "reject_reason": "", "case": GOOD_CASE})) == {"drafted": 1}
+    assert run(wenv, agent) == {"noted": 1}, "the case stays"
+    assert (wenv.store / "staging" / "review" / "uf-r2026W50_1.json").exists()
+    assert '"uf-r2026W50_1"' in agent.calls[0][0]["content"].split("hands-off")[0], "its own case comes first"
+
+
+def test_case_retired_by_the_old_fix_rule_comes_back(wenv):
+    """2026-12-15: before Fix meant case + note, a Fix click retired the case."""
+    w = week(wenv.out, "2026-W50", [row()], [dec()], {"abcd1234": packet()})
+    retired = wenv.store / "staging" / "review" / "retired"
+    retired.mkdir()
+    (retired / "uf-r2026W50_1.json").write_text(json.dumps({"id": "uf-r2026W50_1", "category": "wrong_fact", "rubric": ["r"]}))
+    for rec in ({"step": "drafted", "case_id": "uf-r2026W50_1", "at": "2026-12-15T10:05:00+00:00"},
+                {"step": "retired", "case_id": "uf-r2026W50_1", "at": "2026-12-15T11:05:00+00:00"},
+                {"step": "noted", "note": NOTE, "at": "2026-12-15T11:06:00+00:00", "decision_at": "2026-12-15T11:00:00+00:00"}):
+        decisions.append(w / "actions.jsonl", {"finding": "abcd1234:5", **rec})
+    decisions.append(w / "decisions.jsonl", dec(action="fix", at="2026-12-15T11:00:00+00:00"))
+    assert run(wenv, FakeAgent()) == {"drafted": 1}, "restored, and the old note still counts"
+    assert (wenv.store / "staging" / "review" / "uf-r2026W50_1.json").exists()

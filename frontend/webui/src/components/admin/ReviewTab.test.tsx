@@ -272,6 +272,12 @@ describe('ReviewTab decisions', () => {
       decisions: { '0edcaae5:41': fix('0edcaae5:41'), '47d14165:33': fix('47d14165:33') },
       actions: {
         '0edcaae5:41': {
+          finding: '0edcaae5:41', step: 'promoted', case_id: 'uf-r2026W50_1', at: '2026-12-15T21:00:00+00:00',
+          decision_at: '2026-12-15T09:00:00+00:00', passes: 0, graded: 3, runs: 3,
+        },
+      },
+      notes: {
+        '0edcaae5:41': {
           finding: '0edcaae5:41', step: 'noted', at: '2026-12-15T09:10:00+00:00', decision_at: '2026-12-15T09:00:00+00:00',
           commit: 'abc1234', cost_usd: 0.84, turns: 12,
           note: {
@@ -295,11 +301,14 @@ describe('ReviewTab decisions', () => {
     expect(within(note).getByText('backend/retrieval/chat_service.py:120')).toBeInTheDocument();
     expect(within(note).getByText(/uf-r2026W50_1/)).toBeInTheDocument();
     expect(within(note).getByText(/abc1234/)).toBeInTheDocument();
-    expect(screen.getByText('No note: budget of $1.50 used before a note was submitted. Decide "Fix" again to retry.')).toBeInTheDocument();
+    expect(screen.getByText('No fix note: budget of $1.50 used before a note was submitted. Decide "Fix" again to retry.')).toBeInTheDocument();
+    // a Fix keeps the failure as a test case too
+    expect(screen.getByText('Case uf-r2026W50_1 is in the case set; baseline 0 of 3 passed.')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for the worker to draft a test case.')).toBeInTheDocument();
     // deciding Fix again: the old note is stale until the worker writes a new one
     const group = screen.getByRole('group', { name: 'Decision for 0edcaae5:41' });
     await userEvent.click(within(group).getByRole('button', { name: 'Fix' }));
-    expect(await screen.findByText('Waiting for Claude to look into it (next worker pass, about 15 minutes).')).toBeInTheDocument();
+    expect(await screen.findByText('Fix note: waiting for Claude to look into it (next worker pass, about 15 minutes).')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Fix note for 0edcaae5:41' })).not.toBeInTheDocument();
   });
 

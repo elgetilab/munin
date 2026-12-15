@@ -42,7 +42,7 @@ known / won't fix (with a reason), wrong finding. Retrieval appends them to
   `<store>/cases/`.
 - a decision changed away from test case retires the case into
   `staging/review/retired/` (never deleted).
-- **fix** gets a fix note (`fixnote.py`, plan 10e step 1). Claude reads the
+- **fix** is a test case (as above) plus a fix note (`fixnote.py`, plan 10e step 1; notes go to `<week>/notes.jsonl`). Claude reads the
   finding, the packet, the linked cases and the deployed source snapshot
   (`/opt/munin/services/review/src`, copied by `deploy.sh review` with its
   `COMMIT`), through read-only `list_dir` / `read_file` / `grep`. It writes

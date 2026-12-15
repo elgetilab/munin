@@ -170,16 +170,16 @@ function judgesLabel(r: ReviewFailure): string {
 
 const rowId = (r: ReviewFailure) => r.id ?? `${r.conv}:${r.turn}`;
 
-const ACTIONS: { action: ReviewAction; label: string }[] = [
-  { action: 'case', label: 'Test case' },
-  { action: 'fix', label: 'Fix' },
-  { action: 'known', label: "Known / won't fix" },
-  { action: 'wrong', label: 'Wrong finding' },
+const ACTIONS: { action: ReviewAction; label: string; hint: string }[] = [
+  { action: 'case', label: 'Test case', hint: 'Keep this failure as a test case for the future' },
+  { action: 'fix', label: 'Fix', hint: 'A test case, plus a note from Claude on the cause and a proposed change' },
+  { action: 'known', label: "Known / won't fix", hint: 'Accept it, with a reason; any test case is retired' },
+  { action: 'wrong', label: 'Wrong finding', hint: "The judge was wrong; any test case is retired" },
 ];
 
 const DECIDED_LABEL: Record<ReviewAction, string> = {
   case: 'test case',
-  fix: 'fix',
+  fix: 'fix (with a test case)',
   known: "known / won't fix",
   wrong: 'wrong finding',
 };
@@ -195,16 +195,7 @@ function statusLabel(r: ReviewFailure): string {
 function stepLabel(decision: ReviewDecision | undefined, step: ReviewWorkerStep | undefined): string | null {
   if (!decision) return null;
   const caseStep = step && (step.decision_at == null || step.decision_at <= decision.at || step.step === 'retired');
-  if (decision.action === 'fix') {
-    const fresh = step && (step.decision_at == null || step.decision_at >= decision.at);
-    if (!step || !fresh || !['noted', 'note_failed', 'note_waiting'].includes(step.step)) {
-      return 'Waiting for Claude to look into it (next worker pass, about 15 minutes).';
-    }
-    if (step.step === 'note_waiting') return `Note on hold: ${step.detail ?? 'weekly budget reached'}.`;
-    if (step.step === 'note_failed') return `No note: ${step.detail ?? 'no detail'}. Decide "Fix" again to retry.`;
-    return null;   // the note itself is shown
-  }
-  if (decision.action !== 'case') {
+  if (decision.action !== 'case' && decision.action !== 'fix') {
     return step?.step === 'retired' ? `Case ${step.case_id ?? ''} retired.` : null;
   }
   if (!step || !caseStep || (step.step === 'retired' && step.decision_at !== decision.at)) {
@@ -233,17 +224,28 @@ function stepLabel(decision: ReviewDecision | undefined, step: ReviewWorkerStep 
   }
 }
 
+// The fix note's progress (a Fix decision); null once the note is there.
+function noteLabel(decision: ReviewDecision | undefined, note: ReviewWorkerStep | undefined): string | null {
+  if (decision?.action !== 'fix') return null;
+  const fresh = note && (note.decision_at == null || note.decision_at >= decision.at);
+  if (!note || !fresh) return 'Fix note: waiting for Claude to look into it (next worker pass, about 15 minutes).';
+  if (note.step === 'note_waiting') return `Fix note on hold: ${note.detail ?? 'weekly budget reached'}.`;
+  if (note.step === 'note_failed') return `No fix note: ${note.detail ?? 'no detail'}. Decide "Fix" again to retry.`;
+  return null;
+}
+
 function checkLabel(c: { type: string; [k: string]: unknown }): string {
   const params = Object.entries(c).filter(([k]) => k !== 'type').map(([k, v]) => `${k}=${String(v)}`);
   return params.length ? `${c.type} (${params.join(', ')})` : c.type;
 }
 
-function Decide({ ids, name, week, decisions, step, onDecided }: {
+function Decide({ ids, name, week, decisions, step, note, onDecided }: {
   ids: string[];          // one finding, or a group's findings (its first is the one a case is drafted from)
   name: string;           // accessible name: the finding id, or the group's
   week: string;
   decisions: Record<string, ReviewDecision>;
   step?: ReviewWorkerStep;
+  note?: ReviewWorkerStep;
   onDecided: (d: ReviewDecision[]) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -269,9 +271,11 @@ function Decide({ ids, name, week, decisions, step, onDecided }: {
       .finally(() => setBusy(false));
   };
   const progress = stepLabel(decision, step);
-  const showCase = step && (step.checks?.length || step.rubric?.length) && decision?.action === 'case';
-  const showNote = step?.step === 'noted' && step.note && decision?.action === 'fix'
-    && (step.decision_at == null || step.decision_at >= decision.at);
+  const showCase = step && (step.checks?.length || step.rubric?.length)
+    && (decision?.action === 'case' || decision?.action === 'fix');
+  const noteProgress = noteLabel(decision, note);
+  const showNote = note?.step === 'noted' && note.note && decision?.action === 'fix'
+    && (note.decision_at == null || note.decision_at >= decision.at);
 
   return (
     <div className="mt-1.5 space-y-1">
@@ -282,6 +286,7 @@ function Decide({ ids, name, week, decisions, step, onDecided }: {
             type="button"
             disabled={busy}
             aria-pressed={decision?.action === a.action}
+            title={a.hint}
             onClick={() => (a.action === 'known' ? setAskReason(v => !v) : decide(a.action))}
             className={`text-[11px] px-2 py-0.5 rounded border ${decision?.action === a.action
               ? 'border-accent bg-accent/15 text-text-primary'
@@ -332,7 +337,8 @@ function Decide({ ids, name, week, decisions, step, onDecided }: {
           ) : null}
         </details>
       ) : null}
-      {showNote && step?.note ? <FixNote note={step.note} step={step} name={id} /> : null}
+      {noteProgress && <p className="text-xs text-text-secondary" aria-label={`Fix note progress for ${id}`}>{noteProgress}</p>}
+      {showNote && note?.note ? <FixNote note={note.note} step={note} name={id} /> : null}
     </div>
   );
 }
@@ -430,11 +436,12 @@ function FailureRow({ r, group }: { r: ReviewFailure; group?: ReviewFailure[] })
   );
 }
 
-function TriageSection({ triage, week, decisions, actions, judges, onDecided }: {
+function TriageSection({ triage, week, decisions, actions, notes, judges, onDecided }: {
   triage: ReviewTriage | null | undefined;
   week: string | null;
   decisions: Record<string, ReviewDecision>;
   actions: Record<string, ReviewWorkerStep>;
+  notes: Record<string, ReviewWorkerStep>;
   judges: Record<string, ReviewJudgeScore>;
   onDecided: (d: ReviewDecision[]) => void;
 }) {
@@ -486,7 +493,7 @@ function TriageSection({ triage, week, decisions, actions, judges, onDecided }: 
                 <FailureRow r={g.rows[0]} />
                 {week && (
                   <Decide ids={[rowId(g.rows[0])]} name={rowId(g.rows[0])} week={week} decisions={decisions}
-                    step={actions[rowId(g.rows[0])]} onDecided={onDecided} />
+                    step={actions[rowId(g.rows[0])]} note={notes[rowId(g.rows[0])]} onDecided={onDecided} />
                 )}
               </li>
             ) : (
@@ -495,7 +502,7 @@ function TriageSection({ triage, week, decisions, actions, judges, onDecided }: 
                 <FailureRow r={g.rows[0]} group={g.rows} />
                 {week && (
                   <Decide ids={g.rows.map(rowId)} name={g.key} week={week} decisions={decisions}
-                    step={actions[rowId(g.rows[0])]} onDecided={onDecided} />
+                    step={actions[rowId(g.rows[0])]} note={notes[rowId(g.rows[0])]} onDecided={onDecided} />
                 )}
                 <details className="mt-1 text-xs text-text-secondary">
                   <summary className="cursor-pointer">Each of the {g.rows.length} failures, to decide one alone</summary>
@@ -505,7 +512,7 @@ function TriageSection({ triage, week, decisions, actions, judges, onDecided }: 
                         <FailureRow r={r} />
                         {week && (
                           <Decide ids={[rowId(r)]} name={rowId(r)} week={week} decisions={decisions}
-                            step={actions[rowId(r)]} onDecided={onDecided} />
+                            step={actions[rowId(r)]} note={notes[rowId(r)]} onDecided={onDecided} />
                         )}
                       </li>
                     ))}
@@ -751,6 +758,7 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
             week={selected}
             decisions={detail.decisions ?? {}}
             actions={detail.actions ?? {}}
+            notes={detail.notes ?? {}}
             judges={judges}
             onDecided={onDecided}
           />

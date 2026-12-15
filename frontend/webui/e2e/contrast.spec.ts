@@ -232,7 +232,8 @@ test.describe('contrast', () => {
       },
       actions: { '0edcaae5:41': { finding: '0edcaae5:41', step: 'drafted', case_id: 'uf-r2026W50_1',
         at: '2026-12-15T09:15:00+00:00', decision_at: '2026-12-15T09:00:00+00:00', category: 'claimed_action',
-        tier: 'rubric', checks: [{ type: 'nonempty' }], rubric: ['Reports the failed edit'] },
+        tier: 'rubric', checks: [{ type: 'nonempty' }], rubric: ['Reports the failed edit'] } },
+      notes: {
         '47d14165:33': { finding: '47d14165:33', step: 'noted', at: '2026-12-15T09:10:00+00:00',
           decision_at: '2026-12-15T09:00:00+00:00', commit: 'abc1234', cost_usd: 0.84, turns: 12,
           note: { kind: 'harness_fix', summary: 'The count skips duplicate codes.', cause: 'A set is built too early.',

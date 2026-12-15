@@ -312,6 +312,7 @@ Operator decisions 2026-12-15:
 ### The four steps
 
 **Step 1: the fix note (automatic).**
+- **Fix includes a test case** (operator, 2026-12-15). A Fix decision also drafts or keeps the failure's test case, so every fix has a case to measure against later. Known and Wrong retire a case; deciding Test case or Fix again restores it.
 - **Trigger.** A Fix decision, on one finding or on a group (one note per group, from its worst finding).
 - **What Claude does.** The decision worker gives Claude the finding, the pseudonymised packet, the review cases already linked to that kind, and read-only access to a snapshot of the deployed source. Claude writes a note:
   - the cause, with file and line;

@@ -538,6 +538,8 @@ export interface ReviewWeek {
   triage?: ReviewTriage | null;
   decisions?: Record<string, ReviewDecision>;
   actions?: Record<string, ReviewWorkerStep>;
+  // Fix notes per finding (a Fix decision also keeps or drafts a test case, in `actions`).
+  notes?: Record<string, ReviewWorkerStep>;
 }
 
 async function reviewGet<T>(path: string, init?: RequestInit): Promise<T> {

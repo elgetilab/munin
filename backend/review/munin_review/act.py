@@ -322,6 +322,22 @@ def retire(case_id: str, store: Path) -> dict:
     return {"step": "retired", "case_id": case_id, "detail": "no case file found"}
 
 
+def restore(case_id: str, store: Path) -> Optional[dict]:
+    """A retired case wanted again (decided Test case or Fix once more): move it
+    back to staging, where it gets a fresh baseline. None if it is gone."""
+    src = store / "staging" / "review" / "retired" / f"{case_id}.json"
+    if not src.exists():
+        return None
+    dst = store / "staging" / "review" / src.name
+    shutil.move(str(src), dst)
+    try:
+        c = json.loads(dst.read_text())
+    except (OSError, ValueError):
+        c = {}
+    return {"step": "drafted", "case_id": case_id, "detail": "restored from retired",
+            **{k: c.get(k) for k in ("category", "tier", "checks", "rubric")}}
+
+
 # -- the pass ---------------------------------------------------------------------------------
 
 def next_case_id(week: str, acts: list[dict]) -> str:
@@ -337,7 +353,7 @@ def spent_since(out: Path, since: dt.datetime) -> float:
     """Worker spend (every week's actions) recorded at or after ``since``."""
     total = 0.0
     for wdir in decisions.week_dirs(out):
-        for a in decisions.read_jsonl(wdir / "actions.jsonl"):
+        for a in decisions.read_jsonl(wdir / "actions.jsonl") + decisions.read_jsonl(wdir / "notes.jsonl"):
             try:
                 at = dt.datetime.fromisoformat(a.get("at") or "")
             except ValueError:
@@ -392,10 +408,10 @@ def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_
     over_budget = spent_since(out, now.astimezone(dt.timezone.utc) - dt.timedelta(days=7)) >= weekly_budget
     replay_ok = do_baseline and in_window(now, window)
 
-    def record(wdir: Path, fid: str, decision: dict, res: dict) -> None:
+    def record(wdir: Path, fid: str, decision: dict, res: dict, file: str = "actions.jsonl") -> None:
         rec = {"finding": fid, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                "decision_at": decision.get("at"), **res}
-        decisions.append(wdir / "actions.jsonl", rec)
+        decisions.append(wdir / file, rec)
         counts[res["step"]] = counts.get(res["step"], 0) + 1
         log.info("act %s %s: %s %s %s", wdir.name, fid, res["step"], res.get("case_id", ""), res.get("detail", ""))
 
@@ -404,39 +420,44 @@ def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_
         if not decided:
             continue
         acts_all = decisions.read_jsonl(wdir / "actions.jsonl")
-        acts = decisions.latest(acts_all)
+        # Fix notes live in notes.jsonl; the first notes (2026-12-15) went to actions.jsonl.
+        acts = decisions.latest([x for x in acts_all if x.get("step") not in NOTE_STEPS])
+        notes_of = decisions.latest([x for x in acts_all if x.get("step") in NOTE_STEPS]
+                                    + decisions.read_jsonl(wdir / "notes.jsonl"))
         rows = decisions.week_rows(wdir)
         for fid, d in decided.items():
             a = acts.get(fid)
             step = a["step"] if a else None
+            action = d.get("action")
             member = d.get("group") not in (None, fid)   # a group decision acts once, on its first finding
-            if d.get("action") == "case" and member and step is None:
-                continue
-            if d.get("action") != "case":
+            if action not in ("case", "fix"):
                 if step in HAS_CASE:
                     record(wdir, fid, d, retire(a["case_id"], store))
-                    step = "retired"
-                if d.get("action") != "fix" or member:
-                    continue
-                newer = a is not None and (d.get("at") or "") > (a.get("decision_at") or "")
-                if step in NOTE_STEPS and step != "note_waiting" and not newer:
-                    continue
-                if client is None:
-                    if not (step == "note_failed" and a.get("detail") == "no Claude key"):
-                        record(wdir, fid, d, {"step": "note_failed", "detail": "no Claude key"})
-                    continue
-                if over_budget:
-                    if step != "note_waiting":
-                        record(wdir, fid, d, {"step": "note_waiting",
-                                              "detail": f"weekly budget of ${weekly_budget:.0f} reached"})
-                    continue
-                if notes >= max_notes or fid not in rows:
-                    continue
-                notes += 1
-                record(wdir, fid, d, note(client, src, store, wdir, fid, rows[fid], decided, acts))
                 continue
-            if step in NOTE_STEPS:
-                step = None   # was a fix, now a case: draft it
+            # Fix = a test case (below) plus a fix note (plan 10e step 1).
+            if action == "fix" and not member:
+                n = notes_of.get(fid)
+                nstep = n["step"] if n else None
+                newer = n is not None and (d.get("at") or "") > (n.get("decision_at") or "")
+                if nstep in (None, "note_waiting") or newer:
+                    if client is None:
+                        if not (nstep == "note_failed" and n.get("detail") == "no Claude key"):
+                            record(wdir, fid, d, {"step": "note_failed", "detail": "no Claude key"}, "notes.jsonl")
+                    elif over_budget:
+                        if nstep != "note_waiting":
+                            record(wdir, fid, d, {"step": "note_waiting",
+                                                  "detail": f"weekly budget of ${weekly_budget:.0f} reached"}, "notes.jsonl")
+                    elif notes < max_notes and fid in rows:
+                        notes += 1
+                        record(wdir, fid, d, note(client, src, store, wdir, fid, rows[fid], decided, acts),
+                               "notes.jsonl")
+            if member and step is None:
+                continue
+            if step == "retired" and a.get("case_id"):
+                back = restore(a["case_id"], store)
+                if back:
+                    record(wdir, fid, d, back)
+                    continue
             if over_budget and step is None:
                 continue   # drafting waits for next week's budget
             newer = a is not None and (d.get("at") or "") > (a.get("decision_at") or "")

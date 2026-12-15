@@ -278,7 +278,7 @@ def test_replay_error_is_a_failed_baseline(env, monkeypatch):
     assert "no conversation id" in actions(env)[-1]["detail"]
 
 
-def test_changed_decision_retires_the_case_and_back_again_redrafts(env):
+def test_changed_decision_retires_the_case_and_back_again_restores_it(env):
     week(env.out, "2026-W50", [row()], [dec()], {"abcd1234": packet()})
     run(env, FakeClaude({"keep": True, "reject_reason": "", "case": GOOD_CASE}))
     decisions.append(env.out / "2026-W50" / "decisions.jsonl", dec(action="wrong", at="2026-12-15T12:00:00+00:00"))
@@ -286,16 +286,26 @@ def test_changed_decision_retires_the_case_and_back_again_redrafts(env):
     assert (env.store / "staging" / "review" / "retired" / "uf-r2026W50_1.json").exists()
     assert run(env, None) == {}
     decisions.append(env.out / "2026-W50" / "decisions.jsonl", dec(at="2026-12-15T13:00:00+00:00"))
+    assert run(env, FakeClaude()) == {"drafted": 1}, "no new draft, no spend"
+    a = actions(env)[-1]
+    assert a["case_id"] == "uf-r2026W50_1" and a["detail"] == "restored from retired" and a["rubric"] == GOOD_CASE["rubric"]
+    assert (env.store / "staging" / "review" / "uf-r2026W50_1.json").exists()
+    # gone for good: drafted afresh
+    decisions.append(env.out / "2026-W50" / "decisions.jsonl", dec(action="wrong", at="2026-12-15T14:00:00+00:00"))
+    run(env, None)
+    (env.store / "staging" / "review" / "retired" / "uf-r2026W50_1.json").unlink()
+    decisions.append(env.out / "2026-W50" / "decisions.jsonl", dec(at="2026-12-15T15:00:00+00:00"))
     run(env, FakeClaude({"keep": True, "reject_reason": "", "case": GOOD_CASE}))
     assert actions(env)[-1]["case_id"] == "uf-r2026W50_2"
 
 
-def test_known_does_nothing_and_fix_asks_for_a_note(env):
+def test_known_does_nothing_and_fix_drafts_a_case_and_asks_for_a_note(env):
     week(env.out, "2026-W50", [row(), row(turn=9)], [dec(action="fix"), dec("abcd1234:9", "known", reason="r")],
          {"abcd1234": packet()})
-    assert run(env, FakeClaude()) == {"note_failed": 1}
-    assert [(a["finding"], a["detail"]) for a in actions(env)] == [
-        ("abcd1234:5", "no source snapshot (run deploy.sh review)")]
+    assert run(env, FakeClaude({"keep": True, "reject_reason": "", "case": GOOD_CASE})) == {"note_failed": 1, "drafted": 1}
+    assert [(a["finding"], a["step"]) for a in actions(env)] == [("abcd1234:5", "drafted")]
+    notes = decisions.read_jsonl(env.out / "2026-W50" / "notes.jsonl")
+    assert [(n["finding"], n["detail"]) for n in notes] == [("abcd1234:5", "no source snapshot (run deploy.sh review)")]
 
 
 def test_group_case_decision_drafts_one_case_from_the_first_finding(env):
@@ -306,9 +316,13 @@ def test_group_case_decision_drafts_one_case_from_the_first_finding(env):
     assert run(env, claude) == {"drafted": 1}
     assert [a["finding"] for a in actions(env)] == ["abcd1234:3"]
     assert run(env, claude) == {}, "the other members never draft"
-    # a later group decision away from case retires the one case
+    # Fix on the group keeps the case (and asks for a note); Known retires it
     w = env.out / "2026-W50"
     for t in (3, 1, 5):
         decisions.append(w / "decisions.jsonl", dict(dec(f"abcd1234:{t}", "fix", at="2026-12-15T11:00:00+00:00"),
                                                      group="abcd1234:3"))
-    assert run(env, claude) == {"retired": 1, "note_failed": 1}, "retired, and the fix asks for a note"
+    assert run(env, claude) == {"note_failed": 1}
+    for t in (3, 1, 5):
+        decisions.append(w / "decisions.jsonl", dict(dec(f"abcd1234:{t}", "known", at="2026-12-15T12:00:00+00:00",
+                                                         reason="r"), group="abcd1234:3"))
+    assert run(env, claude) == {"retired": 1}

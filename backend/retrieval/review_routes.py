@@ -126,7 +126,11 @@ async def get_week(week: str) -> dict:
     _rows(m)
     wdir = review_dir() / week
     m["decisions"] = _latest(_jsonl(wdir / "decisions.jsonl"))
-    m["actions"] = _latest(_jsonl(wdir / "actions.jsonl"))
+    acts = _jsonl(wdir / "actions.jsonl")
+    # Fix notes live in notes.jsonl; the first ones (2026-12-15) went to actions.jsonl.
+    note_steps = ("noted", "note_failed", "note_waiting")
+    m["actions"] = _latest([a for a in acts if a.get("step") not in note_steps])
+    m["notes"] = _latest([a for a in acts if a.get("step") in note_steps] + _jsonl(wdir / "notes.jsonl"))
     return m
 
 

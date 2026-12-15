@@ -137,9 +137,15 @@ def test_group_decision_writes_every_finding_tagged_with_the_first(client, tmp_p
 def test_worker_steps_are_served(client, tmp_path):
     (tmp_path / "2026-W50" / "actions.jsonl").write_text(
         json.dumps({"finding": "abcd1234:5", "step": "drafted", "case_id": "uf-r2026W50_1"}) + "\n"
-        + json.dumps({"finding": "abcd1234:5", "step": "promoted", "case_id": "uf-r2026W50_1", "passes": 1}) + "\n")
+        + json.dumps({"finding": "abcd1234:5", "step": "promoted", "case_id": "uf-r2026W50_1", "passes": 1}) + "\n"
+        + json.dumps({"finding": "abcd1234:5", "step": "noted", "note": {"kind": "unclear"}}) + "\n")
     week = client.get("/api/admin/review/weeks/2026-W50", headers=H).json()
-    assert week["actions"]["abcd1234:5"]["step"] == "promoted"
+    assert week["actions"]["abcd1234:5"]["step"] == "promoted", "a legacy note never hides the case"
+    assert week["notes"]["abcd1234:5"]["note"] == {"kind": "unclear"}
+    (tmp_path / "2026-W50" / "notes.jsonl").write_text(
+        json.dumps({"finding": "abcd1234:5", "step": "note_failed", "detail": "x"}) + "\n")
+    week = client.get("/api/admin/review/weeks/2026-W50", headers=H).json()
+    assert week["notes"]["abcd1234:5"]["step"] == "note_failed", "notes.jsonl wins over the legacy line"
 
 
 @pytest.mark.parametrize("body,code", [

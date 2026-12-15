@@ -1710,8 +1710,8 @@ expected, status: "NEW"|"KNOWN"|"RECURRING", status_ref: null | "<week>
 <finding id>", id: "<conv prefix>:<turn>", judges: ["qwen"|"claude"],
 agreed}]}, decisions: {<finding id>: {finding, action, reason, by, at, group?}},
 actions: {<finding id>: {finding, step, case_id, at, decision_at, detail?,
-category?, tier?, checks?, rubric?, passes?, graded?, runs?, cost_usd, note?, commit?,
-turns?}}}`.
+category?, tier?, checks?, rubric?, passes?, graded?, runs?, cost_usd}}, notes:
+{...}}`.
 `summary` and `expected` are the judges' one-sentence paraphrases, never
 quotes. `status` comes from the operator's decisions in earlier weeks, by
 category: KNOWN after "known / won't fix", RECURRING after a test case or fix;
@@ -1719,7 +1719,9 @@ category: KNOWN after "known / won't fix", RECURRING after a test case or fix;
 worker's latest step per finding: `drafted` (case staged; `checks` and
 `rubric` are model-written), `rejected`, `needs_attachment`, `draft_failed`,
 `baseline_deferred`, `baseline_failed`, `promoted` (`passes` of `graded`
-replays passed), `retired`; for a "fix" decision `noted` (`note`: Claude's
+replays passed), `retired`. `notes: {<finding id>: {finding, step, at,
+decision_at, note?, commit?, turns?, cost_usd, detail?}}` holds the fix notes:
+for a "fix" decision `noted` (`note`: Claude's
 diagnosis against the deployed source, `{kind: "harness_fix"|"model_limit"|
 "not_a_bug"|"unclear", summary, cause, locations: [{path, line, why}], change,
 tests, cases, risk, measurable_by_replay, hands_off, confidence}`, read
@@ -1737,9 +1739,10 @@ conversation's failures of one kind): every record carries `group: <first
 finding>`, and the worker drafts one test case per group, from that first
 finding. `404` when the week or any finding does not exist (nothing is
 written), `422` for a bad action, a missing reason or no finding. "case" makes
-the cluster's decision worker draft a userfail test case; changing a decision
-away from "case" later retires that case (never deletes it). "fix" makes the worker
-write a fix note (nothing is changed).
+the cluster's decision worker draft a userfail test case; changing the decision
+to "known" or "wrong" later retires that case (never deletes it); deciding
+"case" or "fix" again restores it. "fix" is a test case plus a fix note: the
+worker drafts or keeps the case and asks Claude for a note (nothing is changed).
 
 The webui shows these on the admin dashboard's Review tab. The job's e-mail
 links to `/?admin=review&week=<week>`, which opens that tab for an admin and
