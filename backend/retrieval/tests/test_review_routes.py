@@ -121,6 +121,19 @@ def test_weeks_count_undecided_and_judges_kept(client):
     assert body["judges"] == {"qwen": {"kept": 1, "wrong": 0}, "claude": {"kept": 1, "wrong": 0}}
 
 
+def test_group_decision_writes_every_finding_tagged_with_the_first(client, tmp_path):
+    r = client.post(D, json={"findings": ["abcd1234:9", "abcd1234:5", "abcd1234:9"], "action": "case"}, headers=H)
+    assert r.status_code == 200
+    recs = r.json()["decisions"]
+    assert [d["finding"] for d in recs] == ["abcd1234:9", "abcd1234:5"], "deduplicated, order kept"
+    assert {d["group"] for d in recs} == {"abcd1234:9"} and r.json()["decision"] == recs[0]
+    lines = (tmp_path / "2026-W50" / "decisions.jsonl").read_text().splitlines()
+    assert len(lines) == 2
+    # a one-finding list is a plain decision, no group tag
+    r = client.post(D, json={"findings": ["abcd1234:5"], "action": "fix"}, headers=H)
+    assert "group" not in r.json()["decision"]
+
+
 def test_worker_steps_are_served(client, tmp_path):
     (tmp_path / "2026-W50" / "actions.jsonl").write_text(
         json.dumps({"finding": "abcd1234:5", "step": "drafted", "case_id": "uf-r2026W50_1"}) + "\n"
@@ -134,6 +147,9 @@ def test_worker_steps_are_served(client, tmp_path):
     ({"finding": "abcd1234:5", "action": "deploy"}, 422),        # not an action
     ({"finding": "abcd1234:5", "action": "known"}, 422),         # known needs a reason
     ({"finding": "abcd1234:5", "action": "known", "reason": "  "}, 422),
+    ({"action": "case"}, 422),                                    # names no finding
+    ({"findings": [], "action": "case"}, 422),
+    ({"findings": ["abcd1234:5", "abcd1234:6"], "action": "case"}, 404),  # one unknown: none written
 ])
 def test_bad_decisions(client, tmp_path, body, code):
     assert client.post(D, json=body, headers=H).status_code == code

@@ -160,9 +160,14 @@ describe('ReviewTab decisions', () => {
       }),
       http.get('/api/admin/review/weeks/:week', () => HttpResponse.json(weekBody)),
       http.post('/api/admin/review/weeks/:week/decisions', async ({ request, params }) => {
-        const body = (await request.json()) as { finding: string; action: string; reason?: string };
+        const body = (await request.json()) as { finding?: string; findings?: string[]; action: string; reason?: string };
         posted.push({ week: params.week, ...body });
-        return HttpResponse.json({ decision: { ...body, reason: body.reason ?? null, by: 'u1', at: '2026-12-15T10:00:00+00:00' } });
+        const ids = body.findings ?? [body.finding as string];
+        const recs = ids.map(finding => ({
+          finding, action: body.action, reason: body.reason ?? null, by: 'u1', at: '2026-12-15T10:00:00+00:00',
+          ...(ids.length > 1 ? { group: ids[0] } : {}),
+        }));
+        return HttpResponse.json({ decision: recs[0], decisions: recs });
       }),
     );
     return { weekCalls: () => weekCalls };
@@ -183,6 +188,33 @@ describe('ReviewTab decisions', () => {
     expect(within(group).getByRole('button', { name: 'Test case' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('1 of 2 decided')).toBeInTheDocument();
     await waitFor(() => expect(calls.weekCalls()).toBeGreaterThan(before));
+  });
+
+  it('decides a conversation\'s repeated failure as one group, worst first', async () => {
+    const w = week('2026-W50');
+    const base = w.triage!.rows[0];
+    const rows = [
+      base,
+      { ...base, id: '0edcaae5:45', turn: 45, severity: 'medium' as const, summary: 'again' },
+      { ...base, id: '0edcaae5:49', turn: 49, severity: 'low' as const, summary: 'once more' },
+      ...w.triage!.rows.slice(1),
+    ];
+    const posted: unknown[] = [];
+    mockDecisions({ ...w, triage: { ...w.triage!, failures: rows.length, rows } }, posted);
+    render(<ReviewTab />);
+    const group = await screen.findByRole('group', { name: 'Decision for 0edcaae5/claimed_action' });
+    expect(screen.getByText(/U8, 3 turns \(41, 45, 49\)/)).toBeInTheDocument();
+    expect(screen.getByText('0 of 4 decided')).toBeInTheDocument();
+    await userEvent.click(within(group).getByRole('button', { name: 'Test case' }));
+    expect(posted).toEqual([{ week: '2026-W50', findings: ['0edcaae5:41', '0edcaae5:45', '0edcaae5:49'], action: 'case' }]);
+    expect(await screen.findByText('Decided: test case, all 3')).toBeInTheDocument();
+    expect(screen.getByText('3 of 4 decided')).toBeInTheDocument();
+    // one member decided alone: the group no longer shows one decision
+    await userEvent.click(screen.getByText(/Each of the 3 failures/));
+    const one = screen.getByRole('group', { name: 'Decision for 0edcaae5:49' });
+    await userEvent.click(within(one).getByRole('button', { name: 'Wrong finding' }));
+    expect(await screen.findByText('3 of 3 decided, differently')).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Test case' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it("asks for a reason before 'known / won't fix'", async () => {

@@ -17,7 +17,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -131,27 +131,40 @@ async def get_week(week: str) -> dict:
 
 
 class Decision(BaseModel):
-    finding: str = Field(max_length=40)
+    finding: Optional[str] = Field(default=None, max_length=40)
+    # A group decision (one conversation, one kind): every listed finding gets
+    # the decision, tagged with the group's first finding. The worker drafts
+    # one test case per group, from that first finding.
+    findings: Optional[list[Annotated[str, Field(max_length=40)]]] = Field(default=None, max_length=500)
     action: Literal["case", "fix", "known", "wrong"]
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
 @router.post("/weeks/{week}/decisions")
 async def post_decision(week: str, body: Decision, request: Request) -> dict:
-    """The operator's decision on one judged failure (plan 10d). Appended to
+    """The operator's decision on one judged failure, or on a group of them
+    (one conversation, one kind), plan 10d. Appended to
     the week's decisions.jsonl; the last one per finding wins. The decision
     worker on the cluster acts on "case" (drafts a test case) and retires a
     case whose decision changes."""
     m = _load(week)
-    if body.finding not in {r["id"] for r in _rows(m)}:
-        raise HTTPException(status_code=404, detail={"error": {"message": f"no failure {body.finding} in {week}"}})
+    ids = list(dict.fromkeys(body.findings or ([body.finding] if body.finding else [])))
+    if not ids:
+        raise HTTPException(status_code=422, detail={"error": {"message": "name a finding or findings"}})
+    known_ids = {r["id"] for r in _rows(m)}
+    missing = [i for i in ids if i not in known_ids]
+    if missing:
+        raise HTTPException(status_code=404, detail={"error": {"message": f"no failure {missing[0]} in {week}"}})
     reason = (body.reason or "").strip() or None
     if body.action == "known" and not reason:
         raise HTTPException(status_code=422, detail={"error": {"message": "known / won't fix needs a reason"}})
-    rec = {"finding": body.finding, "action": body.action, "reason": reason,
-           # the numeric user key, never the e-mail address
-           "by": (request.headers.get("X-Munin-User") or "admin").strip()[:40],
-           "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+    base = {"action": body.action, "reason": reason,
+            # the numeric user key, never the e-mail address
+            "by": (request.headers.get("X-Munin-User") or "admin").strip()[:40],
+            "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+    group = ids[0] if body.findings and len(ids) > 1 else None
+    recs = [{"finding": i, **base, **({"group": group} if group else {})} for i in ids]
+    # One write, so a group lands whole or (on a crash) as a torn last line.
     with (review_dir() / week / "decisions.jsonl").open("a") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    return {"decision": rec}
+        fh.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs))
+    return {"decision": recs[0], "decisions": recs}

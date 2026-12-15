@@ -48,7 +48,7 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     # one line per API call buries the progress lines; the SDK still logs
     # retries (anthropic logger, INFO) and failures stay WARNING or above
-    for name in ("httpx", "httpcore"):
+    for name in ("httpx", "httpx2", "httpcore"):   # anthropic 2.x sends through httpx2
         logging.getLogger(name).setLevel(logging.WARNING)
     if argv[:1] == ["calibrate"]:
         return calibrate_main(argv[1:])

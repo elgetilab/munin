@@ -417,6 +417,9 @@ export interface ReviewDecision {
   reason: string | null;
   by: string;
   at: string;
+  // Set on a group decision: the group's first finding, the one a test case
+  // is drafted from.
+  group?: string;
 }
 
 export interface ReviewCaseCheck {
@@ -543,14 +546,17 @@ export async function fetchReviewWeek(week: string): Promise<ReviewWeek> {
 }
 
 export async function postReviewDecision(
-  week: string, finding: string, action: ReviewAction, reason?: string,
-): Promise<ReviewDecision> {
-  const body = await reviewGet<{ decision: ReviewDecision }>(`weeks/${encodeURIComponent(week)}/decisions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ finding, action, ...(reason ? { reason } : {}) }),
-  });
-  return body.decision;
+  week: string, findings: string | string[], action: ReviewAction, reason?: string,
+): Promise<ReviewDecision[]> {
+  // One finding, or a group (one conversation, one kind) decided at once.
+  const target = typeof findings === 'string' ? { finding: findings } : { findings };
+  const body = await reviewGet<{ decision: ReviewDecision; decisions?: ReviewDecision[] }>(
+    `weeks/${encodeURIComponent(week)}/decisions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...target, action, ...(reason ? { reason } : {}) }),
+    });
+  return body.decisions ?? [body.decision];
 }
 
 // ── Admin: Users + Groups (P1 #11) ──────────────────────────────────────────

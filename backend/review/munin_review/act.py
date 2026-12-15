@@ -349,6 +349,8 @@ def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_
         for fid, d in decided.items():
             a = acts.get(fid)
             step = a["step"] if a else None
+            if d.get("action") == "case" and d.get("group") not in (None, fid) and step is None:
+                continue   # a group decision: one case, drafted from the group's first finding
             if d.get("action") != "case":
                 if step in HAS_CASE:
                     record(wdir, fid, d, retire(a["case_id"], store))

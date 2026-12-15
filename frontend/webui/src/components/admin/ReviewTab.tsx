@@ -230,23 +230,28 @@ function checkLabel(c: { type: string; [k: string]: unknown }): string {
   return params.length ? `${c.type} (${params.join(', ')})` : c.type;
 }
 
-function Decide({ row, week, decision, step, onDecided }: {
-  row: ReviewFailure;
+function Decide({ ids, name, week, decisions, step, onDecided }: {
+  ids: string[];          // one finding, or a group's findings (its first is the one a case is drafted from)
+  name: string;           // accessible name: the finding id, or the group's
   week: string;
-  decision?: ReviewDecision;
+  decisions: Record<string, ReviewDecision>;
   step?: ReviewWorkerStep;
-  onDecided: (d: ReviewDecision) => void;
+  onDecided: (d: ReviewDecision[]) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [askReason, setAskReason] = useState(false);
   const [reason, setReason] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const id = rowId(row);
+  const id = name;
+  const mine = ids.map(i => decisions[i]).filter((d): d is ReviewDecision => !!d);
+  // The group's decision when every member has the same one; otherwise the
+  // buttons stay unpressed and the count says how far it got.
+  const decision = mine.length === ids.length && mine.every(d => d.action === mine[0].action) ? decisions[ids[0]] : undefined;
 
   const decide = (action: ReviewAction, why?: string) => {
     setBusy(true);
     setErr(null);
-    postReviewDecision(week, id, action, why)
+    postReviewDecision(week, ids.length === 1 ? ids[0] : ids, action, why)
       .then(d => {
         setAskReason(false);
         setReason('');
@@ -275,11 +280,14 @@ function Decide({ row, week, decision, step, onDecided }: {
             {a.label}
           </button>
         ))}
-        {decision && (
+        {decision ? (
           <span className="text-[11px] text-text-secondary">
             Decided: {DECIDED_LABEL[decision.action]}{decision.reason ? ` (${decision.reason})` : ''}
+            {ids.length > 1 ? `, all ${ids.length}` : ''}
           </span>
-        )}
+        ) : mine.length ? (
+          <span className="text-[11px] text-text-secondary">{mine.length} of {ids.length} decided, differently</span>
+        ) : null}
       </div>
       {askReason && (
         <form
@@ -334,13 +342,49 @@ function justifiedLabel(j: ReviewFailure['justified']): string {
   return j === 'no_complaint' ? '' : j === 'yes' ? 'complaint justified' : j === 'partly' ? 'complaint partly justified' : 'complaint not justified';
 }
 
+// One conversation, one kind of failure: a long conversation repeats the same
+// failure turn after turn, so the tab shows it once with one set of buttons.
+// Rows come sorted worst first, so a group's first row is its worst and is
+// the one a test case is drafted from.
+function groupRows(rows: ReviewFailure[]): { key: string; rows: ReviewFailure[] }[] {
+  const groups = new Map<string, ReviewFailure[]>();
+  for (const r of rows) {
+    const key = `${r.conv}/${r.category}`;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  return [...groups].map(([key, rs]) => ({ key, rows: rs }));
+}
+
+function FailureRow({ r, group }: { r: ReviewFailure; group?: ReviewFailure[] }) {
+  const turns = group ? [...group.map(g => g.turn)].sort((a, b) => a - b) : null;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-secondary">
+        <span className="font-medium text-text-primary uppercase">{r.severity}</span>
+        <span className="text-text-primary">{CATEGORY_LABELS[r.category] ?? r.category}</span>
+        <span className="font-mono">{r.conv}</span>
+        {turns ? (
+          <span>{r.user}, {turns.length} turns ({turns.length > 8 ? `${turns.slice(0, 8).join(', ')}, ...` : turns.join(', ')})</span>
+        ) : (
+          <span>{r.user}, turn {r.turn}</span>
+        )}
+        <span>{judgesLabel(r)}</span>
+        {justifiedLabel(r.justified) && <span>{justifiedLabel(r.justified)}</span>}
+        <span>{statusLabel(r)}</span>
+      </div>
+      <p className="text-sm text-text-primary">{group ? `Worst (turn ${r.turn}): ` : ''}{r.summary}</p>
+      <p className="text-xs text-text-secondary">Expected: {r.expected}</p>
+    </>
+  );
+}
+
 function TriageSection({ triage, week, decisions, actions, judges, onDecided }: {
   triage: ReviewTriage | null | undefined;
   week: string | null;
   decisions: Record<string, ReviewDecision>;
   actions: Record<string, ReviewWorkerStep>;
   judges: Record<string, ReviewJudgeScore>;
-  onDecided: (d: ReviewDecision) => void;
+  onDecided: (d: ReviewDecision[]) => void;
 }) {
   const [undecidedOnly, setUndecidedOnly] = useState(false);
   if (!triage) {
@@ -385,24 +429,38 @@ function TriageSection({ triage, week, decisions, actions, judges, onDecided }: 
           <JudgeKept judges={judges} />
           {!shown.length && <p className="text-sm text-text-secondary">Every failure this week has a decision.</p>}
           <ul className="space-y-2" aria-label="Judged failures">
-            {shown.map(r => (
-              <li key={rowId(r)} className={`border-l-2 pl-3 py-1 ${SEVERITY_CLASS[r.severity] ?? ''}`}>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-secondary">
-                  <span className="font-medium text-text-primary uppercase">{r.severity}</span>
-                  <span className="text-text-primary">{CATEGORY_LABELS[r.category] ?? r.category}</span>
-                  <span className="font-mono">{r.conv}</span>
-                  <span>{r.user}, turn {r.turn}</span>
-                  <span>{judgesLabel(r)}</span>
-                  {justifiedLabel(r.justified) && <span>{justifiedLabel(r.justified)}</span>}
-                  <span>{statusLabel(r)}</span>
-                </div>
-                <p className="text-sm text-text-primary">{r.summary}</p>
-                <p className="text-xs text-text-secondary">Expected: {r.expected}</p>
+            {groupRows(shown).map(g => (g.rows.length === 1 ? (
+              <li key={g.key} className={`border-l-2 pl-3 py-1 ${SEVERITY_CLASS[g.rows[0].severity] ?? ''}`}>
+                <FailureRow r={g.rows[0]} />
                 {week && (
-                  <Decide row={r} week={week} decision={decisions[rowId(r)]} step={actions[rowId(r)]} onDecided={onDecided} />
+                  <Decide ids={[rowId(g.rows[0])]} name={rowId(g.rows[0])} week={week} decisions={decisions}
+                    step={actions[rowId(g.rows[0])]} onDecided={onDecided} />
                 )}
               </li>
-            ))}
+            ) : (
+              <li key={g.key} className={`border-l-2 pl-3 py-1 ${SEVERITY_CLASS[g.rows[0].severity] ?? ''}`}
+                aria-label={`${g.rows.length} failures: ${CATEGORY_LABELS[g.rows[0].category] ?? g.rows[0].category} in ${g.rows[0].conv}`}>
+                <FailureRow r={g.rows[0]} group={g.rows} />
+                {week && (
+                  <Decide ids={g.rows.map(rowId)} name={g.key} week={week} decisions={decisions}
+                    step={actions[rowId(g.rows[0])]} onDecided={onDecided} />
+                )}
+                <details className="mt-1 text-xs text-text-secondary">
+                  <summary className="cursor-pointer">Each of the {g.rows.length} failures, to decide one alone</summary>
+                  <ul className="space-y-2 mt-1">
+                    {g.rows.map(r => (
+                      <li key={rowId(r)} className="border-l border-border pl-3 py-1">
+                        <FailureRow r={r} />
+                        {week && (
+                          <Decide ids={[rowId(r)]} name={rowId(r)} week={week} decisions={decisions}
+                            step={actions[rowId(r)]} onDecided={onDecided} />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            )))}
           </ul>
         </>
       ) : (
@@ -451,8 +509,9 @@ export function ReviewTab({ initialWeek }: { initialWeek?: string }) {
   const detail = loaded && loaded.week === selected ? loaded : null;
   // A decision shows at once; the week list (undecided counts, per-judge
   // kept) is fetched again.
-  const onDecided = (d: ReviewDecision) => {
-    setLoaded(cur => (cur ? { ...cur, decisions: { ...(cur.decisions ?? {}), [d.finding]: d } } : cur));
+  const onDecided = (ds: ReviewDecision[]) => {
+    const add = Object.fromEntries(ds.map(d => [d.finding, d]));
+    setLoaded(cur => (cur ? { ...cur, decisions: { ...(cur.decisions ?? {}), ...add } } : cur));
     setReloadKey(k => k + 1);
   };
   const trend = useMemo(() => (weeks ?? []).map(w => ({ week: w.week, ...w.real, failures: w.failures ?? null })), [weeks]);

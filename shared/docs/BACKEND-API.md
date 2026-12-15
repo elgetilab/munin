@@ -1708,7 +1708,7 @@ judge_agreement, rows: [{conv, user, turn, category, severity, confidence,
 complaint_turn, justified: "yes"|"no"|"partly"|"no_complaint", summary,
 expected, status: "NEW"|"KNOWN"|"RECURRING", status_ref: null | "<week>
 <finding id>", id: "<conv prefix>:<turn>", judges: ["qwen"|"claude"],
-agreed}]}, decisions: {<finding id>: {finding, action, reason, by, at}},
+agreed}]}, decisions: {<finding id>: {finding, action, reason, by, at, group?}},
 actions: {<finding id>: {finding, step, case_id, at, decision_at, detail?,
 category?, tier?, checks?, rubric?, passes?, graded?, runs?, cost_usd}}}`.
 `summary` and `expected` are the judges' one-sentence paraphrases, never
@@ -1722,14 +1722,19 @@ replays passed), `retired`. `400` for a malformed week, `404` for a week not
 reviewed.
 
 **`POST /api/admin/review/weeks/{week}/decisions`** - body `{finding: "<conv
-prefix>:<turn>", action: "case"|"fix"|"known"|"wrong", reason?: string (max
-500, required for "known")}`. Appends `{finding, action, reason, by: <X-Munin-User
-key>, at}` to the week's `decisions.jsonl` and returns `{decision: {...}}`;
-the last decision per finding wins. `404` when the week or the finding does
-not exist, `422` for a bad action or a missing reason. "case" makes the
-cluster's decision worker draft a userfail test case; changing a decision away
-from "case" later retires that case (never deletes it). "fix" is recorded for
-phase 4.
+prefix>:<turn>"` or `findings: ["<conv prefix>:<turn>", ...]` (max 500),
+`action: "case"|"fix"|"known"|"wrong", reason?: string (max 500, required for
+"known")}`. Appends `{finding, action, reason, by: <X-Munin-User key>, at}` per
+finding to the week's `decisions.jsonl` in one write and returns `{decision:
+{...first...}, decisions: [...]}`; the last decision per finding wins. A
+`findings` list of two or more is a group decision (the Review tab groups one
+conversation's failures of one kind): every record carries `group: <first
+finding>`, and the worker drafts one test case per group, from that first
+finding. `404` when the week or any finding does not exist (nothing is
+written), `422` for a bad action, a missing reason or no finding. "case" makes
+the cluster's decision worker draft a userfail test case; changing a decision
+away from "case" later retires that case (never deletes it). "fix" is recorded
+for phase 4.
 
 The webui shows these on the admin dashboard's Review tab. The job's e-mail
 links to `/?admin=review&week=<week>`, which opens that tab for an admin and

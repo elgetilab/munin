@@ -293,3 +293,19 @@ def test_fix_and_known_alone_do_nothing(env):
     week(env.out, "2026-W50", [row(), row(turn=9)], [dec(action="fix"), dec("abcd1234:9", "known", reason="r")],
          {"abcd1234": packet()})
     assert run(env, FakeClaude()) == {} and actions(env) == []
+
+
+def test_group_case_decision_drafts_one_case_from_the_first_finding(env):
+    rows = [row(turn=t, category="claimed_action") for t in (1, 3, 5)]
+    decs = [dict(dec(f"abcd1234:{t}"), group="abcd1234:3") for t in (3, 1, 5)]
+    week(env.out, "2026-W50", rows, decs, {"abcd1234": packet()})
+    claude = FakeClaude({"keep": True, "reject_reason": "", "case": GOOD_CASE})
+    assert run(env, claude) == {"drafted": 1}
+    assert [a["finding"] for a in actions(env)] == ["abcd1234:3"]
+    assert run(env, claude) == {}, "the other members never draft"
+    # a later group decision away from case retires the one case
+    w = env.out / "2026-W50"
+    for t in (3, 1, 5):
+        decisions.append(w / "decisions.jsonl", dict(dec(f"abcd1234:{t}", "fix", at="2026-12-15T11:00:00+00:00"),
+                                                     group="abcd1234:3"))
+    assert run(env, claude) == {"retired": 1}
