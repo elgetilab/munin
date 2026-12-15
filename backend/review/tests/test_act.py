@@ -81,6 +81,7 @@ MORNING = dt.datetime(2026, 12, 15, 10, 0, tzinfo=TZ)
 
 
 def run(env, client, now=MORNING, **kw):
+    kw.setdefault("src", env.out.parent / "no-src")   # hermetic: never the deployed snapshot
     return act.run_pass(env.out, env.store, env.docs, client=client, base="http://x", api_key=None,
                         now=now, window="19:00-01:30", **kw)
 
@@ -289,10 +290,12 @@ def test_changed_decision_retires_the_case_and_back_again_redrafts(env):
     assert actions(env)[-1]["case_id"] == "uf-r2026W50_2"
 
 
-def test_fix_and_known_alone_do_nothing(env):
+def test_known_does_nothing_and_fix_asks_for_a_note(env):
     week(env.out, "2026-W50", [row(), row(turn=9)], [dec(action="fix"), dec("abcd1234:9", "known", reason="r")],
          {"abcd1234": packet()})
-    assert run(env, FakeClaude()) == {} and actions(env) == []
+    assert run(env, FakeClaude()) == {"note_failed": 1}
+    assert [(a["finding"], a["detail"]) for a in actions(env)] == [
+        ("abcd1234:5", "no source snapshot (run deploy.sh review)")]
 
 
 def test_group_case_decision_drafts_one_case_from_the_first_finding(env):
@@ -308,4 +311,4 @@ def test_group_case_decision_drafts_one_case_from_the_first_finding(env):
     for t in (3, 1, 5):
         decisions.append(w / "decisions.jsonl", dict(dec(f"abcd1234:{t}", "fix", at="2026-12-15T11:00:00+00:00"),
                                                      group="abcd1234:3"))
-    assert run(env, claude) == {"retired": 1}
+    assert run(env, claude) == {"retired": 1, "note_failed": 1}, "retired, and the fix asks for a note"

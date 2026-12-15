@@ -42,7 +42,17 @@ known / won't fix (with a reason), wrong finding. Retrieval appends them to
   `<store>/cases/`.
 - a decision changed away from test case retires the case into
   `staging/review/retired/` (never deleted).
-- **fix** is recorded for phase 4.
+- **fix** gets a fix note (`fixnote.py`, plan 10e step 1). Claude reads the
+  finding, the packet, the linked cases and the deployed source snapshot
+  (`/opt/munin/services/review/src`, copied by `deploy.sh review` with its
+  `COMMIT`), through read-only `list_dir` / `read_file` / `grep`. It writes
+  the cause with file and line, the proposed change, tests, the cases that
+  should then pass, the risk, and whether a replay can measure it. Nothing
+  is changed. $1.50 per note, at most 2 notes per pass. A group gets one note.
+  Deciding Fix again redoes it. `hands-off.txt` lists the paths under
+  redesign, which notes flag.
+- Worker spend (drafts, notes, judging) is capped at $20 over 7 days
+  (`--weekly-budget`). Over the cap, drafts and notes wait.
 
 Each step goes to `<week>/actions.jsonl`, which the tab shows. Statuses in
 later weeks come from these decisions: KNOWN after known / won't fix,

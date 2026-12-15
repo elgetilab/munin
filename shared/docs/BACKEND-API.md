@@ -1710,7 +1710,8 @@ expected, status: "NEW"|"KNOWN"|"RECURRING", status_ref: null | "<week>
 <finding id>", id: "<conv prefix>:<turn>", judges: ["qwen"|"claude"],
 agreed}]}, decisions: {<finding id>: {finding, action, reason, by, at, group?}},
 actions: {<finding id>: {finding, step, case_id, at, decision_at, detail?,
-category?, tier?, checks?, rubric?, passes?, graded?, runs?, cost_usd}}}`.
+category?, tier?, checks?, rubric?, passes?, graded?, runs?, cost_usd, note?, commit?,
+turns?}}}`.
 `summary` and `expected` are the judges' one-sentence paraphrases, never
 quotes. `status` comes from the operator's decisions in earlier weeks, by
 category: KNOWN after "known / won't fix", RECURRING after a test case or fix;
@@ -1718,7 +1719,11 @@ category: KNOWN after "known / won't fix", RECURRING after a test case or fix;
 worker's latest step per finding: `drafted` (case staged; `checks` and
 `rubric` are model-written), `rejected`, `needs_attachment`, `draft_failed`,
 `baseline_deferred`, `baseline_failed`, `promoted` (`passes` of `graded`
-replays passed), `retired`. `400` for a malformed week, `404` for a week not
+replays passed), `retired`; for a "fix" decision `noted` (`note`: Claude's
+diagnosis against the deployed source, `{kind: "harness_fix"|"model_limit"|
+"not_a_bug"|"unclear", summary, cause, locations: [{path, line, why}], change,
+tests, cases, risk, measurable_by_replay, hands_off, confidence}`, read
+against `commit`), `note_failed`, `note_waiting` (weekly budget). `400` for a malformed week, `404` for a week not
 reviewed.
 
 **`POST /api/admin/review/weeks/{week}/decisions`** - body `{finding: "<conv
@@ -1733,8 +1738,8 @@ finding>`, and the worker drafts one test case per group, from that first
 finding. `404` when the week or any finding does not exist (nothing is
 written), `422` for a bad action, a missing reason or no finding. "case" makes
 the cluster's decision worker draft a userfail test case; changing a decision
-away from "case" later retires that case (never deletes it). "fix" is recorded
-for phase 4.
+away from "case" later retires that case (never deletes it). "fix" makes the worker
+write a fix note (nothing is changed).
 
 The webui shows these on the admin dashboard's Review tab. The job's e-mail
 links to `/?admin=review&week=<week>`, which opens that tab for an admin and

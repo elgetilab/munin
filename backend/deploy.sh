@@ -890,6 +890,26 @@ deploy_review() {
     run "install -d -m 0755 $MUNIN_ROOT/services/review/bench"
     run "rsync -a --delete --exclude '__pycache__' \
         $REPO_DIR/benchmarks/munin_bench/ $MUNIN_ROOT/services/review/bench/munin_bench/"
+    # Fix notes read the deployed source, read-only (munin_review/fixnote.py,
+    # REVIEW-LOOP-PLAN.md 10e). Source only: no benchmark data, no built
+    # static files, no node_modules. COMMIT names what the notes looked at.
+    local top src_dst sha
+    top="$(cd "$REPO_DIR/.." && pwd)"
+    src_dst=$MUNIN_ROOT/services/review/src
+    run "install -d -m 0755 $src_dst"
+    for rel in CLAUDE.md backend/CLAUDE.md backend/README.md backend/DESIGN.md backend/retrieval backend/config \
+               backend/review backend/scripts backend/llm-failover backend/llm-claude backend/sandbox backend/docker \
+               backend/benchmarks/munin_bench frontend/CLAUDE.md frontend/README.md frontend/webui/src \
+               frontend/gateway frontend/auth frontend/upload frontend/caddy shared/docs shared/config; do
+        [ -e "$top/$rel" ] || continue
+        run "rsync -a --delete -R --exclude '__pycache__' --exclude '*.pyc' --exclude '.pytest_cache' \
+            --exclude 'node_modules' $top/./$rel $src_dst/"
+    done
+    sha=$(git -c safe.directory='*' -C "$top" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+    if [ -n "$(git -c safe.directory='*' -C "$top" status --porcelain -- backend frontend shared 2>/dev/null)" ]; then
+        sha="$sha+uncommitted"
+    fi
+    run "echo $sha > $src_dst/COMMIT"
     # The Claude second judge needs the anthropic SDK; stage 1 needs nothing.
     if [ ! -x "$MUNIN_ROOT/services/review/venv/bin/python" ]; then
         run "/usr/bin/python3 -m venv $MUNIN_ROOT/services/review/venv"
@@ -905,7 +925,8 @@ deploy_review() {
     run "systemctl enable munin-review.timer munin-review-act.timer"
     run "systemctl restart munin-review.timer munin-review-act.timer"
     echo "[OK] review - timer enabled (Mondays 00:15 Europe/Berlin, the ISO week just ended)"
-    echo "     Decision worker: every 15 min (test cases from the Review tab; replays 19:00-01:30 and weekends)"
+    echo "     Decision worker: every 15 min (test cases and fix notes from the Review tab; replays 19:00-01:30 and weekends)"
+    echo "     Fix notes read $MUNIN_ROOT/services/review/src (commit $(cat $MUNIN_ROOT/services/review/src/COMMIT 2>/dev/null))"
     echo "     Worker log: journalctl -u munin-review-act -n 50"
     echo "     Reports: $MUNIN_DATA/reviews/<YYYY-Www>/report.md (0700; packets hold chat text)"
     echo "     E-mail: set REVIEW_MAIL_TO (+ SMTP_* or REVIEW_SMTP_*) in $HUGIN_ENV"

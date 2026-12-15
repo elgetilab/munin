@@ -262,6 +262,47 @@ describe('ReviewTab decisions', () => {
     expect(within(list).getByText('Counted patients wrongly from the table.')).toBeInTheDocument();
   });
 
+  it("shows Claude's fix note, the wait before it, and a failed note", async () => {
+    const w = week('2026-W50');
+    const rows = w.triage!.rows.map((r, i) => ({ ...r, id: i === 0 ? '0edcaae5:41' : '47d14165:33' }));
+    const fix = (finding: string) => ({ finding, action: 'fix' as const, reason: null, by: 'u1', at: '2026-12-15T09:00:00+00:00' });
+    mockDecisions({
+      ...w,
+      triage: { ...w.triage, rows },
+      decisions: { '0edcaae5:41': fix('0edcaae5:41'), '47d14165:33': fix('47d14165:33') },
+      actions: {
+        '0edcaae5:41': {
+          finding: '0edcaae5:41', step: 'noted', at: '2026-12-15T09:10:00+00:00', decision_at: '2026-12-15T09:00:00+00:00',
+          commit: 'abc1234', cost_usd: 0.84, turns: 12,
+          note: {
+            kind: 'harness_fix', summary: 'The edit failure never reaches the model.', cause: 'The tool result is replaced by ok.',
+            locations: [{ path: 'backend/retrieval/chat_service.py', line: 120, why: 'error swallowed' }],
+            change: 'Pass the error through.', tests: ['test_edit_error_surfaces'], cases: ['uf-r2026W50_1'],
+            risk: 'Other tools share the wrapper.', measurable_by_replay: true, hands_off: false, confidence: 'medium',
+          },
+        },
+        '47d14165:33': {
+          finding: '47d14165:33', step: 'note_failed', at: '2026-12-15T09:10:00+00:00', decision_at: '2026-12-15T09:00:00+00:00',
+          detail: 'budget of $1.50 used before a note was submitted',
+        },
+      },
+    });
+    render(<ReviewTab />);
+    const note = await screen.findByRole('region', { name: 'Fix note for 0edcaae5:41' });
+    expect(within(note).getByText(/The edit failure never reaches the model\./)).toBeInTheDocument();
+    expect(within(note).getByText(/harness fix, medium confidence/)).toBeInTheDocument();
+    await userEvent.click(within(note).getByText('Cause, change, tests and risk'));
+    expect(within(note).getByText('backend/retrieval/chat_service.py:120')).toBeInTheDocument();
+    expect(within(note).getByText(/uf-r2026W50_1/)).toBeInTheDocument();
+    expect(within(note).getByText(/abc1234/)).toBeInTheDocument();
+    expect(screen.getByText('No note: budget of $1.50 used before a note was submitted. Decide "Fix" again to retry.')).toBeInTheDocument();
+    // deciding Fix again: the old note is stale until the worker writes a new one
+    const group = screen.getByRole('group', { name: 'Decision for 0edcaae5:41' });
+    await userEvent.click(within(group).getByRole('button', { name: 'Fix' }));
+    expect(await screen.findByText('Waiting for Claude to look into it (next worker pass, about 15 minutes).')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Fix note for 0edcaae5:41' })).not.toBeInTheDocument();
+  });
+
   it('shows a failed decision', async () => {
     mockDecisions(decided({}));
     server.use(http.post('/api/admin/review/weeks/:week/decisions', () =>

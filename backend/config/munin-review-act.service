@@ -23,6 +23,7 @@ Environment="REVIEW_OUT=/opt/munin/data/reviews"
 Environment="MUNIN_USERFAIL_DIR=/opt/munin/data/evals/user-failures"
 Environment="REVIEW_USER_DOCS=/opt/munin/data/user_docs"
 Environment="REVIEW_BENCH_DIR=/opt/munin/services/review/bench"
+Environment="REVIEW_SRC=/opt/munin/services/review/src"
 # A pass with three replays of a long case can take a while; the timer does
 # not start a second pass while one runs.
 TimeoutStartSec=3h

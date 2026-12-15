@@ -11,8 +11,12 @@ times with egress off. A case whose replays ran without an error moves into
 point of a regression case. A decision changed away from "case" retires the
 case into ``staging/review/retired/`` (plan Q11), never deletes it.
 
-Every step appends to ``<week>/actions.jsonl``. "fix" decisions are only
-recorded here; fix tasks are phase 4.
+For a "fix" decision it asks Claude for a fix note (fixnote.py, plan 10e
+step 1): the cause in the deployed source, a proposed change, tests, and the
+cases that should then pass. Nothing is changed; the operator reads the note.
+
+Every step appends to ``<week>/actions.jsonl``. Worker spend (drafts, notes,
+replay judging) is capped per week (``--weekly-budget``).
 """
 from __future__ import annotations
 
@@ -28,7 +32,7 @@ from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from . import decisions, triage
+from . import decisions, fixnote, triage
 
 log = logging.getLogger("munin-review")
 
@@ -41,6 +45,10 @@ RUNS = 3
 STAGED = ("drafted", "baseline_deferred")
 HAS_CASE = ("drafted", "baseline_deferred", "promoted", "baseline_failed")
 RETRYABLE = ("draft_failed", "rejected", "needs_attachment", "baseline_failed", "retired")
+
+NOTE_STEPS = ("noted", "note_failed", "note_waiting")
+WEEKLY_BUDGET_USD = 20.0
+MAX_NOTES = 2
 
 # The review's categories that the case store names differently.
 STORE_CATEGORY = {"wrong_language": "language"}
@@ -325,11 +333,63 @@ def next_case_id(week: str, acts: list[dict]) -> str:
     return f"uf-r{year}W{wk}_{n}"
 
 
+def spent_since(out: Path, since: dt.datetime) -> float:
+    """Worker spend (every week's actions) recorded at or after ``since``."""
+    total = 0.0
+    for wdir in decisions.week_dirs(out):
+        for a in decisions.read_jsonl(wdir / "actions.jsonl"):
+            try:
+                at = dt.datetime.fromisoformat(a.get("at") or "")
+            except ValueError:
+                continue
+            if at >= since:
+                total += float(a.get("cost_usd") or 0)
+    return total
+
+
+def linked_cases(store: Path, category: str, first: Optional[str] = None, limit: int = 15) -> list[dict]:
+    """Review and store cases of this kind, what they check, never their turns
+    (the note gets the packet itself). ``first``: a case id to put first."""
+    cat = STORE_CATEGORY.get(category, category)
+    found: list[dict] = []
+    for d in (store / "staging" / "review", store / "cases"):
+        for f in sorted(d.glob("*.json")) if d.is_dir() else []:
+            try:
+                c = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if c.get("category") == cat or c.get("id") == first:
+                found.append({k: c.get(k) for k in ("id", "category", "tier", "checks", "rubric")})
+    found.sort(key=lambda c: (c["id"] != first, not str(c["id"]).startswith("uf-r"), str(c["id"])))
+    return found[:limit]
+
+
+def note(client, src: Path, store: Path, wdir: Path, fid: str, row: dict, decided: dict, acts: dict) -> dict:
+    """A fix note for one finding (or a group, from its first finding)."""
+    ppath = wdir / "packets" / f"{fid.split(':')[0]}.json"
+    if not ppath.exists():
+        return {"step": "note_failed", "detail": "packet gone"}
+    if not (Path(src) / "backend").is_dir():
+        return {"step": "note_failed", "detail": "no source snapshot (run deploy.sh review)"}
+    members = sorted(f for f, d in decided.items() if d.get("group") == fid) or [fid]
+    case_ids = [acts[m]["case_id"] for m in members if acts.get(m, {}).get("case_id")]
+    finding = {k: row.get(k) for k in ("category", "severity", "summary", "expected", "justified",
+                                       "complaint_turn")} | {
+        "failed_turn": row["turn"], "group_turns": [int(m.split(":")[1]) for m in members],
+        "review_week": wdir.name}
+    return fixnote.write_note(client, src, finding, json.loads(ppath.read_text()),
+                              linked_cases(store, row["category"], case_ids[0] if case_ids else None))
+
+
 def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_key: Optional[str],
-             now: dt.datetime, window: str, max_drafts: int = 5, do_baseline: bool = True) -> dict:
+             now: dt.datetime, window: str, max_drafts: int = 5, do_baseline: bool = True,
+             src: Optional[Path] = None, max_notes: int = MAX_NOTES,
+             weekly_budget: float = WEEKLY_BUDGET_USD) -> dict:
     """One worker pass over every week. Returns counts per step."""
     counts: dict[str, int] = {}
-    drafts = 0
+    drafts = notes = 0
+    src = Path(src or os.environ.get("REVIEW_SRC", fixnote.DEFAULT_SRC))
+    over_budget = spent_since(out, now.astimezone(dt.timezone.utc) - dt.timedelta(days=7)) >= weekly_budget
     replay_ok = do_baseline and in_window(now, window)
 
     def record(wdir: Path, fid: str, decision: dict, res: dict) -> None:
@@ -349,12 +409,36 @@ def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_
         for fid, d in decided.items():
             a = acts.get(fid)
             step = a["step"] if a else None
-            if d.get("action") == "case" and d.get("group") not in (None, fid) and step is None:
-                continue   # a group decision: one case, drafted from the group's first finding
+            member = d.get("group") not in (None, fid)   # a group decision acts once, on its first finding
+            if d.get("action") == "case" and member and step is None:
+                continue
             if d.get("action") != "case":
                 if step in HAS_CASE:
                     record(wdir, fid, d, retire(a["case_id"], store))
+                    step = "retired"
+                if d.get("action") != "fix" or member:
+                    continue
+                newer = a is not None and (d.get("at") or "") > (a.get("decision_at") or "")
+                if step in NOTE_STEPS and step != "note_waiting" and not newer:
+                    continue
+                if client is None:
+                    if not (step == "note_failed" and a.get("detail") == "no Claude key"):
+                        record(wdir, fid, d, {"step": "note_failed", "detail": "no Claude key"})
+                    continue
+                if over_budget:
+                    if step != "note_waiting":
+                        record(wdir, fid, d, {"step": "note_waiting",
+                                              "detail": f"weekly budget of ${weekly_budget:.0f} reached"})
+                    continue
+                if notes >= max_notes or fid not in rows:
+                    continue
+                notes += 1
+                record(wdir, fid, d, note(client, src, store, wdir, fid, rows[fid], decided, acts))
                 continue
+            if step in NOTE_STEPS:
+                step = None   # was a fix, now a case: draft it
+            if over_budget and step is None:
+                continue   # drafting waits for next week's budget
             newer = a is not None and (d.get("at") or "") > (a.get("decision_at") or "")
             if step is None or (step in RETRYABLE and (newer or step == "retired")):
                 if client is None:
@@ -394,6 +478,11 @@ def main(argv) -> int:
     ap.add_argument("--now-window", action="store_true", help="replay now, whatever the window")
     ap.add_argument("--no-baseline", action="store_true", help="draft only")
     ap.add_argument("--max-drafts", type=int, default=5, help="drafts per pass (bounds spend)")
+    ap.add_argument("--max-notes", type=int, default=MAX_NOTES, help="fix notes per pass")
+    ap.add_argument("--src", default=os.environ.get("REVIEW_SRC", fixnote.DEFAULT_SRC),
+                    help="source snapshot the fix notes read (deploy.sh review)")
+    ap.add_argument("--weekly-budget", type=float, default=WEEKLY_BUDGET_USD,
+                    help="worker spend cap over the last 7 days, USD")
     args = ap.parse_args(argv)
     triage.load_env_file(args.env_file)
     os.environ.setdefault("MUNIN_USERFAIL_DIR", args.store)   # the runner's own store lookup
@@ -402,7 +491,8 @@ def main(argv) -> int:
     window = "00:00-23:59" if args.now_window else args.window
     counts = run_pass(Path(args.out), Path(args.store), Path(args.user_docs), client=triage.claude_client(),
                       base=base, api_key=os.environ.get("REVIEW_ANTHROPIC_API_KEY") or None,
-                      now=now, window=window, max_drafts=args.max_drafts, do_baseline=not args.no_baseline)
+                      now=now, window=window, max_drafts=args.max_drafts, do_baseline=not args.no_baseline,
+                      src=Path(args.src), max_notes=args.max_notes, weekly_budget=args.weekly_budget)
     if counts:
         log.info("act: %s", ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
     return 0

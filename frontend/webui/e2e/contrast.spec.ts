@@ -228,10 +228,16 @@ test.describe('contrast', () => {
       decisions: {
         '0edcaae5:41': { finding: '0edcaae5:41', action: 'case', reason: null, by: 'u1', at: '2026-12-15T09:00:00+00:00', group: '0edcaae5:41' },
         '0edcaae5:45': { finding: '0edcaae5:45', action: 'case', reason: null, by: 'u1', at: '2026-12-15T09:00:00+00:00', group: '0edcaae5:41' },
+        '47d14165:33': { finding: '47d14165:33', action: 'fix', reason: null, by: 'u1', at: '2026-12-15T09:00:00+00:00' },
       },
       actions: { '0edcaae5:41': { finding: '0edcaae5:41', step: 'drafted', case_id: 'uf-r2026W50_1',
         at: '2026-12-15T09:15:00+00:00', decision_at: '2026-12-15T09:00:00+00:00', category: 'claimed_action',
-        tier: 'rubric', checks: [{ type: 'nonempty' }], rubric: ['Reports the failed edit'] } },
+        tier: 'rubric', checks: [{ type: 'nonempty' }], rubric: ['Reports the failed edit'] },
+        '47d14165:33': { finding: '47d14165:33', step: 'noted', at: '2026-12-15T09:10:00+00:00',
+          decision_at: '2026-12-15T09:00:00+00:00', commit: 'abc1234', cost_usd: 0.84, turns: 12,
+          note: { kind: 'harness_fix', summary: 'The count skips duplicate codes.', cause: 'A set is built too early.',
+            locations: [{ path: 'backend/retrieval/labkit_hints.py', line: 40, why: 'dedupe' }], change: 'Count after parsing.',
+            tests: ['test_count'], cases: [], risk: 'low', measurable_by_replay: true, hands_off: false, confidence: 'low' } } },
     } }));
     await page.goto('/?admin=review&week=2026-W50');
     await expectProjectTheme(page, info);
@@ -242,6 +248,7 @@ test.describe('contrast', () => {
     await expect(page.getByText(/Case uf-r2026W50_1 drafted/).first()).toBeVisible();
     await expect(page.getByText('Decided: test case, all 2')).toBeVisible();
     await page.getByText(/Each of the 2 failures/).click();   // the group's members, decided one by one
+    await page.getByText('Cause, change, tests and risk').click();   // Claude's fix note, opened
     expect(new URL(page.url()).search).toBe('');
     await expectReadable(page);
   });

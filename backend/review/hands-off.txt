@@ -1,0 +1,5 @@
+# Paths under redesign: a fix note whose change lands here is marked
+# hands-off, and phase 4c builds no fix branch for it (REVIEW-LOOP-PLAN.md 10e).
+# One path or glob per line, relative to the repo root, e.g.
+#   backend/retrieval/chat_service.py
+#   frontend/webui/src/components/chat/*

@@ -431,7 +431,7 @@ export interface ReviewCaseCheck {
 export interface ReviewWorkerStep {
   finding: string;
   step: 'drafted' | 'rejected' | 'needs_attachment' | 'draft_failed' | 'baseline_deferred'
-    | 'baseline_failed' | 'promoted' | 'retired';
+    | 'baseline_failed' | 'promoted' | 'retired' | 'noted' | 'note_failed' | 'note_waiting';
   at: string;
   decision_at?: string | null;
   case_id?: string;
@@ -444,6 +444,24 @@ export interface ReviewWorkerStep {
   graded?: number;
   runs?: number;
   cost_usd?: number;
+  // A fix note (phase 4 step 1): Claude's diagnosis against the deployed source.
+  note?: ReviewFixNote;
+  commit?: string | null;
+  turns?: number;
+}
+
+export interface ReviewFixNote {
+  kind: 'harness_fix' | 'model_limit' | 'not_a_bug' | 'unclear';
+  summary: string;
+  cause: string;
+  locations: { path: string; line: number; why: string }[];
+  change: string;
+  tests: string[];
+  cases: string[];
+  risk: string;
+  measurable_by_replay: boolean;
+  hands_off: boolean;
+  confidence: 'low' | 'medium' | 'high';
 }
 
 export interface ReviewFailure {

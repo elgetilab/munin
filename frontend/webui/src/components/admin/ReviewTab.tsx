@@ -6,7 +6,7 @@ import {
 import { fetchReviewWeek, fetchReviewWeeks, postReviewDecision } from '../../lib/api';
 import type {
   ReviewAction, ReviewConversation, ReviewDecision, ReviewFailure, ReviewJudgeScore, ReviewTrend, ReviewTriage,
-  ReviewWeek, ReviewWeekSummary, ReviewWorkerStep,
+  ReviewFixNote, ReviewWeek, ReviewWeekSummary, ReviewWorkerStep,
 } from '../../lib/api';
 import { seriesColor } from '../../lib/chartPalette';
 import { ErrorNotice } from '../ui/ErrorNotice';
@@ -195,7 +195,15 @@ function statusLabel(r: ReviewFailure): string {
 function stepLabel(decision: ReviewDecision | undefined, step: ReviewWorkerStep | undefined): string | null {
   if (!decision) return null;
   const caseStep = step && (step.decision_at == null || step.decision_at <= decision.at || step.step === 'retired');
-  if (decision.action === 'fix') return 'Queued for a fix task (phase 4).';
+  if (decision.action === 'fix') {
+    const fresh = step && (step.decision_at == null || step.decision_at >= decision.at);
+    if (!step || !fresh || !['noted', 'note_failed', 'note_waiting'].includes(step.step)) {
+      return 'Waiting for Claude to look into it (next worker pass, about 15 minutes).';
+    }
+    if (step.step === 'note_waiting') return `Note on hold: ${step.detail ?? 'weekly budget reached'}.`;
+    if (step.step === 'note_failed') return `No note: ${step.detail ?? 'no detail'}. Decide "Fix" again to retry.`;
+    return null;   // the note itself is shown
+  }
   if (decision.action !== 'case') {
     return step?.step === 'retired' ? `Case ${step.case_id ?? ''} retired.` : null;
   }
@@ -262,6 +270,8 @@ function Decide({ ids, name, week, decisions, step, onDecided }: {
   };
   const progress = stepLabel(decision, step);
   const showCase = step && (step.checks?.length || step.rubric?.length) && decision?.action === 'case';
+  const showNote = step?.step === 'noted' && step.note && decision?.action === 'fix'
+    && (step.decision_at == null || step.decision_at >= decision.at);
 
   return (
     <div className="mt-1.5 space-y-1">
@@ -322,7 +332,49 @@ function Decide({ ids, name, week, decisions, step, onDecided }: {
           ) : null}
         </details>
       ) : null}
+      {showNote && step?.note ? <FixNote note={step.note} step={step} name={id} /> : null}
     </div>
+  );
+}
+
+const NOTE_KIND: Record<ReviewFixNote['kind'], string> = {
+  harness_fix: 'harness fix',
+  model_limit: "the model's own limit",
+  not_a_bug: 'not a bug',
+  unclear: 'unclear',
+};
+
+function FixNote({ note, step, name }: { note: ReviewFixNote; step: ReviewWorkerStep; name: string }) {
+  return (
+    <section className="mt-1 rounded border border-border bg-bg-tertiary p-2 text-xs text-text-secondary space-y-1"
+      aria-label={`Fix note for ${name}`}>
+      <p className="text-text-primary">
+        <span className="font-medium">Claude's note</span> ({NOTE_KIND[note.kind]}, {note.confidence} confidence
+        {note.hands_off ? ', in a hands-off area' : ''}{note.measurable_by_replay ? '' : ', not measurable by replay'}):{' '}
+        {note.summary}
+      </p>
+      <details>
+        <summary className="cursor-pointer">Cause, change, tests and risk</summary>
+        <div className="space-y-1 mt-1">
+          <p><span className="text-text-primary">Cause:</span> {note.cause}</p>
+          {note.locations.length ? (
+            <ul className="list-disc pl-5">
+              {note.locations.map(l => (
+                <li key={`${l.path}:${l.line}`}><span className="font-mono">{l.path}:{l.line}</span> {l.why}</li>
+              ))}
+            </ul>
+          ) : null}
+          {note.change ? <p><span className="text-text-primary">Change:</span> {note.change}</p> : null}
+          {note.tests.length ? <p><span className="text-text-primary">Tests:</span> {note.tests.join('; ')}</p> : null}
+          {note.cases.length ? <p><span className="text-text-primary">Cases that should then pass:</span> {note.cases.join(', ')}</p> : null}
+          <p><span className="text-text-primary">Risk:</span> {note.risk}</p>
+          <p>
+            Read against commit <span className="font-mono">{step.commit ?? 'unknown'}</span>
+            {step.cost_usd != null ? `, $${step.cost_usd.toFixed(2)}` : ''}{step.turns ? `, ${step.turns} steps` : ''}.
+          </p>
+        </div>
+      </details>
+    </section>
   );
 }
 
