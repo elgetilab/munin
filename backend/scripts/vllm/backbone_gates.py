@@ -173,7 +173,9 @@ def gate_tokenizer(staged: str | None, checkpoint: str | None) -> None:
     if not staged or not checkpoint:
         _report("tokenizer", "SKIP", "no --tokenizer/--checkpoint given")
         return
-    src = os.path.join(checkpoint, "tokenizer.json")
+    # A file is the profile's TOKENIZER_FILE inside the checkpoint (Qwen4:
+    # tokenizer-compat/tokenizer.json); a directory means its tokenizer.json.
+    src = checkpoint if os.path.isfile(checkpoint) else os.path.join(checkpoint, "tokenizer.json")
     if not os.path.exists(staged) or not os.path.exists(src):
         _report("tokenizer", "FAIL", f"missing: staged={os.path.exists(staged)} checkpoint={os.path.exists(src)}")
         return
@@ -429,7 +431,7 @@ def main() -> int:
     ap.add_argument("--max-model-len", type=int, default=65536)
     ap.add_argument("--job-out", default=None, help="vLLM SLURM job .out for the KV pool line")
     ap.add_argument("--tokenizer", default=None, help="staged tokenizer.json")
-    ap.add_argument("--checkpoint", default=None, help="checkpoint dir holding the reference tokenizer.json")
+    ap.add_argument("--checkpoint", default=None, help="checkpoint dir holding the reference tokenizer.json, or that file itself")
     ap.add_argument("--email", default="backbone-gates@localhost")
     ap.add_argument("--skip", default="", help="comma-separated gate names to skip (e.g. tool_call,prefill_tps)")
     ap.add_argument("--out", default=None, help="write the gate results as JSON here")

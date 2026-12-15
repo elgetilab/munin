@@ -62,7 +62,7 @@ facts() { # what the arm ran on: image, job, kernels, KV pool, memory
     {
         echo "retrieval_image: $(docker inspect -f '{{.Image}}' "munin-retrieval-$name" 2>/dev/null)"
         echo "retrieval_image_created: $(docker image inspect -f '{{.Created}}' "$(docker inspect -f '{{.Image}}' "munin-retrieval-$name" 2>/dev/null)" 2>/dev/null)"
-        echo "main_commit: $(git -C "$REPO" rev-parse --short HEAD)"
+        echo "main_commit: $(git -c safe.directory="$REPO" -C "$REPO" rev-parse --short HEAD)"
         jid=$(cat "/opt/munin/instances/$name/job_id" 2>/dev/null)
         echo "vllm_job: $jid"
         log=$(ls /opt/munin/logs/vllm-inst-*-"$jid".out 2>/dev/null | head -1)
@@ -74,15 +74,28 @@ facts() { # what the arm ran on: image, job, kernels, KV pool, memory
     sed 's/^/    /' "$ARM_DIR/facts.txt"
 }
 
+wait_free() { # the previous arm's vLLM job exits after `instance down` returns
+    local i
+    for i in $(seq 1 60); do
+        if ! squeue -h -o %j | grep -q '^vllm-inst-' && ! ss -ltn | grep -qE ":($VLLM_PORT|$API_PORT) "; then
+            return 0
+        fi
+        sleep 5
+    done
+    say "GPU 0 / ports still busy after 5 min:"; squeue -h -o "%i %j %T" | sed 's/^/    /'
+    return 1
+}
+
 run_arm() {
     local arm=$1 slug name model
     slug=$(slug_of "$arm"); name=$(name_of "$arm")
     model=$(bash -c ". $REPO/backend/config/models/$slug.env; echo \$MODEL_NAME")
     ARM_DIR="$OUT/$arm-$slug"; install -d -m 0755 -o "$OPERATOR" "$ARM_DIR"
     say "===== arm $arm: $slug (model name $model) ====="
+    wait_free || { say "arm $arm: not started"; return 1; }
     if ! step up 30 $DEPLOY instance up "$slug" --name "$name" --vllm-port $VLLM_PORT --api-port $API_PORT \
             --gpu-util "$GPU_UTIL" --max-seqs "$MAX_SEQS" --time 0-03:30:00; then
-        say "arm $arm: instance up FAILED"; facts "$name"; $DEPLOY instance down "$name"; return 1
+        say "arm $arm: instance up FAILED"; facts "$name"; $DEPLOY instance down "$name"; wait_free; return 1
     fi
     facts "$name"
     local ok=0
@@ -98,6 +111,7 @@ run_arm() {
     step refusals 20 "${AS_OP[@]}" python3 "$PROBE" refusals --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" \
         --out "$ARM_DIR" --jbb "$JBB" --concurrency "$MAX_SEQS"
     step down 10 $DEPLOY instance down "$name"
+    wait_free
     return $ok
 }
 
