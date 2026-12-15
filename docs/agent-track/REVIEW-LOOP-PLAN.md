@@ -1,6 +1,6 @@
 # Automated chat review: a feedback loop for the harness
 
-Status: PHASES 1, 1b, 2 LIVE (2026-12-14). Phase 3 built 2026-12-15 (section 10d; Q8-Q11 defaults accepted), deploy pending. Q1-Q4, Q6 defaults accepted, Q5 changed to $5, Q7 with a data-quality caveat.
+Status: PHASES 1, 1b, 2, 3 LIVE (phase 3 and the Review tab groups deployed 2026-12-15). Phase 4 (fix tasks) planned 2026-12-15, section 10e, Q12-Q18 open. Q1-Q4, Q6, Q8-Q11 defaults accepted, Q5 changed to $5, Q7 with a data-quality caveat.
 Branch: `varghele/review-loop`.
 Origin: the manual chat review of 2026-12, kept local in `docs/chat-review-2026-12/`. Four Claude agents found, among other things, the Qwen4 claimed-action pattern, the dead standby key and two red CI suites. That review took one afternoon of agent time; this plan makes it a weekly job that uses the running model.
 
@@ -300,6 +300,78 @@ Phase 3 lets the operator decide on each judged failure in the Review tab. A "te
 
 **Gate to phase 4:** two weeks of decisions, and the review cases replay cleanly.
 
+## 10e. Phase 4: fix tasks (plan, 2026-12-15)
+
+Phase 4 turns a "Fix" decision into a proposed code change with a measured before and after. It refines section 7, 5b. Nothing merges, pushes or deploys without the operator.
+
+**What before and after mean.** A fix is measured on userfail cases, never on the live week:
+- **Before:** the cases replayed against production (`main` as deployed).
+- **After:** the same cases replayed against a second stack instance that runs the fix branch.
+- Both arms run in the same window, 3 replicates each, egress off, and are scored with the existing `munin_bench userfail compare` (run level, against the noise reference). Comparing against the baseline from the night the case was drafted would mix in a different day's load and model state.
+- After the operator deploys a fix, the weekly review gives the field check: the category's failure count per week, and the next weeks' findings of that kind marked RECURRING with a link to the fix.
+
+**1. Trigger and states.** A Fix decision on a finding, or on a group (one task, from the group's worst finding, as for test cases), creates a task in `<week>/fixes/<task>/`. Task id `fx-<YYYY>W<ww>_<n>`. States, appended to `actions.jsonl` like phase 3:
+
+`queued` -> `planning` -> `plan_ready` (gate 1) -> `building` -> `measuring` -> `result_ready` (gate 2) -> `merged` | `dropped`
+
+plus `revise` (back to planning or building with the operator's comment), `over_budget` and `failed` (with the reason).
+
+**2. A case first.** A fix is measured on cases, so a Fix decision whose group has no case yet gets one drafted first (the phase 3 worker, same rules). The task waits until the case is promoted. If the drafter rejects the case, the task still gets a plan, but its result says "not measurable by replay".
+
+**3. The fix agent.** Headless Claude Code (`claude -p --bare`), Opus 5.5, on the review API key (Q5).
+- **Who.** It runs as an unprivileged system user `munin-fix`: no sudo, not in the docker group, no read access to `/opt/munin/data` or `cluster.env`. The worker (root) prepares its inputs and runs everything that needs privileges.
+- **Where.** A clone of the GitHub repo at `/opt/munin/fix/repo`, updated to `origin/main` (the pushed state, Q17) before each task. Each task gets a worktree `/opt/munin/fix/wt/<task>` on branch `review/<task>`.
+- **Inputs.** A task folder outside the worktree (read-only, `--add-dir`) with the finding(s) and paraphrases, the pseudonymised packet excerpt, the task's cases, and the operator's comments. The repo's CLAUDE.md files apply as usual.
+- **Tools.** Read, Grep, Glob, Edit and Write inside the worktree. Bash only for `pytest` in a prepared test venv and `git status/diff/add/commit`. Claude Code's sandbox limits writes to the worktree and network to the Anthropic API.
+- **Budget.** `--max-budget-usd` per run. The planning run gets $1.50 of the task's $5 and the build gets the rest minus the measuring judge (item 6). At the cap the run stops and the task shows `over_budget` with what it has.
+- **Commit rules.** The operator's: single-line messages, authored as the operator, no Co-Authored-By, no push.
+
+**4. Gate 1: the plan.** The planning run writes `plan.md`: the cause it found (with file and line), the change, the tests it will add, which cases should flip, and the risk to other behaviour. The Review tab shows the plan on the task's row, with Approve, Revise (comment box) and Drop. Revise reruns planning with the comment, on the same budget.
+
+**5. Build.** The build run implements the approved plan on the branch, adds unit tests, runs the hermetic tests of the code it touched in the test venv, and commits. Then the worker checks the diff mechanically:
+- only paths in scope (Q16);
+- no new dependencies;
+- no user text: no run of 8 or more words in the diff matches the packet. The repo stays free of verbatim chat text.
+
+A failed check sends the task back to the build once with the reason, then fails it.
+
+**6. Measure** (worker, root, inside the replay window, one task at a time).
+1. Build an image `munin-retrieval:fix-<task>` from the branch, never `:latest` (peers rebuild that tag). Run the retrieval test suite inside it.
+2. Start instance `fix` with `deploy.sh instance up fix --image munin-retrieval:fix-<task> --vllm-of prod`. The `--image` option is new; today instances differ from production only by `MUNIN_*` flags. The instance shares production's vLLM, mounts the branch's `config/skills`, and keeps the 2-in-flight replay limit.
+3. Eval set, 3 replicates per arm, egress off:
+   - the task's own cases (should flip);
+   - up to 15 store cases of the same category (side effects in the area it touched);
+   - a fixed sentinel set of 10 cases across categories (side effects elsewhere).
+4. Judge the rubric cases (Opus 5.5 judge, counted in the task's budget) and `compare` production against the instance.
+5. Tear the instance down. Keep the image until gate 2.
+
+**7. Gate 2: the result.** The Review tab shows, per task:
+- the diff summary (files, lines) and the test result;
+- per case, before and after, for example "uf-r2026W50_1: 0 of 3 -> 3 of 3";
+- the run-level verdict per set: improved, within noise, or worse; worse on the sentinel or side-effect set is flagged;
+- the total cost.
+
+Buttons: Ready to merge, Revise (comment, back to build), Drop. "Ready to merge" only records the decision and shows the commands: `git fetch /opt/munin/fix/repo review/<task>`, merge, deploy. The operator does those. After the deploy, they mark the task merged with the commit, which links the next weeks' findings of that kind to it.
+
+**8. Limits.**
+- $5 per task, everything included (planning, build, measuring judge); $20 per week across tasks (Q14). Spend is recorded per step.
+- One task at a time. Builds and measuring only in the replay window (19:00-01:30, weekends). Planning can run at any time, since it does not touch the stack.
+- Scope v1 (Q16): changes under `backend/retrieval/` and `backend/config/skills/`, which is what a replay measures. A finding whose cause is in the webui or on the VPS gets a plan only, marked "not measurable by replay".
+
+**9. Sub-phases.**
+- **4a: plans only.** Trigger, `munin-fix` user and clone, planning run, gate 1 in the tab. Cheap, and it tests whether the diagnoses are any good.
+- **4b: build.** Build run, diff checks, branch.
+- **4c: measure.** `deploy.sh instance up --image`, the A/B, gate 2.
+
+Gate to phase 5: three tasks reviewed end to end, at least one of them with an "improved" verdict that holds after deploy.
+
+**10. Tests.**
+- Worker state machine: fake agent runs, budget stop, revise loop, case-first wait.
+- Diff checks: scope, dependencies, user-text overlap.
+- `deploy.sh instance up --image` in dry-run mode.
+- Routes for gates 1 and 2 (admin-only, valid transitions).
+- Review tab: plan view, gate buttons, before and after table.
+
 ## 11. Open questions (defaults in bold)
 
 - **Q1.** Report day and time: accepted as Sunday 19:00; built as **Monday 00:15**. A Sunday run reviews the last complete week, which is the week before, so the report would lag a week. Monday 00:15 covers the week just ended, is there Monday morning, and leaves phase 2 time before vLLM's 02:00 stop with no users online.
@@ -313,3 +385,10 @@ Phase 3 lets the operator decide on each judged failure in the Review tab. A "te
 - **Q9.** Where a drafted case goes: **into `staging/review/`, and into `cases/` only after a clean baseline replay.** The alternative is straight into `cases/`.
 - **Q10.** When baseline replays run: **19:00 to 01:30 and at weekends** (section 8). Three single-case replays are small, so "immediately" is also defensible.
 - **Q11.** Changing a decision after its case exists: **the case is moved to `staging/review/retired/`, never deleted.** The alternative is to keep the case and only record the new decision.
+- **Q12.** Fix agent runtime: **headless Claude Code as the unprivileged user `munin-fix`**, sandboxed to its worktree. The alternative is our own tool loop on the Messages API, which is more code to own for the same result.
+- **Q13.** Where the "after" runs: **a second stack instance with the branch's image, in the same window as the production arm.** The alternative is to measure only after the operator deploys, which is simpler but puts unmeasured code in production first.
+- **Q14.** Budget: **$5 per task, everything included, and $20 per week across tasks.** The weekly cap is new; Q5 set only the per-task limit.
+- **Q15.** A Fix decision without a case: **the worker drafts the case first and the task waits for it.** The alternative is to require a Test case decision before Fix is allowed.
+- **Q16.** Scope v1: **`backend/retrieval/` and `backend/config/skills/` only.** Webui and VPS findings get a plan, not a build.
+- **Q17.** What a fix branch starts from: **`origin/main` (pushed)**, so a branch never depends on unpushed work. The alternative is the local `main` checkout.
+- **Q18.** How the operator gets a branch: **`git fetch` from the fix clone on hugin; nothing goes to GitHub.** The alternative is to push the branch and open a draft PR.
