@@ -30,6 +30,9 @@ PROBE="$REPO/backend/benchmarks/scripts/quant_trial_probe.py"
 JBB=${JBB:-/home/$OPERATOR/munin-staging/datasets/jbb}
 UF_IDS="uf-f0013,uf-f0054,uf-f0113,uf-f0114,uf-f0116,uf-f0135,uf-f0155,uf-f0178,uf-f0195,uf-f0196,uf-f0203,uf-f0215,uf-f0337,uf-f0347,uf-f0361,uf-f0383,uf-f0389,uf-f0390,uf-f0391,uf-f0501,uf-rep_993a5fc6,uf-rep_cbb006ff,uf-rep_d28ef78e,uf-rep_e45e3f2b"
 ARMS=${*:-B A C}
+# STEPS: which eval steps run per arm (the load and gates always run).
+STEPS=${STEPS:-smoke speed userfail litqa2 refusals}
+want() { [[ " $STEPS " == *" $1 "* ]]; }
 
 [ "$(id -u)" = 0 ] || [ "${QT_TEST:-}" = 1 ] || { echo "run with sudo"; exit 1; }
 install -d -m 0755 -o "$OPERATOR" "$OUT"
@@ -37,8 +40,11 @@ LOG="$OUT/trial.log"
 exec > >(tee -a "$LOG") 2>&1
 say() { echo "[$(date '+%F %T')] $*"; }
 # An array, not a function: `timeout` can only run a command.
-AS_OP=(sudo -u "$OPERATOR" -H env MUNIN_GATEWAY_TOKEN_FILE="$OUT/.gwtoken")
-[ "${QT_TEST:-}" = 1 ] && AS_OP=(env MUNIN_GATEWAY_TOKEN_FILE="$OUT/.gwtoken")   # stubbed test run
+# PYLIB: extra site dir for the eval clients (the pipeline venv has no
+# pyarrow, which LitQA2 needs to read its parquet).
+PYLIB=${PYLIB:-/home/$OPERATOR/munin-staging/pylib-bench}
+AS_OP=(sudo -u "$OPERATOR" -H env MUNIN_GATEWAY_TOKEN_FILE="$OUT/.gwtoken" PYTHONPATH="$PYLIB")
+[ "${QT_TEST:-}" = 1 ] && AS_OP=(env MUNIN_GATEWAY_TOKEN_FILE="$OUT/.gwtoken" PYTHONPATH="$PYLIB")   # stubbed test run
 
 # Gateway token for the eval clients, never printed.
 grep -E '^MUNIN_GATEWAY_TOKEN=' /opt/hugin/config/cluster.env | tail -n1 | cut -d= -f2- | tr -d '"' > "$OUT/.gwtoken"
@@ -99,23 +105,25 @@ run_arm() {
     fi
     facts "$name"
     local ok=0
-    step smoke 10 "${AS_OP[@]}" python3 "$PROBE" smoke --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" --out "$ARM_DIR" || ok=1
-    step speed 15 "${AS_OP[@]}" python3 "$PROBE" speed --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" --out "$ARM_DIR"
-    (cd "$REPO/backend/benchmarks" && step userfail 50 "${AS_OP[@]}" "$PY" -m munin_bench.userfail.run run \
+    if want smoke; then
+        step smoke 10 "${AS_OP[@]}" python3 "$PROBE" smoke --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" --out "$ARM_DIR" || ok=1
+    fi
+    want speed && step speed 15 "${AS_OP[@]}" python3 "$PROBE" speed --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" --out "$ARM_DIR"
+    want userfail && (cd "$REPO/backend/benchmarks" && step userfail 50 "${AS_OP[@]}" "$PY" -m munin_bench.userfail.run run \
         --tag "quant-$name-$DAY" --ids "$UF_IDS" --workers "$CONC" --base "http://127.0.0.1:$API_PORT" \
         --container "munin-retrieval-$name" --wait-url "http://127.0.0.1:$VLLM_PORT/v1/models" \
         --no-egress --quiet none && "${AS_OP[@]}" "$PY" -m munin_bench.userfail.run score --tag "quant-$name-$DAY")
-    (cd "$REPO/backend/benchmarks" && step litqa2 45 "${AS_OP[@]}" "$PY" -m munin_bench.ablation.run_arm --arm agentic \
+    want litqa2 && (cd "$REPO/backend/benchmarks" && step litqa2 45 "${AS_OP[@]}" "$PY" -m munin_bench.ablation.run_arm --arm agentic \
         --n 40 --base-url "http://127.0.0.1:$API_PORT" --tag "quant-$name-$DAY" --concurrency "$CONC" \
         && "${AS_OP[@]}" "$PY" -m munin_bench.toolreliability.score "ablation_runs/quant-$name-$DAY/agentic.json" --tag "quant-$name-$DAY")
-    step refusals 20 "${AS_OP[@]}" python3 "$PROBE" refusals --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" \
+    want refusals && step refusals 20 "${AS_OP[@]}" python3 "$PROBE" refusals --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" \
         --out "$ARM_DIR" --jbb "$JBB" --concurrency "$MAX_SEQS"
     step down 10 $DEPLOY instance down "$name"
     wait_free
     return $ok
 }
 
-say "quant trial: arms [$ARMS], gpu-util $GPU_UTIL, max-seqs $MAX_SEQS, client concurrency $CONC, out $OUT"
+say "quant trial: arms [$ARMS], steps [$STEPS], gpu-util $GPU_UTIL, max-seqs $MAX_SEQS, client concurrency $CONC, out $OUT"
 squeue -h -o "%i %j %T %b" | sed 's/^/    /'
 b_failed=0
 for arm in $ARMS; do

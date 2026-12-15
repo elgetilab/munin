@@ -146,6 +146,10 @@ def load_cases(store: Optional[Path] = None, ids: Optional[list[str]] = None) ->
     store = store or store_dir()
     out = []
     for p in sorted([*(store / "cases").glob("uf-*.json"), *(store / "cases").glob("gr-*.json")]):
+        # A run over named cases never opens the others: a case another
+        # process is still writing (or left root-only) must not stop it.
+        if ids and p.stem not in ids:
+            continue
         case = parse_case(json.loads(p.read_text()), where=p.name, store=store)
         case.path = p
         if ids and case.id not in ids:
