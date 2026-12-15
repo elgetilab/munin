@@ -68,6 +68,49 @@ def test_a_matching_tool_in_the_turn_backs_the_claim(text, calls):
     assert ca.claimed_actions(text, calls) == []
 
 
+CLAIM = "Done. The report is now at version 4 in the side panel."
+READ_CLAIM = "I have now read the full paper."
+
+
+@pytest.mark.parametrize("calls", [
+    # the failed edit from the W50 review: the panel kept the old text
+    [{"name": "update_artifact", "result": {"error": "edit 1: 'old_str' not found in the current version"}}],
+    [{"name": "update_artifact", "result": '{"error": "edit 1: old_str not found"}'}],
+    [{"name": "create_artifact", "result": {"success": False}}],
+    # a sandbox call that only printed text does not write the document
+    [{"name": "run_python", "result": {"stdout": "done", "artifacts": []}}],
+    [{"name": "edit_python", "result": {"stdout": "ok"}}],
+    # a failed edit plus an unrelated print
+    [{"name": "update_artifact", "result": {"error": "conflict"}},
+     {"name": "run_python", "result": {"stdout": "x"}}],
+])
+def test_failed_or_unrelated_calls_do_not_back_a_document_claim(calls):
+    assert ca.claimed_actions(CLAIM, calls) == ["artifact"]
+
+
+@pytest.mark.parametrize("calls", [
+    [{"name": "update_artifact", "result": {"artifact_id": "art_1", "version": 4}}],
+    # one failed edit, then one that worked: backed
+    [{"name": "update_artifact", "result": {"error": "conflict"}},
+     {"name": "update_artifact", "result": {"artifact_id": "art_1", "version": 4}}],
+    [{"name": "run_python", "result": {"stdout": "", "artifacts": [{"id": "a1", "registered_artifact_id": "art_2"}]}}],
+    [{"name": "compile_latex", "result": {"artifact_id": "art_3"}}],
+    # no result recorded (older callers): the name still counts
+    [{"name": "update_artifact"}],
+    [{"name": "run_python"}],
+])
+def test_a_successful_writer_backs_a_document_claim(calls):
+    assert ca.claimed_actions(CLAIM, calls) == []
+
+
+def test_read_claims_need_a_successful_read():
+    assert ca.claimed_actions(READ_CLAIM, [{"name": "web_fetch", "result": {"error": "403"}}]) == ["read"]
+    assert ca.claimed_actions(READ_CLAIM, [{"name": "web_fetch", "result": {"text": "..."}}]) == []
+    # a print-only run_python still backs a read claim ("checked against your CSV")
+    assert ca.claimed_actions("The counts are now verified against your CSV.",
+                              [{"name": "run_python", "result": {"stdout": "42"}}]) == []
+
+
 @pytest.mark.parametrize("text", [
     "I'll update the draft so it is now version 4.",            # future: the prose trigger's job
     "Once I update it, the report will be at version 4.",

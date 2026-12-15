@@ -20,10 +20,18 @@ Two classes:
   or analysis tool in the turn. Annotate only (plan Q1): a forced tool call
   made just to satisfy a nudge is worse than an honest note.
 
+A call backs a claim only if it succeeded (review fix note 2026-12-15,
+W50 0edcaae5): a failed update_artifact ("old_str not found") used to count
+as proof the document was updated, and so did any run_python, even one that
+only printed text. Now a result with an error does not back anything, and
+run_python / edit_python back a document claim only when they produced a
+file. A call recorded without a result (older callers) still counts.
+
 Pure functions, no I/O. The phrasings in the tests are synthetic.
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Iterable, Optional
 
@@ -127,13 +135,53 @@ def _has_claim(patterns: list, text: str) -> bool:
     return False
 
 
-def _tool_names(tool_calls: Optional[Iterable]) -> set:
+# Sandbox tools back a document claim only when they produced a file.
+SANDBOX_WRITERS = frozenset({"run_python", "edit_python"})
+
+
+def _as_dict(result):
+    if isinstance(result, str):
+        s = result.strip()
+        if s.startswith("{"):
+            try:
+                return json.loads(s)
+            except ValueError:
+                return None
+    return result if isinstance(result, dict) else None
+
+
+def _failed(result) -> bool:
+    """A tool result that reports a failure."""
+    r = _as_dict(result)
+    if r is None:
+        return False
+    if r.get("error"):
+        return True
+    if r.get("success") is False or r.get("ok") is False:
+        return True
+    return str(r.get("status") or "").lower() in ("error", "failed")
+
+
+def _made_file(result) -> bool:
+    r = _as_dict(result)
+    return bool(r) and bool(r.get("artifacts") or r.get("artifact_id") or r.get("registered_artifact_id"))
+
+
+def _backing_names(tool_calls: Optional[Iterable], cls: str) -> set:
+    """Names of the turn's calls that can back a claim of class ``cls``."""
     names = set()
     for tc in tool_calls or []:
-        if isinstance(tc, dict):
-            name = tc.get("name") or (tc.get("function") or {}).get("name")
-            if name:
-                names.add(name)
+        if not isinstance(tc, dict):
+            continue
+        name = tc.get("name") or (tc.get("function") or {}).get("name")
+        if not name:
+            continue
+        if "result" in tc:
+            if _failed(tc["result"]):
+                continue
+            if cls == "artifact" and name in SANDBOX_WRITERS and not _made_file(tc["result"]):
+                continue
+        names.add(name)
     return names
 
 
@@ -143,11 +191,10 @@ def claimed_actions(content: str, tool_calls: Optional[Iterable] = None) -> list
     if not content or not content.strip():
         return []
     text = _claim_text(content)
-    names = _tool_names(tool_calls)
     out = []
-    if not (names & ARTIFACT_BACKING) and _has_claim(_ARTIFACT_RE, text):
+    if not (_backing_names(tool_calls, "artifact") & ARTIFACT_BACKING) and _has_claim(_ARTIFACT_RE, text):
         out.append("artifact")
-    if not (names & READ_BACKING) and _has_claim(_READ_RE, text):
+    if not (_backing_names(tool_calls, "read") & READ_BACKING) and _has_claim(_READ_RE, text):
         out.append("read")
     return out
 
