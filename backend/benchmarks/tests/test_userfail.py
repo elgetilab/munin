@@ -207,3 +207,31 @@ def test_run_level_uses_the_batch_term():
     ref = run_level(a, b, noise)
     assert ref["rubric"]["se"] == 4.0 and ref["rubric"]["verdict"] == "within noise"
     assert ref["a_runs"][0]["rubric"] == 2
+
+
+def test_judge_sees_the_users_images_scaled_and_labelled(tmp_path):
+    from PIL import Image
+    import base64, io
+    from munin_bench.userfail import judge
+    d = tmp_path / "files" / "uf-t1"
+    d.mkdir(parents=True)
+    Image.new("RGB", (4000, 3000), "white").save(d / "page1.jpg")
+    (d / "notes.txt").write_text("x")
+    (d / "missing.png").write_bytes(b"not an image")
+    c = parse_case(_case(rubric=["a"], turns=[
+        {"text": "read these", "attachments": ["files/uf-t1/page1.jpg", "files/uf-t1/notes.txt",
+                                                "files/uf-t1/missing.png"]}]), store=tmp_path)
+    content = request_params(c, _rec("x"), store=tmp_path)["messages"][0]["content"]
+    kinds = [b["type"] for b in content]
+    assert kinds == ["text", "image", "text", "text"], "label, image, unreadable note, prompt"
+    assert content[0]["text"] == "<user_attachment turn=1 file=page1.jpg>"
+    img = Image.open(io.BytesIO(base64.b64decode(content[1]["source"]["data"])))
+    assert max(img.size) == judge.JUDGE_IMAGE_EDGE and content[1]["source"]["media_type"] == "image/jpeg"
+    assert "missing.png> (not available to the grader)" in content[2]["text"]
+    assert "<rubric>" in content[3]["text"]
+    assert "How Munin looked at them" in judge.SYSTEM
+
+
+def test_judge_without_images_sends_plain_text(tmp_path):
+    c = parse_case(_case(rubric=["a"]))
+    assert isinstance(request_params(c, _rec("x"), store=tmp_path)["messages"][0]["content"], str)

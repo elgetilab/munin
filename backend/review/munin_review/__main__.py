@@ -54,6 +54,9 @@ def main(argv=None) -> int:
         return calibrate_main(argv[1:])
     if argv[:1] == ["act"]:
         return act.main(argv[1:])
+    if argv[:1] == ["revise"]:
+        from . import relabel
+        return relabel.revise_main(argv[1:])
     if argv[:1] == ["relabel"]:
         from . import relabel
         return relabel.main(argv[1:])

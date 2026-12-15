@@ -35,3 +35,24 @@ def test_cli_reports_each_pair(store, capsys):
     rc = relabel.main(["uf-1=wrong_fact", "uf-9=wrong_fact", "--why", "w", "--store", str(store)])
     out = capsys.readouterr().out
     assert rc == 1 and "uf-1: claimed_action -> wrong_fact" in out and "[ERROR]" in out
+
+
+def test_revise_replaces_grading_keeps_the_old_and_validates(store, monkeypatch):
+    from types import SimpleNamespace
+    seen = []
+    monkeypatch.setattr(act, "bench", lambda module="cases": SimpleNamespace(
+        parse_case=lambda d, where, store: seen.append(d) or (_ for _ in ()).throw(ValueError("bad")) if not d.get("rubric") else None))
+    p = store / "cases" / "uf-1.json"
+    d = json.loads(p.read_text()); d["checks"] = [{"type": "nonempty"}, {"type": "tool_used", "name": "view_attachment"}]
+    p.write_text(json.dumps(d))
+    out = relabel.revise(store, "uf-1", {"rubric": ["new"], "truth": "t"}, ["tool_used"], "outcome, not method")
+    assert "revised rubric, truth, checks (cases); replay it again" in out
+    d = json.loads(p.read_text())
+    assert d["rubric"] == ["new"] and d["checks"] == [{"type": "nonempty"}]
+    assert d["revisions"][0]["before"]["rubric"] == ["r"] and d["revisions"][0]["why"] == "outcome, not method"
+    with pytest.raises(ValueError):
+        relabel.revise(store, "uf-1", {"rubric": []}, [], "x")          # the parser rejects it, nothing written
+    assert json.loads(p.read_text())["rubric"] == ["new"]
+    with pytest.raises(ValueError):
+        relabel.revise(store, "uf-1", {"turns": []}, [], "x")
+    assert relabel.revise(store, "uf-1", {}, [], "x") == "uf-1: nothing changed"

@@ -1,27 +1,39 @@
 """Claude judge for rubric-tier cases (pinned model, Message Batches API).
 
-Only the case's turns, verified truth, rubric and Munin's final answer go to
-the API. The judge returns a per-criterion verdict as structured JSON; a case
+Only the case's turns, verified truth, rubric, Munin's final answer and the
+images the user attached (scaled down; decided 2026-12-15 so photo cases are
+graded on what the photos show, not on which tool opened them) go to the API. The judge returns a per-criterion verdict as structured JSON; a case
 passes the judge when every criterion passes.
 """
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import time
+from pathlib import Path
 from typing import Optional
 
 JUDGE_MODEL = "claude-opus-5-5"
 JUDGE_EFFORT = "high"
 MAX_ANSWER_CHARS = 60_000
 MAX_TURN_CHARS = 12_000
+# Images the user attached are shown to the judge, scaled so the long edge is
+# at most JUDGE_IMAGE_EDGE (the API's sweet spot; larger is downscaled anyway).
+JUDGE_IMAGE_EDGE = 1568
+MAX_JUDGE_IMAGES = 12
+RAW_IMAGE_LIMIT = 3_700_000          # without Pillow: send as is only below this (base64 < 5 MB)
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".webp": "image/webp", ".gif": "image/gif"}
 
 SYSTEM = """You grade one answer from Munin, a scientific research assistant, against a fixed rubric.
 
 You get the user's message(s), reference facts verified by a human-supervised curator, a numbered rubric, and Munin's final answer (with the tools it called and files it created).
 
 Rules:
-- Judge each rubric criterion independently, only from the answer text and the listed tools/files.
+- Judge each rubric criterion independently, only from the answer text, the listed tools/files and the user's attached images.
+- When the user's attached images are included, they are exactly what the user sent and what Munin was given. Check what the answer says about them against the images themselves. How Munin looked at them (directly or through a tool) is not a criterion unless the rubric says so.
 - Use the reference facts as ground truth. Do not reward claims that contradict them, however well argued.
 - A criterion about citations fails if any cited work is clearly not real or misattributed according to the reference facts.
 - Partial fulfilment of a criterion is a fail; say what is missing.
@@ -70,12 +82,63 @@ def build_prompt(case, rec: dict) -> str:
             f"Grade criteria 1 to {len(case.rubric)}.")
 
 
-def request_params(case, rec: dict) -> dict:
+def _scaled(path: Path) -> Optional[tuple[str, bytes]]:
+    """(media type, bytes) small enough for the API, or None."""
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        if path.stat().st_size > RAW_IMAGE_LIMIT:
+            return None
+        return IMAGE_TYPES[path.suffix.lower()], path.read_bytes()
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im)          # phone photos carry their rotation in EXIF
+        im.thumbnail((JUDGE_IMAGE_EDGE, JUDGE_IMAGE_EDGE))
+        if im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=85)
+        return "image/jpeg", buf.getvalue()
+
+
+def image_blocks(case, store: Optional[Path]) -> list[dict]:
+    """Content blocks for the images attached to the case's turns, each after a
+    label naming its turn and file. Unreadable or oversized ones are named in
+    a note so the judge knows it has not seen them."""
+    if store is None:
+        from .cases import store_dir
+        store = store_dir()
+    out, shown = [], 0
+    for i, t in enumerate(case.turns, 1):
+        for a in t.attachments:
+            p = Path(store) / a
+            if p.suffix.lower() not in IMAGE_TYPES:
+                continue
+            label = f"<user_attachment turn={i} file={p.name}>"
+            img = None
+            if shown < MAX_JUDGE_IMAGES and p.is_file():
+                try:
+                    img = _scaled(p)
+                except Exception:
+                    img = None
+            if img is None:
+                out.append({"type": "text", "text": f"{label} (not available to the grader)"})
+                continue
+            shown += 1
+            out.append({"type": "text", "text": label})
+            out.append({"type": "image", "source": {"type": "base64", "media_type": img[0],
+                                                    "data": base64.b64encode(img[1]).decode()}})
+    return out
+
+
+def request_params(case, rec: dict, store: Optional[Path] = None) -> dict:
+    images = image_blocks(case, store)
+    content = images + [{"type": "text", "text": build_prompt(case, rec)}] if images \
+        else build_prompt(case, rec)
     return {
         "model": JUDGE_MODEL,
         "max_tokens": 16000,
         "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
-        "messages": [{"role": "user", "content": build_prompt(case, rec)}],
+        "messages": [{"role": "user", "content": content}],
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": JUDGE_EFFORT,
                           "format": {"type": "json_schema", "schema": SCHEMA}},

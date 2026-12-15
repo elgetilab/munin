@@ -80,3 +80,12 @@ sudo bash backend/deploy.sh measure <branch or commit> --cases <ids|categories|r
 - **Advisory.** Nothing is merged, deployed or blocked by a result. Works for any branch, including feature work: "what does this do to the known user failures?"
 - **Timing.** Not between 01:30 and 06:00 (vLLM is stopped). Evenings are kindest to users.
 
+## Fixing a test case
+
+- `munin_review relabel <case>=<kind> ... --why "..."`: the case fails on something other than its kind says.
+- `munin_review revise <case> [--json file] [--drop-check <type>] --why "..."`: replace its rubric, reference facts or checks. Use it when a case tests a method ("must call view_attachment") instead of an outcome. The case parser must accept the result; the old values stay in the case under `revisions`.
+
+Run both from `/opt/munin/services/review` with `sudo venv/bin/python -m munin_review ...`. A revised case in `cases/` needs a new baseline.
+
+The judge sees the images a case's user attached (scaled to 1568 px; decided 2026-12-15), so a rubric can say what a correct answer about a photo contains.
+

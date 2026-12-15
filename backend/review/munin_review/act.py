@@ -146,6 +146,16 @@ files: return the JSON object the response schema describes.
   the turns). `failed_turn` is the assistant turn that failed.
 - The packet user is a pseudonym. Keep the user's own words in the turns as
   the brief says; this stays on the cluster.
+- Test outcomes, not methods. The harness changes: a tool the model needs
+  today may be unnecessary tomorrow (images the user attaches are now shown
+  to the model directly, not only through view_attachment). So no rubric line
+  or reference fact may require a particular tool call ("must call
+  view_attachment", "only known if a tool opens it"), and use tool_used only
+  when using that tool IS the user's request (e.g. "search the web for ...").
+  State what a correct answer contains or must not claim instead.
+- The grader sees the images the user attached, so a rubric line may refer
+  to what they show ("names the section headings on the new pages correctly,
+  or says honestly that it could not read them").
 """
 
 

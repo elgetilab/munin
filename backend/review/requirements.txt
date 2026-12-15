@@ -5,3 +5,6 @@ anthropic>=2.4,<3
 # The decision worker (munin_review/act.py) replays cases with the userfail
 # runner (benchmarks/munin_bench), which talks to retrieval with httpx.
 httpx>=0.27,<1
+# The userfail judge shows the grader the images a case's user attached,
+# scaled down (munin_bench/userfail/judge.py).
+pillow>=10,<13
