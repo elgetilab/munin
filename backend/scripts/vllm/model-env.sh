@@ -155,6 +155,28 @@ munin_load_model_env() {
     if [ "$_mode" = "tp2" ] && [ -n "$VLLM_MAX_MODEL_LEN_TP2" ]; then
         VLLM_MAX_MODEL_LEN=$VLLM_MAX_MODEL_LEN_TP2
     fi
+    # One-start overrides for the single-GPU mode, e.g. while the other card
+    # runs a trial (2026-12-15: 128k x 3 instead of the profile's 64k x 2):
+    #   sudo MUNIN_VLLM_MAX_MODEL_LEN=131072 MUNIN_VLLM_MAX_NUM_SEQS=3 vllm-service start single
+    # Environment only, never persisted: the next plain start (the 6am cron)
+    # uses the profile again. The start script sizes retrieval from the same
+    # VLLM_MAX_MODEL_LEN, so backend and vLLM agree on the window.
+    if [ "$_mode" != "tp2" ]; then
+        if [ -n "${MUNIN_VLLM_MAX_MODEL_LEN:-}" ]; then
+            case "$MUNIN_VLLM_MAX_MODEL_LEN" in
+                *[!0-9]*) echo "[model-env] MUNIN_VLLM_MAX_MODEL_LEN must be a number"; return 1 ;;
+            esac
+            VLLM_MAX_MODEL_LEN=$MUNIN_VLLM_MAX_MODEL_LEN
+            echo "[model-env] window overridden for this start: $VLLM_MAX_MODEL_LEN" >&2
+        fi
+        if [ -n "${MUNIN_VLLM_MAX_NUM_SEQS:-}" ]; then
+            case "$MUNIN_VLLM_MAX_NUM_SEQS" in
+                *[!0-9]*) echo "[model-env] MUNIN_VLLM_MAX_NUM_SEQS must be a number"; return 1 ;;
+            esac
+            VLLM_MAX_NUM_SEQS_SINGLE=$MUNIN_VLLM_MAX_NUM_SEQS
+            echo "[model-env] concurrent requests overridden for this start: $VLLM_MAX_NUM_SEQS_SINGLE" >&2
+        fi
+    fi
     export VLLM_MAX_MODEL_LEN
 
     MODEL_PROFILE_FILE=$file

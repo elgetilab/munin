@@ -111,8 +111,34 @@ def check_reasoning() -> int:
     return failures
 
 
+
+def limits(env_extra: dict, mode: str) -> str:
+    prof = BACKEND / "config" / "models" / "qwen4-35b-a3b.env"
+    script = (f"source '{MODEL_ENV}' && MUNIN_VLLM_MODE={mode} munin_load_model_env '{prof}' >/dev/null 2>&1 && "
+              "printf '%s|%s' \"$VLLM_MAX_MODEL_LEN\" \"$VLLM_MAX_NUM_SEQS_SINGLE\"")
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                         env={"PATH": "/usr/bin:/bin", "MUNIN_ROOT": "/nonexistent", **env_extra})
+    return out.stdout if out.returncode == 0 else f"rc={out.returncode}"
+
+
+def check_overrides() -> int:
+    """MUNIN_VLLM_MAX_MODEL_LEN / _NUM_SEQS override a single-GPU start only."""
+    cases = [
+        ({}, "single", "65536|2"),
+        ({"MUNIN_VLLM_MAX_MODEL_LEN": "131072", "MUNIN_VLLM_MAX_NUM_SEQS": "3"}, "single", "131072|3"),
+        ({"MUNIN_VLLM_MAX_MODEL_LEN": "131072"}, "tp2", "262144|2"),
+        ({"MUNIN_VLLM_MAX_MODEL_LEN": "128k"}, "single", "rc=1"),
+    ]
+    failures = 0
+    for env, mode, want in cases:
+        got = limits(env, mode)
+        ok = got == want
+        failures += not ok
+        print(f"[{'PASS' if ok else 'FAIL'}] overrides {env} {mode}: {got} (want {want})")
+    return failures
+
 def main() -> int:
-    failures = check_venv() + check_reasoning()
+    failures = check_venv() + check_reasoning() + check_overrides()
     for profile in PROFILES:
         got = load(profile)
         ok = got["MODEL_NAME"] and got["VLLM_MODEL_NAME"] == got["MODEL_NAME"] == got["exported"]
