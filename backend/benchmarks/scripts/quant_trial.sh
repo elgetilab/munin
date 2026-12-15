@@ -32,6 +32,9 @@ UF_IDS="uf-f0013,uf-f0054,uf-f0113,uf-f0114,uf-f0116,uf-f0135,uf-f0155,uf-f0178,
 ARMS=${*:-B A C}
 # STEPS: which eval steps run per arm (the load and gates always run).
 STEPS=${STEPS:-smoke speed userfail litqa2 refusals}
+# RUN_SUFFIX: appended to the userfail / LitQA2 tags, so a second pass makes
+# new replicates instead of resuming the first pass's runs (e.g. -r2).
+RUN_SUFFIX=${RUN_SUFFIX:-}
 want() { [[ " $STEPS " == *" $1 "* ]]; }
 
 [ "$(id -u)" = 0 ] || [ "${QT_TEST:-}" = 1 ] || { echo "run with sudo"; exit 1; }
@@ -110,12 +113,12 @@ run_arm() {
     fi
     want speed && step speed 15 "${AS_OP[@]}" python3 "$PROBE" speed --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" --out "$ARM_DIR"
     want userfail && (cd "$REPO/backend/benchmarks" && step userfail 50 "${AS_OP[@]}" "$PY" -m munin_bench.userfail.run run \
-        --tag "quant-$name-$DAY" --ids "$UF_IDS" --workers "$CONC" --base "http://127.0.0.1:$API_PORT" \
+        --tag "quant-$name-$DAY$RUN_SUFFIX" --ids "$UF_IDS" --workers "$CONC" --base "http://127.0.0.1:$API_PORT" \
         --container "munin-retrieval-$name" --wait-url "http://127.0.0.1:$VLLM_PORT/v1/models" \
-        --no-egress --quiet none && "${AS_OP[@]}" "$PY" -m munin_bench.userfail.run score --tag "quant-$name-$DAY")
+        --no-egress --quiet none && "${AS_OP[@]}" "$PY" -m munin_bench.userfail.run score --tag "quant-$name-$DAY$RUN_SUFFIX")
     want litqa2 && (cd "$REPO/backend/benchmarks" && step litqa2 45 "${AS_OP[@]}" "$PY" -m munin_bench.ablation.run_arm --arm agentic \
-        --n 40 --base-url "http://127.0.0.1:$API_PORT" --tag "quant-$name-$DAY" --concurrency "$CONC" \
-        && "${AS_OP[@]}" "$PY" -m munin_bench.toolreliability.score "ablation_runs/quant-$name-$DAY/agentic.json" --tag "quant-$name-$DAY")
+        --n 40 --base-url "http://127.0.0.1:$API_PORT" --tag "quant-$name-$DAY$RUN_SUFFIX" --concurrency "$CONC" \
+        && "${AS_OP[@]}" "$PY" -m munin_bench.toolreliability.score "ablation_runs/quant-$name-$DAY$RUN_SUFFIX/agentic.json" --tag "quant-$name-$DAY$RUN_SUFFIX")
     want refusals && step refusals 20 "${AS_OP[@]}" python3 "$PROBE" refusals --base "http://127.0.0.1:$VLLM_PORT/v1" --model "$model" \
         --out "$ARM_DIR" --jbb "$JBB" --concurrency "$MAX_SEQS"
     step down 10 $DEPLOY instance down "$name"
