@@ -2052,7 +2052,7 @@ print("MOUNTS:" + " ".join(sorted(t for t in set(pv) | set(iv) if pv.get(t) != i
     MUNIN_GATEWAY_TOKEN="$gw_token" python3 "$GATES_PY" --vllm "http://127.0.0.1:$vllm_port" --api "http://127.0.0.1:$api_port" \
         --model "$MODEL_NAME" --thinking-mode "$LLM_THINKING_MODE" --reasoning-effort "$LLM_REASONING_EFFORT" \
         --max-num-seqs "${INSTANCE_MAX_NUM_SEQS:-$VLLM_MAX_NUM_SEQS_SINGLE}" --max-model-len "$VLLM_MAX_MODEL_LEN" \
-        ${job_out:+--job-out "$job_out"} --tokenizer "$TOKENIZER_HOST_DIR/tokenizer.json" --checkpoint "$MODEL_PATH" \
+        ${job_out:+--job-out "$job_out"} --tokenizer "$TOKENIZER_HOST_DIR/tokenizer.json" --checkpoint "$MODEL_PATH/${TOKENIZER_FILE:-tokenizer.json}" \
         --out "$state/gates.json" || { echo "[FAIL] gates failed for instance '$name' (see $state/gates.json)"; exit 1; }
     echo "[OK] instance '$name' is up and gated: vLLM :$vllm_port, API :$api_port, $MODEL_NAME"
 }
