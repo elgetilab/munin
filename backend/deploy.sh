@@ -1488,11 +1488,11 @@ deploy_model_activate() {
         for g in $HF_EXCLUDE; do excl="$excl --exclude $g"; done
         if [ "$do_download" = "1" ]; then
             echo "[model] Downloading $MODEL_ID -> $MODEL_PATH ..."
-            run "$DEFAULT_VLLM_VENV/bin/hf download $MODEL_ID --local-dir $MODEL_PATH $excl"
+            run "$DEFAULT_VLLM_VENV/bin/hf download $MODEL_ID ${MODEL_REVISION:+--revision $MODEL_REVISION} --local-dir $MODEL_PATH $excl"
         else
             echo "[ERROR] checkpoint missing: $MODEL_PATH/config.json"
             echo "        Download it first (or re-run with --download):"
-            echo "        sudo $DEFAULT_VLLM_VENV/bin/hf download $MODEL_ID --local-dir $MODEL_PATH $excl"
+            echo "        sudo $DEFAULT_VLLM_VENV/bin/hf download $MODEL_ID ${MODEL_REVISION:+--revision $MODEL_REVISION} --local-dir $MODEL_PATH $excl"
             exit 1
         fi
     fi
@@ -1824,11 +1824,14 @@ deploy_instance_up() {
     if [ ! -f "$MODEL_PATH/config.json" ]; then
         local excl="" g; for g in $HF_EXCLUDE; do excl="$excl --exclude $g"; done
         if [ "$do_download" = "1" ]; then
-            run "$DEFAULT_VLLM_VENV/bin/hf download $MODEL_ID --local-dir $MODEL_PATH $excl"
+            run "$DEFAULT_VLLM_VENV/bin/hf download $MODEL_ID ${MODEL_REVISION:+--revision $MODEL_REVISION} --local-dir $MODEL_PATH $excl"
         else
             echo "[ERROR] checkpoint missing: $MODEL_PATH (re-run with --download)"; exit 1
         fi
     fi
+    # Same overlay as `model activate`: an instance used to serve the quant's
+    # own tokenizer code, so trial arms could differ in more than weights.
+    apply_model_overlay || exit 1
     if [ "$corpus" = "shadow" ]; then
         local n
         for c in papers_shadow papers_chunks_shadow; do
