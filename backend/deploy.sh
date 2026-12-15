@@ -1920,10 +1920,16 @@ deploy_instance_up() {
     run "install -d -m 0755 $state $INSTANCES_DIR"
     run "install -d -m 0755 $tok_dir"
     # tokenizer for THIS model, never production's dir
-    for f in tokenizer.json tokenizer_config.json special_tokens_map.json; do
+    # TOKENIZER_FILE (profile key) names the tokenizers-library file, as for
+    # `model activate`: Qwen4 checkpoints keep it in tokenizer-compat/, and an
+    # instance without it budgeted tokens at len/4 (2026-12-15 quant trial).
+    local tok_src="$MODEL_PATH/${TOKENIZER_FILE:-tokenizer.json}"
+    [ -f "$tok_src" ] || { echo "[ERROR] tokenizer missing: $tok_src"; exit 1; }
+    run "install -m 0644 $tok_src $tok_dir/tokenizer.json"
+    for f in tokenizer_config.json special_tokens_map.json; do
         [ -f "$MODEL_PATH/$f" ] && run "install -m 0644 $MODEL_PATH/$f $tok_dir/$f"
     done
-    echo "[OK] tokenizer -> $tok_dir ($(sha256sum "$MODEL_PATH/tokenizer.json" | cut -c1-12))"
+    echo "[OK] tokenizer -> $tok_dir ($(sha256sum "$tok_src" | cut -c1-12))"
 
     # vLLM: own job, or another instance's
     local job_out=""
