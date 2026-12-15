@@ -326,3 +326,28 @@ def test_group_case_decision_drafts_one_case_from_the_first_finding(env):
         decisions.append(w / "decisions.jsonl", dict(dec(f"abcd1234:{t}", "known", at="2026-12-15T12:00:00+00:00",
                                                          reason="r"), group="abcd1234:3"))
     assert run(env, claude) == {"retired": 1}
+
+
+def test_shortened_user_turns_are_read_back_in_full(env, tmp_path, monkeypatch):
+    import sqlite3
+    db = tmp_path / "chats.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE messages (conversation_id TEXT, index_in_conversation INT, content TEXT)")
+    full = "head " + "x" * 9000 + " tail"
+    con.execute("INSERT INTO messages VALUES (?, ?, ?)", ("abcd1234-0000", 4, full))
+    con.commit()
+    con.close()
+    monkeypatch.setenv("REVIEW_CHATS_DB", str(db))
+    p = packet()
+    p["turns"][0]["text"] = "head [...9000 chars cut...] tail"
+    # an old rejection on the shortened packet gets one retry with the full text
+    w = week(env.out, "2026-W50", [row()], [dec()], {"abcd1234": p})
+    decisions.append(w / "actions.jsonl", {"finding": "abcd1234:5", "step": "rejected", "case_id": "uf-r2026W50_1",
+                                           "detail": "the packet cuts the script", "at": "2026-12-15T10:05:00+00:00",
+                                           "decision_at": "2026-12-15T10:00:00+00:00"})
+    claude = FakeClaude({"keep": False, "reject_reason": "still not reproducible", "case": GOOD_CASE})
+    assert run(env, claude) == {"rejected": 1}
+    sent = claude.calls[0]["messages"][0]["content"]
+    assert full in sent and "chars cut" not in sent.split("packet:")[1].split('"i": 5')[0]
+    assert actions(env)[-1]["full_text"] is True
+    assert run(env, claude) == {}, "one retry only"

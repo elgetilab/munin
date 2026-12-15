@@ -217,11 +217,54 @@ def build_case(draft: dict, case_id: str, week: str, fid: str, packet: dict, row
     return case, None
 
 
+CUT_MARK = " chars cut...]"
+DEFAULT_CHATS_DB = "/opt/munin/data/chats.db"
+MAX_FULL_TURN = 60000
+
+
+def has_cut_user_turn(packet: dict) -> bool:
+    return any(t.get("role") == "user" and CUT_MARK in (t.get("text") or "") for t in packet.get("turns", []))
+
+
+def full_user_turns(packet: dict, db: Optional[Path] = None) -> tuple[dict, bool]:
+    """The packet with its shortened user turns read back in full from chats.db
+    (read-only): the collector keeps head and tail only, and a case needs the
+    whole message (a pasted script, a long question). (packet, changed)."""
+    if not has_cut_user_turn(packet):
+        return packet, False
+    db = Path(db or os.environ.get("REVIEW_CHATS_DB", DEFAULT_CHATS_DB))
+    if not db.exists():
+        return packet, False
+    import sqlite3
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
+    except sqlite3.Error:
+        return packet, False
+    changed = False
+    turns = []
+    try:
+        for t in packet["turns"]:
+            if t.get("role") == "user" and CUT_MARK in (t.get("text") or ""):
+                hit = con.execute("SELECT content FROM messages WHERE conversation_id = ? AND index_in_conversation = ?",
+                                  (packet["conv"], t["i"])).fetchone()
+                if hit and hit[0]:
+                    text = hit[0] if len(hit[0]) <= MAX_FULL_TURN else hit[0][:MAX_FULL_TURN] + "\n[...rest cut...]"
+                    t = {**t, "text": text}
+                    changed = True
+            turns.append(t)
+    except sqlite3.Error:
+        return packet, False
+    finally:
+        con.close()
+    return {**packet, "turns": turns}, changed
+
+
 def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dict, row: dict,
           case_id: str) -> dict:
     """Draft, copy attachments, validate (one retry with the error). Returns
     the action record (without finding/at)."""
     cases = bench()
+    packet, full = full_user_turns(packet)
     system = brief(store)
     schema = draft_schema(store_categories())
     finding = {k: row.get(k) for k in ("category", "severity", "summary", "expected", "justified",
@@ -239,6 +282,7 @@ def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dic
         cost += c
         if not obj.get("keep"):
             return {"step": "rejected", "case_id": case_id, "detail": (obj.get("reject_reason") or "")[:300],
+                    "full_text": full or not has_cut_user_turn(packet),
                     "cost_usd": round(cost, 4)}
         case, missing = build_case(obj, case_id, week, fid, packet, row, store, user_docs)
         if missing:
@@ -397,6 +441,13 @@ def note(client, src: Path, store: Path, wdir: Path, fid: str, row: dict, decide
                               linked_cases(store, row["category"], case_ids[0] if case_ids else None))
 
 
+def _packet_cut(wdir: Path, fid: str) -> bool:
+    try:
+        return has_cut_user_turn(json.loads((wdir / "packets" / f"{fid.split(':')[0]}.json").read_text()))
+    except (OSError, ValueError):
+        return False
+
+
 def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_key: Optional[str],
              now: dt.datetime, window: str, max_drafts: int = 5, do_baseline: bool = True,
              src: Optional[Path] = None, max_notes: int = MAX_NOTES,
@@ -461,7 +512,9 @@ def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_
             if over_budget and step is None:
                 continue   # drafting waits for next week's budget
             newer = a is not None and (d.get("at") or "") > (a.get("decision_at") or "")
-            if step is None or (step in RETRYABLE and (newer or step == "retired")):
+            # Rejected on a shortened packet: one more try with the full user turns.
+            retry_full = step == "rejected" and not a.get("full_text") and _packet_cut(wdir, fid)
+            if step is None or (step in RETRYABLE and (newer or step == "retired")) or retry_full:
                 if client is None:
                     if step != "draft_failed" or a.get("detail") != "no Claude key":
                         record(wdir, fid, d, {"step": "draft_failed", "detail": "no Claude key"})
