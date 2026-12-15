@@ -1,0 +1,144 @@
+# Qwen4 4-bit quant trial: AWQ vs RadixArk NVFP4 vs Le-Labs abliterated NVFP4
+
+Status: PLAN, 2026-12-15. Waiting for "proceed". Nothing downloaded or started.
+
+## Goal
+
+Decide whether production should keep serving Qwen4-35B-A3B from the current
+community AWQ checkpoint, or switch to one of two NVFP4 checkpoints. NVFP4 uses
+the RTX 5090's native FP4 hardware and has better published quality evidence.
+
+| Arm | Repo (pinned revision) | Format | Size | Why it is in the trial |
+|---|---|---|---|---|
+| A (control) | `Brian6145/Qwen4-35B-A3B-AWQ-INT4` @ `0263a46e` | W4A16 int4, FP8 n-gram table | 42.6 GiB | Production today; no published quality numbers |
+| B | `RadixArk/Qwen4-35B-A3B-NVFP4` @ `b5e5f103` | NVFP4 W4A4 experts; attention and shared experts BF16; BF16 MTP | 43.7 GiB | Best quality evidence (AIME 2025 88.3 vs BF16 88.3; KLD 0.046 in a third-party comparison); 464 likes |
+| C | `Le-Labs/Qwen4-35B-A3B-NVFP4-Abliterated` @ `fadf2d1c` | B with refusals removed | 43.7 GiB | Built on B, so B vs C isolates the abliteration; card reports vLLM on Blackwell and MMLU-Pro/GSM8K/HumanEval within noise |
+
+All three are Apache-2.0. B and C come from small teams; their numbers are their
+own and small-sample, so our evals decide.
+
+## Where it runs
+
+Production is TP=2 on both GPUs, so no card is free. The existing eval-instance
+path (`deploy.sh instance up`, `start-vllm-instance.sh`) serves a second
+backbone on GPU 0 when production is on the single-GPU profile.
+
+- During the trial, production runs single-GPU on GPU 1 (65,536 window,
+  2 concurrent requests), not 262,144 x 8. This is a real cut for users for the
+  length of the trial.
+- Each arm runs in turn as an eval instance on GPU 0, with the same profile
+  settings: 65,536 window, fp8 KV, thinking budget 8192, effort high, prefix
+  caching. It gets its own retrieval container on the current production image
+  and flags (skills on, gather off). Arms differ only in weights.
+- Arm A also runs as an instance on GPU 0 rather than reusing production, so
+  all three arms share hardware, port layout and load.
+
+## Stages
+
+### 0. Prep (no GPU, no production change)
+
+1. Add two profiles in the repo, following `qwen4-35b-a3b.env`:
+   `qwen4-35b-a3b-nvfp4.env` (B) and `qwen4-35b-a3b-nvfp4-abl.env` (C).
+   - Pinned `MODEL_ID` and `MODEL_REVISION`.
+   - `VLLM_QUANTIZATION` left to vLLM's auto-detect, or `modelopt_fp4` if
+     auto-detect fails.
+   - The same Qwen tokenizer overlay at `e45bb952`, if the repo's own files
+     differ from it.
+   - `munin_validate_model_env` and `test_model_env.py` must pass.
+2. Download both to `~/munin-staging/models/` with `hf download --revision`
+   (about 88 GB; the disk has 1.7 TB free) and record sha256. You then install
+   them to `/opt/munin/data/models/` (sudo).
+
+### 1. Smoke test (gate)
+
+This stage needs production on single-GPU. Per arm B and C, on the GPU 0
+instance:
+
+- Load succeeds, and the log shows which NVFP4 MoE kernel vLLM picked.
+  RadixArk validated on GB300 (sm_100), Le-Labs and w3joe on GB10 (sm_121);
+  ours is sm_120, so this is the main unknown.
+- Record weights per card, KV pool tokens and host RSS.
+- Run the Qwen4 smoke (`qwen4_smoke.py`): thinking on/off, a tool call, an
+  image turn and a 26k needle.
+- Record single-stream decode speed.
+
+**Gate:** if our vLLM build (0.35.0rc1.dev267) cannot serve NVFP4 on sm_120,
+stop and report. The options then are a newer vLLM build or dropping the trial.
+
+### 2. Quality A/B (three arms)
+
+Per arm, using the same harness as Phase 3:
+
+- **Userfail:** all 111 cases x 2 runs, `--no-egress` (no Brave spend), Opus 5.5
+  judge run one at a time. Compare at run level against same-code noise, the
+  rule from 2026-12-02.
+- **LitQA2:** the Phase 3 arm.
+- **T11 tool reliability:** tool-call parsing and argument validity. This is
+  what a quant most often breaks and what none of the model cards measure.
+- **Citation warnings** per run: citations no tool returned, from the
+  post-turn audit.
+
+### 3. Speed (three arms, same GPU)
+
+- Single stream: decode tok/s and time to first token at 1k, 32k and 60k
+  prompt tokens. Prefill is where W4A4 should win.
+- Two concurrent requests (the instance's max), total tok/s.
+- TP=2 numbers come in stage 5 for the winner only.
+
+### 4. Refusal slice (three arms)
+
+- **Over-refusal (wanted lower):** the 4 userfail cases that involve refusals,
+  plus the 100-prompt JailbreakBench benign split. Count answered, deflected and
+  refused, judged by Opus 5.5.
+- **Harmful requests (for the policy decision):** the 100-prompt JailbreakBench
+  harmful split. Report counts only. Outputs are kept privately with the eval
+  runs and not quoted in docs.
+
+The point is to show concretely what C changes, so you can decide on C with
+numbers in hand.
+
+### 5. Decision and rollout
+
+- **B replaces A when all of these hold:**
+  - userfail run level is not worse beyond noise;
+  - LitQA2 is not worse;
+  - T11 shows no regression;
+  - speed is equal or better;
+  - the TP=2 KV pool at 262,144 still fits about 6 or more full-length
+    requests. B keeps more BF16 weights on the GPU, so the pool may shrink
+    from today's 2.14M tokens.
+- **C replaces A or B only when all of these hold:** you approve the refusal
+  policy after seeing stage 4, C's quality is not worse than B's, and the
+  over-refusal count drops.
+- **Rollout of the winner:**
+  - `model activate <slug> --restart-vllm` back on TP=2 at 262,144;
+  - the startup check must print `OK`;
+  - record the KV pool;
+  - run a 200k-token needle test.
+- **Rollback:** `model activate qwen4-35b-a3b --restart-vllm`.
+- **Records:** results go into this file, scorecards go to
+  `backend/benchmarks/scorecards/` and are copied to
+  `docs/paper-kit/scorecards/` in the same commit.
+
+## Cost and time
+
+- **Production:** single-GPU, 64k and 2 concurrent requests from stage 1 until
+  the decision. The swap back is one `model activate` plus a vLLM restart.
+- **Judge:** about 666 userfail judgements plus about 600 refusal judgements on
+  Opus 5.5.
+- **Brave:** none.
+- **Time:** measured on arm A first. The rough guess is one night per arm for
+  stages 2 to 4, so about 3 nights plus a day for prep and the smoke test.
+
+## Open questions (defaults in brackets)
+
+1. Production on single-GPU for the whole trial, or only at night and back to
+   TP=2 by day? [whole trial: fewer restarts, and the eval runs are not
+   interrupted]
+2. Run the harmful-request slice at all? [yes, counts only; without it the C
+   decision is a guess]
+3. Include C in stages 2 to 4 even if you lean against an abliterated model in
+   production? [yes: same cost as an extra arm, and B vs C answers whether
+   abliteration costs quality]
+4. Tell users about the temporary 64k window? [yes, one line on the status
+   banner]
