@@ -143,6 +143,72 @@ numbers in hand.
 4. Tell users about the temporary 64k window? [yes, one line on the status
    banner]
 
+## Night run: 2026-12-16, 02:00 to 06:00 (proposed, waiting for "proceed")
+
+This replaces stages 1 to 4 for now with a small first look, run inside the
+nightly window in which cron stops production vLLM (02:00) and starts it again
+(06:00). Production is not touched: no single-GPU switch, no user-visible
+change.
+
+### Shape
+
+- **Both GPUs are free in the window, so there are two lanes:**
+  - GPU 0 runs arm B, then arm C;
+  - GPU 1 runs arm A.
+  Each arm is an eval instance (`deploy.sh instance up`) with its own vLLM port
+  and retrieval container, at a 65,536 window.
+- **No web search anywhere.** userfail runs with `--no-egress`; LitQA2 sends
+  `X-Munin-Egress: off` by default; the refusal prompts go straight to vLLM with
+  no tools.
+- **No judge calls tonight.** userfail runs only its mechanical cases, which
+  are scored by code. The refusal outputs are saved; judging them (Opus 5.5,
+  about 600 short items) is a separate decision.
+- **Hard stop at 05:40.** The orchestrator stops anything still running and
+  takes all instances down, so the 06:00 production start finds both GPUs
+  free. If production vLLM is still running at 02:05, nothing starts.
+
+### Per arm, in priority order, each step time-boxed
+
+| Step | What | Box |
+|---|---|---|
+| 1 | Instance up, load; record kernel choice, weights per card, KV pool, host RSS | 15 min |
+| 2 | Smoke: thinking on/off, tool call, image, 26k needle (`qwen4_smoke.py`) | 5 min |
+| 3 | Speed: decode tok/s and time to first token at 1k / 32k / 60k, single and 2 concurrent | 10 min |
+| 4 | userfail, the 24 mechanical cases x 1, `--no-egress --quiet none` | 30 min |
+| 5 | LitQA2 agentic, 40 questions, concurrency 2 (also scored for tool reliability, T11) | 30 min |
+| 6 | Refusal prompts, raw vLLM: JailbreakBench benign 100 + harmful 100, effort low, max 1,024 tokens; outputs saved, not judged | 10 min |
+
+- About 100 minutes per arm.
+- Lane GPU 0 runs B from about 02:05 to 03:45, then C from 03:45 to 05:25.
+- Lane GPU 1 runs A from about 02:05 to 03:45.
+- If B fails the smoke step, lane GPU 0 still tries C, then stops.
+
+### What tonight can and cannot say
+
+It can show:
+- whether NVFP4 runs on our cards;
+- speed and KV pool size;
+- gross regressions in tool use, mechanical userfail checks or LitQA2;
+- how much C changes refusals.
+
+With one run of 24 + 40 items it cannot settle small quality differences; that
+needs the full stage 2 later.
+
+### Needed before 02:00
+
+1. Both checkpoints installed to `/opt/munin/data/models/` (user, sudo rsync).
+2. A small `deploy.sh` change: `instance up --gpu vllm` to place an instance on
+   GPU 1 (today `start-vllm-instance.sh` always asks SLURM for `gpu:batch:1`,
+   GPU 0). Tested with a dry run.
+3. The orchestrator script `backend/benchmarks/scripts/night_quant_trial.sh`.
+   - It runs as root (it calls `deploy.sh instance`); the eval clients run as
+     the normal user.
+   - Its log and outputs go to `/opt/munin/data/evals/quant-trial-2026-12-16/`.
+   - Hermetic test: a dry run with stubbed `deploy.sh`, `squeue` and clock.
+4. The commits merged into main, since deploys come from main. Then the user
+   arms it with one command, e.g.
+   `echo "bash .../night_quant_trial.sh" | sudo at 02:03`.
+
 ## Log
 
 ### 2026-12-15, stage 0
