@@ -854,3 +854,34 @@ describe('self-hosted fonts', () => {
     expect(existsSync(resolve(process.cwd(), '../static/shared/fonts/OFL.txt'))).toBe(true);
   });
 });
+
+describe('favicon', () => {
+  // Every page a browser tab can show, built or plain.
+  const pages = [
+    'landing/index.html', 'landing/cite.html', 'docs/index.html', 'docs/guide.html',
+    'docs/architecture.html', 'search/index.html', 'upload/index.html', 'maintenance/index.html',
+  ].map((p) => [p, readStatic(p)] as const).concat([
+    ['auth login', readFileSync(resolve(process.cwd(), '../auth/templates/login.html'), 'utf-8')],
+    ['auth verify', readFileSync(resolve(process.cwd(), '../auth/templates/verify.html'), 'utf-8')],
+    ['chat', readFileSync(resolve(process.cwd(), 'index.html'), 'utf-8')],
+  ]);
+
+  // The bare raven is drawn in currentColor, which a favicon resolves to
+  // black: invisible on a dark tab bar. Pages link the tile instead.
+  it.each(pages)('%s links the tiled raven, with a PNG and a touch icon', (_name, html) => {
+    const head = new DOMParser().parseFromString(html, 'text/html').head;
+    const icons = [...head.querySelectorAll('link[rel="icon"]')].map((l) => l.getAttribute('href'));
+    expect(icons).toEqual(['/shared/munin_favicon_32.png', '/shared/munin_favicon.svg']);
+    expect(head.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href'))
+      .toBe('/shared/munin_apple_touch_icon.png');
+  });
+
+  it('draws the tile in fixed colours, never currentColor', () => {
+    const svg = readStatic('shared/munin_favicon.svg');
+    expect(svg).not.toMatch(/currentColor/);
+    expect(svg).toMatch(/<rect [^>]*fill="#0d1217"/);
+    for (const f of ['shared/munin_favicon_32.png', 'shared/munin_apple_touch_icon.png']) {
+      expect(existsSync(resolve(process.cwd(), '../static', f))).toBe(true);
+    }
+  });
+});
