@@ -165,7 +165,16 @@ def log_signals(text: str, conversation_id: Optional[str]) -> dict:
         lvl = str(d.get("level") or "").upper()
         if lvl in ("WARNING", "ERROR", "CRITICAL"):
             out["warning" if lvl == "WARNING" else "error"] += 1
+            out[f"{lvl.lower()}: {warning_kind(msg)}"] += 1
     return dict(out)
+
+
+def warning_kind(msg: str) -> str:
+    """The first words of a log message, without numbers, ids or quoted text:
+    enough to tell kinds apart ('ungrounded author attributions in'), never content."""
+    head = re.split(r"[:(\[{'\"]", msg, maxsplit=1)[0]
+    words = [w for w in head.split() if not re.search(r"\d", w)][:5]
+    return " ".join(words).lower() or "?"
 
 
 def _tool_failed(result) -> bool:

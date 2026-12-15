@@ -90,7 +90,10 @@ def test_log_signals_count_only_this_conversation():
         "Batches:   0%| c1 not json",
         json.dumps({"level": "INFO", "msg": "turn budget 10 exhausted mid-task", "conversation_id": "c1"}),
     ])
-    assert measure.log_signals(lines, "c1") == {"claim_retry": 1, "claim_note": 1, "warning": 1, "turn_budget": 1}
+    assert measure.log_signals(lines, "c1") == {"claim_retry": 1, "claim_note": 1, "warning": 1, "turn_budget": 1,
+                                                "warning: unbacked action claims in reply": 1}
+    assert measure.warning_kind("ungrounded author attributions in conversation: ['Smith et al.']") == "ungrounded author attributions in conversation"
+    assert measure.warning_kind("tool 7f3a9b1c failed after 3 tries") == "tool failed after tries"
     assert measure.log_signals(lines, None) == {}
 
 
