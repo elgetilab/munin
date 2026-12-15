@@ -25,6 +25,8 @@ import logging
 import os
 import random
 import re
+import subprocess
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
@@ -115,14 +117,98 @@ def case_label(a: list[int], b: list[int]) -> str:
     return "same" if d == 0 else "small change"
 
 
+# -- why a run went the way it did ----------------------------------------------------------------
+
+# Harness log lines worth counting per replay: which guards fired. Matched on
+# the message text of the retrieval service's JSON log lines for the replay's
+# conversation id. Counts only; no message text is kept.
+SIGNALS = [
+    ("claim_retry", re.compile(r"prose-action recovery firing \(trigger=claimed_action")),
+    ("phantom_retry", re.compile(r"prose-action recovery firing \(trigger=phantom_url")),
+    ("promise_retry", re.compile(r"prose-action recovery firing \(trigger=prose_action_promise")),
+    ("repeat_retry", re.compile(r"prose-action recovery firing \(trigger=repeated_reply")),
+    ("claim_note", re.compile(r"unbacked action claims")),
+    ("tool_budget", re.compile(r"tool-call budget reached")),
+    ("rerun_blocked", re.compile(r"verbatim rerun")),
+    ("turn_budget", re.compile(r"turn budget \d+ exhausted")),
+]
+
+
+def docker_logs(container: str, since: dt.datetime) -> str:
+    """The container's log lines since ``since`` ('' if docker is unavailable)."""
+    try:
+        p = subprocess.run(["docker", "logs", "--since", since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            container], capture_output=True, text=True, timeout=60)
+        return (p.stdout or "") + (p.stderr or "")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def log_signals(text: str, conversation_id: Optional[str]) -> dict:
+    """Counts of SIGNALS plus warnings and errors in log lines of one conversation."""
+    out = Counter()
+    if not conversation_id:
+        return {}
+    for line in text.splitlines():
+        if conversation_id not in line or not line.startswith("{"):
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get("conversation_id") != conversation_id:
+            continue
+        msg = str(d.get("msg") or "")
+        for name, rx in SIGNALS:
+            if rx.search(msg):
+                out[name] += 1
+        lvl = str(d.get("level") or "").upper()
+        if lvl in ("WARNING", "ERROR", "CRITICAL"):
+            out["warning" if lvl == "WARNING" else "error"] += 1
+    return dict(out)
+
+
+def _tool_failed(result) -> bool:
+    r = result
+    if isinstance(r, str):
+        t = r.strip()
+        if not t.startswith("{"):
+            return False
+        try:
+            r = json.loads(t)
+        except ValueError:
+            return '"error":' in t[:300] and '"error": null' not in t[:300]
+    if not isinstance(r, dict):
+        return False
+    return bool(r.get("error")) or r.get("success") is False or r.get("ok") is False
+
+
+def tool_stats(rec: dict) -> dict:
+    """Tool calls in the replay: how many, how many failed, failed ones by name."""
+    calls, failed = 0, Counter()
+    for t in rec.get("turns") or []:
+        for r in t.get("tool_results") or []:
+            calls += 1
+            if _tool_failed(r.get("result")):
+                failed[r.get("name") or "?"] += 1
+    return {"calls": calls, "failed": sum(failed.values()), "failed_by_tool": dict(failed)}
+
+
 # -- one replay -----------------------------------------------------------------------------------
 
-def replay_one(case, store: Path, base: str, container: str, client, run_mod, judge_mod) -> dict:
+def replay_one(case, store: Path, base: str, container: str, client, run_mod, judge_mod, logs=docker_logs) -> dict:
     started = dt.datetime.now()
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=5)
     rec = run_mod.replay(case, store, base, egress="off", container=container)
     if run_mod.overlaps_stop(started, dt.datetime.now()):
         rec["infra"] = "overlapped the nightly vLLM stop"
     out = {"pass": None, "error": None, "cost": 0.0, "seconds": round((dt.datetime.now() - started).total_seconds(), 1)}
+    # Diagnostics, read while the container (and its logs) still exist.
+    out["signals"] = log_signals(logs(container, since) if logs else "", rec.get("conversation_id"))
+    out["tools"] = tool_stats(rec)
+    if rec.get("checks"):
+        out["failed_checks"] = [{"type": c.get("type"), "detail": str(c.get("detail") or "")[:300]}
+                                for c in rec["checks"] if not c.get("pass")]
     if run_mod.infra_error(rec):
         out["error"] = "infra: " + str(rec.get("infra") or rec.get("error") or "unreachable")[:200]
         return out
@@ -139,13 +225,17 @@ def replay_one(case, store: Path, base: str, container: str, client, run_mod, ju
             return out
         ok = bool(v["pass"])
         out["judge_pass"] = ok
+        # Kept in the saved file only (cluster, root-only); never printed.
+        out["judge"] = {"criteria": [{"index": r.get("index"), "pass": bool(r.get("pass")),
+                                      "reason": str(r.get("reason") or "")[:600]} for r in v.get("criteria") or []],
+                        "summary": str(v.get("summary") or "")[:800]}
     out["pass"] = ok
     return out
 
 
 def run(store: Path, files: list[Path], a: str, b: str, runs: int, api_key: Optional[str], *,
         a_container: str = "munin-retrieval", b_container: str = "munin-retrieval-measure",
-        run_mod=None, judge_mod=None, cases_mod=None) -> dict:
+        run_mod=None, judge_mod=None, cases_mod=None, logs=docker_logs) -> dict:
     cases_mod = cases_mod or act.bench()
     run_mod = run_mod or act.bench("run")
     judge_mod = judge_mod or act.bench("judge")
@@ -157,8 +247,8 @@ def run(store: Path, files: list[Path], a: str, b: str, runs: int, api_key: Opti
             ra, rb = [], []
             for i in range(runs):
                 log.info("measure %s run %d/%d", case.id, i + 1, runs)
-                fa = pool.submit(replay_one, case, store, a, a_container, client, run_mod, judge_mod)
-                fb = pool.submit(replay_one, case, store, b, b_container, client, run_mod, judge_mod)
+                fa = pool.submit(replay_one, case, store, a, a_container, client, run_mod, judge_mod, logs)
+                fb = pool.submit(replay_one, case, store, b, b_container, client, run_mod, judge_mod, logs)
                 ra.append(fa.result())
                 rb.append(fb.result())
             results.append({"id": case.id, "category": case.category, "tier": "rubric" if case.rubric else "mechanical",
@@ -175,14 +265,32 @@ def summarize(results: list[dict]) -> dict:
         b = [int(x["pass"]) for x in r["b"] if x["pass"] is not None]
         cost += sum(x.get("cost") or 0 for x in r["a"] + r["b"])
         errors = [f"{arm}: {x['error']}" for arm in ("a", "b") for x in r[arm] if x.get("error")]
+        why = {}
+        for arm in ("a", "b"):
+            mech = sum(1 for x in r[arm] if x.get("mech_pass") is False)
+            crit = Counter(c["index"] for x in r[arm] for c in (x.get("judge") or {}).get("criteria") or []
+                           if not c["pass"])
+            checks = Counter(c["type"] for x in r[arm] for c in x.get("failed_checks") or [])
+            why[arm] = {"mech_fail": mech, "judge_fail": sum(1 for x in r[arm] if x.get("judge_pass") is False),
+                        "failed_criteria": dict(sorted(crit.items())), "failed_checks": dict(checks)}
         per_case.append({"id": r["id"], "category": r["category"], "tier": r["tier"],
                          "a_pass": sum(a), "a_graded": len(a), "b_pass": sum(b), "b_graded": len(b),
-                         "change": case_label(a, b), "errors": errors[:6]})
+                         "change": case_label(a, b), "errors": errors[:6], "why": why})
         graded.append((a, b))
     a_tot = sum(c["a_pass"] for c in per_case)
     b_tot = sum(c["b_pass"] for c in per_case)
     p = permutation_p(graded)
-    return {"cases": per_case, "a_pass": a_tot, "a_graded": sum(c["a_graded"] for c in per_case),
+    signals = {}
+    for arm in ("a", "b"):
+        tot = Counter()
+        for r in results:
+            for x in r[arm]:
+                tot.update(x.get("signals") or {})
+                t = x.get("tools") or {}
+                tot["tool_calls"] += t.get("calls", 0)
+                tot["tool_failed"] += t.get("failed", 0)
+        signals[arm] = dict(sorted(tot.items()))
+    return {"signals": signals, "cases": per_case, "a_pass": a_tot, "a_graded": sum(c["a_graded"] for c in per_case),
             "b_pass": b_tot, "b_graded": sum(c["b_graded"] for c in per_case),
             "p": round(p, 4) if p is not None else None, "verdict": verdict(b_tot - a_tot, p),
             "cost_usd": round(cost, 4), "runs": results}
@@ -194,6 +302,25 @@ def render(res: dict) -> str:
         lines.append(f"{c['id']:<20} {c['category']:<22} {c['a_pass']:>4} of {c['a_graded']:<3} "
                      f"{c['b_pass']:>4} of {c['b_graded']:<3}  {c['change']}"
                      + (f"  ({len(c['errors'])} errors)" if c["errors"] else ""))
+    lines.append("")
+    lines.append("Why runs failed (mechanical checks / judge; judge criteria by number):")
+    for c in res["cases"]:
+        w = c.get("why") or {}
+        if not w:
+            continue
+        def arm(k):
+            x = w.get(k) or {}
+            crit = ",".join(f"{i}x{n}" for i, n in (x.get("failed_criteria") or {}).items())
+            chk = ",".join(f"{t}x{n}" for t, n in (x.get("failed_checks") or {}).items())
+            return f"{x.get('mech_fail', 0)} mech{' [' + chk + ']' if chk else ''} / {x.get('judge_fail', 0)} judge{' [' + crit + ']' if crit else ''}"
+        lines.append(f"  {c['id']:<18} A: {arm('a'):<38} B: {arm('b')}")
+    sig = res.get("signals") or {}
+    if sig:
+        keys = sorted(set(sig.get("a", {})) | set(sig.get("b", {})))
+        lines.append("")
+        lines.append("Harness signals over all runs (before / after):")
+        for k in keys:
+            lines.append(f"  {k:<16} {sig.get('a', {}).get(k, 0):>5} / {sig.get('b', {}).get(k, 0):<5}")
     lines.append("")
     lines.append(f"Total: before {res['a_pass']} of {res['a_graded']}, after {res['b_pass']} of {res['b_graded']}; "
                  f"{res['verdict']} (p={res['p']}, permutation within cases); judge ${res['cost_usd']:.2f}.")

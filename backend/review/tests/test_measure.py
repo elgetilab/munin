@@ -71,7 +71,7 @@ def test_both_arms_replay_each_case_and_errors_are_not_graded(store):
         id=d["id"], category=d["category"], rubric=["r"] if d["id"] == "uf-002" else []))
     files = measure.select_cases(store, "uf-001,uf-002")
     res = measure.run(store, files, "http://127.0.0.1:8080", "http://127.0.0.1:8083", 3, None,
-                      run_mod=Run, judge_mod=judge, cases_mod=cases)
+                      run_mod=Run, judge_mod=judge, cases_mod=cases, logs=None)
     assert {c[2] for c in calls} == {"off"}, "egress is always off"
     assert sorted({(c[1][-4:], c[3]) for c in calls}) == [("8080", "munin-retrieval"), ("8083", "munin-retrieval-measure")]
     by = {c["id"]: c for c in res["cases"]}
@@ -80,3 +80,52 @@ def test_both_arms_replay_each_case_and_errors_are_not_graded(store):
     assert by["uf-002"]["errors"] == ["b: 502 from the copy"]
     assert res["a_pass"] == 3 and res["b_pass"] == 5 and res["cost_usd"] == pytest.approx(0.05)
     assert "flipped to pass" in measure.render(res)
+
+
+def test_log_signals_count_only_this_conversation():
+    lines = "\n".join([
+        json.dumps({"level": "INFO", "msg": "prose-action recovery firing (trigger=claimed_action, turn=1, content_len=9)", "conversation_id": "c1"}),
+        json.dumps({"level": "WARNING", "msg": "unbacked action claims in reply: ['artifact']", "conversation_id": "c1"}),
+        json.dumps({"level": "INFO", "msg": "tool-call budget reached (31 >= 30)", "conversation_id": "c2"}),
+        "Batches:   0%| c1 not json",
+        json.dumps({"level": "INFO", "msg": "turn budget 10 exhausted mid-task", "conversation_id": "c1"}),
+    ])
+    assert measure.log_signals(lines, "c1") == {"claim_retry": 1, "claim_note": 1, "warning": 1, "turn_budget": 1}
+    assert measure.log_signals(lines, None) == {}
+
+
+def test_tool_stats_count_failed_calls():
+    rec = {"turns": [{"tool_results": [
+        {"name": "update_artifact", "result": '{"error": "old_str not found"}'},
+        {"name": "update_artifact", "result": '{"artifact_id": "art_1", "version": 2}'},
+        {"name": "run_python", "result": "plain text output"},
+        {"name": "web_fetch", "result": {"success": False}},
+    ]}]}
+    assert measure.tool_stats(rec) == {"calls": 4, "failed": 2, "failed_by_tool": {"update_artifact": 1, "web_fetch": 1}}
+
+
+def test_judge_reasons_are_saved_and_why_is_summarised(store):
+    class Run:
+        replay = staticmethod(lambda case, store_, base, egress, container: {
+            "mech_pass": True, "error": None, "conversation_id": "cv",
+            "checks": [{"type": "no_unbacked_claim", "pass": True}],
+            "turns": [{"tool_results": [{"name": "update_artifact", "result": '{"error": "x"}'}]}]})
+        overlaps_stop = staticmethod(lambda a, b: False)
+        infra_error = staticmethod(lambda rec: False)
+    verdict = {"pass": False, "usage": {}, "summary": "s",
+               "criteria": [{"index": 1, "pass": True, "reason": "ok"}, {"index": 2, "pass": False, "reason": "claims v3"}]}
+    judge = SimpleNamespace(make_client=lambda key: "client", judge_one=lambda client, case, rec: verdict,
+                            cost_usd=lambda usage, batch: 0.0)
+    cases = SimpleNamespace(parse_case=lambda d, where, store: SimpleNamespace(id=d["id"], category=d["category"], rubric=["a", "b"]))
+    logs = lambda container, since: json.dumps({"level": "INFO", "conversation_id": "cv",
+                                                "msg": "prose-action recovery firing (trigger=claimed_action, turn=1)"})
+    res = measure.run(store, measure.select_cases(store, "uf-001"), "a", "b", 2, None,
+                      run_mod=Run, judge_mod=judge, cases_mod=cases, logs=logs)
+    run = res["runs"][0]["a"][0]
+    assert run["judge"]["criteria"][1]["reason"] == "claims v3"
+    assert run["signals"] == {"claim_retry": 1} and run["tools"]["failed"] == 1
+    assert res["cases"][0]["why"]["b"] == {"mech_fail": 0, "judge_fail": 2, "failed_criteria": {2: 2}, "failed_checks": {}}
+    assert res["signals"]["a"] == {"claim_retry": 2, "tool_calls": 2, "tool_failed": 2}
+    out = measure.render(res)
+    assert "claim_retry" in out and "2x2" in out
+    assert "claims v3" not in out, "judge reasons are never printed"
