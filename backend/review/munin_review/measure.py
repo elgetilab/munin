@@ -226,14 +226,19 @@ def replay_one(case, store: Path, base: str, container: str, client, run_mod, ju
         return out
     ok = bool(rec["mech_pass"])
     out["mech_pass"] = ok
-    if case.rubric and ok:
+    if case.rubric:
+        # Judged even when a mechanical check failed, so every run has a
+        # rubric-point count (the finer measure next to pass/fail).
         v = judge_mod.judge_one(client, case, rec)
         out["cost"] = judge_mod.cost_usd(v.get("usage") or {}, batch=False)
         if v.get("pass") is None:
             out["error"] = (v.get("error") or "judge gave no verdict")[:200]
             return out
-        ok = bool(v["pass"])
-        out["judge_pass"] = ok
+        crit = v.get("criteria") or []
+        out["points"] = sum(1 for c in crit if c.get("pass"))
+        out["points_of"] = len(case.rubric)
+        ok = ok and bool(v["pass"])
+        out["judge_pass"] = bool(v["pass"])
         # Kept in the saved file only (cluster, root-only); never printed.
         out["judge"] = {"criteria": [{"index": r.get("index"), "pass": bool(r.get("pass")),
                                       "reason": str(r.get("reason") or "")[:600]} for r in v.get("criteria") or []],
@@ -268,12 +273,17 @@ def run(store: Path, files: list[Path], a: str, b: str, runs: int, api_key: Opti
 def summarize(results: list[dict]) -> dict:
     per_case = []
     graded = []
+    points = []
     cost = 0.0
     for r in results:
         a = [int(x["pass"]) for x in r["a"] if x["pass"] is not None]
         b = [int(x["pass"]) for x in r["b"] if x["pass"] is not None]
         cost += sum(x.get("cost") or 0 for x in r["a"] + r["b"])
         errors = [f"{arm}: {x['error']}" for arm in ("a", "b") for x in r[arm] if x.get("error")]
+        pa = [x["points"] for x in r["a"] if x.get("pass") is not None and "points" in x]
+        pb = [x["points"] for x in r["b"] if x.get("pass") is not None and "points" in x]
+        of = next((x["points_of"] for x in r["a"] + r["b"] if x.get("points_of")), 0)
+        points.append((pa, pb))
         why = {}
         for arm in ("a", "b"):
             mech = sum(1 for x in r[arm] if x.get("mech_pass") is False)
@@ -284,11 +294,15 @@ def summarize(results: list[dict]) -> dict:
                         "failed_criteria": dict(sorted(crit.items())), "failed_checks": dict(checks)}
         per_case.append({"id": r["id"], "category": r["category"], "tier": r["tier"],
                          "a_pass": sum(a), "a_graded": len(a), "b_pass": sum(b), "b_graded": len(b),
-                         "change": case_label(a, b), "errors": errors[:6], "why": why})
+                         "change": case_label(a, b), "errors": errors[:6], "why": why,
+                         "a_points": sum(pa), "a_points_of": of * len(pa),
+                         "b_points": sum(pb), "b_points_of": of * len(pb)})
         graded.append((a, b))
     a_tot = sum(c["a_pass"] for c in per_case)
     b_tot = sum(c["b_pass"] for c in per_case)
     p = permutation_p(graded)
+    pp = permutation_p(points)
+    pts = {k: sum(c[k] for c in per_case) for k in ("a_points", "a_points_of", "b_points", "b_points_of")}
     signals = {}
     for arm in ("a", "b"):
         tot = Counter()
@@ -299,17 +313,20 @@ def summarize(results: list[dict]) -> dict:
                 tot["tool_calls"] += t.get("calls", 0)
                 tot["tool_failed"] += t.get("failed", 0)
         signals[arm] = dict(sorted(tot.items()))
-    return {"signals": signals, "cases": per_case, "a_pass": a_tot, "a_graded": sum(c["a_graded"] for c in per_case),
+    return {"signals": signals, **pts, "points_p": round(pp, 4) if pp is not None else None,
+            "points_verdict": verdict(pts["b_points"] - pts["a_points"], pp), "cases": per_case, "a_pass": a_tot, "a_graded": sum(c["a_graded"] for c in per_case),
             "b_pass": b_tot, "b_graded": sum(c["b_graded"] for c in per_case),
             "p": round(p, 4) if p is not None else None, "verdict": verdict(b_tot - a_tot, p),
             "cost_usd": round(cost, 4), "runs": results}
 
 
 def render(res: dict) -> str:
-    lines = [f"{'case':<20} {'kind':<22} {'before (A)':>10} {'after (B)':>10}  change"]
+    lines = [f"{'case':<20} {'kind':<24} {'before (A)':>10} {'after (B)':>10}  {'points A':>9} {'points B':>9}  change"]
     for c in res["cases"]:
-        lines.append(f"{c['id']:<20} {c['category']:<22} {c['a_pass']:>4} of {c['a_graded']:<3} "
-                     f"{c['b_pass']:>4} of {c['b_graded']:<3}  {c['change']}"
+        pa = f"{c.get('a_points', 0)}/{c.get('a_points_of', 0)}" if c.get("a_points_of") else "-"
+        pb = f"{c.get('b_points', 0)}/{c.get('b_points_of', 0)}" if c.get("b_points_of") else "-"
+        lines.append(f"{c['id']:<20} {c['category']:<24} {c['a_pass']:>4} of {c['a_graded']:<3} "
+                     f"{c['b_pass']:>4} of {c['b_graded']:<3}  {pa:>9} {pb:>9}  {c['change']}"
                      + (f"  ({len(c['errors'])} errors)" if c["errors"] else ""))
     lines.append("")
     lines.append("Why runs failed (mechanical checks / judge; judge criteria by number):")
@@ -333,6 +350,10 @@ def render(res: dict) -> str:
     lines.append("")
     lines.append(f"Total: before {res['a_pass']} of {res['a_graded']}, after {res['b_pass']} of {res['b_graded']}; "
                  f"{res['verdict']} (p={res['p']}, permutation within cases); judge ${res['cost_usd']:.2f}.")
+    if res.get("a_points_of") or res.get("b_points_of"):
+        lines.append(f"Rubric points (each criterion the judge passed, every judged run): before {res['a_points']} "
+                     f"of {res['a_points_of']}, after {res['b_points']} of {res['b_points_of']}; "
+                     f"{res['points_verdict']} (p={res['points_p']}).")
     lines.append("This advises; nothing is blocked or merged by it.")
     return "\n".join(lines)
 

@@ -132,3 +132,33 @@ def test_judge_reasons_are_saved_and_why_is_summarised(store):
     out = measure.render(res)
     assert "claim_retry" in out and "2x2" in out
     assert "claims v3" not in out, "judge reasons are never printed"
+
+
+def test_rubric_points_count_every_judged_run_even_after_a_mechanical_fail(store):
+    calls = {"n": 0}
+
+    class Run:
+        @staticmethod
+        def replay(case, store_, base, egress, container):
+            return {"mech_pass": not base.endswith("a"), "error": None}
+        overlaps_stop = staticmethod(lambda a, b: False)
+        infra_error = staticmethod(lambda rec: False)
+
+    def judge_one(client, case, rec):
+        calls["n"] += 1
+        good = 3 if rec["mech_pass"] else 1
+        return {"pass": good == 3, "usage": {},
+                "criteria": [{"index": i, "pass": i <= good, "reason": ""} for i in (1, 2, 3)]}
+    judge = SimpleNamespace(make_client=lambda key: "c", judge_one=judge_one, cost_usd=lambda u, batch: 0.0)
+    cases = SimpleNamespace(parse_case=lambda d, where, store: SimpleNamespace(
+        id=d["id"], category=d["category"], rubric=["x", "y", "z"]))
+    res = measure.run(store, measure.select_cases(store, "uf-001,uf-002"), "a", "b", 3, None,
+                      run_mod=Run, judge_mod=judge, cases_mod=cases, logs=None)
+    assert calls["n"] == 12, "judged after a mechanical fail too"
+    c = res["cases"][0]
+    assert (c["a_pass"], c["b_pass"]) == (0, 3)
+    assert (c["a_points"], c["a_points_of"], c["b_points"], c["b_points_of"]) == (3, 9, 9, 9)
+    assert (res["a_points"], res["b_points"], res["b_points_of"]) == (6, 18, 18)
+    assert res["points_verdict"] == "better" and res["points_p"] < 0.05
+    out = measure.render(res)
+    assert "3/9" in out and "Rubric points" in out and "before 6 of 18, after 18 of 18" in out
