@@ -143,6 +143,43 @@ numbers in hand.
 4. Tell users about the temporary 64k window? [yes, one line on the status
    banner]
 
+## Day run: 2026-12-15 evening (replaces the night run; waiting for the user's confirmation)
+
+The user decided at 18:55 to run the trial now, relayed by the review-loop
+session.
+
+- **Production** moves to single-GPU on GPU 1 at a 131,072 window x 3
+  concurrent requests, a one-start override from main fb378b1:
+  `sudo MUNIN_VLLM_MAX_MODEL_LEN=131072 MUNIN_VLLM_MAX_NUM_SEQS=3 vllm-service start single`.
+  The review worker's W50 replays (from 19:00, one at a time) take one of the 3
+  slots.
+- **Arms** run one after another on GPU 0 (the instance default, gpu:batch:1),
+  so the `--gpu vllm` option is not needed. Control A also runs as an instance
+  on GPU 0: production on GPU 1 serves users and is not a clean control.
+- **Identical maxed settings for all arms:** 65,536 window, the same
+  `--gpu-util` and `--max-seqs`. They are set from the arm with the smallest KV
+  pool (likely B or C, which keep more BF16 weights on the card), so all three
+  load with the same flags. Proposed: gpu-util 0.93; max-seqs = the smallest
+  pool / 32k tokens, capped at 8. Eval clients run at that concurrency.
+- **Steps per arm** as in the night run, with three changes:
+  - the pinned 24 mechanical userfail cases;
+  - no web, no judge;
+  - about 2 h per arm, since userfail replays took about 1.8 min each today.
+- **Order:** B, A, C.
+  - B first answers whether NVFP4 runs on sm_120 at all. If B fails to load or
+    fails the smoke step, C is skipped (same format) and A runs alone for the
+    speed baseline.
+  - A between B and C keeps the control near both in time.
+- **Total time:** about 6 h from start, so it ends around 01:30 if it starts at
+  19:30.
+- **Production back to TP=2:** `vllm-service stop && vllm-service start tp2`.
+  This is needed before the 06:00 cron start, or that start brings back
+  single 64k x 2.
+- **Before the start:** the trial commits (facad2d..df937d0 on
+  varghele/coding-improvements: profiles, deploy fixes) must be in main, and
+  `deploy.sh vllm` / `deploy.sh retrieval` deployed from main. The two
+  checkpoints must be installed in `/opt/munin/data/models/`.
+
 ## Night run: 2026-12-16, 02:00 to 06:00 (proposed, waiting for "proceed")
 
 This replaces stages 1 to 4 for now with a small first look, run inside the
