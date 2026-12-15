@@ -432,6 +432,30 @@ async def _attach_to_sandbox(user_email: str, conversation_id: str, ephemeral: b
     return f"It was unpacked for code under inputs/ (read-only): {shown}{more}.{reader}"
 
 
+async def _document_image_block(user_email: str, path: str, doc_id: str, filename: str,
+                                sandbox_note: str, *, over_cap: bool) -> dict:
+    """The content block for an image attached as a document: the image
+    itself, or a note that says plainly why it is not shown and how to get
+    at it, so the model never answers as if it had seen it."""
+    code = f" {sandbox_note}" if sandbox_note else ""
+    if over_cap:
+        return vision.text_block(
+            f"[Attached image: {filename} (document_id {doc_id}). Not shown yet: at most "
+            f"{vision.MAX_IMAGES_PER_TURN} images are shown per turn. Call "
+            f"view_attachment(document_id=\"{doc_id}\") to see it before saying anything "
+            f"about its content.{code}]")
+    if not vision.model_sees_images():
+        return vision.text_block(
+            f"[Attached image: {filename}. {vision.NO_VISION_NOTE}{code}]")
+    try:
+        image_bytes, subtype = vision.read_user_document_image(path)
+    except vision.VisionError as exc:
+        return vision.text_block(
+            f"[Attached image: {filename} - it could not be shown ({exc}). Do not describe "
+            f"its content; ask the user for a smaller copy or the text.{code}]")
+    return vision.image_url_block(vision._build_data_url(image_bytes, subtype))
+
+
 async def _resolve_user_content_images(
     content: Any,
     user_email: str,
@@ -493,6 +517,27 @@ async def _resolve_user_content_images(
                 user_email, conversation_id, ephemeral, doc_id, filename
             )
             stored_path = document_store.get_document_file_path(user_email, doc_id)
+            if (stored_path and os.path.splitext(stored_path)[1].lower()
+                    in document_store.SUPPORTED_IMAGE_EXT):
+                # A photo or screenshot picked with the attach menu arrives as
+                # a document, not an image_url (review W50, uf-r2026W50_8): it
+                # went down the text path, the model got "no extractable text"
+                # and no pixels, and the stored text/plain type hid it from
+                # the view_attachment hint, so it described pages it never saw.
+                # Show it as an image, like a pasted one.
+                image_count += 1
+                subtype = vision._normalise_subtype(
+                    os.path.splitext(stored_path)[1].lstrip(".").lower())
+                attachments.append({
+                    "document_id": doc_id,
+                    "filename": filename,
+                    "content_type": f"image/{subtype}",
+                    "source": "document",
+                })
+                resolved_blocks.append(await _document_image_block(
+                    user_email, stored_path, doc_id, filename, sandbox_note,
+                    over_cap=image_count > vision.MAX_IMAGES_PER_TURN))
+                continue
             if stored_path and document_store.is_data_file(stored_path):
                 # Data files are never inlined: they can be large or binary,
                 # and the model must read them with code, not by eye.

@@ -217,3 +217,68 @@ if __name__ == "__main__":
             print(f"  ok  {name}")
             passed += 1
     print(f"{passed} tests passed")
+
+
+# ---------------------------------------------------------------------------
+# Photos attached with the attach menu arrive as documents (review W50,
+# uf-r2026W50_8): they must reach the model as images, not as "no text".
+# ---------------------------------------------------------------------------
+
+def _resolve_images(tmp_path, names, monkeypatch, sees=True, size=100):
+    paths = {}
+    for n in names:
+        p = tmp_path / n
+        p.write_bytes(b"\xff\xd8\xff" + b"0" * size)
+        paths[n] = str(p)
+    monkeypatch.setattr(document_store, "get_document_file_path",
+                        lambda user, doc_id: paths.get(doc_id))
+
+    async def no_text(user_email, document_id):
+        raise AssertionError("an image must not go down the text path")
+
+    async def no_sandbox(*a, **k):
+        return ""
+
+    monkeypatch.setattr(document_store, "get_document_text", no_text)
+    monkeypatch.setattr(cs, "_attach_to_sandbox", no_sandbox)
+    monkeypatch.setattr(vision, "model_sees_images", lambda: sees)
+    content = [{"type": "text", "text": "what do these pages say?"}] + [
+        {"type": "document", "document_id": n, "filename": n} for n in names]
+    return asyncio.run(cs._resolve_user_content_images(
+        content=content, user_email="u@x", conversation_id="c1", ephemeral=True))
+
+
+def test_a_photo_attached_as_a_document_is_shown_as_an_image(tmp_path, monkeypatch):
+    blocks, atts = _resolve_images(tmp_path, ["p1.jpg", "p2.JPG", "s.png"], monkeypatch)
+    imgs = [b for b in blocks if b.get("type") == "image_url"]
+    assert len(imgs) == 3
+    assert imgs[0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert [a["content_type"] for a in atts] == ["image/jpeg", "image/jpeg", "image/png"]
+    assert "no extractable text" not in _text_of(blocks)
+
+
+def test_photos_over_the_cap_point_to_view_attachment(tmp_path, monkeypatch):
+    names = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+    blocks, atts = _resolve_images(tmp_path, names, monkeypatch)
+    assert len([b for b in blocks if b.get("type") == "image_url"]) == vision.MAX_IMAGES_PER_TURN
+    note = _text_of(blocks)
+    assert 'view_attachment(document_id="d.jpg")' in note and "Not shown yet" in note
+    assert len(atts) == 4, "the fourth stays re-viewable"
+
+
+def test_a_photo_too_large_or_a_text_only_model_says_so(tmp_path, monkeypatch):
+    blocks, _ = _resolve_images(tmp_path, ["big.jpg"], monkeypatch, size=vision.MAX_IMAGE_BYTES + 1)
+    assert "could not be shown" in _text_of(blocks) and "Do not describe" in _text_of(blocks)
+    blocks, _ = _resolve_images(tmp_path, ["p.jpg"], monkeypatch, sees=False)
+    assert vision.NO_VISION_NOTE in _text_of(blocks)
+    assert not [b for b in blocks if b.get("type") == "image_url"]
+
+
+def test_old_photos_stored_as_text_plain_still_get_the_view_attachment_hint():
+    msg = {"content": "here are the pages", "attachments": [
+        {"document_id": "doc_1", "filename": "20261207_141734.jpg", "content_type": "text/plain", "source": "document"},
+        {"document_id": "doc_2", "filename": "notes.txt", "content_type": "text/plain", "source": "document"},
+    ]}
+    out = cc._augment_with_attachments(msg)
+    assert "doc_1 (20261207_141734.jpg, image/jpeg)" in out
+    assert "doc_2" not in out

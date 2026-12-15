@@ -784,6 +784,9 @@ def refit_max_tokens(body: dict, error_text: str) -> Optional[str]:
     return "exact"
 
 
+_IMAGE_EXTS_FOR_MARKER = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+
+
 def _augment_with_attachments(message: dict) -> str:
     """
     Return the message content augmented with an inline
@@ -812,10 +815,15 @@ def _augment_with_attachments(message: dict) -> str:
         # "call view_attachment" hint would be wrong (view_attachment rejects
         # non-images) and redundant - skip them.
         ctype = att.get("content_type") or ""
-        if not ctype.startswith("image/"):
-            continue
-        doc_id = att.get("document_id")
         filename = att.get("filename") or "unknown"
+        # Photos attached as documents before 2026-12 were stored as
+        # text/plain; the file name still says what they are.
+        ext = os.path.splitext(filename)[1].lower()
+        if not ctype.startswith("image/"):
+            if ext not in _IMAGE_EXTS_FOR_MARKER:
+                continue
+            ctype = "image/" + ("jpeg" if ext in (".jpg", ".jpeg") else ext.lstrip("."))
+        doc_id = att.get("document_id")
         if doc_id:
             parts.append(f"{doc_id} ({filename}, {ctype})")
     if not parts:
