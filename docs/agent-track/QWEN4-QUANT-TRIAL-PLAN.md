@@ -183,6 +183,26 @@ change.
 - Lane GPU 1 runs A from about 02:05 to 03:45.
 - If B fails the smoke step, lane GPU 0 still tries C, then stops.
 
+### Constraints from the review-loop session (2026-12-15)
+
+- **Pinned userfail case list.** The review worker adds about 24 cases (W50)
+  to `cases/` tonight between 19:00 and 01:30. Step 4 therefore runs a fixed
+  list, the 24 mechanical cases as of 2026-12-15:
+  `uf-f0013,uf-f0054,uf-f0113,uf-f0114,uf-f0116,uf-f0135,uf-f0155,uf-f0178,uf-f0195,uf-f0196,uf-f0203,uf-f0215,uf-f0337,uf-f0347,uf-f0361,uf-f0383,uf-f0389,uf-f0390,uf-f0391,uf-f0501,uf-rep_993a5fc6,uf-rep_cbb006ff,uf-rep_d28ef78e,uf-rep_e45e3f2b`.
+  The worker never starts a replay after 01:30, so it is idle in our window.
+- **Names and ports to avoid.** `deploy.sh measure` owns the instance name
+  `measure` and port 8083. The arms use `qa`, `qb` and `qc`, with vLLM ports
+  8001 / 8002 and API ports 8082 / 8084.
+- **Retrieval build.** The instances run whatever `munin-retrieval:latest` is
+  at `instance up`, and main (118a5dc) has two undeployed retrieval fixes that
+  may go out before tonight:
+  - the claim audit counts only successful tool calls;
+  - attached photos reach the model as images.
+
+  The orchestrator records the image id and retrieval commit per arm. All arms
+  share one build, so A vs B vs C stays fair. Comparisons with earlier
+  baselines would include those fixes.
+
 ### What tonight can and cannot say
 
 It can show:
