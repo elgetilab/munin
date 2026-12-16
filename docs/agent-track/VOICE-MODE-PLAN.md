@@ -1,0 +1,197 @@
+# Voice mode plan (Parakeet + Piper, CPU only)
+
+Status: PLAN, waiting for "proceed". Written 2026-12-16.
+
+## Goal
+
+Talk to Munin hands-free, in German and English, the way a Claude voice
+conversation works: speak, Munin answers out loud, interrupt it by speaking.
+Every answer still comes from the normal chat turn (Qwen4 + tools + retrieval +
+citations); voice only adds an ear and a mouth around it.
+
+Hard constraints from the user:
+- German and English.
+- Runs on CPU. The GPUs stay with vLLM.
+
+## Decisions taken before this plan
+
+- **Pipeline, not a speech-to-speech model.** Open WebUI's "Standard" call
+  mode is the model: speech to text, a normal chat turn, then text to speech
+  sentence by sentence. A realtime speech model (Qwen3-Omni, MiniCPM-o) would
+  need a GPU and would be a second, weaker brain that cannot use Munin's tools
+  (see the 2026-12-16 discussion; Open WebUI's Realtime mode solves this by
+  having the voice model delegate to the chat model, which only speeds up small
+  talk).
+- **Speech to text: Parakeet TDT 0.6B v3, int8 ONNX** (onnx-asr).
+- **Text to speech: Piper** (German and English voices). Kokoro stays an option
+  for English only if Piper's English voices are judged too flat.
+
+## Benchmark (2026-12-16, hugin, Ryzen 9 9900X, 8 threads, CPU only)
+
+Scripts and raw results: `backend/benchmarks/scripts/voice/`.
+
+Speech to text, 30 German + 30 English FLEURS dev clips (read speech, about
+10 to 12 s each), language auto-detected:
+
+| Model | German WER | English WER | Time per clip, median / p90 |
+|---|---|---|---|
+| Parakeet TDT 0.6B v3, int8 | 4.5% | 6.5% | 0.17 s / 0.26 s |
+| Whisper large-v3-turbo, int8 (faster-whisper) | 4.3% | 5.6% | 3.9 s / 4.2 s |
+
+Text to speech, three answer-like sentences (about 19 s of audio):
+
+| Voice | Lang | First sentence ready | Generation time / audio length |
+|---|---|---|---|
+| Piper thorsten-high | de | 0.31 s | 0.045 |
+| Piper thorsten-medium | de | 0.12 s | 0.013 |
+| Piper kerstin-low | de | 0.08 s | 0.010 |
+| Piper lessac-high | en-US | 0.32 s | 0.046 |
+| Piper alba-medium | en-GB | 0.09 s | 0.012 |
+| Kokoro af_heart (fp32) | en-US | 0.48 s | 0.081 |
+| Kokoro bm_george (fp32) | en-GB | 0.58 s | 0.081 |
+
+Reading: speech in and out together add well under half a second per turn.
+The wait a user feels is Munin's own turn (thinking plus tools), not the audio.
+FLEURS is clean read speech; real microphones and mixed German/English jargon
+will do worse, which phase 0 measures.
+
+## Architecture
+
+```
+browser                                   hugin
+-------                                   -----
+mic -> Silero VAD (wasm) --speech end-->  POST /api/voice/transcribe  (retrieval, auth)
+                                             -> munin-voice: Parakeet -> text
+text -> normal chat turn (voice: true) -> POST /api/chat/completions (SSE, unchanged)
+SSE tokens -> sentence splitter --------> POST /api/voice/speak  (retrieval, auth)
+                                             -> speech cleanup -> munin-voice: Piper -> audio
+audio queue -> speaker
+speech during playback -> stop audio + POST /api/chat/completions/{id}/cancel
+```
+
+1. **munin-voice container** (new compose service on hugin, internal network
+   only, no host port).
+   - Small FastAPI app with two endpoints: `/transcribe` (16 kHz mono audio in,
+     `{text, language, duration_ms}` out) and `/speak` (`{text, voice}` in,
+     audio out, Opus or WAV).
+   - Models are loaded once at start from `/opt/munin/data/models/voice/`,
+     pinned to Hugging Face revisions and downloaded by a new
+     `deploy.sh voice` step (same pattern as the backbone profiles).
+   - CPU limit in compose (default `cpus: 4`, about 1.5 GB RAM), so a burst of
+     voice traffic cannot starve retrieval or the sandbox.
+   - A separate container keeps Piper (GPL-3.0) out of Munin's Apache-2.0 code
+     and keeps onnxruntime/espeak out of the retrieval image.
+2. **Retrieval proxies it.** `/api/voice/transcribe` and `/api/voice/speak` sit
+   behind the normal user auth and the existing per-user throttle, so the
+   browser never reaches munin-voice directly. That goes through the VPS
+   (HTTPS, which browsers require for the microphone) and the tunnel like every
+   other `/api` call.
+3. **Speech cleanup lives server-side** in a pure, unit-tested function
+   (`speech_text.py`) that `/speak` applies before Piper. It removes or rewrites:
+   - citation markers `[1]`, DOIs and URLs;
+   - markdown emphasis and headings;
+   - code blocks and tables, replaced by one short line ("Den Code habe ich in
+     den Chat geschrieben." / "The code is in the chat.");
+   - LaTeX, which becomes a spoken form for simple cases and otherwise "see the
+     chat";
+   - units and symbols that espeak reads badly (mT, µ, ±, %, ranges), in both
+     languages.
+4. **Voice turn = normal chat turn with `voice: true`.** The backend then:
+   - adds a short voice note to the system prompt: spoken answer, short
+     paragraphs, no tables, offer details in the chat;
+   - lowers reasoning effort for the turn (default medium, see open question 3);
+   - records `via=voice` on the message and in usage_log.
+
+   Transcripts are saved as ordinary user messages. Audio is never stored.
+5. **Voice choice per reply** by language. The default is to detect the reply's
+   language from the text (a stop-word ratio is enough for de vs en), with a
+   user setting to force German or English.
+6. **Waiting while tools run.** On `routing` / tool events the browser plays one
+   short holding line ("Ich schaue in der Literatur nach..." / "Searching the
+   papers..."), at most once per 8 s, from a fixed list rendered once at
+   startup, so it costs nothing per turn.
+7. **`answer_revised`.** The claim audit can change an answer after it was
+   spoken. Default: speak nothing extra and let the chat show the revision. If
+   the revision removed a claim, say one line ("Ich habe eine Angabe in der
+   Antwort korrigiert, siehe Chat.").
+
+## Phases
+
+**Phase 0: own-voice check and voice choice (about half a day).**
+- You record about 20 utterances: German, English, and mixed jargon ("die
+  Batch-Size", "EPR-Spektrum bei 9,5 GHz"), at the desk and on the phone.
+- Compare word error rate for Parakeet v3, the German Parakeet fine-tune
+  (primeline) and Whisper turbo on them.
+- You pick the German and English voices from the WAVs. If no German Piper
+  voice is acceptable, Qwen3-TTS gets its own CPU benchmark before phase 2.
+- Exit: speech-to-text model and voices chosen.
+
+**Phase 1: munin-voice service + dictation button.**
+- Container, `deploy.sh voice`, retrieval proxy, and a microphone button in
+  `ChatInput` that records, transcribes and puts the text in the input box (no
+  auto-send).
+- Useful on its own and low risk; it proves the whole path (VPS, tunnel, auth,
+  CPU limits) before anything plays audio.
+- Tests: service unit tests with a short German and English WAV; proxy auth
+  test; frontend test with a mocked recorder.
+
+**Phase 2: read aloud.**
+- A speaker button in `ReplyActions` reads a finished reply through the
+  sentence splitter + `speech_text` + Piper.
+- Tests: `speech_text` table-driven tests (citations, DOIs, code, tables,
+  units, both languages); splitter tests (abbreviations like "z. B.", "et al.",
+  decimals "9,5").
+
+**Phase 3: call mode.**
+- A call view with:
+  - Silero VAD in the browser (`@ricky0123/vad-web`); speech end is about 1 s
+    of silence, tunable;
+  - auto-send as a voice turn, sentence-by-sentence playback while the answer
+    streams, and barge-in that stops playback and cancels the turn through the
+    existing cancel endpoint;
+  - mute, end call, the waiting lines from item 6, and a screen wake lock.
+- Backend: the `voice: true` turn shape (prompt note, effort, `via=voice`).
+- Tests: a Playwright end-to-end test in Chromium that feeds a recorded WAV as
+  the fake microphone
+  (`--use-fake-device-for-media-stream --use-file-for-fake-audio-capture`) and
+  checks that a voice turn is created and audio requests follow.
+
+**Phase 4: measure and polish.**
+- Latency per turn, logged as end of speech -> transcript -> first token ->
+  first audio, reported as p50/p90 on the admin page.
+- A small userfail-style check that voice turns stay as good as typed ones
+  (the same questions typed and spoken via the recorded clips, run-level
+  comparison).
+- Phone quirks: iOS Safari audio unlock on first tap, Bluetooth headsets.
+
+## Capacity
+
+- Per voice turn, the CPU cost is about 0.2 s of transcription plus about 0.02 s
+  of Piper per second of spoken answer, on 4 threads at most.
+- With `cpus: 4`, several simultaneous calls fit easily. If voice becomes heavy
+  use, munin-voice is the first candidate to move to sleipnir.
+
+## Licences
+
+- Parakeet TDT 0.6B v3: CC-BY-4.0. Credit it in the docs and Credit page.
+- Piper engine: GPL-3.0. That is acceptable as a separate service, never
+  imported by Munin code.
+- Piper voices: each has its own licence on its model card. Check the chosen
+  ones before release; some datasets (for example lessac) carry research-only
+  terms.
+- Silero VAD: MIT.
+
+## Open questions (defaults in brackets)
+
+1. **Voices.** [thorsten-medium for German; English pending your listening.]
+2. **Where voice activity detection runs.** [In the browser: no audio is sent
+   until you speak.]
+3. **Reasoning effort for voice turns.** [Medium; low if phase 4 shows waits
+   over about 8 s with no quality loss.]
+4. **Store audio.** [No, text transcripts only.]
+5. **Who gets it.** [Admin-only feature flag first, then everyone.]
+6. **Dictation button even without call mode.** [Yes, phase 1 ships it to
+   everyone, since it is low risk.]
+7. **Abliterated backbone.** Voice makes unsafe answers easier to trigger
+   casually. [Voice inherits whatever safeguards the backbone has; nothing
+   voice-specific.]

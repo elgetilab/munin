@@ -1,0 +1,57 @@
+{
+ "threads": 8,
+ "piper-de_DE-thorsten-high": {
+  "lang": "de",
+  "first_sentence_s": 0.305,
+  "rtf": 0.0455,
+  "audio_s": 18.9
+ },
+ "piper-de_DE-thorsten-medium": {
+  "lang": "de",
+  "first_sentence_s": 0.118,
+  "rtf": 0.0135,
+  "audio_s": 18.7
+ },
+ "piper-de_DE-kerstin-low": {
+  "lang": "de",
+  "first_sentence_s": 0.079,
+  "rtf": 0.0097,
+  "audio_s": 20.9
+ },
+ "piper-en_US-lessac-high": {
+  "lang": "en",
+  "first_sentence_s": 0.319,
+  "rtf": 0.0462,
+  "audio_s": 17.1
+ },
+ "piper-en_GB-alba-medium": {
+  "lang": "en",
+  "first_sentence_s": 0.088,
+  "rtf": 0.0124,
+  "audio_s": 18.0
+ },
+ "kokoro-fp32-af_heart": {
+  "lang": "en",
+  "first_sentence_s": 0.481,
+  "rtf": 0.081,
+  "audio_s": 18.6
+ },
+ "kokoro-fp32-bm_george": {
+  "lang": "en",
+  "first_sentence_s": 0.581,
+  "rtf": 0.0813,
+  "audio_s": 21.5
+ },
+ "kokoro-int8-af_heart": {
+  "lang": "en",
+  "first_sentence_s": 0.494,
+  "rtf": 0.085,
+  "audio_s": 18.5
+ },
+ "kokoro-int8-bm_george": {
+  "lang": "en",
+  "first_sentence_s": 0.597,
+  "rtf": 0.0884,
+  "audio_s": 21.4
+ }
+}
