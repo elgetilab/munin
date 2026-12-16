@@ -12,6 +12,10 @@ import { test, expect, type Page } from '@playwright/test';
 //   npm run build
 //   MUNIN_LIVE_STATE=... npx playwright test -c playwright.live.config.ts --project=preview
 //
+// With MUNIN_PREVIEW=vps it tests the build deployed to static/chat-preview on
+// the VPS instead (the Caddy preview switch, a `munin_preview=1` cookie), with
+// nothing swapped in the browser.
+//
 // Each test asks the model for an artifact (real tokens), checks it, and
 // deletes its chat. It does not sign out.
 
@@ -55,14 +59,28 @@ const frameOf = (page: Page) => page.frameLocator('[data-testid="html-preview-fr
 
 test.describe.configure({ mode: 'serial' });
 
-test.beforeEach(async ({ page, baseURL }) => {
-  await serveLocalBuild(page, new URL(baseURL!).origin);
+const ON_VPS = process.env.MUNIN_PREVIEW === 'vps';
+
+test.beforeEach(async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!);
+  if (ON_VPS) {
+    await context.addCookies([{ name: 'munin_preview', value: '1', domain: origin.hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+  } else {
+    await serveLocalBuild(page, origin.origin);
+  }
 });
 
-test('the local build is what the browser runs', async ({ page }) => {
+test('the new build is what the browser runs', async ({ page }) => {
   const nav = page.waitForResponse((r) => r.request().isNavigationRequest());
   await page.goto('/');
-  expect((await nav).headers()['x-served-by']).toBe('local-build');
+  if (ON_VPS) {
+    // The preview build has the panel's Preview/Source code; the live one does not.
+    const scripts = await page.locator('script[src*="/assets/index-"]').evaluateAll((els) => els.map((e) => (e as HTMLScriptElement).src));
+    const js = await (await page.request.get(scripts[0])).text();
+    expect(js, 'the preview switch serves the new build').toContain('html-preview-frame');
+  } else {
+    expect((await nav).headers()['x-served-by']).toBe('local-build');
+  }
   await expect(page.getByTestId('composer-textarea')).toBeVisible();
 });
 

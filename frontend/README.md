@@ -108,6 +108,22 @@ ssh <admin>@<vps-ip> 'cd ~/munin/frontend && docker compose up -d --build'
 ssh <admin>@<vps-ip> 'docker exec $(docker ps -qf name=caddy) caddy reload --config /etc/caddy/Caddyfile'
 ```
 
+### Trying a build before it goes live
+
+The chat site has a preview switch (`caddy/Caddyfile`). A build copied to
+`static/chat-preview/` is served, on the same address with the same sign-in and
+API, only to a browser that has visited `chat.<domain>/__preview/on`; visiting
+`/__preview/off` goes back. Everyone else keeps `static/chat/`.
+
+```bash
+cd frontend/webui && npm run build
+rsync -az --delete ../static/chat/ <admin>@<vps-ip>:~/munin/frontend/static/chat-preview/
+```
+
+The live check can test it too: `MUNIN_PREVIEW=vps npx playwright test -c
+playwright.live.config.ts --project=preview`. When the build is deployed for
+real, delete `static/chat-preview/` on the VPS so nobody keeps an old preview.
+
 ## Architecture
 
 ```
