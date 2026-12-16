@@ -107,6 +107,12 @@ test('a real model-made web page runs in the panel, with Chart.js from the bundl
     // Chart.js came from the bundle, not the CDN, and drew.
     expect(await frame.getAttribute('srcdoc')).not.toContain('cdn.jsdelivr.net/npm/chart.js');
     await expect(frameOf(page).locator('canvas').first()).toBeVisible({ timeout: 20_000 });
+    const srcdoc = (await frame.getAttribute('srcdoc')) ?? '';
+    expect(srcdoc, 'the CDN tag was swapped for the bundled copy').toContain('data-munin-library');
+    // Chart.js registered the canvas, so it really drew.
+    await expect.poll(() => frameOf(page).locator('canvas').first().evaluate(
+      (c) => Boolean((window as unknown as { Chart?: { getChart(el: Element): unknown } }).Chart?.getChart(c)),
+    ), { timeout: 20_000 }).toBe(true);
     await expect(page.getByText(/Blocked .*chart/i)).toHaveCount(0);
 
     // The page's own script runs.
@@ -143,6 +149,10 @@ test.describe('on a phone', () => {
     let chatId: string | null = null;
     try {
       await page.goto('/');
+      // The session was saved on a wide screen with the sidebar open, which a
+      // phone shows as the menu drawer over the chat: close it as a person would.
+      const closeMenu = page.getByRole('button', { name: 'Close menu' });
+      if (await closeMenu.isVisible()) await closeMenu.click();
       await ask(page, [
         'Playwright live check, please do exactly this and nothing else:',
         'call create_artifact with title "SVG check", content_type "image/svg+xml",',
