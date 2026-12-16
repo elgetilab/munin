@@ -1,6 +1,12 @@
 # Voice mode plan (Parakeet + Piper, CPU only)
 
-Status: PLAN, waiting for "proceed". Written 2026-12-16.
+Status: BUILDING (approved 2026-12-16 evening; overnight multi-agent build on
+branch varghele/voice-mode, admin test 2026-12-17). Written 2026-12-16.
+
+Decisions 2026-12-16: female voices, **kerstin-medium (de, CC0)** and
+**cori-high (en-GB, public domain)**; scope phases 1-3, call mode and all voice
+features admin-only behind a flag; phase 0 (own recordings) moves after the
+admin test; every other open question takes its default.
 
 ## Goal
 
@@ -195,3 +201,79 @@ speech during playback -> stop audio + POST /api/chat/completions/{id}/cancel
 7. **Abliterated backbone.** Voice makes unsafe answers easier to trigger
    casually. [Voice inherits whatever safeguards the backbone has; nothing
    voice-specific.]
+
+## Interfaces (fixed for the build; every component codes against these)
+
+### munin-voice service (`backend/voice/`, compose service `voice`)
+
+- FastAPI on port 8095, internal compose network only, no host port.
+- Env: `VOICE_MODELS_DIR=/models`, `VOICE_THREADS=4`, `VOICE_MAX_AUDIO_S=120`.
+- Models, read-only mount of `/opt/munin/data/models/voice`:
+  - `/models/parakeet-tdt-0.6b-v3/`: `config.json`, `vocab.txt`, `nemo128.onnx`,
+    `encoder-model.int8.onnx`, `decoder_joint-model.int8.onnx` from
+    `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `743e48668fed59e6a048e6dfb00776385f4b9ee9`.
+    Loaded with `onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", path, quantization="int8")`.
+  - `/models/piper/de_DE-kerstin-medium.onnx(.json)` and
+    `/models/piper/en_GB-cori-high.onnx(.json)` from `rhasspy/piper-voices` @
+    `614fc090ceb399b07c52e6c9e4c8cc6523a44b9f`.
+- Pinned Python packages (versions measured on hugin): onnx-asr 0.13.0,
+  onnxruntime 1.32.0, piper-tts 1.9.2, soundfile 0.14.0, numpy 2.x, fastapi,
+  uvicorn.
+- Endpoints:
+  - `POST /transcribe`: raw request body is a WAV file (PCM16 or float32, any
+    sample rate, mono or stereo, which is downmixed and resampled to 16 kHz).
+    Returns `{"text": str, "duration_ms": int, "processing_ms": int}`. 400 for
+    undecodable audio, 413 for audio over `VOICE_MAX_AUDIO_S`.
+  - `POST /speak`: JSON `{"text": str (1..1000 chars), "lang": "de"|"en"}`.
+    Returns `audio/wav`, PCM16 mono at the voice's own sample rate, with header
+    `X-Voice: <voice name>`. 400 for empty or too-long text or an unknown lang.
+    The text arrives already cleaned; the service does no cleanup.
+  - `GET /health`: `{"ok": true, "stt": "parakeet-tdt-0.6b-v3-int8",
+    "voices": {"de": "de_DE-kerstin-medium", "en": "en_GB-cori-high"}}`.
+
+### Retrieval (`backend/retrieval/`)
+
+- Env: `VOICE_URL` (default `http://voice:8095`) and `VOICE_ENABLED`, one of
+  `admin` (default), `all`, `off`.
+- `GET /api/voice/status`: `{"enabled": bool, "call_mode": bool, "voices": {...}}`.
+  `enabled` is true when the caller is allowed by `VOICE_ENABLED` and the
+  service's `/health` answered (cached about 30 s). `call_mode` equals `enabled`
+  for now.
+- `POST /api/voice/transcribe`: raw WAV body (max 8 MB), allowed users only.
+  Proxies to `/transcribe` and returns its JSON.
+- `POST /api/voice/speak`: JSON `{"text": str, "lang": "auto"|"de"|"en"}`,
+  allowed users only.
+  - It runs `speech_text.clean(text, lang)`, resolves `auto` with
+    `speech_text.detect_lang`, then proxies to `/speak`.
+  - It returns the WAV with header `X-Munin-Voice-Lang`, or 204 when nothing
+    speakable is left.
+- `POST /api/chat/completions` accepts `"voice": true`. That turn gets:
+  - the voice note in the system prompt: answer for listening, short, no
+    tables or code (point to the chat instead), same language as the user;
+  - reasoning effort `medium`;
+  - a `via=voice` marker on the stored user message, if the chat store has a
+    metadata slot (skip the marker otherwise).
+
+  Everything else about the turn is unchanged.
+
+### Frontend (`frontend/webui/src/`)
+
+- Everything voice-related shows only when `/api/voice/status` says
+  `enabled`.
+- Dictation: a mic button in `ChatInput`. It records with getUserMedia,
+  encodes 16 kHz PCM16 WAV in the browser, posts to `/api/voice/transcribe`
+  and inserts the text into the input box. It never auto-sends.
+- Read aloud: a speaker button in `ReplyActions`. It splits the reply into
+  sentences, fetches each with `/api/voice/speak` (`lang: "auto"`) one ahead
+  of playback, and plays them in order. Clicking again stops it.
+- Call mode: a call button next to the input opens a call view.
+  - Turn-taking: voice activity detection in the browser (Silero via
+    `@ricky0123/vad-web`, assets self-hosted, no CDN). Speech end sends the
+    clip to transcribe, then the transcript goes out as a normal chat turn
+    with `voice: true`.
+  - Playback: the streamed answer goes through the sentence splitter, then
+    speak, then an audio queue.
+  - Barge-in: speech during playback stops audio and cancels the turn through
+    the existing cancel endpoint.
+  - Waiting: on tool/routing events, one spoken holding line at most every 8 s.
+  - Controls: mute, end call, a screen wake lock while the call is open.
