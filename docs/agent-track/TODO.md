@@ -467,6 +467,12 @@ sections 3.4 to 3.6. Deployed 2026-12-09: skills on, Qwen4 thinking budget
 - **Cleanup:** `/opt/munin/services/retrieval/agents` holds only a root-owned
   `__pycache__` (deploy prints "cannot delete non-empty directory").
 
+## 8. Live HTML preview and fenced-block artifacts  (PLANNED 2026-12-16)
+HTML artifacts run live in a sandboxed frame; a complete ```html/```svg block in
+a reply becomes a versioned artifact (flagged, eval-gated); fullscreen, SVG pan
+and zoom, Preview/Source, auto-open. From a comparison with Open WebUI.
+Plan: `ARTIFACT-PREVIEW-PLAN.md`.
+
 ---
 
 ## Still-current reference (kept at top level)
