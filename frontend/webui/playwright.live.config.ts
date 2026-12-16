@@ -33,5 +33,8 @@ export default defineConfig({
     // Light mode checks. Run before 'live', which ends by signing out.
     { name: 'theme', testMatch: 'theme.spec.ts', timeout: 240_000, use: { storageState: statePath } },
     { name: 'live', testMatch: 'live.spec.ts', timeout: 240_000, use: { storageState: statePath } },
+    // The NEW local build (npm run build) against the live backend, before a
+    // deploy: see preview.spec.ts. Does not sign out.
+    { name: 'preview', testMatch: 'preview.spec.ts', timeout: 300_000, use: { storageState: statePath } },
   ],
 });
