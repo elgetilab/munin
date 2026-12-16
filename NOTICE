@@ -18,6 +18,12 @@ frontend/webui/src/components/Markdown.tsx (safeUrlTransform)
 frontend/webui (3Dmol.js, bundled into the protein viewer)
   3Dmol.js (https://github.com/3dmol/3Dmol.js), BSD 3-Clause License.
 
+frontend/webui (voice mode's call detector, copied into the built app)
+  Silero VAD v5 model (https://github.com/snakers4/silero-vad), MIT License,
+  run through @ricky0123/vad-web (https://github.com/ricky0123/vad), MIT
+  License, and onnxruntime-web 1.31.1 (https://github.com/microsoft/onnxruntime),
+  MIT License.
+
 backend/benchmarks/munin_bench/faithfulness/minicheck.py
   Reimplements the inference procedure of MiniCheck
   (Tang et al. 2024, https://github.com/Liyan06/MiniCheck), MIT License.
@@ -45,6 +51,8 @@ unmodified, as separate programs, unless noted.
   autossh, OpenSSH client          BSD-style   the optional tunnel container
   tusd                             MIT
   Uppy                             MIT         loaded from a CDN by the upload page
+  piper-tts (Piper)                GPL-3.0     munin-voice image only; a separate
+                                               service Munin talks to over HTTP
   Base images                      python:*-slim (Debian), alpine, node:*-alpine;
                                    their OS packages keep their own licenses
   Python and npm dependencies      see backend/*/requirements*.txt and
@@ -56,6 +64,11 @@ unmodified, as separate programs, unless noted.
   Qwen3.x checkpoints (third-party AWQ quantisations)    Apache-2.0
   openai/gpt-oss-20b                                     Apache-2.0 plus OpenAI's usage policy
   lytang/MiniCheck-Flan-T5-Large, intfloat/e5-large-v2   MIT (evaluation only)
+  nvidia/parakeet-tdt-0.6b-v3 (ONNX export by           CC-BY-4.0 (attribution required)
+    istupakov/parakeet-tdt-0.6b-v3-onnx), voice mode
+  Piper voice de_DE-kerstin-medium (rhasspy/piper-voices) dataset CC0; see its model card
+  Piper voice en_GB-cori-high (rhasspy/piper-voices)      LibriVox recordings, public domain;
+                                                         see its model card
 
   Evaluation datasets, downloaded by the benchmark scripts, each under the
   terms on its own dataset card: the BEIR subsets (via ir_datasets), LitSearch

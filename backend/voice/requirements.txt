@@ -1,0 +1,10 @@
+# Pinned per docs/agent-track/VOICE-MODE-PLAN.md (versions measured on hugin,
+# 2026-12-16). piper-tts is GPL-3.0 and lives only in this container; Munin's
+# own code talks to it over HTTP and never imports it.
+onnx-asr==0.13.0
+onnxruntime==1.32.0
+piper-tts==1.9.2
+soundfile==0.14.0
+numpy>=2,<3
+fastapi>=0.115
+uvicorn>=0.32

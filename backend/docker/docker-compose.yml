@@ -32,6 +32,7 @@
 #   MUNIN_ROOT            /opt/munin                     data, models, knowledge
 #   MUNIN_RETRIEVAL_SRC   /opt/munin/services/retrieval  retrieval build context
 #   MUNIN_SANDBOX_SRC     /opt/munin/services/sandbox    sandbox build context
+#   MUNIN_VOICE_SRC       /opt/munin/services/voice      voice build context
 #   MUNIN_LLM_CLAUDE_SRC  /opt/munin/services/llm-claude llm-claude build context
 #   MUNIN_LLM_FAILOVER_SRC /opt/munin/services/llm-failover llm-failover build context
 #   MUNIN_PIPELINE_SRC    /opt/cluster/scripts/pipeline  pipeline mounted into retrieval
@@ -385,6 +386,10 @@ services:
       - BRAVE_MAX_QUERIES=${BRAVE_MAX_QUERIES:-3}
       # Sandbox sidecar (§2). Reached over the internal sandbox-net.
       - SANDBOX_URL=http://sandbox:8090
+      # Voice mode (docs/agent-track/VOICE-MODE-PLAN.md): the munin-voice
+      # service, and who may use it: admin (default), all or off.
+      - VOICE_URL=${VOICE_URL:-http://voice:8095}
+      - VOICE_ENABLED=${VOICE_ENABLED:-admin}
       # §28 contributor ingest (VPS hook → POST /api/admin/ingest)
       - ADMIN_INGEST_TOKEN=${ADMIN_INGEST_TOKEN:-}
       # P1 #11: contributors.yml is now pulled from auth.<MUNIN_DOMAIN>
@@ -571,6 +576,58 @@ services:
           pids: 2048
     profiles:
       - rag
+
+  # ============================================================================
+  # VOICE SERVICE (profile: voice) - speech to text (Parakeet) and text to
+  # speech (Piper), CPU. OPTIONAL: its own profile, so `rag` installs do not
+  # need its models; retrieval reports voice as off when it does not answer.
+  # ============================================================================
+  # Retrieval proxies /api/voice/* here behind user auth; no host port. Models
+  # are downloaded by `deploy.sh voice` and mounted read-only, never baked in.
+  # A separate container keeps Piper (GPL-3.0) out of Munin's own code. See
+  # docs/agent-track/VOICE-MODE-PLAN.md.
+  voice:
+    build:
+      context: ${MUNIN_VOICE_SRC:-/opt/munin/services/voice}
+      dockerfile: Dockerfile
+    image: ${MUNIN_PREFIX:-munin}-voice:latest
+    container_name: ${MUNIN_PREFIX:-munin}-voice
+    restart: unless-stopped
+    volumes:
+      - ${MUNIN_ROOT:-/opt/munin}/data/models/voice:/models:ro
+    environment:
+      - VOICE_MODELS_DIR=/models
+      - VOICE_THREADS=${VOICE_THREADS:-4}
+      - VOICE_MAX_AUDIO_S=${VOICE_MAX_AUDIO_S:-120}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8095/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          # A quota, so a burst of voice traffic cannot starve retrieval or
+          # the sandbox. Overridable for the same reason as SANDBOX_CPUS.
+          cpus: '${VOICE_CPUS:-4}'
+          # MEASURED 2026-12-16: about 1.1 GB idle (models), 1.4 GB peak for
+          # a 30 s clip, 2.3 GB for one 110 s clip and 3.5 GB for two at once.
+          # At 2G the long clips survive by evicting model pages (slower, not
+          # killed); raise VOICE_MEM_LIMIT if long dictation is common.
+          memory: ${VOICE_MEM_LIMIT:-2G}
+    networks:
+      - default
+    profiles:
+      - voice
 
   # ============================================================================
   # LLM-CLAUDE (profile: llm-claude) - OPTIONAL, for a host with no local LLM
