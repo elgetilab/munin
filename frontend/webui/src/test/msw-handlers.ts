@@ -191,6 +191,8 @@ export const handlers = [
   }),
   http.get('https://auth.muninai.org/auth/me', () => HttpResponse.json({ email: 'test@test.com', name: 'Test User', full_name: 'Test User', nickname: 'tester', avatar: '' })),
   http.get('/api/announcement', () => HttpResponse.json({ announcement: null })),
+  // Voice is off unless a test turns it on.
+  http.get('/api/voice/status', () => HttpResponse.json({ enabled: false, call_mode: false, voices: {} })),
   http.get('/api/usage/me', () => HttpResponse.json({ current_month: { tokens_used: 0, tokens_limit: 1000000, tokens_remaining: 1000000, requests: 0, tools_used: {} }, api_keys: [] })),
 
   http.get('/api/usage/admin/activity', () => HttpResponse.json(MOCK_ADMIN_ACTIVITY)),
