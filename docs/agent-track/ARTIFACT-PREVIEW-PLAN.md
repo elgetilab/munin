@@ -1,6 +1,8 @@
 # Live HTML preview, fenced-block artifacts, and panel additions
 
-Status: PLAN, 2026-12-16. Waiting for "proceed". Branch `varghele/artifact-upgrade`.
+Status: PLAN, 2026-12-16. Decisions Q1-Q8 answered 2026-12-16 (Q1 changed from the
+default: bundle Chart.js and Plotly now). Waiting for "proceed". Branch
+`varghele/artifact-upgrade`.
 
 Prompted by a comparison with Open WebUI (`main` at f8e9e6c, 2026-12-08). Its
 artifacts are a client-side preview of the `html`/`svg` fences in a reply: an
@@ -78,7 +80,27 @@ next to `buildWidgetDocument`, same security model:
   transcript: a running game or animation in every old message costs CPU and
   battery). The card gets a "Preview" label and opens the panel.
 
-### 1.3 Tests
+### 1.3 Bundled libraries (Q1: Chart.js and Plotly, decided 2026-12-16)
+
+- npm deps `chart.js` (UMD build) and `plotly.js-dist-min`, each pinned to one
+  exact version; NOTICE gets both (MIT).
+- `buildHtmlPreviewDocument` scans the page for `<script src>` tags naming one
+  of them on a known CDN (jsdelivr, unpkg, cdnjs, `cdn.plot.ly`), replaces the
+  tag with the bundled code inline, and leaves the CSP with no network. The
+  code is a lazy `?raw` import, as `ProteinViewer` loads 3Dmol, so it is
+  fetched (from our own origin, by the app) only when a page uses it:
+  Chart.js about 200 KB, Plotly about 3.6 MB.
+- A page asking for a different major version gets ours, and the notice line
+  says so ("Chart.js 3.9 requested, 4.x provided"); API breaks between majors
+  are possible, which the Phase 4 render check will show.
+- Sandbox HTML benefits too: Plotly's `write_html(include_plotlyjs='cdn')`
+  output previews with no change in the sandbox.
+- Prompt (2.4 and the `create_artifact` description): "Chart.js and Plotly are
+  available: load them with their usual CDN `<script src>`; nothing else loads."
+- Tests: each CDN URL form is rewritten; an unknown CDN stays blocked and is
+  named in the notice; a Chart.js page and a Plotly page render in Playwright.
+
+### 1.4 Tests
 
 - `widgetDocument.test.ts`: CSP precedes every model byte for both full docs and
   fragments; a model `<meta>` CSP and a `<base href>` do not loosen anything;
@@ -189,6 +211,31 @@ unregistered blocks.
 5. Keyboard and screen readers: the toggle is a tab list, the frame has the
    artifact title as its accessible name, the error/notice line is a live
    region; checked by the existing contrast and a11y e2e specs.
+6. **Phones** (asked for 2026-12-16; applies below xl, where the panel is a
+   modal that covers the chat, so it never opens by itself there):
+   - **Ready notice instead of auto-open.** When the first HTML/SVG artifact of
+     a turn arrives, a small bar above the composer says "Preview ready: Pong"
+     with an Open button; it goes away after 8 s or on scroll, once per turn,
+     and follows the same "Open previews automatically" setting.
+   - **The card shows what it is.** An SVG card carries a real thumbnail (the
+     SVG itself, already cheap via `svgDataUrl`). An HTML card shows a "Tap to
+     run" poster with title, size and the bundled libraries it uses; nothing
+     runs in the transcript (battery, as on desktop).
+   - **Open goes straight to the preview, full screen.** iPhone Safari has no
+     element fullscreen (`requestFullscreen` works on iPad, not iPhone), so on
+     phones the preview opens as a fixed overlay covering the viewport
+     (`100dvh`, safe-area padding) with a close button and a Source switch;
+     where real fullscreen exists, the same button uses it. The overlay takes
+     a history entry, so Back closes it (the existing overlay history
+     pattern, c2b8a9e).
+   - **Landscape** is allowed in the overlay (games and wide charts), and the
+     frame resizes with it.
+   - **Touch on SVG:** pinch to zoom, one-finger drag to pan, double-tap to
+     reset; the page itself does not zoom underneath.
+   - **Tests** (`e2e/responsive.spec.ts`, 390x844 and 844x390): the notice
+     appears once and opens the overlay; Back closes it; the SVG card has a
+     thumbnail and pinch/drag move it; an HTML card runs nothing until tapped;
+     the composer is never covered by the notice.
 
 ---
 
@@ -222,8 +269,8 @@ userfail lesson requires:
 
 | Step | Touches | Size |
 |---|---|---|
-| 1. HTML preview | `widgetDocument.ts`, `ArtifactPanel.tsx`, `InlineArtifacts.tsx`, tests | small |
-| 3. Panel additions | `ArtifactPanel.tsx`, new `SvgPanZoom.tsx`, `uiStore`, settings | small |
+| 1. HTML preview | `widgetDocument.ts`, `ArtifactPanel.tsx`, `InlineArtifacts.tsx`, `package.json` (Chart.js, Plotly), NOTICE, tests | small to medium |
+| 3. Panel additions + phones | `ArtifactPanel.tsx`, `InlineArtifacts.tsx`, new `SvgPanZoom.tsx`, new preview overlay and ready notice, `uiStore`, settings, `responsive.spec.ts` | medium |
 | 2. Fenced artifacts | new `fenced_artifacts.py`, `chat_service.py`, `chat_context.py`, `claim_audit.py`, `turn_results.py`, `artifact_store.py`, `schemas.py`, `Markdown.tsx`, tests | medium |
 | 4. Bench track + run | `munin_bench`, scorecard | medium |
 
@@ -243,13 +290,10 @@ deploy), and turned on only after Phase 4.
 - This is the same model as the protein and primer widgets, which are already
   live; the new piece is that the page's code is model text, not ours.
 
-## Open questions (defaults in bold)
+## Decisions (answered 2026-12-16; Q2-Q8 took the default)
 
-- **Q1 Libraries in previews.** **None in this round**: production pages
-  use none, and the CSP notice will tell us if models start reaching for
-  CDNs. Then we would inline a vendored Chart.js and Plotly with lazy `?raw`
-  imports, as `ProteinViewer` does with 3Dmol, rewriting their known CDN URLs,
-  still with no network.
+- **Q1 Libraries in previews.** DECIDED: **bundle Chart.js and Plotly now**
+  (1.3), still with no network.
 - **Q2 Which fences register.** **Complete pages only** (rule in 2.1); every
   html/svg block gets a client-side Preview button. Alternative: register every
   html/svg block, as Open WebUI previews every one.
@@ -266,5 +310,6 @@ deploy), and turned on only after Phase 4.
 - **Q6 Downloads from previews** (a page's own "export CSV" button).
   **Off** (no `allow-downloads`); the panel's Download button covers the
   page itself.
-- **Q7 Auto-open.** **On, xl only, once per turn, with a setting.**
+- **Q7 Auto-open.** **On, xl only, once per turn, with a setting.** Phones get
+  their own behaviour instead (Phase 3 item 6, asked for 2026-12-16).
 - **Q8 Flag default.** **Off until Phase 4**; Phases 1 and 3 have no flag.
