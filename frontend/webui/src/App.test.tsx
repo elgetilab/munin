@@ -688,3 +688,61 @@ describe('the toast', () => {
     expect(screen.getByText('Newer')).toBeInTheDocument();
   });
 });
+
+// Auto-open (docs/agent-track/ARTIFACT-PREVIEW-PLAN.md Q7 and Phase 3 item 6).
+describe('a document or page from the model', () => {
+  const event = (id: string, title = 'Pong') => ({
+    id, source: 'model_written' as const, title, content_type: 'text/html',
+    version: 1, conversation_id: 'c1', tool_call_id: `t-${id}`,
+  });
+  const phase = (p: 'idle' | 'generating' | 'done') =>
+    act(() => useChatStore.setState({ streaming: { ...useChatStore.getState().streaming, phase: p } }));
+  const arrive = (id: string, title?: string) => act(() => useChatStore.setState({ lastArtifactEvent: event(id, title) }));
+
+  it('opens the panel on a wide screen', async () => {
+    openAt('/');
+    phase('generating');
+    arrive('h1');
+    expect(useUiStore.getState().artifactPanelOpen).toBe(true);
+    expect(useUiStore.getState().selectedArtifactId).toBe('h1');
+  });
+
+  it('stays closed for the rest of the turn once the user closes it, and opens again next turn', async () => {
+    openAt('/');
+    phase('generating');
+    arrive('h1');
+    act(() => useUiStore.getState().setArtifactPanelOpen(false));
+    arrive('h2');
+    expect(useUiStore.getState().artifactPanelOpen).toBe(false);
+    // Still the newest, for when the user opens it.
+    expect(useUiStore.getState().selectedArtifactId).toBe('h2');
+    phase('done');
+    phase('generating');
+    arrive('h3');
+    expect(useUiStore.getState().artifactPanelOpen).toBe(true);
+  });
+
+  it('does not open when the setting is off', async () => {
+    useUiStore.setState({ autoOpenPreviews: false });
+    openAt('/');
+    phase('generating');
+    arrive('h1');
+    expect(useUiStore.getState().artifactPanelOpen).toBe(false);
+  });
+
+  it('on a phone shows one ready bar per turn instead of covering the chat', async () => {
+    stubMatchMedia(390);
+    openAt('/');
+    phase('generating');
+    arrive('h1', 'Pong');
+    expect(useUiStore.getState().artifactPanelOpen).toBe(false);
+    expect(useUiStore.getState().previewNotice).toEqual({ id: 'h1', title: 'Pong' });
+    act(() => useUiStore.getState().setPreviewNotice(null));
+    arrive('h2', 'Pong v2');
+    expect(useUiStore.getState().previewNotice).toBeNull();
+    phase('done');
+    phase('generating');
+    arrive('h3', 'Chart');
+    expect(useUiStore.getState().previewNotice).toEqual({ id: 'h3', title: 'Chart' });
+  });
+});

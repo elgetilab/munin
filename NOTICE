@@ -18,6 +18,10 @@ frontend/webui/src/components/Markdown.tsx (safeUrlTransform)
 frontend/webui (3Dmol.js, bundled into the protein viewer)
   3Dmol.js (https://github.com/3dmol/3Dmol.js), BSD 3-Clause License.
 
+frontend/webui (Chart.js and Plotly, bundled into HTML artifact previews)
+  Chart.js (https://github.com/chartjs/Chart.js), MIT License.
+  plotly.js (https://github.com/plotly/plotly.js), MIT License.
+
 backend/benchmarks/munin_bench/faithfulness/minicheck.py
   Reimplements the inference procedure of MiniCheck
   (Tang et al. 2024, https://github.com/Liyan06/MiniCheck), MIT License.

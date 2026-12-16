@@ -32,6 +32,8 @@ export interface ReportReplyTarget {
   excerpt: string;
 }
 
+export type ArtifactView = 'preview' | 'source';
+
 interface UiState {
   // Modals / panels
   showSettings: boolean;
@@ -47,6 +49,13 @@ interface UiState {
   selectedArtifactId: string | null;
   // The artifact editor holds a change that has not been saved.
   artifactDraftChanged: boolean;
+  // Open the panel by itself when a turn makes a document or a page (xl and
+  // up), or show a "preview ready" bar on narrower screens. Persisted.
+  autoOpenPreviews: boolean;
+  // Preview or Source, last chosen per content type. Persisted.
+  artifactViews: Record<string, ArtifactView>;
+  // The "preview ready" bar shown above the composer below xl.
+  previewNotice: { id: string; title: string } | null;
   knowledgePanelOpen: boolean;
   // True/string opens the knowledge page (string = initial route);
   // false hides it. Same triple-shape the original useState had.
@@ -77,6 +86,9 @@ interface UiState {
   setArtifactPanelOpen: (open: boolean) => void;
   setSelectedArtifactId: (id: string | null) => void;
   setArtifactDraftChanged: (changed: boolean) => void;
+  setAutoOpenPreviews: (on: boolean) => void;
+  setArtifactView: (contentType: string, view: ArtifactView) => void;
+  setPreviewNotice: (notice: { id: string; title: string } | null) => void;
   setKnowledgePanelOpen: (open: boolean) => void;
   setShowKnowledgePage: (value: string | true | false) => void;
   setSidebarOpen: (open: boolean) => void;
@@ -120,6 +132,9 @@ export const useUiStore = create<UiState>()(
       artifactPanelOpen: false,
       selectedArtifactId: null,
       artifactDraftChanged: false,
+      autoOpenPreviews: true,
+      artifactViews: {},
+      previewNotice: null,
       knowledgePanelOpen: false,
       showKnowledgePage: false,
 
@@ -144,6 +159,9 @@ export const useUiStore = create<UiState>()(
       }),
       setSelectedArtifactId: (id) => set(state => { state.selectedArtifactId = id; }),
       setArtifactDraftChanged: (changed) => set(state => { state.artifactDraftChanged = changed; }),
+      setAutoOpenPreviews: (on) => set(state => { state.autoOpenPreviews = on; }),
+      setArtifactView: (contentType, view) => set(state => { state.artifactViews[contentType] = view; }),
+      setPreviewNotice: (notice) => set(state => { state.previewNotice = notice; }),
       setKnowledgePanelOpen: (open) => set(state => {
         state.knowledgePanelOpen = open;
         if (open) state.artifactPanelOpen = false;
@@ -169,9 +187,14 @@ export const useUiStore = create<UiState>()(
       // sessionStorage entry from P1 #10.
       name: 'munin-ui',
       storage: createJSONStorage(() => localStorage),
-      // Persist only sidebarOpen. The rest are transient: a stale
-      // toast or open modal restored after reload would be jarring.
-      partialize: (state) => ({ sidebarOpen: state.sidebarOpen }),
+      // Persist only preferences: sidebarOpen, autoOpenPreviews and
+      // artifactViews. The rest are transient: a stale toast or open modal
+      // restored after reload would be jarring.
+      partialize: (state) => ({
+        sidebarOpen: state.sidebarOpen,
+        autoOpenPreviews: state.autoOpenPreviews,
+        artifactViews: state.artifactViews,
+      }),
     },
   ),
 );
@@ -189,6 +212,9 @@ export function _resetUiStoreForTests(): void {
     artifactPanelOpen: false,
     selectedArtifactId: null,
     artifactDraftChanged: false,
+    autoOpenPreviews: true,
+    artifactViews: {},
+    previewNotice: null,
     knowledgePanelOpen: false,
     showKnowledgePage: false,
     sidebarOpen: _defaultSidebarOpen(),

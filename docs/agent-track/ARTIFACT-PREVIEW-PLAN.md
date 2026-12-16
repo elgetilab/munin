@@ -1,8 +1,8 @@
 # Live HTML preview, fenced-block artifacts, and panel additions
 
-Status: PLAN, 2026-12-16. Decisions Q1-Q8 answered 2026-12-16 (Q1 changed from the
-default: bundle Chart.js and Plotly now). Waiting for "proceed". Branch
-`varghele/artifact-upgrade`.
+Status: Phases 1 and 3 BUILT 2026-12-16 on `varghele/artifact-upgrade` (not
+deployed); Phase 2 and 4 not started. Decisions Q1-Q8 answered 2026-12-16 (Q1
+changed from the default: bundle Chart.js and Plotly now). Build notes at the end.
 
 Prompted by a comparison with Open WebUI (`main` at f8e9e6c, 2026-12-08). Its
 artifacts are a client-side preview of the `html`/`svg` fences in a reply: an
@@ -89,7 +89,7 @@ next to `buildWidgetDocument`, same security model:
   tag with the bundled code inline, and leaves the CSP with no network. The
   code is a lazy `?raw` import, as `ProteinViewer` loads 3Dmol, so it is
   fetched (from our own origin, by the app) only when a page uses it:
-  Chart.js about 200 KB, Plotly about 3.6 MB.
+  Chart.js about 210 KB, Plotly about 4.8 MB (`plotly.js-dist-min` 4.3.0).
 - A page asking for a different major version gets ours, and the notice line
   says so ("Chart.js 3.9 requested, 4.x provided"); API breaks between majors
   are possible, which the Phase 4 render check will show.
@@ -313,3 +313,27 @@ deploy), and turned on only after Phase 4.
 - **Q7 Auto-open.** **On, xl only, once per turn, with a setting.** Phones get
   their own behaviour instead (Phase 3 item 6, asked for 2026-12-16).
 - **Q8 Flag default.** **Off until Phase 4**; Phases 1 and 3 have no flag.
+
+## Build notes (Phases 1 and 3, 2026-12-16)
+
+- **What a sandboxed page can still do.** The CSP stops every fetch, image,
+  beacon and CSS load before it leaves the browser (the e2e test routes
+  `example.org` and sees no request; Chromium reports the attempt as failed
+  with `csp`). It cannot stop a page from navigating its own frame
+  (`location.href = ...`): no CSP directive covers that. The host counts the
+  frame's loads, puts the page back on a second one and says so, but the
+  request for the new address has already gone. Same exposure as Open WebUI;
+  the content is whatever the model wrote into the page.
+- **Auto-open applies to every model-written document**, as the existing
+  effect already did, not only to HTML/SVG: below xl it used to open the panel
+  over the chat for any `create_artifact`, which is exactly what item 6 is
+  about, so the bar replaces that for all of them.
+- **The panel itself takes a history entry below xl**, not only the full-screen
+  cover: on a phone the panel already covers the chat, and Back used to step
+  the chat behind it.
+- **Pan and zoom covers every image in the panel** (plots too), not only SVG.
+- `plotly.js-dist-min` 4.x: a page asking for Plotly 2.x gets 4.3.0 and the
+  version line says so; `newPlot` worked unchanged in the e2e test.
+- The e2e fixture's `artifact_created` event carries no `source`, so the
+  existing specs never exercised auto-open; the new spec sends
+  `source: 'model_written'` like the backend.
