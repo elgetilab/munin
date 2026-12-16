@@ -158,4 +158,7 @@ test_web_fetch_allowset_all_tools.py     hermetic
 test_web_fetch_url_gate.py               hermetic
 test_web_pmc_fetch.py                    hermetic
 test_web_search_failsafe.py              hermetic
+test_speech_text.py                      hermetic        pytest
+test_voice_routes.py                     hermetic        pytest
+test_voice_turn.py                       hermetic        pytest
 smoke_dr_breadth.py                      manual

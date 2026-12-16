@@ -52,6 +52,8 @@
 #   sudo ./deploy.sh retrieval      - retrieval/ code, rebuild + restart container
 #   sudo ./deploy.sh searxng        - searxng settings.yml + restart container
 #   sudo ./deploy.sh sandbox        - run_python sandbox image + container
+#   sudo ./deploy.sh voice          - munin-voice (speech to text + text to speech):
+#                                     pinned models, image + container. Not in `all`.
 #   sudo ./deploy.sh monitoring     - prometheus on the metrics endpoint
 #   sudo ./deploy.sh fallback       - llm-claude + llm-failover containers (Claude
 #                                     Haiku behind vLLM; docs/ops/HAIKU-FALLBACK.md).
@@ -86,7 +88,7 @@ fi
 MODE=${1:-}
 if [ -z "$MODE" ]; then
     echo "Usage: sudo $0 [--dry-run] <mode>"
-    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox searxng monitoring fallback verify"
+    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox voice searxng monitoring fallback verify"
     exit 1
 fi
 shift
@@ -116,6 +118,7 @@ MUNIN_SEARXNG=$MUNIN_ROOT/services/searxng
 MUNIN_SANDBOX=$MUNIN_ROOT/services/sandbox
 MUNIN_LLM_CLAUDE=$MUNIN_ROOT/services/llm-claude
 MUNIN_LLM_FAILOVER=$MUNIN_ROOT/services/llm-failover
+MUNIN_VOICE=$MUNIN_ROOT/services/voice
 
 CLUSTER_SCRIPTS=/opt/cluster/scripts/llm
 SYSTEMD_DIR=/etc/systemd/system
@@ -157,6 +160,18 @@ BGE_LARGE_DIR=$MODELS_DIR/bge-large
 BGE_LARGE_HF_ID="BAAI/bge-large-en-v1.5"
 BGE_BASE_DIR=$MODELS_DIR/bge-base
 SPECTER_DIR=$MODELS_DIR/specter
+
+# Voice models, pinned to Hugging Face revisions; the voice container mounts
+# this dir read-only at /models. Keep in step with backend/voice/app.py and
+# docs/agent-track/VOICE-MODE-PLAN.md.
+VOICE_MODELS_DIR=$MODELS_DIR/voice
+VOICE_STT_REPO=istupakov/parakeet-tdt-0.6b-v3-onnx
+VOICE_STT_REVISION=743e48668fed59e6a048e6dfb00776385f4b9ee9
+VOICE_STT_FILES="config.json vocab.txt nemo128.onnx encoder-model.int8.onnx decoder_joint-model.int8.onnx"
+VOICE_TTS_REPO=rhasspy/piper-voices
+VOICE_TTS_REVISION=614fc090ceb399b07c52e6c9e4c8cc6523a44b9f
+# Paths inside the repo; installed flat as piper/<basename>(.json).
+VOICE_TTS_VOICES="de/de_DE/kerstin/medium/de_DE-kerstin-medium en/en_GB/cori/high/en_GB-cori-high"
 
 echo "=============================================="
 echo "MUNIN BACKEND - Deployment"
@@ -1149,6 +1164,80 @@ deploy_sandbox() {
             echo "          it will pick up the sandbox-net automatically."
         fi
     fi
+}
+
+
+# ------------------------------------------------------------------------------
+# voice: pinned models, sync voice/, rebuild image, restart container
+# ------------------------------------------------------------------------------
+# Downloads into $VOICE_MODELS_DIR. A file already present is kept, unless the
+# dir's .munin-revision marker names another revision, which re-downloads all.
+voice_fetch() {
+    local repo=$1 rev=$2 dir=$3; shift 3
+    local marker=$dir/.munin-revision want="$repo@$rev" f missing=""
+    run "install -d -m 0755 $dir"
+    if [ -f "$marker" ] && [ "$(cat "$marker")" != "$want" ]; then
+        echo "[voice] $dir is from $(cat "$marker"); re-downloading at ${rev:0:8}"
+        missing="$*"
+    else
+        for f in "$@"; do [ -s "$dir/$f" ] || missing="$missing $f"; done
+    fi
+    if [ -z "$missing" ]; then
+        echo "[voice] $repo@${rev:0:8}: all files present"
+        return 0
+    fi
+    echo "[voice] Downloading from $repo@${rev:0:8}:$missing"
+    # shellcheck disable=SC2086  # $missing is a word list
+    run "$DEFAULT_VLLM_VENV/bin/hf download $repo $missing --revision $rev --local-dir $dir" || return 1
+    run "echo '$want' > $marker"
+}
+
+deploy_voice() {
+    check_compose_project || exit 1
+    need_file "$REPO_DIR/voice"
+    need_file "$DEFAULT_VLLM_VENV/bin/hf"
+
+    echo "[voice] Models into $VOICE_MODELS_DIR..."
+    voice_fetch "$VOICE_STT_REPO" "$VOICE_STT_REVISION" \
+        "$VOICE_MODELS_DIR/parakeet-tdt-0.6b-v3" $VOICE_STT_FILES || return 1
+    # Piper voices sit deep in their repo; fetch them into a stage dir with
+    # the repo layout, then install them flat as piper/<name>.onnx(.json).
+    local stage=$VOICE_MODELS_DIR/.piper-stage rel files=""
+    for rel in $VOICE_TTS_VOICES; do files="$files $rel.onnx $rel.onnx.json"; done
+    # shellcheck disable=SC2086  # $files is a word list
+    voice_fetch "$VOICE_TTS_REPO" "$VOICE_TTS_REVISION" "$stage" $files || return 1
+    run "install -d -m 0755 $VOICE_MODELS_DIR/piper"
+    for rel in $VOICE_TTS_VOICES; do
+        run "install -m 0644 $stage/$rel.onnx $stage/$rel.onnx.json $VOICE_MODELS_DIR/piper/"
+    done
+
+    echo "[voice] Syncing code to $MUNIN_VOICE..."
+    run "install -d -m 0755 $MUNIN_VOICE"
+    run "rsync -a --delete \
+        --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' \
+        --exclude='tests' \
+        $REPO_DIR/voice/ $MUNIN_VOICE/"
+    run "install -m 0644 $REPO_DIR/docker/docker-compose.yml $MUNIN_DOCKER/docker-compose.yml"
+
+    echo "[voice] Building image..."
+    run "cd $MUNIN_DOCKER && docker compose --profile voice build voice"
+    echo "[voice] Starting voice (nothing else)..."
+    run "cd $MUNIN_DOCKER && docker compose --profile voice up -d --no-deps voice"
+
+    [ "$DRY_RUN" = "1" ] && return 0
+    local i health=""
+    for i in $(seq 1 60); do
+        health=$(docker exec ${MUNIN_PREFIX:-munin}-voice python -c \
+            "import urllib.request as u; print(u.urlopen('http://localhost:8095/health', timeout=3).read().decode())" \
+            2>/dev/null) && break
+        sleep 1
+    done
+    if [ -z "$health" ]; then
+        echo "[WARN] voice did not answer /health: docker logs --tail 100 ${MUNIN_PREFIX:-munin}-voice"
+        return 1
+    fi
+    echo "[OK] voice: $health"
+    echo "     Retrieval reaches it at VOICE_URL once recreated: sudo ./deploy.sh retrieval"
 }
 
 
@@ -2427,7 +2516,7 @@ preflight_cluster_env() {
 }
 
 case "$MODE" in
-    all|compose|retrieval|searxng|sandbox|monitoring|fallback|knowledge|pipeline|instance|measure)
+    all|compose|retrieval|searxng|sandbox|voice|monitoring|fallback|knowledge|pipeline|instance|measure)
         preflight_cluster_env ;;
 esac
 
@@ -2447,6 +2536,7 @@ case "$MODE" in
     pipeline)     deploy_pipeline ;;
     searxng)      deploy_searxng ;;
     sandbox)      deploy_sandbox ;;
+    voice)        deploy_voice ;;
     monitoring)   deploy_monitoring ;;
     fallback)     deploy_fallback ;;
     retrieval)    deploy_retrieval ;;
@@ -2473,7 +2563,7 @@ case "$MODE" in
         ;;
     *)
         echo "[ERROR] Unknown mode: $MODE"
-        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox searxng monitoring fallback verify"
+        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox voice searxng monitoring fallback verify"
         exit 1
         ;;
 esac

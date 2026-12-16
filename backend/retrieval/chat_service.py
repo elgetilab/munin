@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -707,6 +708,30 @@ def _error_sse(message: str) -> dict:
 
 # --- Per-model request fields (Phase 3.4) ------------------------------------
 
+# Voice mode (docs/agent-track/VOICE-MODE-PLAN.md): a turn sent with
+# `"voice": true` was spoken and its answer is read aloud. It gets this note in
+# the system prompt and a fixed reasoning effort, so the spoken answer starts
+# soon; nothing else about the turn changes. Set per turn in
+# stream_chat_completion.
+VOICE_REASONING_EFFORT = "medium"
+VOICE_NOTE = (
+    "## Voice conversation\n"
+    "The user is speaking to you and will hear your answer read aloud, not see it. "
+    "Answer in the language the user spoke. Be conversational and brief: a few short "
+    "paragraphs at most, plain sentences, no tables, no code, no long lists, no "
+    "formulas, and no URLs or DOIs read out. If the full answer needs any of those, "
+    "give the gist aloud and offer to put the details in the chat."
+)
+_voice_turn: contextvars.ContextVar[bool] = contextvars.ContextVar("voice_turn", default=False)
+
+
+def _turn_effort_fields() -> dict:
+    """reasoning_effort_fields() for this turn: the voice effort on a voice turn."""
+    if _voice_turn.get():
+        return reasoning_effort_fields(effort=VOICE_REASONING_EFFORT)
+    return reasoning_effort_fields()
+
+
 def _orch_shape(*, thinking: bool, extra: Optional[dict] = None):
     """How a main-loop request is shaped for the model that serves it, or
     None when the turn runs on the default backbone (the bodies are then
@@ -727,7 +752,10 @@ def _orch_shape(*, thinking: bool, extra: Optional[dict] = None):
         out = {k: v for k, v in persona_module.sampling_params(
             persona, profile=prof.sampling).items() if k != "max_tokens"}
         if thinking:
-            out = _merge(out, prof.effort())
+            effort = prof.effort()
+            if effort and _voice_turn.get():
+                effort = reasoning_effort_fields(effort=VOICE_REASONING_EFFORT)
+            out = _merge(out, effort)
             out.update(prof.budget(body.get("max_tokens")))
         elif not prof.is_default:
             out = _merge(out, prof.thinking_off())
@@ -1206,7 +1234,7 @@ async def _wrap_up_repeat_retry(
     if shape is None:
         body.update(sampling)
         body["frequency_penalty"] = 0.5
-        for _key, _value in reasoning_effort_fields().items():
+        for _key, _value in _turn_effort_fields().items():
             _existing = body.get(_key)
             if isinstance(_existing, dict) and isinstance(_value, dict):
                 _existing.update(_value)
@@ -1587,7 +1615,7 @@ async def _stream_vllm_once(
     # can run out mid-thought, returning an empty answer). Merged INTO any
     # existing chat_template_kwargs rather than assigned over them, so a persona
     # that sets its own passthrough keeps it.
-    for _key, _value in (reasoning_effort_fields() if shape is None else {}).items():
+    for _key, _value in (_turn_effort_fields() if shape is None else {}).items():
         _existing = body.get(_key)
         if isinstance(_existing, dict) and isinstance(_value, dict):
             _existing.update(_value)
@@ -2857,6 +2885,7 @@ async def stream_chat_completion(
     query_tags: Optional[list[dict]] = None,
     cancel_event: Optional[asyncio.Event] = None,
     stream_id: Optional[str] = None,
+    voice: bool = False,
 ) -> AsyncIterator[dict]:
     """
     Orchestrate a single /api/chat/completions request. Yields SSE events.
@@ -2881,6 +2910,10 @@ async def stream_chat_completion(
 
     def _cancelled() -> bool:
         return cancel_event is not None and cancel_event.is_set()
+
+    # Voice mode: read by _turn_effort_fields / _orch_shape for every model
+    # call of this turn. Set (not only when true) so each turn starts clean.
+    _voice_turn.set(bool(voice))
 
     # Auto-route: the single user-facing identity AUTO_PERSONA_ID ("munin"), or an
     # unset persona, is NOT a routing profile - it means "let the router decide".
@@ -3147,6 +3180,8 @@ async def stream_chat_completion(
     active_tags_block = build_active_tags_block(effective_tags)
     if active_tags_block:
         system_prompt = f"{system_prompt}\n\n{active_tags_block}"
+    if voice:
+        system_prompt = f"{system_prompt}\n\n{VOICE_NOTE}"
 
     yield _sse(
         "conversation",

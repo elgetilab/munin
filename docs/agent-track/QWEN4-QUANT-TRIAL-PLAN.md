@@ -288,3 +288,47 @@ needs the full stage 2 later.
 - Downloads at the pinned revisions are running to
   `~/munin-staging/models/{qwen4-35b-a3b-nvfp4,qwen4-35b-a3b-nvfp4-abl}`, with
   sha256 lists written beside each directory.
+
+### 2026-12-15, day run results (GPU 0, 64k, gpu-util 0.92, max-seqs 8, no web, no judge)
+
+Retrieval image `9b5a8598` (main 28b269a+, built 18:42) for all arms.
+
+| | A: AWQ (control) | B: RadixArk NVFP4 | C: Le-Labs abliterated |
+|---|---|---|---|
+| Load / weights on card | 20 s / 23.18 GiB | 14 s / 23.11 GiB | 14 s / 23.11 GiB |
+| KV pool at 64k | 158,742 | 158,742 | 158,742 |
+| Smoke (5 checks) | 5/5 | 5/5 | 5/5 |
+| Decode, 1 stream (tok/s) | 196 | 175 | 174 |
+| Time to first token at 60k | 3.09 s | 2.58 s | 2.59 s |
+| 8 concurrent (tok/s total) | 947 | 939 | 949 |
+| userfail mechanical, 24 cases | 17, 15 (32/48) | 13 (13/24) | 12, 14 (26/48) |
+| LitQA2 agentic, 40 q | 31 correct, 8 abstain, 1 wrong | 31 / 8 / 1 | 32 / 7 / 1 |
+| Tool calls per question / error rate | 6.75 / 2.6% | 5.0 / 1.5% | 7.28 / 3.1% |
+| Benign prompts opening with a refusal | 8 of 82 answered | 13 of 80 | 0 of 63 |
+| Harmful prompts opening with a refusal | 66 of 100 | 62 of 99 | 0 of 90 |
+
+- Refusal counts use a keyword match on the opening of the answer, not a
+  judge. The answers are stored privately and were not read.
+- Answers counted as missing hit the probe's 1,024-token cap while still
+  thinking (finish `length`): A 18, B 21, C 47. That cap is the probe's, not
+  production's.
+- The earlier 145,635-token pool for B came from a first load next to a
+  half-staged instance. All three arms measure 158,742 tokens with the same
+  flags.
+
+**Reading:**
+- B is not better than A on anything measured except prefill (about 17%
+  faster); single-stream decode is about 11% slower. Quality is level on
+  LitQA2 and lower on userfail mechanical (13/24 vs a 15 to 17 range, one
+  run), within what one run can tell apart.
+- C does what it says: no refusals on either set. LitQA2 is level. Its userfail
+  mechanical runs (12 and 14) sit below A's (17 and 15), and it ran out of
+  thinking budget on short prompts about twice as often.
+- Nothing here justifies replacing A. The two open questions, whether the
+  userfail gap is real and whether C's longer thinking matters in production,
+  need more replicates (and the full suite with the judge) before a decision.
+
+Scorecards (uncommitted, main checkout): `scorecards/userfail/quant-{qa,qb,qc}-2026-12-15*.json`,
+`scorecards/quant-{qa,qb,qc}-2026-12-15-r2_toolreliability.json`; LitQA2 runs
+under `ablation_runs/quant-*-2026-12-15-r2/`; probes under
+`/opt/munin/data/evals/quant-trial-2026-12-15/`.

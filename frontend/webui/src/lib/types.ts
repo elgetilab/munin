@@ -457,5 +457,7 @@ export interface ChatRequest {
   // Retry and Edit: a saved user message this turn replaces, with everything
   // after it (see shared/docs/BACKEND-API.md, replace_from).
   replace_from?: string;
+  // Call mode: the backend answers for listening (short, no tables or code).
+  voice?: boolean;
   stream: boolean;
 }

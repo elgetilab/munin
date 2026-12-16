@@ -1,0 +1,43 @@
+{
+ "threads": 8,
+ "parakeet-v3-int8": {
+  "de_de": {
+   "n": 30,
+   "wer": 0.0451,
+   "rtf": 0.016,
+   "mean_audio_s": 11.5,
+   "p50_s": 0.169,
+   "p90_s": 0.259,
+   "example": "die wissenschaft weist nun darauf hin dass diese massive kohlenstoffwirtschaft die biosph\u00e4re aus einem ihrer stabilen zu"
+  },
+  "en_us": {
+   "n": 30,
+   "wer": 0.065,
+   "rtf": 0.0157,
+   "mean_audio_s": 10.2,
+   "p50_s": 0.162,
+   "p90_s": 0.201,
+   "example": "the main local beer is number 1 it is not a complex beer but pleasant and refreshing the other local beer is called mont"
+  }
+ },
+ "whisper-large-v3-turbo-int8": {
+  "de_de": {
+   "n": 30,
+   "wer": 0.0434,
+   "rtf": 0.3247,
+   "mean_audio_s": 11.5,
+   "p50_s": 3.88,
+   "p90_s": 4.155,
+   "example": "die wissenschaft weist nun darauf hin dass diese massive kohlenstoffwirtschaft die biosph\u00e4re aus einem ihrer stabilen zu"
+  },
+  "en_us": {
+   "n": 30,
+   "wer": 0.0561,
+   "rtf": 0.3548,
+   "mean_audio_s": 10.2,
+   "p50_s": 3.592,
+   "p90_s": 3.995,
+   "example": "the main local beer is number one it is not a complex beer but pleasant and refreshing the other local beer is called mo"
+  }
+ }
+}
