@@ -318,6 +318,15 @@ export default function App() {
 
   // Overlays and the phone drawer in the browser history (see lib/nav.ts).
   const belowLg = useSyncExternalStore(subscribeBelowLg, isBelowLg);
+  // Crossing lg: a drawer must not appear over the chat when the window
+  // narrows, and widening it brings back the sidebar the user chose.
+  const syncSidebarToWidth = useUiStore(s => s.syncSidebarToWidth);
+  const lastBelowLg = useRef(belowLg);
+  useEffect(() => {
+    if (lastBelowLg.current === belowLg) return;
+    lastBelowLg.current = belowLg;
+    syncSidebarToWidth(belowLg);
+  }, [belowLg, syncSidebarToWidth]);
   const drawerOpen = sidebarOpen && belowLg && !showKnowledgePage;
   const overlayView = showAdmin ? 'admin' : editingProject ? 'project' : showSettings ? 'settings' : null;
   const overlayProject = overlayView === 'project' ? editingProject : null;

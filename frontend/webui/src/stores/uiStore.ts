@@ -5,8 +5,9 @@
  * workspace state: which modal is open, whether the sidebar is
  * showing, whether a toast is up, etc.
  *
- * `sidebarOpen` is the only persisted slice — users expect their
- * sidebar preference to survive a reload. Modal-open flags
+ * `sidebarOpen` persists as the WIDE-screen preference: users expect an
+ * inline sidebar to survive a reload. Below lg the sidebar is a drawer over
+ * the chat, so a phone always starts with it closed. Modal-open flags
  * deliberately do NOT persist: opening Settings, refreshing the
  * page, and finding Settings still open would be jarring.
  *
@@ -92,6 +93,9 @@ interface UiState {
   setKnowledgePanelOpen: (open: boolean) => void;
   setShowKnowledgePage: (value: string | true | false) => void;
   setSidebarOpen: (open: boolean) => void;
+  /** The window crossed lg: close the drawer below it, restore the inline
+   *  sidebar the user chose above it. */
+  syncSidebarToWidth: (belowLg: boolean) => void;
   bumpSidebarRefresh: () => void;
   setAnnouncement: (a: Announcement | null) => void;
   setAnnouncementDismissed: (dismissed: boolean) => void;
@@ -118,6 +122,14 @@ const _defaultSidebarOpen = (): boolean => {
 
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+const isNarrow = (): boolean => typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 1024;
+
+// The sidebar the user wants on a wide screen, which is what persists. A
+// drawer opened on a phone says nothing about it, and a session saved on a
+// wide screen with the sidebar open must not start a phone with the drawer
+// over the chat (2026-12).
+let wideSidebarOpen = true;
 
 
 export const useUiStore = create<UiState>()(
@@ -167,7 +179,11 @@ export const useUiStore = create<UiState>()(
         if (open) state.artifactPanelOpen = false;
       }),
       setShowKnowledgePage: (value) => set(state => { state.showKnowledgePage = value; }),
-      setSidebarOpen: (open) => set(state => { state.sidebarOpen = open; }),
+      setSidebarOpen: (open) => {
+        if (!isNarrow()) wideSidebarOpen = open;
+        set(state => { state.sidebarOpen = open; });
+      },
+      syncSidebarToWidth: (belowLg) => set(state => { state.sidebarOpen = belowLg ? false : wideSidebarOpen; }),
       bumpSidebarRefresh: () => set(state => { state.sidebarRefreshKey += 1; }),
       setAnnouncement: (a) => set(state => { state.announcement = a; }),
       setAnnouncementDismissed: (dismissed) => set(state => { state.announcementDismissed = dismissed; }),
@@ -191,10 +207,15 @@ export const useUiStore = create<UiState>()(
       // artifactViews. The rest are transient: a stale toast or open modal
       // restored after reload would be jarring.
       partialize: (state) => ({
-        sidebarOpen: state.sidebarOpen,
+        sidebarOpen: isNarrow() ? wideSidebarOpen : state.sidebarOpen,
         autoOpenPreviews: state.autoOpenPreviews,
         artifactViews: state.artifactViews,
       }),
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<UiState>;
+        if (typeof saved.sidebarOpen === 'boolean') wideSidebarOpen = saved.sidebarOpen;
+        return { ...current, ...saved, sidebarOpen: isNarrow() ? false : wideSidebarOpen };
+      },
     },
   ),
 );
@@ -202,6 +223,7 @@ export const useUiStore = create<UiState>()(
 
 // Test helper — see chatStore.ts for the same pattern + rationale.
 export function _resetUiStoreForTests(): void {
+  wideSidebarOpen = true;
   useUiStore.setState({
     showSettings: false,
     showAdmin: false,

@@ -673,3 +673,31 @@ test.describe('support widget', () => {
     await expect(page.locator('#munin-support-panel .sp-body')).toContainText('Sign in to send a message here');
   });
 });
+
+test.describe('saved sidebar', () => {
+  // The saved sidebar is the wide-screen choice: a phone opens on the chat,
+  // not on the drawer, even when a wide screen saved it open.
+  test('a phone starts on the chat when a wide screen saved the sidebar open', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => localStorage.setItem('munin-ui', JSON.stringify({ state: { sidebarOpen: true }, version: 0 })));
+    await installMocks(page);
+    await page.goto('/');
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close menu' })).toBeHidden();
+    await page.getByTestId('composer-textarea').click();
+    await expect(page.getByTestId('composer-textarea')).toBeFocused();
+  });
+
+  test('narrowing the window closes the sidebar and widening brings it back', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem('munin-ui', JSON.stringify({ state: { sidebarOpen: true }, version: 0 })));
+    await installMocks(page);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible();
+    await page.setViewportSize({ width: 820, height: 900 });
+    await expect(page.getByRole('button', { name: 'Close menu' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible();
+  });
+});

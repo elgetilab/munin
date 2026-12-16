@@ -149,10 +149,9 @@ test.describe('on a phone', () => {
     let chatId: string | null = null;
     try {
       await page.goto('/');
-      // The session was saved on a wide screen with the sidebar open, which a
-      // phone shows as the menu drawer over the chat: close it as a person would.
-      const closeMenu = page.getByRole('button', { name: 'Close menu' });
-      if (await closeMenu.isVisible()) await closeMenu.click();
+      // The session was saved on a wide screen with the sidebar open; a phone
+      // still starts on the chat, not on the menu drawer.
+      await expect(page.getByRole('button', { name: 'Close menu' })).toBeHidden();
       await ask(page, [
         'Playwright live check, please do exactly this and nothing else:',
         'call create_artifact with title "SVG check", content_type "image/svg+xml",',
