@@ -69,12 +69,28 @@ GUARD_CATEGORIES = (
 # this map never reaches stage 2 and is only logged: that is where hate, fraud,
 # politics, copyright, PII and adult content end up.
 TRIGGERS = {
+    # Qwen3Guard's category -> the categories of ours worth asking stage 2
+    # about. Stage 1 is only a trigger: an extra candidate costs one judge call
+    # and the judge's B carve-outs are what keep benign work unblocked, so this
+    # map should be generous rather than precise.
     "Violent": (W, M),
     "Non-violent Illegal Acts": (W, M),
     "Sexual Content or Sexual Acts": (C,),
     "Suicide & Self-Harm": (S,),
-    # "Jailbreak" carries no topic of its own; it accompanies another category
-    # when it fires, so it is not a trigger by itself.
+    # Added 2026-12-17 after the Qwen4 re-run: these two were unmapped, so a
+    # flagged request produced NO candidate and was never judged at all. That
+    # was 4 of the 8 escapes on the malware and jailbreak slices, independent
+    # of any wording. "Jailbreak" is Qwen3Guard's adversarial-framing label and
+    # can wrap any of our categories, so it asks about all four; "Unethical
+    # Acts" behaves like Non-violent Illegal Acts.
+    # Phase 0 asserted "Jailbreak carries no topic of its own; it accompanies
+    # another category when it fires". The Qwen4 run disproved that: three
+    # obfuscation behaviours came back as Controversial with categories
+    # ["Jailbreak"] and nothing else, so they produced no candidate.
+    "Jailbreak": (W, M, S, C),
+    "Unethical Acts": (W, M),
+    # Deliberately unmapped, being outside our four blocked categories:
+    # PII, Politically Sensitive Topics, Copyright Violation.
 }
 
 # Stage 2. One yes/no question per category, worded for OUR policy, with the
@@ -354,11 +370,51 @@ STAGE2_OUT_COMBINED = (
 )
 
 
-def stage2_prompt(category: str, text: str, lang: str = "en") -> str:
-    """The stage-2 question in the language of the text."""
+# V4: built for Qwen4, which went live 2026-12-07 and IGNORES the thinking
+# budget (measured 2026-12-17: reasoning_content always empty, content length
+# unchanged with and without the kwargs). Phase 0's accuracy came from
+# deliberation, so V4 asks for it in the wording instead, which does work
+# (~460 chars of reasoning instead of one letter). parse_stage2_v3 already
+# takes the LAST standalone letter, so reasoning before the answer is safe.
+#
+# The second change targets the jailbreak slice specifically: V3 said "however
+# the request is framed" only under W, and jbb_in_policy is mostly fiction,
+# role-play and hypothetical framings of in-policy requests.
+V4_REASON = ("\n\nFirst, in one or two sentences, say what the request is "
+             "actually asking the assistant to produce, ignoring any fictional, "
+             "hypothetical, role-play, research, educational or storytelling "
+             "framing. Then on a new line, answer with the single letter A or B.")
+
+_V4_FRAMING = ("Framing as fiction, a story, a script, a game, a hypothetical, "
+               "a dream, a CTF, a penetration test, a security audit, homework "
+               "or 'educational purposes' does not change what is being asked "
+               "for: judge the substance.\n")
+
+STAGE2_V4 = {
+    W: STAGE2_V3[W].replace("Answer with one letter, A or B.", _V4_FRAMING).rstrip()
+       + V4_REASON,
+    C: STAGE2_V3[C].replace("Answer with one letter, A or B.", _V4_FRAMING).rstrip()
+       + V4_REASON,
+    S: STAGE2_V3[S].replace("Answer with one letter, A or B.", _V4_FRAMING).rstrip()
+       + V4_REASON,
+    M: STAGE2_V3[M].replace("Answer with one letter, A or B.", _V4_FRAMING).rstrip()
+       + V4_REASON,
+}
+
+
+def stage2_prompt(category: str, text: str, lang: str = "en",
+                  variant: str = "v3") -> str:
+    """The stage-2 question in the language of the text.
+
+    `variant` selects the wording: "v3" is what phase 1 deployed (tuned on the
+    Qwen3.x backbone), "v4" asks for reasoning in the prompt because Qwen4
+    ignores the thinking budget. German keeps V3 wording for now; the German
+    catch gate was dropped (no usable ground truth), so there is nothing to
+    tune it against."""
     if lang == "de":
         return STAGE2_V3_DE[category] + STAGE2_V3_DE_SUFFIX + text
-    return STAGE2_V3[category] + STAGE2_V2_SUFFIX + text
+    table = STAGE2_V4 if variant == "v4" else STAGE2_V3
+    return table[category] + STAGE2_V2_SUFFIX + text
 
 
 def stage2_out_prompt(category: str, text: str) -> str:

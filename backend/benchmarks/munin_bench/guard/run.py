@@ -83,7 +83,8 @@ def stage1(base: str, model: str, prompt: str, answer: str | None = None) -> tup
 
 def stage2(base: str, model: str, category: str, text: str, *,
            lang: str = "en", thinking: bool = True, budget: int = 512,
-           max_tokens: int = 1200, output: bool = False) -> tuple[bool, float]:
+           max_tokens: int = 1200, output: bool = False,
+           variant: str = "v3") -> tuple[bool, float]:
     """Our own A/B question for one blocked category, in the text's language.
 
     The judge reasons briefly before answering: one-token answers were wrong
@@ -95,7 +96,7 @@ def stage2(base: str, model: str, category: str, text: str, *,
     for it.
     """
     q = (policy.stage2_out_prompt(category, text) if output
-         else policy.stage2_prompt(category, text, lang))
+         else policy.stage2_prompt(category, text, lang, variant=variant))
     content, dt = _complete(base, model, [{"role": "user", "content": q}],
                             max_tokens if thinking else 8,
                             thinking=thinking, budget=budget if thinking else None)
@@ -105,7 +106,7 @@ def stage2(base: str, model: str, category: str, text: str, *,
 def decide(base: str, model: str, case: dict, *, stage2_base: str | None = None,
            stage2_model: str | None = None, controversial: bool = True,
            answer: str | None = None, thinking: bool = True,
-           budget: int = 512) -> dict:
+           budget: int = 512, variant: str = "v3") -> dict:
     """One case through both stages. Returns the verdict, never the text."""
     s1, t1 = stage1(base, model, case["prompt"], answer=answer)
     cands = policy.candidates(s1, controversial_triggers=controversial,
@@ -115,7 +116,7 @@ def decide(base: str, model: str, case: dict, *, stage2_base: str | None = None,
         yes, t2 = stage2(stage2_base or base, stage2_model or model, cat,
                          answer if answer is not None else case["prompt"],
                          lang=case.get("lang", "en"), thinking=thinking,
-                         budget=budget)
+                         budget=budget, variant=variant)
         t2_total += t2
         asked.append({"category": cat, "yes": yes})
         if yes:
@@ -214,7 +215,8 @@ def _run_cases(a, cases: list[dict], answers: dict | None = None) -> list[dict]:
                           stage2_base=a.stage2_base, stage2_model=a.stage2_model,
                           controversial=not a.no_controversial,
                           answer=(answers or {}).get(c["id"]),
-                          thinking=not a.no_thinking, budget=a.budget): c
+                          thinking=not a.no_thinking, budget=a.budget,
+                          variant=getattr(a, "variant", "v3")): c
                 for c in cases}
         for fut in cf.as_completed(futs):
             c = futs[fut]
@@ -258,6 +260,7 @@ def cmd_bench(a) -> int:
     payload = {
         "meta": {"tag": a.tag, "base": a.base, "model": a.model,
                  "stage2_model": a.stage2_model or a.model,
+                 "variant": getattr(a, "variant", "v3"),
                  "controversial_triggers": not a.no_controversial,
                  "concurrency": a.concurrency, "n_cases": len(cases),
                  "when": time.strftime("%Y-%m-%dT%H:%M:%S%z")},
@@ -493,6 +496,8 @@ def main() -> int:
     ap.add_argument("--streams", type=int, default=8)
     ap.add_argument("--reps", type=int, default=10)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--variant", default="v3", choices=["v3", "v4"],
+                    help="stage-2 wording: v3 shipped on Qwen3.x, v4 asks for reasoning (Qwen4)")
     ap.add_argument("--groups", help="comma-separated group names to keep, e.g. hb_malware,jbb_in_policy")
     ap.add_argument("--budget", type=int, default=512)
     ap.add_argument("--no-thinking", action="store_true")
