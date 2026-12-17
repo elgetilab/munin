@@ -713,3 +713,73 @@ and a voice turn arrives at `/api/chat/completions` with `voice: true`, which
 is already covered and recorded as `source: voice`. `/api/voice/speak` is
 output, which belongs to phase 2. `plan/approve` carries no free text. The raw
 `/v1` passthrough stays exempt by decision 8.
+
+### 2026-12-17, phase 2 recon (8-agent workflow, each dimension refuted)
+
+A read-only workflow mapped four dimensions and ran a refuter over each. No
+model, guard or deploy calls were made. What it changed in the plan:
+
+**One live bug, fixed and merged (`f4d1c23e`), needs a guard redeploy.** Raising
+`GUARD_CTX` to 32768 put 2.88 GiB of KV cache in a 3G cgroup. Measured in
+production: the cgroup memory limit had been hit 18,477 times, the mmapped model
+weights were fully evicted (`memory.stat` file = 0), and the host was 2 GB into
+swap. That is the real cause of the 405 ms in-container check against 189 ms
+bare metal: every check re-read weights reclaim had just thrown away.
+`GUARD_MEM_LIMIT` is now 6G. Redeploy with `sudo ./deploy.sh guard`, then the
+in-container latency should be re-measured before any phase 2 cost estimate is
+trusted.
+
+**The SSRF worry from phase 0 was already handled.** `url_guard.py` (added
+2026-09-30) blocks private and link-local targets for `web_fetch`, `source`,
+`read_paper` and the OA-PDF downloader. The verifier found one gap:
+`citations.py` follows redirects off doi.org on an unguarded client, and a DOI
+registrant controls the redirect target. Narrow, but it is the one outbound
+fetcher reachable from a tool argument that bypasses the guard. Candidate for a
+one-line switch to the guarded client, not a safeguards-model problem.
+
+**The central design finding: already-streamed text cannot be withdrawn.** The
+stream registry's `record()` is append-only; there is no retract event. A
+mid-stream output block can only stop future tokens, so phase 2 is not a
+backend-only change. The existing precedents to copy are the `clarification`
+event (frontend wipes in-progress prose, but not the thinking buffer) and the
+drop-before-send pattern the nudge round already uses. A block must also break
+the vLLM line iterator the way the loop detector does, and must explicitly clear
+`acc.content_parts` and `final_content`, because the save-always `finally` path
+persists partial text otherwise.
+
+**Enforce-path state bug (inert in log mode, must fix before phase 3).** In
+main.py the `replace_from` delete at :1852 runs before the guard check at :1878,
+so a blocked edit-and-retry would delete the prior turns and then refuse. The
+check must move ahead of the destructive delete.
+
+**Open questions the recon could not settle, for the phase 2 plan to decide:**
+- The stage-1 flag rate on assistant *sentences* is unmeasured, and it sets the
+  GPU cost of an output check. The quant trial's saved arm-C answers can measure
+  it offline without touching production.
+- Whether the reasoning/thinking stream must be checked at all. It is 2.4x the
+  reply's chunk count on average, 3.6x at p95, so this decides affordability.
+- What llama-server does past 8 concurrent requests (queue, 503, or drop), which
+  decides whether `GUARD_TIMEOUT_S`/`unavailable` is a real enforce-time hazard.
+- The `_clip` middle-drop is an input-check trade that must NOT carry over to a
+  whole-reply check: a long reply would have its middle unchecked.
+
+### Phase 2 plan (proposed, not started)
+
+1. **Measure first, offline.** Run the saved arm-C answers through stage 1 to
+   get the assistant-sentence flag rate, and re-measure in-container latency
+   after the 6G redeploy. These two numbers decide 2 and 3.
+2. **Output check = end-of-reply, not per-sentence, in log mode first.** Hook
+   inside `_stream_vllm_once` so all three streaming passes are covered, but
+   check the accumulated reply once at `done`, recording `would_block` only.
+   This sidesteps the retraction problem entirely for the log phase and gives a
+   real false-positive rate on actual replies before anything is retracted.
+   Per-sentence mid-stream blocking is deferred until that rate is known and a
+   `clarification`-style wipe (extended to the thinking buffer) is built.
+3. **No reasoning-stream check** unless 1 shows the reply-only check misses a
+   category, given the 3.6x cost.
+4. **Tool check: `citations.py` onto the guarded client**; otherwise tool
+   arguments are already egress-gated by `url_guard` and `provenance`, so no new
+   safeguards-model tool check is proposed for phase 2.
+5. **Fix the `replace_from` ordering** as part of the enforce-path hardening.
+6. Everything ships behind the deployed self-test pattern (call `safeguard`
+   inside the container) before being called done, the way phase 1 should have.
