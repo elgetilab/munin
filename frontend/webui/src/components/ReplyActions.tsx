@@ -5,12 +5,15 @@ import { replyExcerpt } from '../lib/replyReport';
 import { routedLabel } from '../lib/modes';
 import { CheckIcon, CopyIcon, FlagIcon, RetryIcon } from './ui/icons';
 import { ModeLabel } from './ModeChip';
+import { useVoiceStatus } from '../hooks/useVoiceStatus';
+import { ReadAloudButton } from './voice/ReadAloudButton';
+import { useVoiceStore } from '../stores/voiceStore';
 
 const BUTTON =
   'inline-flex items-center justify-center w-8 h-8 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors cursor-pointer';
 
 /**
- * The quiet row under a finished reply: Copy, Retry on the latest reply, and Report when the chat can be
+ * The quiet row under a finished reply: Copy, Read aloud (when voice is on), Retry on the latest reply, and Report when the chat can be
  * reported. Always shown on the latest reply; on older ones it appears on hover
  * or keyboard focus, and always where there is no hover (touch screens).
  */
@@ -27,6 +30,9 @@ export function ReplyActions({ content, replyNumber, latest, canReport, onRetry,
 }) {
   const openReportForReply = useUiStore(s => s.openReportForReply);
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const voice = useVoiceStatus();
+  // A call speaks its own answers; reading one aloud as well would talk over it.
+  const callOpen = useVoiceStore(s => s.callOpen);
 
   useEffect(() => {
     if (copy === 'idle') return;
@@ -43,6 +49,7 @@ export function ReplyActions({ content, replyNumber, latest, canReport, onRetry,
       <button type="button" onClick={onCopy} className={BUTTON} aria-label="Copy reply" title={copy === 'failed' ? "Couldn't copy" : 'Copy'}>
         {copy === 'copied' ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
       </button>
+      {voice.enabled && !callOpen && <ReadAloudButton content={content} className={BUTTON} />}
       {onRetry && (
         <button type="button" onClick={onRetry} className={BUTTON} aria-label="Retry" title="Retry">
           <RetryIcon size={15} />

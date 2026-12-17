@@ -550,6 +550,12 @@ Unpins a conversation. Idempotent.
   (their project membership is already set via the
   `/api/projects/{id}/conversations/{cid}` routes). Refused with 400
   when combined with `ephemeral: true`.
+- `voice` (optional, default `false`): `true` marks a spoken turn whose
+  answer will be read aloud (voice call mode, §4.24). Only that turn gets
+  a voice note at the end of the system prompt (answer for listening, in
+  the user's language, short, no tables or code) and reasoning effort
+  `medium`. Anything other than literal `true` is ignored. The stored user
+  message is not marked (the messages table has no metadata column).
 - `ephemeral` (default `false`) - when `true`, **nothing** is written to
   `chats.db`: no conversation row, no message rows, no auto-title, no
   summary persistence. The `conversation` SSE event still fires but with
@@ -1868,6 +1874,55 @@ job gives **404**.
 **What the web UI calls**: `start`, `status` (polled) and
 `for-conversation` (`frontend/webui/src/lib/api.ts`). `jobs` and
 `cancel` are served but not used by the web UI today.
+
+### 4.24 Voice mode: `/api/voice/*`
+
+Speech to text and text to speech, proxied to the internal munin-voice
+service (`VOICE_URL`, default `http://voice:8095`; Parakeet for STT,
+Piper for TTS, CPU only). Defined in `retrieval/voice_routes.py`; reply
+text is made speakable by `retrieval/speech_text.py`. Transcripts and
+text are never logged.
+
+**Auth**: every route needs a signed-in user (`X-Munin-User` or
+`X-Munin-Email`, else **401**). Who may use voice is `VOICE_ENABLED`:
+`admin` (default; the same auth role lookup as §4.22, and any failure of
+that lookup means no), `all`, or `off` (an unknown value is `off`).
+`transcribe` and `speak` give **403** to a caller who is not allowed.
+
+**Service errors**: the voice service unreachable or timed out gives
+**503**, a 5xx from it gives **502**, and its 4xx (undecodable audio,
+audio too long) pass through with its message. All use the §3 envelope.
+
+#### `GET /api/voice/status`
+
+```json
+{"enabled": true, "call_mode": true,
+ "voices": {"de": "de_DE-kerstin-medium", "en": "en_GB-cori-high"}}
+```
+
+`enabled` is true when the caller is allowed and the service's `/health`
+answered (cached about 30 s). `call_mode` equals `enabled` for now. A
+caller who is not allowed gets `enabled: false` and empty `voices`, not
+an error. The web UI shows voice controls only when `enabled`.
+
+#### `POST /api/voice/transcribe`
+
+Raw WAV request body (PCM16 or float32, any rate, mono or stereo), at
+most 8 MB (**413** above that, checked before anything is proxied; an
+empty body is **400**). Returns the service's JSON:
+`{"text": "...", "duration_ms": 900, "processing_ms": 120}`.
+
+#### `POST /api/voice/speak`
+
+**Body**: `{"text": "...", "lang": "auto"}`, `lang` one of `auto`
+(default), `de`, `en`. The text is cleaned for speech (citations, DOIs,
+URLs, markdown and emoji removed; code blocks, tables and hard formulas
+replaced by a short pointer to the chat; units and symbols spelled out)
+and `auto` is resolved by stop-word detection. Returns `audio/wav`
+(PCM16 mono) with header `X-Munin-Voice-Lang: de|en`, or **204** with no
+body when nothing speakable is left. **400** for a missing or non-string
+`text`, an unknown `lang`, more than 8000 characters, or more than 1000
+characters after cleaning (send one sentence or paragraph at a time).
 
 ---
 

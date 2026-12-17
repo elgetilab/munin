@@ -188,6 +188,9 @@ interface ChatState {
     // Retry and Edit: the saved user message this one takes the place of.
     // It and everything after it go, here and on the server (replace_from).
     replaceFrom?: string,
+    // Call mode: send the turn with voice: true, and hand every stream event
+    // to `onEvent` as well (the call speaks the answer as it streams).
+    voiceTurn?: { onEvent?: (event: SSEEvent) => void },
   ) => Promise<void>;
   stopGenerating: () => void;
   dismissMemoryProposal: (proposalId: string) => void;
@@ -352,6 +355,7 @@ export const useChatStore = create<ChatState>()(
       tags,
       resumeOpts,
       replaceFrom,
+      voiceTurn,
     ) => {
       set(state => {
         state.error = null;
@@ -601,6 +605,7 @@ export const useChatStore = create<ChatState>()(
       };
 
       const handleEvent = (event: SSEEvent) => {
+        voiceTurn?.onEvent?.(event);
         // Any event other than `retrying` itself means the backend
         // has resumed forward progress — clear the indicator.
         if (event.type !== 'retrying') {
@@ -981,6 +986,7 @@ export const useChatStore = create<ChatState>()(
               tags: tags && tags.length > 0 ? tags : undefined,
               ephemeral: ephemeral || undefined,
               replace_from: replaceFrom,
+              voice: voiceTurn ? true : undefined,
               stream: true,
             },
             handleEvent,

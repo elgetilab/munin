@@ -22,6 +22,8 @@ import { MaintenancePage } from './components/MaintenancePage';
 import { Settings } from './components/Settings';
 import { ArtifactPanel } from './components/ArtifactPanel';
 import { PreviewReadyNotice } from './components/PreviewReadyNotice';
+import { CallView } from './components/voice/CallView';
+import { useVoiceStore } from './stores/voiceStore';
 import { mayDropArtifactDraft } from './lib/artifactDraft';
 import { isWidget } from './lib/artifactDisplay';
 import { ProjectSettings } from './components/ProjectSettings';
@@ -40,7 +42,7 @@ import { SessionNotice } from './components/SessionNotice';
 import { DegradedBanner } from './components/DegradedBanner';
 import { useEscape } from './hooks/useEscape';
 import { isBelowXl, useBelowXl, useModal } from './hooks/useModal';
-import type { Project } from './lib/types';
+import type { Project, SSEEvent } from './lib/types';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from './lib/urls';
 import { conversationPath, correctChatPath, dropStaleOverlayEntry, finishAppPath, isModifiedClick, popClosedOverlay, pushAppPath, readOverlayEntry, syncChatPath, syncOverlayHistory } from './lib/nav';
 
@@ -152,6 +154,8 @@ export default function App() {
   const clearConversation = useChatStore(s => s.clearConversation);
   const stopGenerating = useChatStore(s => s.stopGenerating);
   const dismissMemoryProposal = useChatStore(s => s.dismissMemoryProposal);
+  const callOpen = useVoiceStore(s => s.callOpen);
+  const closeCall = useVoiceStore(s => s.closeCall);
   const artifactPanelOpen = useUiStore(s => s.artifactPanelOpen);
   const setArtifactPanelOpen = useUiStore(s => s.setArtifactPanelOpen);
   // Only the setter — ArtifactPanel itself subscribes to the
@@ -597,6 +601,12 @@ export default function App() {
   const handleSend = useCallback((content: string) => {
     sendMessage(content, selectedPersona, isEphemeral, undefined, projectIdForNewChat, activeTags.length > 0 ? activeTags : undefined);
   }, [sendMessage, selectedPersona, isEphemeral, projectIdForNewChat, activeTags]);
+
+  // Call mode: a spoken turn, sent like a typed one but with voice: true; the
+  // call view also gets the stream events to speak the answer.
+  const handleSendVoice = useCallback((content: string, onEvent: (event: SSEEvent) => void) => (
+    sendMessage(content, selectedPersona, isEphemeral, undefined, projectIdForNewChat, activeTags.length > 0 ? activeTags : undefined, undefined, undefined, { onEvent })
+  ), [sendMessage, selectedPersona, isEphemeral, projectIdForNewChat, activeTags]);
 
   // Retry and Edit: send `content` in place of the saved user message
   // `messageId`; it and everything after it go, here and on the server.
@@ -1305,6 +1315,11 @@ export default function App() {
               activeTags={activeTags}
               onTagsChange={setActiveTags}
             />
+          )}
+
+          {/* Voice call: a side panel here, the whole screen on a phone. */}
+          {callOpen && (
+            <CallView sendTurn={handleSendVoice} cancelTurn={stopGenerating} onClose={closeCall} />
           )}
 
           {/* Artifact panel */}

@@ -140,6 +140,10 @@ app.include_router(mcp_router)
 from research_routes import router as research_router  # noqa: E402
 app.include_router(research_router)
 
+# Voice mode: speech to text and text to speech via the munin-voice service.
+from voice_routes import router as voice_router  # noqa: E402
+app.include_router(voice_router)
+
 # Expose Prometheus /metrics on the same FastAPI app (P1 #12). Caddy
 # only proxies /api/* and /paper/* externally, so /metrics is naturally
 # cluster-internal — no auth, scraped by a Prometheus running inside
@@ -1822,6 +1826,8 @@ async def api_chat_completions(request: Request):
 
     # §28: #tag chips from the composer, normalised by chat_service.
     query_tags = body.get("tags")
+    # Voice mode: the turn was spoken and the answer will be read aloud.
+    voice = body.get("voice") is True
 
     # Retry and Edit: `replace_from` names a saved user message of this
     # conversation. It and everything after it go before the turn runs, so the
@@ -1877,6 +1883,7 @@ async def api_chat_completions(request: Request):
                 query_tags=query_tags,
                 cancel_event=stream.cancel_event,
                 stream_id=stream.stream_id,
+                voice=voice,
             ):
                 stream.record(event_dict["event"], event_dict["data"])
         except Exception:

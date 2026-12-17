@@ -13,6 +13,10 @@ import { CHAT_COLUMN } from './ui/chatColumn';
 import { ModeChip } from './ModeChip';
 import { typedMode, withMode, type Mode } from '../lib/modes';
 import { BookIcon, ChatIcon, FlaskIcon, PageIcon, SearchIcon, SpinnerIcon } from './ui/icons';
+import { useVoiceStatus } from '../hooks/useVoiceStatus';
+import { useVoiceStore } from '../stores/voiceStore';
+import { MicButton } from './voice/MicButton';
+import { WaveIcon } from './voice/voiceIcons';
 
 // Router-recognized per-turn overrides (backend parse_slash: research|code|chat).
 // These force Munin's routing for one turn; otherwise it auto-routes.
@@ -284,6 +288,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const imageInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const uploadIdRef = useRef<string | null>(null);
+  const voice = useVoiceStatus();
+  const callOpen = useVoiceStore(s => s.callOpen);
+  const openCall = useVoiceStore(s => s.openCall);
 
   // Slash command matching
   const slashMatches = useMemo(() => {
@@ -475,6 +482,26 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
     setInput('');
     setImageError(null);
+  };
+
+  // Dictation: put the transcript where the caret is, with a space on either
+  // side where it joins words. It is never sent by itself.
+  const insertTranscript = (text: string) => {
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart : input.length;
+    const end = el ? el.selectionEnd : input.length;
+    const before = input.slice(0, start);
+    const after = input.slice(end);
+    const lead = before && !/\s$/.test(before) ? ' ' : '';
+    const trail = after && !/^\s/.test(after) ? ' ' : '';
+    const next = before + lead + text + trail + after;
+    const caret = before.length + lead.length + text.length + trail.length;
+    setInput(next);
+    setCursor(caret);
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(caret, caret);
+    });
   };
 
   // Deep Research: kick off a long-running detached backend job on the typed
@@ -1068,6 +1095,27 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           {/* The mode the next message goes in, where Claude has its model
               picker. A typed /command shows here too and wins on send. */}
           <ModeChip mode={mode} onChange={m => { setMode(m); textareaRef.current?.focus(); }} typed={typedMode(input)} deepResearch={deepResearchMode} />
+
+          {/* Voice, only where /api/voice/status allows it: dictation into
+              the box, and a call (talk and listen). */}
+          {voice.enabled && (
+            <MicButton onTranscript={insertTranscript} disabled={researchActive} />
+          )}
+          {/* Stays mounted (disabled) while the call is open, so focus can
+              come back to it when the call closes. */}
+          {voice.enabled && voice.call_mode && (
+            <button
+              type="button"
+              data-testid="composer-call"
+              onClick={openCall}
+              disabled={researchActive || callOpen}
+              aria-label="Start voice call"
+              title={callOpen ? 'Voice call open' : 'Voice call'}
+              className="p-2 text-text-secondary rounded-lg transition-colors cursor-pointer enabled:hover:text-text-primary enabled:hover:bg-bg-tertiary disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <WaveIcon size={18} />
+            </button>
+          )}
 
           {/* Send / Stop button */}
           {isStreaming ? (

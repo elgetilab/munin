@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { fetchUsageSummary, usageSummaryCsvUrl } from '../lib/api';
 import type { UsageSummary } from '../lib/api';
 import { copyText } from '../lib/copyText';
+import { useVoiceStatus } from '../hooks/useVoiceStatus';
 import { SITE_HOME } from '../lib/urls';
 import { ErrorNotice } from './ui/ErrorNotice';
 
@@ -46,6 +47,7 @@ function CopyBlock({ label, text }: { label: string; text: string }) {
 
 export function CreditMunin() {
   const id = useId();
+  const voice = useVoiceStatus();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [summary, setSummary] = useState<UsageSummary | null>(null);
@@ -100,6 +102,12 @@ export function CreditMunin() {
         </button>
       </div>
       <p className="text-xs text-text-secondary mb-4">Leave a date empty for "from the start" or "until today".</p>
+      {voice.enabled && (
+        <p className="text-xs text-text-secondary mb-4" data-testid="credit-voice">
+          Voice mode transcribes speech with Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) and speaks with Piper.
+          Neither writes your answers, so neither needs a disclosure of its own.
+        </p>
+      )}
 
       {error && <ErrorNotice message={error} onRetry={load} className="mb-4" />}
 

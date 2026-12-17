@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw-server';
 import { CreditMunin } from './CreditMunin';
+import { _resetVoiceStatusForTests } from '../hooks/useVoiceStatus';
 
 const SUMMARY = {
   from: '2026-09-01', to: '2026-11-21',
@@ -58,5 +59,13 @@ describe('CreditMunin', () => {
     render(<CreditMunin />);
     await user.click(screen.getByRole('button', { name: 'Show my usage' }));
     expect(await screen.findByText('Could not load your usage.')).toBeInTheDocument();
+  });
+
+  it('credits the speech models only where voice is on', async () => {
+    _resetVoiceStatusForTests();
+    server.use(http.get('/api/voice/status', () => HttpResponse.json({ enabled: true, call_mode: false, voices: {} })));
+    render(<CreditMunin />);
+    expect(await screen.findByTestId('credit-voice')).toHaveTextContent('Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0)');
+    _resetVoiceStatusForTests();
   });
 });

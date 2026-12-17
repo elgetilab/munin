@@ -271,10 +271,10 @@ def cmd_judge(args) -> int:
 
 def scorecard(tag: str) -> dict:
     store = store_dir()
-    cases = {c.id: c for c in load_cases(store)}
     out_dir = store / "runs" / tag
     meta = json.loads((out_dir / "meta.json").read_text())
     recs = _jsonl(out_dir / "records.jsonl")
+    cases = {c.id: c for c in load_cases(store, list(recs))}   # only this run's cases
     judged = _jsonl(out_dir / "judged.jsonl")
     rows = []
     for cid, r in sorted(recs.items()):
