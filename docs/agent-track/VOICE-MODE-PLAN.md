@@ -368,3 +368,11 @@ integration check.
 **Deploy order** (from main, not during an eval): `deploy.sh voice`, then
 `deploy.sh retrieval`, then the frontend rsync per `frontend/README.md`.
 Phase 0 (own-voice recordings) and phase 4 (latency eval) are still open.
+
+### Rollout
+
+- 2026-12-17: opened to all users (`VOICE_ENABLED=all` in the cluster env),
+  with the voice service at `VOICE_CPUS=8` and `VOICE_MEM_LIMIT=3G` (from 4
+  cores and 2G), so both transcription slots run at full speed and long
+  dictation fits. Backbone at the time: the abliterated Qwen4 profile, with
+  the safeguards still being built (`SAFEGUARDS-PLAN.md`).
