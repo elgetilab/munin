@@ -1293,9 +1293,10 @@ deploy_guard() {
     [ "$DRY_RUN" = "1" ] && return 0
     local i ok=""
     for i in $(seq 1 90); do
-        if docker exec ${MUNIN_PREFIX:-munin}-guard /bin/sh -c \
-            "exec 3<>/dev/tcp/127.0.0.1/8096 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -n1 <&3" \
-            2>/dev/null | grep -q 200; then ok=1; break; fi
+        if docker exec ${MUNIN_PREFIX:-munin}-guard \
+            curl -fsS -o /dev/null http://127.0.0.1:8096/health 2>/dev/null; then
+            ok=1; break
+        fi
         sleep 1
     done
     if [ -z "$ok" ]; then

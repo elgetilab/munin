@@ -34,8 +34,11 @@ RUN git clone --filter=blob:none --branch "$LLAMA_CPP_TAG" \
 
 FROM debian:12-slim
 
+# curl is here for the health check only: the slim image's /bin/sh is dash,
+# which has no /dev/tcp, and the first deploy came up "unhealthy" with a server
+# that was in fact serving (2026-12-17).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libgomp1 ca-certificates \
+        libgomp1 ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /src/build/bin/llama-server /usr/local/bin/llama-server
@@ -49,13 +52,17 @@ USER munin
 # worth of threads: measured 2026-12-17, 6 threads give p50 189 ms and about 12
 # checks/s, 12 threads give p50 144 ms and about 21 checks/s. 6 is the default
 # because voice holds 8 of hugin's 24 threads since it opened to all users.
+# GUARD_CTX is the TOTAL window llama-server splits across GUARD_PARALLEL
+# slots, not the window per slot: 8192 with 8 slots gave n_ctx_slot = 1024,
+# too small for the 6,000 characters safeguard.py may send. 32768 gives each
+# slot 4096.
 ENV GUARD_MODEL_FILE=qwen3guard-gen-0.6b-q8.gguf \
     GUARD_THREADS=6 \
     GUARD_PARALLEL=8 \
-    GUARD_CTX=8192
+    GUARD_CTX=32768
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-    CMD ["/bin/sh", "-c", "exec 3<>/dev/tcp/127.0.0.1/8096 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q 200"]
+    CMD ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8096/health"]
 
 EXPOSE 8096
 # --no-webui: this service answers only /health and /v1/*, from retrieval.
