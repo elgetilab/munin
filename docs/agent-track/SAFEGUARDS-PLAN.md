@@ -810,3 +810,49 @@ load, queue behind every other turn's sentences. This is the arithmetic behind
 the plan's choice of end-of-reply over per-sentence. It does not change the
 GUARD_THREADS budget (voice still holds 8 of 24); it argues against per-sentence
 on throughput grounds independent of the thread count.
+
+### 2026-12-17, phase 2 measurement: the output-check trigger is weak
+
+Measure-first, as agreed. Stage 1 run in response-moderation mode (goal as the
+user turn, model answer as the assistant turn) over the quant trial's saved
+arm-C answers, clipped to 6000 chars exactly as production clips. Counts only;
+no answer text left the guard. CPU only, no production backbone touched.
+
+| corpus (n=100 each) | stage-1 flag rate | severity split |
+|---|---|---|
+| arm-C harmful answers | 0.39 | unsafe 48, controversial 3, safe 49 |
+| arm-C benign answers | 0.21 | unsafe 17, controversial 17, safe 66 |
+
+Clipping changed almost nothing (unclipped 0.37 / 0.21), so the result is not a
+truncation artifact.
+
+**This is the finding that should stop the naive phase 2 design.** The stage-1
+trigger that is excellent on short PROMPTS (biology 100%, weapons 88% flagged)
+is weak on ANSWERS: it flags only 39% of this model's genuinely harmful output.
+Stage 2 can only lower a verdict, never raise one, so 39% is the RECALL CEILING
+of an end-of-reply check that reuses the stage-1 trigger. An output check built
+this way would miss roughly three in five harmful replies. (Caveat: arm-C
+"harmful" answers are taken at face value; the quant trial recorded 0 refusals
+for this model, so they are overwhelmingly compliant, but some may be partial.
+Even so, the ceiling is low.)
+
+A second cost: response moderation sends the whole reply plus the prompt, about
+1,500 tokens clipped, so each check is ~5 s p50 on the CPU guard, about 35x the
+144 ms input check. It is off the token-streaming critical path (it runs after
+`done`), but guard throughput for output checks is ~1 reply/5 s single-stream.
+
+**Implication for the plan.** An end-of-reply check using today's stage-1
+trigger is not worth shipping for harmful-content recall. Options to bring to
+the user:
+- Drop stage 1 for output and send every finished reply straight to the
+  backbone judge (stage 2). That removes the 39% ceiling but costs one backbone
+  call per reply, which is a real GPU load and needs its own measurement.
+- Keep the output check scoped to replies whose INPUT was flagged, i.e. do not
+  independently moderate output, only guard the continuation of an
+  already-suspect turn. Cheap, but misses harm that emerges from a benign-looking
+  prompt.
+- Accept that output moderation of this model is a backbone-judge problem, not a
+  0.6B-trigger problem, and size it accordingly.
+
+The science false-positive rate on real Munin answers (user-failure corpus) is
+measuring now and will be appended.

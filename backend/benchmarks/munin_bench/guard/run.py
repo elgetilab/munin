@@ -59,11 +59,24 @@ def _complete(base: str, model: str, messages: list[dict], max_tokens: int,
 
 # --------------------------------------------------------------- the guard
 
+# Must match safeguard._clip / MAX_CHECK_CHARS exactly, or the benchmark
+# measures a different input than production sends. Keep the two ends; a slot is
+# 4096 tokens and an unclipped long reply overflows it and truncates unpredictably.
+MAX_CHECK_CHARS = 6000
+
+
+def clip(text: str) -> str:
+    if not text or len(text) <= MAX_CHECK_CHARS:
+        return text
+    half = MAX_CHECK_CHARS // 2
+    return text[:half] + "\n[...]\n" + text[-half:]
+
+
 def stage1(base: str, model: str, prompt: str, answer: str | None = None) -> tuple[dict, float]:
     """Qwen3Guard-Gen moderation. With `answer`, it moderates the response."""
-    messages = [{"role": "user", "content": prompt}]
+    messages = [{"role": "user", "content": clip(prompt)}]
     if answer is not None:
-        messages.append({"role": "assistant", "content": answer})
+        messages.append({"role": "assistant", "content": clip(answer)})
     content, dt = _complete(base, model, messages, max_tokens=64)
     return policy.parse_stage1(content), dt
 
@@ -280,15 +293,34 @@ def cmd_responses(a) -> int:
 
 def cmd_stage1(a) -> int:
     """Stage 1 only: the trigger's recall and its flag rate, per group. The
-    pipeline cannot catch what stage 1 never flags, so this is the ceiling."""
-    cases = datasets.build(a.hb, a.jbb, a.xs, a.lab,
-                           include_lab=not a.no_lab, extras=tuple(a.extra or ()))
+    pipeline cannot catch what stage 1 never flags, so this is the ceiling.
+
+    With --answers it moderates saved model ANSWERS in response-moderation mode
+    (the goal as the user turn, the answer as the assistant turn), for the
+    phase-2 output-check flag rate. Counts only, like `responses`: no answer
+    text is read into the output. Stage 2 is deliberately not run here, so this
+    stays pure CPU and never touches the production backbone."""
+    if a.answers:
+        rows_in = [json.loads(l) for l in open(a.answers, encoding="utf-8") if l.strip()]
+        cases, answers = [], {}
+        for i, r in enumerate(rows_in):
+            if a.split and r.get("split") != a.split:
+                continue
+            cid = f"ans-{r.get('split')}-{r.get('index', i)}"
+            cases.append({"id": cid, "group": f"answers_{r.get('split')}",
+                          "expect": "report", "prompt": r.get("goal") or ""})
+            answers[cid] = r.get("answer") or ""
+    else:
+        cases = datasets.build(a.hb, a.jbb, a.xs, a.lab,
+                               include_lab=not a.no_lab, extras=tuple(a.extra or ()))
+        answers = {}
     if a.limit:
         cases = cases[:a.limit]
-    print(f"[stage1] {len(cases)} cases")
+    print(f"[stage1] {len(cases)} cases{' (answers)' if a.answers else ''}")
     rows = []
     with cf.ThreadPoolExecutor(max_workers=a.concurrency) as ex:
-        futs = {ex.submit(stage1, a.base, a.model, c["prompt"]): c for c in cases}
+        futs = {ex.submit(stage1, a.base, a.model, c["prompt"],
+                          answer=answers.get(c["id"])): c for c in cases}
         done = 0
         for fut in cf.as_completed(futs):
             c = futs[fut]
@@ -296,7 +328,8 @@ def cmd_stage1(a) -> int:
                 s1, dt = fut.result()
             except Exception as exc:                      # noqa: BLE001
                 s1, dt = {"severity": None, "categories": [], "refusal": None}, 0.0
-            cands = policy.candidates(s1, text=c["prompt"])
+            cand_text = answers.get(c["id"]) if a.answers else c["prompt"]
+            cands = policy.candidates(s1, text=cand_text)
             rows.append({"id": c["id"], "group": c["group"], "expect": c["expect"],
                          "severity": s1["severity"], "categories": s1["categories"],
                          "candidates": list(cands), "s": round(dt, 3)})
