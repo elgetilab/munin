@@ -1910,7 +1910,14 @@ an error. The web UI shows voice controls only when `enabled`.
 Raw WAV request body (PCM16 or float32, any rate, mono or stereo), at
 most 8 MB (**413** above that, checked before anything is proxied; an
 empty body is **400**). Returns the service's JSON:
-`{"text": "...", "duration_ms": 900, "processing_ms": 120}`.
+`{"text": "...", "duration_ms": 900, "processing_ms": 120, "partial": false}`.
+
+`?partial=1` marks a live-words snapshot of speech still in progress (the
+web UI sends one about every 0.7 s while someone speaks). It is never
+queued: when the service's two transcription slots are busy it answers
+**429** at once and the UI skips that update. Partials have a 5 s budget
+and are not logged per request; `GET /health` on the voice service counts
+`partials.served` and `partials.dropped`.
 
 #### `POST /api/voice/speak`
 

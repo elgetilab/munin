@@ -4,6 +4,7 @@
  *
  *   GET  /api/voice/status      who may use voice, and whether the service is up
  *   POST /api/voice/transcribe  WAV body in, { text, duration_ms, processing_ms } out
+ *        ?partial=1               a live-words snapshot; 429 when the service is busy
  *   POST /api/voice/speak       { text, lang } in, WAV out, or 204 when nothing is speakable
  */
 
@@ -51,6 +52,22 @@ export async function transcribe(wav: Blob, signal?: AbortSignal): Promise<Trans
   if (res.status === 413) throw new Error('That recording is too long. Two minutes at most.');
   if (!res.ok) throw new Error(res.status === 400 ? 'The recording could not be read.' : 'Transcription failed. Please try again.');
   return res.json();
+}
+
+/**
+ * A live-words snapshot (phase 3b): the text so far, or null when the service
+ * skipped it (busy, 429) or anything else went wrong. Never shown as an error.
+ */
+export async function transcribePartial(wav: Blob, signal?: AbortSignal): Promise<string | null> {
+  const res = await apiFetch(`${API}/transcribe?partial=1`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'audio/wav' },
+    body: wav,
+    signal,
+  });
+  if (!res.ok) return null;
+  const body = await res.json() as Partial<Transcript>;
+  return typeof body.text === 'string' ? body.text : null;
 }
 
 /** The spoken form of `text` as WAV bytes, or null when nothing in it can be spoken (204). */

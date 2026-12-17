@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { setAudioSessionType } from '../../lib/voice/audioQueue';
 import { MIC_CONSTRAINTS, startRecording, type Recording } from '../../lib/voice/recorder';
-import { transcribe } from '../../lib/voice/voiceApi';
+import { LiveTranscriber } from '../../lib/voice/liveTranscript';
+import { transcribe, transcribePartial } from '../../lib/voice/voiceApi';
 import { useUiStore } from '../../stores/uiStore';
 import { SpinnerIcon } from '../ui/icons';
 import { MicIcon, StopIcon } from './voiceIcons';
@@ -20,7 +21,9 @@ function clock(seconds: number): string {
 /**
  * The composer's dictation button: tap to record, tap again to stop. The
  * recording is transcribed and handed to `onTranscript`, which puts it in the
- * input box; nothing is sent until the person sends it.
+ * input box; nothing is sent until the person sends it. While recording, the
+ * words heard so far show greyed above the button (live words, phase 3b); only
+ * the final transcript goes into the input.
  */
 export function MicButton({ onTranscript, disabled = false }: {
   onTranscript: (text: string) => void;
@@ -31,11 +34,18 @@ export function MicButton({ onTranscript, disabled = false }: {
   const [elapsed, setElapsed] = useState(0);
   const recording = useRef<Recording | null>(null);
   const startedAt = useRef(0);
+  const [live, setLive] = useState('');
+  const liveRef = useRef<LiveTranscriber | null>(null);
+  const stopLive = () => {
+    liveRef.current?.stop();
+    liveRef.current = null;
+  };
 
   const finish = async () => {
     const rec = recording.current;
     if (!rec) return;
     recording.current = null;
+    stopLive();
     setPhase('transcribing');
     try {
       const { text } = await transcribe(await rec.stop(MAX_DICTATION_S));
@@ -45,6 +55,7 @@ export function MicButton({ onTranscript, disabled = false }: {
       showToast(e instanceof Error ? e.message : 'Transcription failed.', 6000);
     } finally {
       setPhase('idle');
+      setLive('');
     }
   };
 
@@ -74,6 +85,10 @@ export function MicButton({ onTranscript, disabled = false }: {
     }
     startedAt.current = Date.now();
     setElapsed(0);
+    setLive('');
+    const liveWords = new LiveTranscriber((wav, signal) => transcribePartial(wav, signal), setLive);
+    liveWords.begin(recording.current.source);
+    liveRef.current = liveWords;
     setPhase('recording');
   };
 
@@ -89,10 +104,25 @@ export function MicButton({ onTranscript, disabled = false }: {
   });
 
   // Leaving the page mid-recording releases the microphone.
-  useEffect(() => () => recording.current?.cancel(), []);
+  useEffect(() => () => {
+    liveRef.current?.stop();
+    recording.current?.cancel();
+  }, []);
+
+  const liveBubble = live && (phase === 'recording' || phase === 'transcribing') ? (
+    <span
+      aria-hidden="true"
+      data-testid="dictation-live"
+      className="absolute bottom-full right-0 mb-2 w-64 max-w-[70vw] px-3 py-2 rounded-lg bg-bg-secondary border border-border text-sm text-text-tertiary italic break-words line-clamp-4 shadow-sm pointer-events-none"
+    >
+      {live}
+    </span>
+  ) : null;
 
   if (phase === 'recording') {
     return (
+      <span className="relative inline-flex">
+      {liveBubble}
       <button
         type="button"
         onClick={() => void finish()}
@@ -106,11 +136,14 @@ export function MicButton({ onTranscript, disabled = false }: {
         <span className="text-xs tabular-nums" data-testid="dictation-clock">{clock(elapsed)}</span>
         <StopIcon size={16} />
       </button>
+      </span>
     );
   }
 
   const busy = phase !== 'idle';
   return (
+    <span className="relative inline-flex">
+    {liveBubble}
     <button
       type="button"
       onClick={() => void begin()}
@@ -123,5 +156,6 @@ export function MicButton({ onTranscript, disabled = false }: {
     >
       {busy ? <SpinnerIcon size={18} className="animate-spin" /> : <MicIcon size={18} />}
     </button>
+    </span>
   );
 }

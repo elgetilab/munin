@@ -16,11 +16,15 @@
  * - A turn the chat is already running (typed, or still finishing) is waited
  *   for, briefly; the call never sends a second turn alongside it.
  * - Starting a read-aloud silences the call's answer until the next turn.
+ * - Live words (phase 3b): while someone speaks, the audio so far is
+ *   re-transcribed every 0.7 s and shown as `partial`; the final transcript of
+ *   the whole utterance replaces it and is the only text sent.
  */
 
 import type { SSEEvent } from '../types';
 import { AudioQueue, claimPlayback, releasePlayback, type AudioLoader, type AudioQueueEvents } from './audioQueue';
 import { guessLang } from './lang';
+import { FrameBuffer, LiveTranscriber, type PartialSend } from './liveTranscript';
 import { SentenceSplitter } from './sentenceSplitter';
 import type { SpeakLang } from './voiceApi';
 import type { VadFactory, VadHandle } from './vad';
@@ -43,6 +47,8 @@ export const HOLDING_LINES: Record<'de' | 'en', string[]> = {
 export interface CallDeps {
   createVad: VadFactory;
   transcribe: (wav: Blob) => Promise<{ text: string }>;
+  /** Live-words snapshots; without it the call shows no live words. */
+  transcribePartial?: PartialSend;
   speak: (text: string, lang: SpeakLang, signal: AbortSignal) => Promise<ArrayBuffer | null>;
   /** Sends a voice turn in the open chat; resolves when the turn is over. */
   sendTurn: (text: string, onEvent: (event: SSEEvent) => void) => Promise<void>;
@@ -64,11 +70,13 @@ export interface CallSnapshot {
   state: CallState;
   muted: boolean;
   transcript: string;
+  /** Live words of the utterance being spoken, replaced as it goes; '' when none. */
+  partial: string;
   error: string | null;
 }
 
 export class CallSession {
-  private snapshot: CallSnapshot = { state: 'starting', muted: false, transcript: '', error: null };
+  private snapshot: CallSnapshot = { state: 'starting', muted: false, transcript: '', partial: '', error: null };
   private readonly listeners = new Set<() => void>();
   private deps: CallDeps;
   private readonly queue: SpeechQueue;
@@ -84,6 +92,9 @@ export class CallSession {
   private holdIndex = 0;
   private readonly holdAudio = new Map<string, Promise<ArrayBuffer | null>>();
   private lang: 'de' | 'en' | null = null;
+  private readonly heard = new FrameBuffer();
+  private readonly live: LiveTranscriber | null;
+  private utterance = false;
   // Set when a read-aloud takes the speakers; the turn's remaining speech is dropped.
   private silenced = false;
   private readonly stopPlayback = () => {
@@ -106,6 +117,11 @@ export class CallSession {
       },
     };
     this.queue = deps.createQueue ? deps.createQueue(events) : new AudioQueue(events);
+    this.live = deps.transcribePartial
+      ? new LiveTranscriber(deps.transcribePartial, text => {
+        if (this.utterance) this.update({ partial: text });
+      })
+      : null;
   }
 
   get state(): CallSnapshot {
@@ -131,6 +147,9 @@ export class CallSession {
       const vad = await this.deps.createVad({
         onSpeechStart: () => this.onSpeechStart(),
         onSpeechEnd: audio => void this.onSpeechEnd(audio),
+        onSpeechBegin: () => this.onSpeechBegin(),
+        onFrame: frame => { if (this.utterance) this.heard.push(frame); },
+        onMisfire: () => this.endUtterance(true),
       });
       if (attempt !== this.startAttempt) {
         void vad.destroy().catch(() => {});
@@ -158,6 +177,7 @@ export class CallSession {
 
   async setMuted(muted: boolean): Promise<void> {
     if (muted === this.snapshot.muted || this.snapshot.state === 'ended') return;
+    if (muted) this.endUtterance(true);
     this.update({ muted });
     try {
       if (muted) await this.vad?.pause();
@@ -174,6 +194,7 @@ export class CallSession {
     this.turn++;
     this.queue.stop();
     releasePlayback(this.stopPlayback);
+    this.endUtterance(true);
     this.update({ state: 'ended' });
     const vad = this.vad;
     this.vad = null;
@@ -183,6 +204,24 @@ export class CallSession {
   private update(patch: Partial<CallSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch };
     for (const listener of this.listeners) listener();
+  }
+
+  /** The first speech frame: start collecting it for live words. */
+  private onSpeechBegin(): void {
+    if (!this.live || this.snapshot.muted) return;
+    const { state } = this.snapshot;
+    if (state !== 'listening' && state !== 'thinking' && state !== 'speaking') return;
+    this.heard.clear();
+    this.utterance = true;
+    this.live.begin(this.heard);
+  }
+
+  /** Stops live words; `clear` also removes them from the screen. */
+  private endUtterance(clear: boolean): void {
+    this.utterance = false;
+    this.live?.stop();
+    this.heard.clear();
+    if (clear && this.snapshot.partial) this.update({ partial: '' });
   }
 
   private onSpeechStart(): void {
@@ -201,9 +240,13 @@ export class CallSession {
   }
 
   private async onSpeechEnd(audio: Float32Array): Promise<void> {
-    if (this.snapshot.muted) return;
+    // The live words stay on screen until the final transcript replaces them.
+    this.endUtterance(false);
     const { state } = this.snapshot;
-    if (state === 'ended' || state === 'error' || state === 'starting' || state === 'transcribing') return;
+    if (this.snapshot.muted || state === 'ended' || state === 'error' || state === 'starting' || state === 'transcribing') {
+      if (this.snapshot.partial && state !== 'transcribing') this.update({ partial: '' });
+      return;
+    }
     if (state === 'thinking' || state === 'speaking') this.bargeIn();
 
     this.update({ state: 'transcribing', error: null });
@@ -213,17 +256,17 @@ export class CallSession {
       text = (await this.deps.transcribe(encodeWav(audio, 16000))).text.trim();
     } catch (e) {
       if (turn === this.turn && this.snapshot.state === 'transcribing') {
-        this.update({ state: 'listening', error: e instanceof Error ? e.message : 'Transcription failed.' });
+        this.update({ state: 'listening', partial: '', error: e instanceof Error ? e.message : 'Transcription failed.' });
       }
       return;
     }
     if (turn !== this.turn || this.snapshot.state !== 'transcribing') return;
     if (!text) {
-      this.update({ state: 'listening' });
+      this.update({ state: 'listening', partial: '' });
       return;
     }
     this.lang = guessLang(text) ?? this.lang;
-    this.update({ transcript: text });
+    this.update({ transcript: text, partial: '' });
     if (!(await this.waitUntilChatIdle())) {
       if (turn === this.turn && this.snapshot.state === 'transcribing') {
         this.update({ state: 'listening', error: BUSY_MESSAGE });

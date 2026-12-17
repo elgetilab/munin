@@ -40,6 +40,9 @@ MAX_SPEAK_INPUT_CHARS = 8000     # raw reply text, before cleaning
 MAX_SPEAK_CHARS = 1000           # the service's own limit, after cleaning
 HEALTH_TTL_S = 30.0
 TRANSCRIBE_TIMEOUT = httpx.Timeout(30.0, connect=3.0)
+# A live-words snapshot is worthless once the next one is due, so it gets a
+# short budget; the browser skips the tick on any error.
+PARTIAL_TIMEOUT = httpx.Timeout(5.0, connect=2.0)
 SPEAK_TIMEOUT = httpx.Timeout(20.0, connect=3.0)
 HEALTH_TIMEOUT = httpx.Timeout(3.0)
 
@@ -208,8 +211,12 @@ async def transcribe(request: Request) -> dict:
     audio = await _read_capped(request, MAX_AUDIO_BYTES)
     if not audio:
         raise _error(400, "Empty audio")
+    # partial=1: a live-words snapshot of the utterance so far (phase 3b). The
+    # service answers 429 instead of queueing it when busy; that passes through.
+    partial = request.query_params.get("partial") in ("1", "true")
     t0 = time.monotonic()
-    resp = await _post("/transcribe", TRANSCRIBE_TIMEOUT, content=audio,
+    resp = await _post("/transcribe?partial=1" if partial else "/transcribe",
+                       PARTIAL_TIMEOUT if partial else TRANSCRIBE_TIMEOUT, content=audio,
                        headers={"Content-Type": "audio/wav"})
     try:
         data = resp.json()
@@ -217,8 +224,9 @@ async def transcribe(request: Request) -> dict:
         raise _error(502, "Voice service returned invalid JSON")
     if not isinstance(data, dict) or not isinstance(data.get("text"), str):
         raise _error(502, "Voice service returned an unexpected body")
-    logger.info("voice: transcribed %d bytes (%s ms audio) in %d ms",
-                len(audio), data.get("duration_ms"), int((time.monotonic() - t0) * 1000))
+    if not partial:
+        logger.info("voice: transcribed %d bytes (%s ms audio) in %d ms",
+                    len(audio), data.get("duration_ms"), int((time.monotonic() - t0) * 1000))
     return data
 
 

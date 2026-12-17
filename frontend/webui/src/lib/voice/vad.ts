@@ -19,6 +19,12 @@ export interface VadHandlers {
   onSpeechStart: () => void;
   /** Speech ended; 16 kHz mono samples of what was said. */
   onSpeechEnd: (audio: Float32Array) => void;
+  /** Live words (phase 3b): the first speech frame, before it is known to count. */
+  onSpeechBegin?: () => void;
+  /** Every processed 16 kHz frame, speech or not. */
+  onFrame?: (frame: Float32Array) => void;
+  /** What began was too short to count (no onSpeechEnd follows). */
+  onMisfire?: () => void;
 }
 
 export interface VadHandle {
@@ -77,6 +83,9 @@ export function micVadFactory(audioContext?: AudioContext | null): VadFactory {
       },
       onSpeechRealStart: handlers.onSpeechStart,
       onSpeechEnd: handlers.onSpeechEnd,
+      onSpeechStart: () => handlers.onSpeechBegin?.(),
+      onFrameProcessed: (_probabilities, frame) => handlers.onFrame?.(frame),
+      onVADMisfire: () => handlers.onMisfire?.(),
       getStream: openMic,
       resumeStream: openMic,
       pauseStream: async stream => {

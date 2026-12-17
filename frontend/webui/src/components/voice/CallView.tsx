@@ -5,7 +5,7 @@ import { useModal } from '../../hooks/useModal';
 import type { SSEEvent } from '../../lib/types';
 import { CallSession, type CallDeps, type CallState } from '../../lib/voice/callSession';
 import { micVadFactory } from '../../lib/voice/vad';
-import { speak, transcribe } from '../../lib/voice/voiceApi';
+import { speak, transcribe, transcribePartial } from '../../lib/voice/voiceApi';
 import { useChatStore } from '../../stores/chatStore';
 import { getCallAudioContext } from '../../stores/voiceStore';
 import { CloseIcon } from '../ui/icons';
@@ -81,6 +81,7 @@ export function CallView({ sendTurn, cancelTurn, onClose, deps }: {
   const [session] = useState(() => new CallSession({
     createVad: micVadFactory(getCallAudioContext()),
     transcribe: wav => transcribe(wav),
+    transcribePartial: (wav, signal) => transcribePartial(wav, signal),
     speak: (text, lang, signal) => speak(text, lang, signal),
     sendTurn,
     cancelTurn,
@@ -151,7 +152,7 @@ function CallBody({ session, onClose, endRef }: {
   endRef: RefObject<HTMLButtonElement | null>;
 }) {
   const snap = useSyncExternalStore(l => session.subscribe(l), () => session.state);
-  const { state, muted, transcript, error } = snap;
+  const { state, muted, transcript, partial, error } = snap;
   const active = state === 'listening' || state === 'speaking';
   const label = muted && state === 'listening' ? 'Muted' : LABEL[state];
 
@@ -171,7 +172,14 @@ function CallBody({ session, onClose, endRef }: {
         <p role="status" aria-live="polite" className="text-base font-medium text-text-primary" data-testid="call-state">
           {label}
         </p>
-        {transcript && (
+        {partial ? (
+          // Live words while speaking (phase 3b): greyed, replaced as they change,
+          // and not announced (the final transcript is what counts).
+          <p className="text-sm text-text-tertiary italic text-center max-w-full break-words line-clamp-4"
+            aria-hidden="true" data-testid="call-partial">
+            {partial}
+          </p>
+        ) : transcript && (
           <p className="text-sm text-text-secondary text-center max-w-full break-words line-clamp-4">
             <span className="sr-only">You said: </span>{transcript}
           </p>
