@@ -18,6 +18,10 @@ frontend/webui/src/components/Markdown.tsx (safeUrlTransform)
 frontend/webui (3Dmol.js, bundled into the protein viewer)
   3Dmol.js (https://github.com/3dmol/3Dmol.js), BSD 3-Clause License.
 
+frontend/webui (Chart.js and Plotly, bundled into HTML artifact previews)
+  Chart.js (https://github.com/chartjs/Chart.js), MIT License.
+  plotly.js (https://github.com/plotly/plotly.js), MIT License.
+
 frontend/webui (voice mode's call detector, copied into the built app)
   Silero VAD v5 model (https://github.com/snakers4/silero-vad), MIT License,
   run through @ricky0123/vad-web (https://github.com/ricky0123/vad), MIT

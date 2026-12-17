@@ -21,6 +21,7 @@ import { SleepingPage } from './components/SleepingPage';
 import { MaintenancePage } from './components/MaintenancePage';
 import { Settings } from './components/Settings';
 import { ArtifactPanel } from './components/ArtifactPanel';
+import { PreviewReadyNotice } from './components/PreviewReadyNotice';
 import { CallView } from './components/voice/CallView';
 import { useVoiceStore } from './stores/voiceStore';
 import { mayDropArtifactDraft } from './lib/artifactDraft';
@@ -40,7 +41,7 @@ import { ThemeToggle } from './components/ThemeToggle';
 import { SessionNotice } from './components/SessionNotice';
 import { DegradedBanner } from './components/DegradedBanner';
 import { useEscape } from './hooks/useEscape';
-import { useBelowXl, useModal } from './hooks/useModal';
+import { isBelowXl, useBelowXl, useModal } from './hooks/useModal';
 import type { Project, SSEEvent } from './lib/types';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from './lib/urls';
 import { conversationPath, correctChatPath, dropStaleOverlayEntry, finishAppPath, isModifiedClick, popClosedOverlay, pushAppPath, readOverlayEntry, syncChatPath, syncOverlayHistory } from './lib/nav';
@@ -321,6 +322,15 @@ export default function App() {
 
   // Overlays and the phone drawer in the browser history (see lib/nav.ts).
   const belowLg = useSyncExternalStore(subscribeBelowLg, isBelowLg);
+  // Crossing lg: a drawer must not appear over the chat when the window
+  // narrows, and widening it brings back the sidebar the user chose.
+  const syncSidebarToWidth = useUiStore(s => s.syncSidebarToWidth);
+  const lastBelowLg = useRef(belowLg);
+  useEffect(() => {
+    if (lastBelowLg.current === belowLg) return;
+    lastBelowLg.current = belowLg;
+    syncSidebarToWidth(belowLg);
+  }, [belowLg, syncSidebarToWidth]);
   const drawerOpen = sidebarOpen && belowLg && !showKnowledgePage;
   const overlayView = showAdmin ? 'admin' : editingProject ? 'project' : showSettings ? 'settings' : null;
   const overlayProject = overlayView === 'project' ? editingProject : null;
@@ -439,18 +449,44 @@ export default function App() {
     return () => { mounted = false; clearInterval(id); };
   }, [drJobId, drJobConv, drJobActive, drSetJob, setArtifacts]);
 
+  // What the user did with the panel during the current turn, for auto-open
+  // (ARTIFACT-PREVIEW-PLAN.md Q7): a panel closed during a turn stays closed
+  // until the next one, and a phone gets one "preview ready" bar per turn.
+  const turnActive = streaming.phase !== 'idle' && streaming.phase !== 'done' && streaming.phase !== 'error';
+  const turnRef = useRef({ closedByUser: false, noticed: false });
+  const wasTurnActive = useRef(turnActive);
+  useEffect(() => {
+    if (turnActive && !wasTurnActive.current) turnRef.current = { closedByUser: false, noticed: false };
+    wasTurnActive.current = turnActive;
+  }, [turnActive]);
+  const wasPanelOpen = useRef(artifactPanelOpen);
+  useEffect(() => {
+    if (wasPanelOpen.current && !artifactPanelOpen && turnActive) turnRef.current.closedByUser = true;
+    wasPanelOpen.current = artifactPanelOpen;
+  }, [artifactPanelOpen, turnActive]);
+
   // Open the panel on a document the model is writing. Sandbox files and widgets
   // already show in the message, so they only become the selection if that does
-  // not replace something the user is reading in the panel.
+  // not replace something the user is reading in the panel. Below xl the panel
+  // would cover the chat mid-reply, so a bar above the composer says it is ready.
   useEffect(() => {
     if (!lastArtifactEvent) return;
+    const ui = useUiStore.getState();
     // The user is editing: the new artifact waits in the list, the draft stays.
-    if (useUiStore.getState().artifactDraftChanged) return;
+    if (ui.artifactDraftChanged) return;
     const inMessage = 'content_type' in lastArtifactEvent && isWidget(lastArtifactEvent);
     if (lastArtifactEvent.source === 'model_written' && !inMessage) {
-      setArtifactPanelOpen(true);
       setSelectedArtifactId(lastArtifactEvent.id);
-    } else if (!useUiStore.getState().artifactPanelOpen) {
+      if (ui.artifactPanelOpen || !ui.autoOpenPreviews || turnRef.current.closedByUser) return;
+      const notice = { id: lastArtifactEvent.id, title: lastArtifactEvent.title || 'Artifact' };
+      if (isBelowXl()) {
+        // One bar per turn; while it shows, it points at the newest.
+        if (!turnRef.current.noticed || ui.previewNotice) ui.setPreviewNotice(notice);
+        turnRef.current.noticed = true;
+        return;
+      }
+      setArtifactPanelOpen(true);
+    } else if (!ui.artifactPanelOpen) {
       setSelectedArtifactId(lastArtifactEvent.id);
     }
   }, [lastArtifactEvent, setArtifactPanelOpen, setSelectedArtifactId]);
@@ -1255,6 +1291,7 @@ export default function App() {
             ) : (
               <>
                 <MessageList messages={messages} streaming={streaming} onSendClarification={handleSend} onDismissMemoryProposal={dismissMemoryProposal} conversationId={conversationId} onPlanApproved={handlePlanApproved} onPlanRejected={() => { /* user types follow-up themselves */ }} onPlanEdited={handlePlanEdited} onContinue={handleContinue} canReport={Boolean(conversationId) && !isEphemeral} onResend={conversationId && !isEphemeral ? handleResend : undefined} researchTimeline={drJob && drJob.conversationId === conversationId ? <ResearchTimeline job={drJob} /> : null} />
+                {!isEphemeral && <PreviewReadyNotice />}
                 <ChatInput
                   ref={chatInputRef}
                   onSend={handleSend}

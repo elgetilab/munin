@@ -140,7 +140,8 @@ function subscribeBelowXl(onChange: () => void) {
   return () => query.removeEventListener('change', onChange);
 }
 
-function isBelowXl() {
+/** The same test as useBelowXl, for code outside render. */
+export function isBelowXl() {
   return typeof window.matchMedia === 'function' && window.matchMedia(BELOW_XL).matches;
 }
 

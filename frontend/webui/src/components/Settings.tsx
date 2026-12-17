@@ -326,8 +326,11 @@ print(response.choices[0].message.content)`;
 
         {/* ── Appearance ── */}
         <h3 className="text-lg font-semibold text-text-primary mb-6">Appearance</h3>
-        <div className="mb-10">
+        <div className="mb-6">
           <ThemePicker />
+        </div>
+        <div className="mb-10">
+          <PreviewsSetting />
         </div>
 
         {/* ── Account Section ── */}
@@ -692,6 +695,34 @@ print(response.choices[0].message.content)`;
 
         <CreditMunin />
       </div>
+    </div>
+  );
+}
+
+// Whether a document or page the model makes opens in the side panel by itself
+// (on a phone: a "preview ready" bar). ARTIFACT-PREVIEW-PLAN.md Q7.
+function PreviewsSetting() {
+  const on = useUiStore(s => s.autoOpenPreviews);
+  const setOn = useUiStore(s => s.setAutoOpenPreviews);
+  const id = useId();
+  return (
+    <div className="flex items-start gap-3">
+      <div className="flex-1 min-w-0">
+        <label htmlFor={id} className="block text-sm text-text-primary">Open previews automatically</label>
+        <p className="text-xs text-text-secondary mt-1">
+          When Munin writes a document or a web page, show it in the side panel. On a phone, a bar above the message box says it is ready instead.
+        </p>
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={on}
+        onClick={() => setOn(!on)}
+        className={`relative shrink-0 w-11 h-6 mt-0.5 rounded-full transition-colors cursor-pointer ${on ? 'bg-accent' : 'bg-bg-tertiary border border-border'}`}
+      >
+        <span aria-hidden="true" className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform motion-reduce:transition-none ${on ? 'translate-x-5' : ''}`} />
+      </button>
     </div>
   );
 }

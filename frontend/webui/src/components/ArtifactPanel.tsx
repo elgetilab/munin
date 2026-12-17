@@ -10,10 +10,15 @@ import { parsePrimerDesignSpec } from '../lib/primerDesign';
 import { printArtifactAsPdf } from '../lib/printPdf';
 import { Markdown } from './Markdown';
 import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter';
+import markup from 'react-syntax-highlighter/dist/esm/languages/prism/markup';
+import markdownLang from 'react-syntax-highlighter/dist/esm/languages/prism/markdown';
 import { codeHighlightStyle } from '../lib/codeTheme';
-import { useUiStore } from '../stores/uiStore';
+import { useUiStore, type ArtifactView } from '../stores/uiStore';
 import { useChatStore } from '../stores/chatStore';
 import { useBelowXl, useModal } from '../hooks/useModal';
+import { useHistoryLayer } from '../hooks/useHistoryLayer';
+import { HtmlPreview } from './HtmlPreview';
+import { PanZoom } from './PanZoom';
 import { Dialog } from './ui/Dialog';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { CloseIcon } from './ui/icons';
@@ -28,6 +33,14 @@ interface ArtifactPanelProps {
   conversationId: string;
 }
 
+// HTML and SVG source in the Source view. PrismLight's registry is shared, so
+// these join the languages Markdown.tsx registers.
+SyntaxHighlighter.registerLanguage('markup', markup);
+SyntaxHighlighter.registerLanguage('html', markup);
+SyntaxHighlighter.registerLanguage('xml', markup);
+SyntaxHighlighter.registerLanguage('svg', markup);
+SyntaxHighlighter.registerLanguage('markdown', markdownLang);
+
 // Where the user was heading when an unsaved draft stopped them.
 type LeaveEditor = 'cancel' | 'back' | 'close';
 
@@ -37,7 +50,19 @@ function getLanguageForHighlight(artifact: ArtifactFull): string | null {
   if (ct === 'application/python') return 'python';
   if (ct === 'application/json') return 'json';
   if (ct === 'text/latex') return 'latex';
+  if (ct === 'text/html' || ct === 'image/svg+xml') return 'markup';
   return null;
+}
+
+// A sandbox HTML file this large is shown as a file, not read into the page.
+const MAX_SANDBOX_HTML_BYTES = 2 * 1024 * 1024;
+
+/** Artifacts with both a rendered view and a Source view (plan Phase 3). */
+function hasViews(artifact: ArtifactFull): boolean {
+  const ct = artifact.content_type;
+  if (ct === 'text/html') return artifact.source === 'model_written' || !!getBinaryArtifactUrl(artifact);
+  if (ct === 'image/svg+xml' || ct === 'text/markdown') return !isFilePlaceholder(artifact);
+  return false;
 }
 
 export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps) {
@@ -86,6 +111,42 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
   const contentRef = useRef<HTMLDivElement>(null);
 
   const summary = artifacts.find(a => a.id === selectedArtifactId);
+
+  // Preview or Source. The choice is remembered per content type, except that
+  // a sandbox HTML file starts on Source: most are server templates, which do
+  // not render as pages.
+  const artifactViews = useUiStore(s => s.artifactViews);
+  const setArtifactView = useUiStore(s => s.setArtifactView);
+  const [viewOverride, setViewOverride] = useState<{ id: string; view: ArtifactView } | null>(null);
+
+  // Full screen: the real thing where the browser has it for an element, and
+  // a cover over the whole window where it does not (iPhone Safari).
+  const [stageMode, setStageMode] = useState<{ id: string; mode: 'native' | 'cover' } | null>(null);
+  const stageOpen = !!stageMode && stageMode.id === selectedArtifactId;
+  const covering = stageOpen && stageMode?.mode === 'cover';
+  const exitStage = useCallback(() => {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    setStageMode(null);
+  }, []);
+  const stage = useModal({ onClose: exitStage, active: covering });
+  useHistoryLayer(covering, exitStage);
+  useEffect(() => {
+    const onChange = () => { if (!document.fullscreenElement) setStageMode(m => (m?.mode === 'native' ? null : m)); };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const enterStage = async () => {
+    if (!selectedArtifactId) return;
+    const el = stage.panelProps.ref.current;
+    if (el && document.fullscreenEnabled && typeof el.requestFullscreen === 'function') {
+      try {
+        await el.requestFullscreen();
+        setStageMode({ id: selectedArtifactId, mode: 'native' });
+        return;
+      } catch { /* fall through to the cover */ }
+    }
+    setStageMode({ id: selectedArtifactId, mode: 'cover' });
+  };
 
   // One read, owned by the effect. It covers what used to be two effects:
   // the selection changing, and a newer version arriving over SSE, which now
@@ -253,7 +314,10 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
     else leaveEditor(where);
   };
 
-  const modal = useModal({ onClose: () => requestLeave('close'), active: useBelowXl(), initialFocusRef: closeRef });
+  const belowXl = useBelowXl();
+  const modal = useModal({ onClose: () => requestLeave('close'), active: belowXl, initialFocusRef: closeRef });
+  // Below xl the panel covers the chat, so Back closes it.
+  useHistoryLayer(belowXl, () => requestLeave('close'));
 
   const isLatest = loadedArtifact && summary && loadedArtifact.version === summary.latest_version;
   const canEdit = isLatest && summary?.source === 'model_written' && !isWidget(summary);
@@ -261,7 +325,7 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
   // Existing PDFs already download as-is, and images have nothing to render.
   const ct = loadedArtifact?.content_type || '';
   const isFile = !!loadedArtifact && isFilePlaceholder(loadedArtifact);
-  const canPdf = !!loadedArtifact && !isFile && ct !== 'application/pdf' && !ct.startsWith('image/') && !isWidget(loadedArtifact);
+  const canPdf = !!loadedArtifact && !isFile && ct !== 'application/pdf' && !ct.startsWith('image/') && ct !== 'text/html' && !isWidget(loadedArtifact);
   // A spec this panel cannot draw falls through to showing, and copying, its text.
   const proteinSpec = loadedArtifact && isWidget(loadedArtifact) ? parseProteinSpec(loadedArtifact.content) : null;
   const primerSpec = loadedArtifact && isWidget(loadedArtifact)
@@ -273,6 +337,19 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
     useUiStore.getState().setArtifactDraftChanged(draftChanged);
     return () => useUiStore.getState().setArtifactDraftChanged(false);
   }, [draftChanged]);
+  const views = !!loadedArtifact && hasViews(loadedArtifact);
+  const view: ArtifactView = !loadedArtifact || !views ? 'preview'
+    : viewOverride && viewOverride.id === loadedArtifact.id ? viewOverride.view
+    : loadedArtifact.source === 'sandbox_generated' ? 'source'
+    : artifactViews[ct] ?? 'preview';
+  const chooseView = (next: ArtifactView) => {
+    if (!loadedArtifact) return;
+    setViewOverride({ id: loadedArtifact.id, view: next });
+    if (loadedArtifact.source === 'model_written') setArtifactView(ct, next);
+  };
+  // Things worth seeing bigger: a running page, a figure, a widget, a PDF.
+  const canStage = !!loadedArtifact && !showFileCard && view === 'preview'
+    && (ct === 'text/html' || ct.startsWith('image/') || ct === 'application/pdf' || !!proteinSpec);
   const draftBytes = editing ? new Blob([editContent]).size : 0;
   const draftTooLarge = draftBytes > 500_000;
 
@@ -397,8 +474,36 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
                   </select>
                 )}
 
+                {views && (
+                  <div role="tablist" aria-label="View" className="flex rounded border border-border overflow-hidden text-xs">
+                    {(['preview', 'source'] as const).map(v => (
+                      <button
+                        key={v}
+                        role="tab"
+                        type="button"
+                        aria-selected={view === v}
+                        data-testid={`view-${v}`}
+                        onClick={() => chooseView(v)}
+                        className={`px-2 py-1 cursor-pointer transition-colors ${view === v ? 'bg-bg-tertiary text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+                      >
+                        {v === 'preview' ? 'Preview' : 'Source'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="flex-1" />
 
+                {canStage && (
+                  <button
+                    type="button"
+                    data-testid="enter-fullscreen"
+                    onClick={enterStage}
+                    className="px-2 py-1 text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                  >
+                    Full screen
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     onClick={handleEdit}
@@ -481,15 +586,39 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
                   </div>
                 </div>
               ) : (
-                // Content viewer
-                <div ref={contentRef} className="flex-1 overflow-y-auto px-4 py-3">
-                  <ArtifactContent
-                    artifact={loadedArtifact}
-                    conversationId={conversationId}
-                    downloading={downloading}
-                    onDownload={handleDownload}
-                    onDownloadBundle={canBundle ? () => handleBundle(loadedArtifact ?? undefined) : undefined}
-                  />
+                // Content viewer. The stage is what goes full screen; it stays
+                // the same element either way, so a running page keeps its state.
+                <div
+                  {...stage.panelProps}
+                  data-testid="artifact-stage"
+                  data-fullscreen={stageOpen ? stageMode?.mode : undefined}
+                  className={stageOpen
+                    ? 'fixed inset-0 z-[60] flex flex-col bg-bg-primary pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]'
+                    : 'flex-1 min-h-0 flex flex-col'}
+                >
+                  {stageOpen && (
+                    <div className="flex items-center gap-2 px-4 py-2 border-b border-border bg-bg-secondary">
+                      <h3 id={stage.titleId} className="flex-1 min-w-0 text-sm font-semibold text-text-primary truncate">{loadedArtifact.title}</h3>
+                      <button
+                        type="button"
+                        data-testid="exit-fullscreen"
+                        onClick={exitStage}
+                        className="px-3 py-2 text-xs text-text-secondary hover:text-text-primary cursor-pointer"
+                      >
+                        Exit full screen
+                      </button>
+                    </div>
+                  )}
+                  <div ref={contentRef} className={`flex-1 min-h-0 overflow-y-auto ${stageOpen ? 'p-2' : 'px-4 py-3'}`}>
+                    <ArtifactContent
+                      artifact={loadedArtifact}
+                      conversationId={conversationId}
+                      view={view}
+                      downloading={downloading}
+                      onDownload={handleDownload}
+                      onDownloadBundle={canBundle ? () => handleBundle(loadedArtifact ?? undefined) : undefined}
+                    />
+                  </div>
                 </div>
               )}
             </>
@@ -581,7 +710,53 @@ function getBinaryArtifactUrl(artifact: ArtifactFull): string | null {
 // Whether a file the panel only has a description of can still be shown, from its URL.
 function hasFilePreview(artifact: ArtifactFull): boolean {
   const ct = artifact.content_type;
-  return (ct.startsWith('image/') || ct === 'application/pdf') && !!getBinaryArtifactUrl(artifact);
+  return (ct.startsWith('image/') || ct === 'application/pdf' || ct === 'text/html') && !!getBinaryArtifactUrl(artifact);
+}
+
+// A sandbox HTML file's text, read from its URL. Shown as Source first; most
+// are server templates rather than pages.
+function SandboxHtml({ url, title, view, artifact, downloading, onDownload, onDownloadBundle }: {
+  url: string;
+  title: string;
+  view: ArtifactView;
+  artifact: ArtifactFull;
+  downloading: boolean;
+  onDownload: () => void;
+  onDownloadBundle?: () => void;
+}) {
+  const [text, setText] = useState<{ url: string; body: string | null } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch(url, { credentials: 'include' })
+      .then(async r => {
+        if (!r.ok) throw new Error(`status ${r.status}`);
+        const size = Number(r.headers.get('content-length') || 0);
+        if (size > MAX_SANDBOX_HTML_BYTES) return null;
+        const body = await r.text();
+        return body.length > MAX_SANDBOX_HTML_BYTES ? null : body;
+      })
+      .then(body => { if (!cancelled) setText({ url, body }); })
+      .catch(() => { if (!cancelled) setFailed(url); });
+    return () => { cancelled = true; };
+  }, [url]);
+  if (failed === url) return <div className="text-sm text-error">Could not load this file. It may no longer be available.</div>;
+  if (!text || text.url !== url) return <div className="text-text-secondary text-sm">Loading...</div>;
+  if (text.body === null) {
+    return <FileCard artifact={artifact} downloading={downloading} onDownload={onDownload} onDownloadBundle={onDownloadBundle} />;
+  }
+  if (view === 'preview') return <HtmlPreview html={text.body} title={title} className="h-full" />;
+  return <SourceView code={text.body} language="markup" />;
+}
+
+function SourceView({ code, language }: { code: string; language: string }) {
+  return (
+    <div data-testid="artifact-source" className="text-xs rounded-lg overflow-hidden">
+      <SyntaxHighlighter language={language} style={codeHighlightStyle} customStyle={{ margin: 0, borderRadius: '0.5rem', fontSize: '0.75rem' }} wrapLongLines>
+        {code}
+      </SyntaxHighlighter>
+    </div>
+  );
 }
 
 function FileCard({ artifact, downloading, onDownload, onDownloadBundle }: {
@@ -621,9 +796,10 @@ function FileCard({ artifact, downloading, onDownload, onDownloadBundle }: {
   );
 }
 
-function ArtifactContent({ artifact, conversationId, downloading, onDownload, onDownloadBundle }: {
+function ArtifactContent({ artifact, conversationId, view, downloading, onDownload, onDownloadBundle }: {
   artifact: ArtifactFull;
   conversationId: string;
+  view: ArtifactView;
   downloading: boolean;
   onDownload: () => void;
   onDownloadBundle?: () => void;
@@ -655,14 +831,44 @@ function ArtifactContent({ artifact, conversationId, downloading, onDownload, on
     }
   }
 
-  // Sandbox images — use external_url or parsed binary URL
-  if (ct.startsWith('image/')) {
-    const url = artifact.external_url || getBinaryArtifactUrl(artifact);
-    if (url) {
-      return <img src={url} alt={artifact.title} className="max-w-full rounded bg-white" />;
+  // HTML runs as a page (plan Phase 1). A sandbox file's text comes from its URL.
+  if (ct === 'text/html') {
+    if (artifact.source === 'sandbox_generated') {
+      const url = getBinaryArtifactUrl(artifact);
+      if (url) {
+        return (
+          <SandboxHtml
+            url={url}
+            title={artifact.title}
+            view={view}
+            artifact={artifact}
+            downloading={downloading}
+            onDownload={onDownload}
+            onDownloadBundle={onDownloadBundle}
+          />
+        );
+      }
+    } else if (view === 'preview') {
+      return <HtmlPreview html={artifact.content} title={artifact.title} className="h-full" />;
+    } else {
+      return <SourceView code={artifact.content} language={artifact.language || 'markup'} />;
     }
-    if (ct === 'image/svg+xml') {
-      return <img src={svgDataUrl(artifact.content)} alt={artifact.title} className="max-w-full rounded bg-white" />;
+  }
+
+  // Images, sandbox files by URL and model-written SVG from its source, with
+  // pan and zoom. An <img> runs no SVG script and loads nothing it references.
+  if (ct.startsWith('image/')) {
+    if (ct === 'image/svg+xml' && view === 'source' && !isFilePlaceholder(artifact)) {
+      return <SourceView code={artifact.content} language="markup" />;
+    }
+    const url = artifact.external_url || getBinaryArtifactUrl(artifact)
+      || (ct === 'image/svg+xml' ? svgDataUrl(artifact.content) : null);
+    if (url) {
+      return (
+        <PanZoom label={artifact.title}>
+          <img src={url} alt={artifact.title} draggable={false} className="max-w-full rounded bg-white" />
+        </PanZoom>
+      );
     }
   }
 
@@ -679,6 +885,7 @@ function ArtifactContent({ artifact, conversationId, downloading, onDownload, on
 
   // Markdown
   if (ct === 'text/markdown') {
+    if (view === 'source') return <SourceView code={artifact.content} language="markdown" />;
     return <Markdown content={artifact.content} />;
   }
 

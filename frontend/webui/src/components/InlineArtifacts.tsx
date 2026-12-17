@@ -19,6 +19,7 @@ import { useUiStore } from '../stores/uiStore';
 import { ProteinViewer } from './ProteinViewer';
 import { PrimerDesignViewer } from './PrimerDesignViewer';
 import { parsePrimerDesignSpec, type PrimerDesignSpec } from '../lib/primerDesign';
+import { findLibraries, LIBRARY_LABELS } from '../lib/htmlPreview';
 
 interface InlineArtifactsProps {
   toolCalls: ToolCall[] | null | undefined;
@@ -35,6 +36,9 @@ export function InlineArtifacts({ toolCalls, content = '', conversationId }: Inl
       {refs.map(ref => {
         if (isWidget(ref)) return <ArtifactWidget key={ref.id} artifact={ref} conversationId={conversationId} />;
         if (isInlinePreview(ref)) return <ArtifactPreview key={ref.id} artifact={ref} conversationId={conversationId} />;
+        if (ref.content_type === 'text/html' && ref.source === 'model_written') {
+          return <HtmlCard key={ref.id} artifact={ref} conversationId={conversationId} />;
+        }
         return <ArtifactCard key={ref.id} artifact={ref} />;
       })}
     </div>
@@ -74,6 +78,53 @@ function ArtifactCard({ artifact, note }: { artifact: ArtifactRef; note?: string
         <span className="block text-sm text-text-primary truncate">{artifact.title}</span>
         <span className="block text-[11px] text-text-secondary">{details}</span>
       </span>
+    </button>
+  );
+}
+
+// A web page the model wrote. Nothing runs in the transcript: a game or an
+// animation in every old message would cost CPU and battery. The card says what
+// it is and opens the page in the panel (plan 1.2 and Phase 3 item 6).
+function HtmlCard({ artifact, conversationId }: { artifact: ArtifactRef; conversationId?: string | null }) {
+  const open = useOpenArtifact(artifact.id);
+  const [info, setInfo] = useState<{ key: string; bytes: number; libraries: string[] } | null>(null);
+  const { id, version } = artifact;
+  const key = `${id}:${version ?? ''}`;
+  useEffect(() => {
+    if (!conversationId) return;
+    let cancelled = false;
+    fetchArtifact(conversationId, id, version)
+      .then(full => {
+        if (cancelled) return;
+        const libraries = [...new Set(findLibraries(full.content).map(u => LIBRARY_LABELS[u.library]))];
+        setInfo({ key, bytes: new Blob([full.content]).size, libraries });
+      })
+      .catch(() => { /* the card still opens the panel */ });
+    return () => { cancelled = true; };
+  }, [conversationId, id, version, key]);
+  const current = info && info.key === key ? info : null;
+  const details = [
+    'Web page',
+    version && version > 1 ? `v${version}` : null,
+    current ? formatBytes(current.bytes) : null,
+    current && current.libraries.length ? `uses ${current.libraries.join(' and ')}` : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <button
+      type="button"
+      data-testid="html-card"
+      onClick={open}
+      aria-label={`Run ${artifact.title}`}
+      className="w-full max-w-md flex items-center gap-3 px-3 py-3 text-left rounded-lg bg-bg-secondary border border-border hover:border-accent transition-colors cursor-pointer"
+    >
+      <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-md bg-accent/15 text-accent flex items-center justify-center">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm text-text-primary truncate">{artifact.title}</span>
+        <span className="block text-[11px] text-text-secondary">{details}</span>
+      </span>
+      <span className="shrink-0 text-xs text-accent">Tap to run</span>
     </button>
   );
 }

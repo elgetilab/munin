@@ -1,5 +1,6 @@
 
 # Playwright
 /test-results/
+/test-results-live/
 /playwright-report/
 /playwright/.cache/

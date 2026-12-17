@@ -5,8 +5,9 @@
  * workspace state: which modal is open, whether the sidebar is
  * showing, whether a toast is up, etc.
  *
- * `sidebarOpen` is the only persisted slice — users expect their
- * sidebar preference to survive a reload. Modal-open flags
+ * `sidebarOpen` persists as the WIDE-screen preference: users expect an
+ * inline sidebar to survive a reload. Below lg the sidebar is a drawer over
+ * the chat, so a phone always starts with it closed. Modal-open flags
  * deliberately do NOT persist: opening Settings, refreshing the
  * page, and finding Settings still open would be jarring.
  *
@@ -32,6 +33,8 @@ export interface ReportReplyTarget {
   excerpt: string;
 }
 
+export type ArtifactView = 'preview' | 'source';
+
 interface UiState {
   // Modals / panels
   showSettings: boolean;
@@ -47,6 +50,13 @@ interface UiState {
   selectedArtifactId: string | null;
   // The artifact editor holds a change that has not been saved.
   artifactDraftChanged: boolean;
+  // Open the panel by itself when a turn makes a document or a page (xl and
+  // up), or show a "preview ready" bar on narrower screens. Persisted.
+  autoOpenPreviews: boolean;
+  // Preview or Source, last chosen per content type. Persisted.
+  artifactViews: Record<string, ArtifactView>;
+  // The "preview ready" bar shown above the composer below xl.
+  previewNotice: { id: string; title: string } | null;
   knowledgePanelOpen: boolean;
   // True/string opens the knowledge page (string = initial route);
   // false hides it. Same triple-shape the original useState had.
@@ -77,9 +87,15 @@ interface UiState {
   setArtifactPanelOpen: (open: boolean) => void;
   setSelectedArtifactId: (id: string | null) => void;
   setArtifactDraftChanged: (changed: boolean) => void;
+  setAutoOpenPreviews: (on: boolean) => void;
+  setArtifactView: (contentType: string, view: ArtifactView) => void;
+  setPreviewNotice: (notice: { id: string; title: string } | null) => void;
   setKnowledgePanelOpen: (open: boolean) => void;
   setShowKnowledgePage: (value: string | true | false) => void;
   setSidebarOpen: (open: boolean) => void;
+  /** The window crossed lg: close the drawer below it, restore the inline
+   *  sidebar the user chose above it. */
+  syncSidebarToWidth: (belowLg: boolean) => void;
   bumpSidebarRefresh: () => void;
   setAnnouncement: (a: Announcement | null) => void;
   setAnnouncementDismissed: (dismissed: boolean) => void;
@@ -107,6 +123,14 @@ const _defaultSidebarOpen = (): boolean => {
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
+const isNarrow = (): boolean => typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 1024;
+
+// The sidebar the user wants on a wide screen, which is what persists. A
+// drawer opened on a phone says nothing about it, and a session saved on a
+// wide screen with the sidebar open must not start a phone with the drawer
+// over the chat (2026-12).
+let wideSidebarOpen = true;
+
 
 export const useUiStore = create<UiState>()(
   persist(
@@ -120,6 +144,9 @@ export const useUiStore = create<UiState>()(
       artifactPanelOpen: false,
       selectedArtifactId: null,
       artifactDraftChanged: false,
+      autoOpenPreviews: true,
+      artifactViews: {},
+      previewNotice: null,
       knowledgePanelOpen: false,
       showKnowledgePage: false,
 
@@ -144,12 +171,19 @@ export const useUiStore = create<UiState>()(
       }),
       setSelectedArtifactId: (id) => set(state => { state.selectedArtifactId = id; }),
       setArtifactDraftChanged: (changed) => set(state => { state.artifactDraftChanged = changed; }),
+      setAutoOpenPreviews: (on) => set(state => { state.autoOpenPreviews = on; }),
+      setArtifactView: (contentType, view) => set(state => { state.artifactViews[contentType] = view; }),
+      setPreviewNotice: (notice) => set(state => { state.previewNotice = notice; }),
       setKnowledgePanelOpen: (open) => set(state => {
         state.knowledgePanelOpen = open;
         if (open) state.artifactPanelOpen = false;
       }),
       setShowKnowledgePage: (value) => set(state => { state.showKnowledgePage = value; }),
-      setSidebarOpen: (open) => set(state => { state.sidebarOpen = open; }),
+      setSidebarOpen: (open) => {
+        if (!isNarrow()) wideSidebarOpen = open;
+        set(state => { state.sidebarOpen = open; });
+      },
+      syncSidebarToWidth: (belowLg) => set(state => { state.sidebarOpen = belowLg ? false : wideSidebarOpen; }),
       bumpSidebarRefresh: () => set(state => { state.sidebarRefreshKey += 1; }),
       setAnnouncement: (a) => set(state => { state.announcement = a; }),
       setAnnouncementDismissed: (dismissed) => set(state => { state.announcementDismissed = dismissed; }),
@@ -169,9 +203,19 @@ export const useUiStore = create<UiState>()(
       // sessionStorage entry from P1 #10.
       name: 'munin-ui',
       storage: createJSONStorage(() => localStorage),
-      // Persist only sidebarOpen. The rest are transient: a stale
-      // toast or open modal restored after reload would be jarring.
-      partialize: (state) => ({ sidebarOpen: state.sidebarOpen }),
+      // Persist only preferences: sidebarOpen, autoOpenPreviews and
+      // artifactViews. The rest are transient: a stale toast or open modal
+      // restored after reload would be jarring.
+      partialize: (state) => ({
+        sidebarOpen: isNarrow() ? wideSidebarOpen : state.sidebarOpen,
+        autoOpenPreviews: state.autoOpenPreviews,
+        artifactViews: state.artifactViews,
+      }),
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<UiState>;
+        if (typeof saved.sidebarOpen === 'boolean') wideSidebarOpen = saved.sidebarOpen;
+        return { ...current, ...saved, sidebarOpen: isNarrow() ? false : wideSidebarOpen };
+      },
     },
   ),
 );
@@ -179,6 +223,7 @@ export const useUiStore = create<UiState>()(
 
 // Test helper — see chatStore.ts for the same pattern + rationale.
 export function _resetUiStoreForTests(): void {
+  wideSidebarOpen = true;
   useUiStore.setState({
     showSettings: false,
     showAdmin: false,
@@ -189,6 +234,9 @@ export function _resetUiStoreForTests(): void {
     artifactPanelOpen: false,
     selectedArtifactId: null,
     artifactDraftChanged: false,
+    autoOpenPreviews: true,
+    artifactViews: {},
+    previewNotice: null,
     knowledgePanelOpen: false,
     showKnowledgePage: false,
     sidebarOpen: _defaultSidebarOpen(),

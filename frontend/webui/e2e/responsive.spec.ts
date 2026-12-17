@@ -44,7 +44,11 @@ test.describe('panels', () => {
       await page.goto('/');
       await send(page);
 
+      // Below xl the panel would cover the chat mid-reply, so a bar says the
+      // document is ready instead (ARTIFACT-PREVIEW-PLAN.md, Phase 3 item 6).
       const artifacts = page.getByTestId('artifact-panel');
+      await expect(artifacts).toBeHidden();
+      await page.getByTestId('preview-ready').getByRole('button', { name: 'Open' }).click();
       await expect(artifacts).toHaveCSS('position', 'fixed');
       expect((await artifacts.boundingBox())?.width).toBe(width);
       await artifacts.getByRole('button', { name: 'Back to artifact list' }).click();
@@ -109,7 +113,8 @@ test.describe('header', () => {
     await installMocks(page, { chatScript: script() });
     await page.goto('/');
     await send(page);
-    await page.getByTestId('artifact-panel').getByRole('button', { name: 'Close artifacts' }).click();
+    // Below xl the document waits behind a "preview ready" bar.
+    await expect(page.getByTestId('artifact-panel')).toBeHidden();
 
     expect(await horizontalOverflow(page)).toBe(0);
     await expect(page.getByTestId('phone-title')).toBeVisible();
@@ -146,7 +151,8 @@ test.describe('header', () => {
     await installMocks(page, { chatScript: script() });
     await page.goto('/');
     await send(page);
-    await page.getByTestId('artifact-panel').getByRole('button', { name: 'Close artifacts' }).click();
+    await expect(page.getByTestId('preview-ready')).toBeVisible();
+    await expect(page.getByTestId('artifact-panel')).toBeHidden();
     expect(await horizontalOverflow(page)).toBe(0);
   });
 });
@@ -490,6 +496,8 @@ test.describe('demo', () => {
       await page.getByTestId('demo-next').click();
       await page.getByTestId('demo-next').click();
       await page.getByTestId('demo-run-chat').click();
+      // Below xl the panel opens from the "preview ready" bar, not by itself.
+      if (width < 1280) await page.getByTestId('preview-ready').getByRole('button', { name: 'Open' }).click();
       await expect(page.getByTestId('artifact-panel')).toBeVisible();
 
       await page.getByTestId('demo-slides').click({ timeout: 3000 });
@@ -537,7 +545,8 @@ test.describe('busy header', () => {
       }));
       await page.goto('/');
       await send(page);
-      await page.getByTestId('artifact-panel').getByRole('button', { name: 'Close artifacts' }).click();
+      // Below xl the documents wait behind a "preview ready" bar.
+      await expect(page.getByTestId('artifact-panel')).toBeHidden();
 
       await page.getByTitle('Choose which sources to search').click();
       const knowledge = page.getByTestId('knowledge-panel');
@@ -662,5 +671,33 @@ test.describe('support widget', () => {
     await answer();
     await expect(page.locator('#munin-sp-message')).toHaveCount(0);
     await expect(page.locator('#munin-support-panel .sp-body')).toContainText('Sign in to send a message here');
+  });
+});
+
+test.describe('saved sidebar', () => {
+  // The saved sidebar is the wide-screen choice: a phone opens on the chat,
+  // not on the drawer, even when a wide screen saved it open.
+  test('a phone starts on the chat when a wide screen saved the sidebar open', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => localStorage.setItem('munin-ui', JSON.stringify({ state: { sidebarOpen: true }, version: 0 })));
+    await installMocks(page);
+    await page.goto('/');
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close menu' })).toBeHidden();
+    await page.getByTestId('composer-textarea').click();
+    await expect(page.getByTestId('composer-textarea')).toBeFocused();
+  });
+
+  test('narrowing the window closes the sidebar and widening brings it back', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem('munin-ui', JSON.stringify({ state: { sidebarOpen: true }, version: 0 })));
+    await installMocks(page);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible();
+    await page.setViewportSize({ width: 820, height: 900 });
+    await expect(page.getByRole('button', { name: 'Close menu' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible();
   });
 });
