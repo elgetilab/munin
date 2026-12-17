@@ -783,3 +783,30 @@ check must move ahead of the destructive delete.
 5. **Fix the `replace_from` ordering** as part of the enforce-path hardening.
 6. Everything ships behind the deployed self-test pattern (call `safeguard`
    inside the container) before being called done, the way phase 1 should have.
+
+### 2026-12-17, guard latency after the 6G redeploy
+
+The memory fix was the whole story. In-container stage 1, measured through
+`safeguard._stage1` inside munin-retrieval:
+
+| | before (3G, swapping) | after (6G) |
+|---|---|---|
+| single-stream p50 | 405 ms | 144 ms |
+| single-stream p95 | (not taken) | 157 ms |
+| cgroup limit hits | 18,477 | 0 |
+| host swap | 2 GB | 0 |
+
+144 ms matches the bare-metal figure, so the container tax was swap, not shared
+cores. But concurrency does NOT scale: 24 checks at 8-in-flight ran at 6.7
+checks/s, barely above the ~7/s a 144 ms serial rate gives. With
+GUARD_PARALLEL=8 slots but only GUARD_THREADS=6, concurrent checks contend for
+CPU instead of parallelising.
+
+Consequence for phase 2, now with numbers: an end-of-reply check is one 144 ms
+check per reply, trivially affordable and off the token-streaming critical path.
+A per-sentence check would fire N checks per reply that serialise behind 6
+threads at ~7/s, so a 15-sentence reply would add ~2 s of guard time and, under
+load, queue behind every other turn's sentences. This is the arithmetic behind
+the plan's choice of end-of-reply over per-sentence. It does not change the
+GUARD_THREADS budget (voice still holds 8 of 24); it argues against per-sentence
+on throughput grounds independent of the thread count.
