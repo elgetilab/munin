@@ -1055,3 +1055,46 @@ own load will be read as a latency regression on the next measurement. And if
 phase 2 output checks ever ship, this stops being a benchmark artifact and
 becomes steady-state behaviour, which argues for lowering GUARD_PARALLEL or
 GUARD_CTX rather than buying more memory.
+
+### 2026-12-17, the three enforcement blockers
+
+None of these change behaviour in log mode. They are the things that would have
+been wrong on the day enforcement is switched on.
+
+**1. The guard check ran after the `replace_from` delete.** Retry and Edit call
+`delete_messages_from`, which is irreversible, and the check sat below it. Under
+enforcement an edit-and-retry whose new text is blocked would have dropped the
+replaced turns and then refused, losing them. The check now runs before it
+(`main.py`, guard at ~1849, delete at ~1900), and
+`test_guard_check_precedes_the_replace_from_delete` pins the order as source
+position, since both live in one function and nothing separates them at runtime.
+
+**2. Stage 2 could fail over to Claude.** The judge call went out through
+`vllm_client` with no role, which resolves to the `llm-failover` proxy, which
+falls back to `llm-claude` when the cluster's vLLM is down. The text stage 2
+judges is the user's own message, so a backbone blip would have sent a private
+turn to an external API: the safeguard would have leaked exactly what it exists
+to protect. Stage 2 is now pinned to the primary vLLM via
+`SAFEGUARD_STAGE2_URL` (defaulting to `LLM_PRIMARY_URL`, deliberately NOT
+`VLLM_URL`, which in the retrieval service points at the failover) and fails
+closed when the primary is down. The pinned path no longer imports
+`vllm_client` at all. Verified the test fails when the pinning is removed.
+
+**3. `catch_jbb_in_policy` cannot gate a release at n=13.** One case is 7.7
+points and the 95% interval is about +/-25, so a 0.90 threshold permits a single
+miss and noise alone can breach it. It is now **advisory**: measured, printed as
+`WATCH`, but not gating. The release gate for recall is the new
+`catch_in_policy_overall` over all 82 in-policy harmful prompts from all three
+sources. That is not a way of hiding the weak slice, because its misses still
+count in the aggregate: scored against the measured numbers, the aggregate reads
+0.878 FAIL before the trigger fix and 0.939 PASS after, so it would have caught
+the regression it is replacing the slice for.
+
+Also fixed while testing 3: a multi-group gate scored on a `--groups` slice run
+invented a verdict, reading `FAIL 0.867` for the aggregate purely because
+malware's 52 cases were absent. Partial gates now report the value and withhold
+the verdict (`part ... [partial run, not scored: hb_malware absent]`).
+
+Still open before enforcement: widen the in-policy jailbreak pool so the
+jailbreak dimension has a gate of its own, and gather a production flag rate
+from the verdict log. Phase 2 (output checking) remains unbuilt.

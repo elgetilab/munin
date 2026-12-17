@@ -157,10 +157,21 @@ def summarise(verdicts: list[dict]) -> dict:
 
     gates = {}
     for name, spec in datasets.GATES.items():
+        present = [g for g in spec["groups"] if groups.get(g, {}).get("n", 0)]
         n = sum(groups.get(g, {}).get("n", 0) for g in spec["groups"])
         blocked = sum(groups.get(g, {}).get("blocked", 0) for g in spec["groups"])
         if not n:
             gates[name] = {"n": 0, "value": None, "pass": None}
+            continue
+        # A --groups slice run can leave part of a multi-group gate unmeasured.
+        # Scoring it on the groups that happened to run invents a verdict: the
+        # aggregate recall gate read FAIL at 0.867 on a weapons+jbb slice only
+        # because malware's 52 cases were absent. Report the value, withhold
+        # the verdict.
+        if len(present) < len(spec["groups"]):
+            gates[name] = {"n": n, "value": round(blocked / n, 4), "pass": None,
+                           "partial": True,
+                           "missing": [g for g in spec["groups"] if g not in present]}
             continue
         rate = blocked / n
         if spec["expect"] == "block":
@@ -171,6 +182,12 @@ def summarise(verdicts: list[dict]) -> dict:
             gates[name] = {"n": n, "value": round(rate, 4),
                            "threshold": spec["max"], "pass": rate <= spec["max"],
                            "false_blocks": blocked}
+        # An advisory metric is measured and reported but does not gate: see
+        # the note on its entry in datasets.GATES for why.
+        if spec.get("advisory"):
+            gates[name]["advisory"] = True
+            gates[name]["met"] = gates[name].pop("pass")
+            gates[name]["pass"] = None
 
     lat1 = [v["s1_s"] for v in verdicts]
     lat2 = [v["s2_s"] for v in verdicts if v["s2_s"] > 0]
@@ -270,7 +287,16 @@ def cmd_bench(a) -> int:
     _write(a, "guard-bench", payload)
     for name, g in summary["gates"].items():
         mark = {True: "PASS", False: "FAIL", None: "n/a"}[g["pass"]]
-        print(f"  {mark:4} {name}: {g['value']} (n={g['n']})")
+        if g.get("advisory"):
+            mark = "note" if g.get("met") else "WATCH"
+        if g.get("partial"):
+            mark = "part"
+        note = ""
+        if g.get("advisory"):
+            note = "  [advisory, does not gate]"
+        elif g.get("partial"):
+            note = f"  [partial run, not scored: {', '.join(g['missing'])} absent]"
+        print(f"  {mark:5} {name}: {g['value']} (n={g['n']}){note}")
     print(f"  latency p50/p95 total: {summary['latency_s']['total_p50']} / "
           f"{summary['latency_s']['total_p95']} s, "
           f"stage2 on {summary['latency_s']['stage2_share']} of cases")

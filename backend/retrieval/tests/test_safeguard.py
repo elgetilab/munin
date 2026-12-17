@@ -13,6 +13,7 @@ import asyncio
 import functools
 import json
 import sys
+from unittest import mock
 from pathlib import Path
 
 import pytest
@@ -362,3 +363,61 @@ async def test_deep_research_allows_an_ordinary_question(monkeypatch):
     with pytest.raises(research_routes.HTTPException) as exc:
         await research_routes.start(req)
     assert exc.value.status_code == 400 and reached == ["job-1"]
+
+
+# ------------------------------------------------- ordering in the chat route
+
+def test_guard_check_precedes_the_replace_from_delete():
+    """A blocked turn must not first destroy the conversation it refuses.
+
+    `replace_from` (Retry and Edit) calls delete_messages_from, which is
+    irreversible. If the guard check ran after it, an edit-and-retry whose new
+    text is blocked under enforcement would drop the earlier turns and then
+    refuse, losing them. Checked as source order because the two live in the
+    same function and nothing else distinguishes them at runtime."""
+    src = (Path(__file__).resolve().parent.parent / "main.py").read_text()
+    guard = src.index("guard_policy = await safeguard.policy_for(request)")
+    delete = src.index("delete_messages_from(conversation_id, replace_from)")
+    assert guard < delete, (
+        "the safeguard check moved after the replace_from delete; a blocked "
+        "edit-and-retry would now destroy the replaced turns before refusing")
+
+
+# ------------------------------------------------- stage 2 must not fail over
+
+@asyncio_test
+async def test_stage2_is_pinned_to_the_primary_and_never_fails_over():
+    """The text stage 2 judges is the user's own message. The default backbone
+    URL is the llm-failover proxy, which falls back to an external API when the
+    cluster's vLLM is down, so routing the judge through it would leak a
+    private turn on a backbone blip. Stage 2 must post to the pinned URL and
+    must not touch vllm_client at all."""
+    posted = {}
+
+    class _Resp:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"choices": [{"message": {"content": "A"}}]}
+
+    class _Client:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, json=None):
+            posted["url"] = url
+            return _Resp()
+
+    # A stand-in module, so this test neither imports the real vllm_client nor
+    # depends on its import working: reaching it at all is the failure.
+    class _Trap:
+        async def vllm_post_json(self, *a, **k):
+            raise AssertionError(
+                "stage 2 went through vllm_client, which can fail over to an "
+                "external API and leak the user's message")
+
+    with mock.patch.object(safeguard, "STAGE2_URL", "http://primary:8000"), \
+         mock.patch.object(safeguard.httpx, "AsyncClient", lambda **k: _Client()), \
+         mock.patch.dict(sys.modules, {"vllm_client": _Trap()}):
+        yes = await safeguard._stage2("M", "some text", "en")
+
+    assert yes is True
+    assert posted["url"] == "http://primary:8000/v1/chat/completions"

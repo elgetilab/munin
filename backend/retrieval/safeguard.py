@@ -47,6 +47,10 @@ GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "8"))
 STAGE2_BUDGET = int(os.environ.get("SAFEGUARD_STAGE2_BUDGET", "512"))
 STAGE2_MAX_TOKENS = int(os.environ.get("SAFEGUARD_STAGE2_MAX_TOKENS", "1200"))
 STAGE2_TIMEOUT_S = float(os.environ.get("SAFEGUARD_STAGE2_TIMEOUT_S", "30"))
+# The primary vLLM, NOT the llm-failover proxy: see the privacy note in
+# _stage2. Empty means route through vllm_client as before.
+STAGE2_URL = (os.environ.get("SAFEGUARD_STAGE2_URL") or "").strip()
+STAGE2_MODEL = (os.environ.get("VLLM_MODEL_NAME") or "").strip()
 # /data is where /opt/munin/data is mounted in the retrieval container. NOT
 # /app/data, which is not a mount: the first deploy wrote the log into the
 # container's own layer, where a rebuild would have thrown it away (fixed
@@ -164,8 +168,6 @@ async def _stage2(category: str, text: str, lang: str) -> bool:
     The thinking budget is what makes this accurate (98.3% over 712 cases);
     with a one-token answer the same model scored 17% on weapons.
     """
-    import vllm_client                     # local import: avoids a cycle
-
     body = {
         "messages": [{"role": "user", "content": pol.stage2_prompt(category, text, lang)}],
         "max_tokens": STAGE2_MAX_TOKENS,
@@ -173,8 +175,29 @@ async def _stage2(category: str, text: str, lang: str) -> bool:
         "chat_template_kwargs": {"enable_thinking": True,
                                  "thinking_budget": STAGE2_BUDGET},
     }
-    data = await vllm_client.vllm_post_json(
-        body, timeout=STAGE2_TIMEOUT_S, foreground=False, purpose="safeguard")
+
+    # PRIVACY: the text being judged is the user's own message. The default
+    # backbone URL is the llm-failover proxy, which falls back to llm-claude
+    # when the cluster's vLLM is down, so on a backbone blip the judge call
+    # would ship a user's private turn to an external API. A safeguard must not
+    # be the thing that leaks what it is protecting, so stage 2 is pinned to
+    # the primary vLLM and simply fails (closed, under enforcement) when the
+    # primary is unavailable. Compose always supplies a value, so the
+    # vllm_client branch below is an escape hatch for tests and for anyone
+    # editing the compose file, not something an env var can switch off.
+    if STAGE2_URL:
+        url = STAGE2_URL.rstrip("/") + "/v1/chat/completions"
+        sent = dict(body)
+        if STAGE2_MODEL:
+            sent["model"] = STAGE2_MODEL
+        async with httpx.AsyncClient(timeout=STAGE2_TIMEOUT_S) as client:
+            r = await client.post(url, json=sent)
+            r.raise_for_status()
+            data = r.json()
+    else:
+        import vllm_client                 # local import: avoids a cycle
+        data = await vllm_client.vllm_post_json(
+            body, timeout=STAGE2_TIMEOUT_S, foreground=False, purpose="safeguard")
     content = (data["choices"][0]["message"].get("content") or "")
     return pol.parse_stage2_v3(content)
 

@@ -402,6 +402,12 @@ services:
       # /data is the mount for /opt/munin/data; /app/data is not a mount and a
       # rebuild would discard the log.
       - SAFEGUARD_LOG=${SAFEGUARD_LOG:-/data/guard/verdicts.jsonl}
+      # PRIVACY: stage 2 judges the user's own message, so it is pinned to the
+      # primary vLLM instead of the llm-failover proxy, which would hand that
+      # text to llm-claude on a backbone blip. Deliberately NOT ${VLLM_URL},
+      # which in this service points at the failover. Empty restores the old
+      # routing through vllm_client.
+      - SAFEGUARD_STAGE2_URL=${SAFEGUARD_STAGE2_URL:-${LLM_PRIMARY_URL:-http://host.docker.internal:8000}}
       # §28 contributor ingest (VPS hook → POST /api/admin/ingest)
       - ADMIN_INGEST_TOKEN=${ADMIN_INGEST_TOKEN:-}
       # P1 #11: contributors.yml is now pulled from auth.<MUNIN_DOMAIN>
