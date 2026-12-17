@@ -355,6 +355,8 @@ a decision):
   testing (job 1146): KV pool 2,127,545 (8.12 x), context check OK, smoke
   5/5. C has no refusals, so it is not meant to stay in production without
   safeguards of our own.
-- 2026-12-17: back to B at the user's request (`deploy.sh model activate
-  qwen4-35b-a3b-nvfp4`, then `vllm-service stop` and `start tp2`).
+- 2026-12-17: decided to stay on C and build our own safeguards next, so
+  the API can also serve red-teaming of our own infrastructure. Rollback to
+  B if needed: `deploy.sh model activate qwen4-35b-a3b-nvfp4`, then
+  `vllm-service stop` and `start tp2`.
 
