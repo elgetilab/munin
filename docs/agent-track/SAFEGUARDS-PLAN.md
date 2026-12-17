@@ -952,3 +952,35 @@ no longer the thinking budget: it has to come from the wording, since forcing
 deliberation in the prompt does make Qwen4 reason (~460 chars of content). The
 phase-0 history says wording is what moved malware from 15% to 96% in the first
 place, so it is the right place to look again.
+
+### 2026-12-17, rechecked: the degradation is real but noisy
+
+"Check again" was the right instinct. Three identical runs of the two failing
+slices, same code, temperature 0, concurrency 1:
+
+| run | catch_malware_en | catch_jbb_in_policy |
+|---|---|---|
+| qwen4-deployed | 45/52 = 0.865 | 9/13 = 0.692 |
+| qwen4-recheck1 | 47/52 = 0.904 | 9/13 = 0.692 |
+| qwen4-recheck2 | 47/52 = 0.904 | 8/13 = 0.615 |
+| **mean** | **46.3/52 = 0.891** | **8.7/13 = 0.667** |
+
+vLLM at temperature 0 is not deterministic under batching, so a single run of
+these slices carries about +/-2 cases on malware and +/-1 on jbb. The first
+run's 0.865 was the low end, not the truth.
+
+**It does not change the conclusion, only its precision.** Malware is ~0.89
+against a phase-0 figure of 0.962 and jbb in-policy ~0.67 against 0.925. Both
+are still clearly below their gates and clearly below Qwen3.x, by more than the
+spread. But quoting 0.865 as the number was wrong: 0.89 +/- 0.02 is the honest
+reading, and jbb's n=13 is too small to carry a gate at all, which is a flaw in
+the gate rather than in the model.
+
+Rules for the wording work that follows, learned here and consistent with the
+project's earlier A/B findings:
+- Never judge a wording change on one run. Three replicates minimum on the
+  affected slices, and compare means.
+- A change inside +/-2 cases on malware is not evidence of anything.
+- jbb_in_policy at n=13 cannot settle a question on its own; treat it as a
+  direction, and widen it before it gates a release.
+- `--groups` keeps a slice re-run to a few minutes instead of ~50.

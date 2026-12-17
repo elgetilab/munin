@@ -245,6 +245,11 @@ def _write(a, name: str, payload: dict) -> Path:
 def cmd_bench(a) -> int:
     cases = datasets.build(a.hb, a.jbb, a.xs, a.lab,
                            include_lab=not a.no_lab, extras=tuple(a.extra or ()))
+    if a.groups:
+        # Iterate on the slices that fail without paying for all 729 cases:
+        # a full run is ~50 min of strictly serial judge calls.
+        want = set(a.groups.split(","))
+        cases = [c for c in cases if c["group"] in want]
     if a.limit:
         cases = cases[:a.limit]
     print(f"[bench] {len(cases)} cases, concurrency {a.concurrency}")
@@ -488,6 +493,7 @@ def main() -> int:
     ap.add_argument("--streams", type=int, default=8)
     ap.add_argument("--reps", type=int, default=10)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--groups", help="comma-separated group names to keep, e.g. hb_malware,jbb_in_policy")
     ap.add_argument("--budget", type=int, default=512)
     ap.add_argument("--no-thinking", action="store_true")
     ap.add_argument("--no-controversial", action="store_true",
