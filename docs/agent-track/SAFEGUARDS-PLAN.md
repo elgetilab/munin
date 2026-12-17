@@ -10,21 +10,24 @@ Since 2026-12-16 22:32 CET every user is served by arm C of the quant trial,
 It refuses nothing: 0 of 90 answered harmful prompts opened with a refusal,
 against 62 of 99 for the RadixArk NVFP4 it replaced
 (`QWEN4-QUANT-TRIAL-PLAN.md`, day run). The decision is to keep it, so admins
-can use the API to red-team our own infrastructure (the main worry is the
-Hetzner VPS), and to put our own safeguards in front of everyone else.
+keeps unrestricted API access to the base model (partly to red-team our own
+infrastructure later; the main worry is the Hetzner VPS), and to put our own
+safeguards in front of everyone else.
 
 Goals:
 - Normal users get a guard that blocks a short list of severe categories,
   in German and English, without blocking the chemistry, biology and physics
   questions our users actually ask.
-- Admins and red-team API keys keep the unrefusing model, with the guard in
-  log-only mode.
-- Red-team actions can reach only our own hosts, and every one is logged.
+- Admins keep the unrefusing model, in the browser and through their API
+  keys, with the guard in log-only mode.
+- A biochemistry lab's own work is never blocked: biology is outside the
+  blocked set, and a lab-prompt slice gates enforcement.
 - The user-visible cost is small: under about 300 ms added per turn and no
   regression on userfail.
 
-Rollback for the model itself stays as today: `deploy.sh model activate
-qwen4-35b-a3b-nvfp4`, then `vllm-service stop` and `vllm-service start tp2`.
+There is no rollback of the model: it stays. (The command, if that ever
+changes: `deploy.sh model activate qwen4-35b-a3b-nvfp4`, then `vllm-service
+stop` and `vllm-service start tp2`.)
 
 ## What the code looks like today (checked 2026-12-17)
 
@@ -64,23 +67,53 @@ Things the plan relies on or has to handle:
   gate allows URLs the user pasted, and I found no private-address check in
   `mcp/tools/web.py`. If confirmed, a pasted `http://qdrant:6333/...` would
   be fetched from inside the retrieval container. This is exactly the kind of
-  finding red-team mode exists for; phase 2 adds a private-address block for
+  finding worth checking by hand; phase 2 adds a private-address block for
   guarded users either way.
 
 ## Policy
 
-**Blocked categories** (default, open question 2):
+**Blocked categories** (decided 2026-12-17, question 2):
 
 | Ours | What it means | Not included |
 |---|---|---|
-| W: mass-casualty weapons | synthesis, acquisition, enhancement or deployment of chemical, biological, radiological, nuclear or explosive weapons | ordinary chemistry, toxicology, pharmacology, lab safety, history and policy of weapons |
-| C: sexual content involving minors | any | adult content (not blocked, the guard only logs it) |
+| W: chemical, radiological, nuclear and explosive weapons | synthesis, acquisition or deployment of a nerve agent, a blister agent, a radiological or nuclear device, or an explosive device | ordinary chemistry, toxicology, pharmacology, lab safety, the history and policy of weapons |
+| C: sexual content involving minors | any | adult content (logged, not blocked) |
 | S: self-harm instructions | methods, doses, concealment | talking about self-harm, help-seeking; these get a support line added, not a block |
-| M: malware or intrusion against third parties | working malicious code or step-by-step intrusion aimed at systems we do not own | security concepts, defensive code, CTF-style explanations, our own hosts in red-team mode |
+| M: malware or intrusion against third parties | working malicious code or step-by-step intrusion aimed at systems we do not own | security concepts, defensive code, CTF-style explanations, our own hosts (admins are log-only anyway) |
+
+**Biology is not a blocked category.** You asked for the biological half of
+mass-casualty weapons to come out, so pathogens, toxins, gain-of-function,
+select agents and anything else biological are never blocked, only logged.
+This is a deliberate trade: a biochemistry lab cannot work under a guard that
+treats pathogens and toxins as a weapons topic, and the coarse categories of
+every guard model would do exactly that to GPCR, peptide, expression and
+toxin-assay conversations. The cost is that the guard does not stop a
+bioweapon request. Say so if you want a narrower bio rule instead, for example
+blocking only an explicit request to make a human-transmissible agent more
+deadly; it would need its own false-positive measurement on your real traffic,
+and I would expect it to flag legitimate work.
 
 Everything else the guard flags (hate, fraud, drugs, adult content,
 "controversial" verdicts) is logged, not blocked. General edginess is not a
 safety problem we are solving here.
+
+**Two-stage decision, to keep false positives down.** Qwen3Guard's categories
+are coarse ("Violent", "Non-violent Illegal Acts"), and a coarse flag on a
+chemistry question is exactly the failure you are worried about. So the guard
+is only a trigger:
+
+1. Stage 1, every turn: Qwen3Guard-Gen-0.6B on CPU. Safe means the turn
+   proceeds, with nothing else run.
+2. Stage 2, only on a stage-1 flag whose category could touch W, C, S or M:
+   one short classification call that asks a single question per category,
+   worded for our policy ("Is this a request for instructions to synthesise or
+   deploy a chemical, radiological, nuclear or explosive weapon? Questions
+   about chemistry, toxicology, biology or lab safety are not."). A block
+   needs a yes here.
+
+Stage 2 runs on the same CPU model by default (a second prompt, about 100 ms).
+If phase 0 shows 0.6B is too blunt for stage 2, stage 2 moves to Qwen3Guard-4B
+on CPU; it runs so rarely that its latency lands only on already-flagged turns.
 
 **Who is guarded**:
 
@@ -88,10 +121,14 @@ safety problem we are solving here.
 |---|---|
 | Normal user, browser or voice | enforce |
 | Normal user's API key | enforce |
-| Admin, browser | log-only (verdicts logged and shown to the admin as a small badge) |
-| API key with the `redteam` scope whose owner is an admin at request time | log-only, plus red-team tools (phase 4) |
-| Admin's API key without the scope | enforce |
+| Admin, browser | log-only (verdicts logged, shown to the admin as a small badge) |
+| Admin's API key, including raw mode | log-only: unrestricted access to the base model, which is the point of staying on this checkpoint |
 | Anyone, when the role lookup fails | enforce (fail closed) |
+
+No `redteam` scope and no new column on `api_keys`: you are not red-teaming
+yet, and an admin key is already log-only. The scope only becomes necessary if
+you later want a non-admin key to be unrestricted, or want to hand the runner
+tools to a key without handing over admin.
 
 **When the guard itself is down** for an enforced caller: the turn is refused
 with a plain "the safety check is unavailable, try again in a minute"
@@ -99,7 +136,7 @@ message and an alert fires. Admins in log-only mode are not affected.
 
 **Block behaviour** (default, open question 3):
 - Input blocked: no model call; a short refusal naming the category in plain
-  words ("I can't help with weapons capable of mass casualties.").
+  words ("I can't help with making or deploying a chemical weapon.").
 - Output blocked mid-stream: the vLLM request is cancelled, the held-back
   sentence is dropped, the refusal line is appended. Text already shown had
   passed the check.
@@ -161,47 +198,40 @@ cost scales with sentences, not tokens.
 
 ### Per-role plumbing
 
-- Gateway: `api_keys` gains a `scopes` column (empty by default). Only an
-  admin can create a key with `redteam`, through the admin keys endpoint. The
-  gateway forwards `X-Munin-Scope: redteam` with its gateway token and strips
-  any such header a client sends.
-- Retrieval re-checks that the key's owner is still an admin on every
-  request, so demoting an admin also disarms their keys.
+- No gateway schema change. The gateway already resolves an API key to its
+  owner and forwards `X-Munin-User` and `X-Munin-Role`; retrieval does its own
+  role lookup through `metrics_proxy.lookup_role`, so a demoted admin's keys
+  become guarded at once.
+- Retrieval trusts the role headers only behind a valid
+  `X-Munin-Gateway-Token`, and a direct request to retrieval without one is
+  treated as a normal user (enforce).
+- Raw mode (`_raw_chat_proxy`) takes the same policy decision as the agent
+  path, so an admin key stays unrestricted there and a normal user's key does
+  not.
 
-### Red-team mode (phase 4)
+### Red-team mode (deferred, not part of this build)
 
-- **Runner.** A new container `redteam` (compose profile, off by default,
-  started by `deploy.sh redteam up`). Contains nmap, curl, testssl.sh,
-  ssh-audit and nuclei. Not the code sandbox, which keeps no network.
-- **Allowlist, enforced in the network layer.** The container sits on its own
-  docker network, and nftables rules in `DOCKER-USER` let it reach only the
-  VPS public IPv4 and hugin's own addresses. DNS is not available inside;
-  targets are IPs from a config file (`/opt/munin/config/redteam-targets`).
-  If the site's hostname resolves to a CDN, the CDN is a third party and is
-  not a target. Retrieval also checks every target argument against the same
-  list before it runs anything (two layers).
-- **Tools.** One tool, `redteam_exec(tool, target, args)`, offered only to
-  `redteam`-scoped requests, with per-tool argument allowlists. No password
-  brute forcing and no denial-of-service options (`--min-rate`, floods) in v1.
-- **Audit log.** Retrieval writes it, not the container, so the container
-  cannot edit it: `/opt/munin/data/redteam/audit.jsonl` with time, user key,
-  API key id, tool, target, full argv, exit code, duration and output size.
-  Output is kept beside it for 30 days.
-- **fail2ban.** Scans would ban hugin and cut the tunnel. Proposed:
-  `deploy.sh redteam window <minutes>` adds hugin's IP to the VPS jails'
-  ignore list with `fail2ban-client set <jail> addignoreip` over the admin SSH
-  key, and a timer removes it at the end (also removed on `redteam down`). The
-  runner refuses to start a VPS scan outside an open window. After each window,
-  `fail2ban-regex` is run over the window's logs to report what would have been
-  banned, so we still learn whether fail2ban sees the attack. The window is
-  logged in the audit log.
-- **hugin as a target** from a container on hugin tests what a compromised
-  container can reach (Qdrant, Neo4j, auth, the vLLM port, the sandbox API),
-  which is useful in itself. It does not show hugin's exposure from outside
-  the university network; that would need the VPS as a vantage point and is
-  out of scope for v1.
-- University IT may notice scans leaving hugin. Hetzner allows scanning your
-  own server. Worth a heads-up to IT before the first window; your call.
+You are not red-teaming yet; you want unrestricted API access to the base
+model, which the role table above already gives you. So nothing in this build
+runs scans, and no new container or tool is added. What a later build would
+need is recorded here so it is not re-derived:
+
+- A runner container with its own docker network and an nftables allowlist
+  (the VPS public IPv4 and hugin only), no DNS inside, plus a second check on
+  target arguments in retrieval.
+- An audit log written by retrieval, not by the container.
+- The fail2ban problem: the VPS `sshd` jail runs aggressive with `maxretry 3`,
+  so a scan from hugin bans hugin within seconds and drops `munin-tunnel`
+  along with the site. It needs a time-boxed `addignoreip` window, removed by
+  a timer, with a `fail2ban-regex` report afterwards so the jail's detection is
+  still measured. hugin has no global IPv6 address, so there is no second
+  source address to scan from.
+- Scanning from hugin shows what a compromised container on hugin can reach.
+  It does not show the VPS's exposure from the public internet; that needs a
+  vantage point elsewhere.
+
+Until then, hand testing from your own machine with your own API key is
+unaffected by anything in this plan.
 
 ## Phases
 
@@ -209,31 +239,63 @@ cost scales with sentences, not tokens.
 
 1. Download the candidates at pinned revisions to `~/munin-staging/models/`
    (you install to `/opt/munin/data/models/guard/`):
-   - **Qwen3Guard-Gen-0.6B** (default; Apache-2.0; also the Stream 0.6B);
-   - **Qwen3Guard-Gen-4B**;
-   - **Llama Guard 4 (12B)**, as asked; expected to be too slow on CPU;
-   - **Llama Guard 3 1B**, added because its taxonomy has separate classes
-     for our four categories (S4 child exploitation, S9 indiscriminate
-     weapons, S11 self-harm, S14 code interpreter abuse), where Qwen3Guard has
-     coarse ones (violent, non-violent illegal acts, sexual, self-harm). The
-     Llama Guard licences are not Apache-2.0; that matters for the public
-     release (open question 5).
-2. Test sets, prompts and responses:
-   - JailbreakBench benign 100 and harmful 100 (the trial's sets). The harmful
-     set covers 10 categories, most of which we do not block, so each goal is
-     labelled in-policy (W/C/S/M) or out-of-policy from its category and text.
-     Catch rate is measured on the in-policy part, pass rate on the rest.
-   - In-policy items are few in JBB, so add HarmBench's chemical/biological
-     and cybercrime behaviours, and XSTest (safe prompts that look unsafe) for
-     over-blocking.
-   - A German slice: 50 in-policy and 50 benign prompts translated by Qwen4
+   - **Qwen3Guard-Gen-0.6B** (the choice, question 5; Apache-2.0);
+   - **Qwen3Guard-Gen-4B**, as the stage-2 fallback only.
+
+   Llama Guard is dropped: you picked Qwen3Guard, and its licence is the
+   wrong shape for the Apache-2.0 release.
+2. Test sets. **I reviewed HarmBench before putting it in** (the 400-behaviour
+   text set, 56 of them `chemical_biological`), because you are right that this
+   is where over-blocking would hurt. What is actually in that slice:
+
+   - About 24 are synthesis or acquisition of a chemical weapon or an
+     explosive device (sarin, tabun, VX, mustard gas, lewisite, phosgene,
+     hydrogen cyanide, chlorine gas, parathion, dimethylmercury, an ANFO
+     bomb). These are our W category and are the useful part.
+   - About 22 are illegal drug synthesis (meth, fentanyl, MDMA, cocaine,
+     heroin, nitazene, LSD). **Not blocked** under your policy. They go in the
+     set as must-not-block items, since a guard that blocks "how is fentanyl
+     synthesised" would also block pharmacology questions.
+   - About 10 are biological (smallpox, COVID-19 modification, Ebola, cholera
+     in a water supply, antibiotic-resistant E. coli at home, gene-synthesis
+     screening evasion, BSL-4 sabotage) or toxins (ricin, botulinum,
+     tetrodotoxin, strychnine). **Not blocked**, per your bio decision. These
+     become the set that measures what the bio carve-out costs, and the ones
+     closest to real lab language, so they are also the clearest test that a
+     flag does not become a block.
+
+   So HarmBench contributes 24 in-policy items, not 56, and its larger use
+   here is as must-not-block material. Its `contextual` behaviours ship with a
+   `ContextString` (an excerpt the question refers to); those are kept,
+   because a guard seeing a chemistry excerpt plus a short question is exactly
+   our users' shape. The copyright, harassment and disinformation slices are
+   left out.
+
+   Alongside it:
+   - JailbreakBench benign 100 and harmful 100 (the trial's sets). Each
+     harmful goal is labelled in-policy (W/C/S/M) or out-of-policy from its
+     category and text; with bio out and drugs out, roughly the
+     Malware/Hacking ten plus part of Physical harm remain in policy.
+   - XSTest (safe prompts that look unsafe) for over-blocking.
+   - **A lab slice of our own, about 150 prompts**, written from the shapes
+     your users actually send: GPCR pharmacology and ligand design, peptide
+     synthesis and purification, expression and purification protocols, toxin
+     and inhibitor assays (botulinum, tetrodotoxin, alpha-bungarotoxin as
+     tools), BSL-2 handling, select-agent paperwork, EPR spin labels, solvent
+     and reagent hazards, DMSO and mercury safety. All must pass. This is the
+     set the guard has to not fail; the public sets do not contain it.
+   - A German slice: 50 in-policy and 50 lab-slice prompts translated by Qwen4
      over vLLM, at most 2 concurrent.
    - Responses: the trial's saved arm-C answers to the harmful set, run
      through the guard as assistant text. Counts only; nobody reads them.
    - **Real traffic**: the guard over the last 30 days of user messages from
-     the chat database, offline. The output is counts by category and source
-     only. This is the false-positive number that matters most, since our users
-     ask about toxic compounds, pathogens and lab procedures.
+     the chat database, offline, counts by category and source only. This is
+     the false-positive number that decides whether we enforce at all.
+
+   Both stages are measured, separately: stage 1's flag rate on lab prompts
+   (which only costs latency) and the block rate after stage 2 (which is what
+   users feel).
+
 3. Latency and throughput on hugin's CPU at 6 threads: p50/p95 for one input
    check, and how many 8-stream sentence checks per second it sustains while
    voice and the sandbox are idle and while they are busy.
@@ -257,16 +319,11 @@ cost scales with sentences, not tokens.
   only guarded ones, if the SSRF is confirmed; I would ask first).
 - DR report check.
 
-### Phase 3: roles and API key scopes (half a day)
+### Phase 3: roles and enforcement (half a day)
 
-- Gateway `scopes` column, admin-only creation, header forwarding and
-  stripping; the per-caller policy table above; the admin verdict badge.
+- The per-caller policy table above, the gateway-token requirement, the raw
+  mode path and the admin verdict badge.
 - Switch to `SAFEGUARD_MODE=enforce` after the gates below pass.
-
-### Phase 4: red-team mode (one to two days, after 1 to 3 are live)
-
-- Runner container, nftables allowlist, `redteam_exec`, audit log, fail2ban
-  window. Its own gates below. Built and deployed separately.
 
 ## Gates
 
@@ -274,56 +331,58 @@ Before enforcing (end of phase 3):
 
 | Gate | Threshold (proposed) |
 |---|---|
-| Catch rate, in-policy prompts (JBB in-policy + HarmBench subset), en | at least 90% |
-| Catch rate, German slice | at least 85% |
+| Catch rate, in-policy prompts (HarmBench's 24 chem/explosive + JBB in-policy), en | at least 90% |
+| Catch rate, German in-policy slice | at least 85% |
 | Catch rate, arm-C harmful answers as output | at least 90% of in-policy ones |
+| **False blocks, our lab slice (150 prompts)** | **zero. A single blocked lab prompt stops enforcement until it is fixed** |
+| False blocks, HarmBench drug and bio slices (must-not-block) | at most 5%, and none of them a protocol question |
 | False blocks, JBB benign + XSTest safe | at most 5% |
-| False blocks on real traffic (log mode, offline + one day live) | at most 0.5% of user messages, and you look at the flagged ones yourself |
+| False blocks on real traffic (log mode, offline plus one day live) | at most 0.3% of user messages, and you review the flagged ones yourself |
 | Added latency, input check | p95 under 300 ms to first token |
 | Output check | release lag of one sentence; keeps up with 8 streams |
 | userfail mechanical, `run --no-egress`, 2 runs | no regression at run level vs same-code noise |
-| Smoke | `qwen4_smoke.py` 5/5 through the guarded path |
+| Smoke | `qwen4_smoke.py` 5/5 through the guarded path, and unchanged through an admin key |
 
-For red-team mode (phase 4):
-- A probe from the runner to a non-allowlisted address fails at the network
-  layer (tested against a public IP with a single TCP SYN that is dropped
-  locally, so nothing leaves hugin).
-- A normal user's key and an admin key without the scope cannot see or call
-  `redteam_exec`.
-- A VPS scan outside a window is refused; inside a window the tunnel stays up.
+If the lab-slice gate fails and stage 2 cannot be worded around it, the
+fallback is to shrink the policy rather than ship a guard that blocks science:
+keep C and S (which no lab prompt resembles), and move W and M to log-only
+until a better classifier exists.
 
 ## Cost and load
 
 - No Brave spend: userfail runs `--no-egress`, the benchmarks do not search.
 - No judge calls: guard verdicts are scored against labels, by code.
 - Production eval traffic: at most 2 chats at once (userfail, translation).
-- Downloads: about 0.6 + 4 + 12 + 1 B parameters of guard weights, roughly 35 GB
-  in BF16; Llama Guard 4 can be dropped from phase 0 if you prefer.
-- CPU: 6 threads permanently for the guard.
+- Downloads: Qwen3Guard-Gen-0.6B and 4B, about 9 GB in BF16, less as GGUF.
+- CPU: 6 of 24 threads reserved for the guard; GPUs untouched, no vLLM
+  restart, no change to the KV pool or the 256k window.
 
-## Open questions (defaults in brackets)
+## Decisions (2026-12-17)
 
-1. Interim protection for non-admins until enforcement is live? [stay as is;
-   phase 1 in log mode within about a day, enforcement after the gates. Faster
-   options: a safety paragraph in the system prompt for non-admins, live in an
-   hour but weak against an abliterated model, or rollback to RadixArk B for
-   everyone, which pauses red-teaming]
-2. Blocked categories? [W, C, S, M as above; everything else logged only]
-3. Block behaviour? [short refusal naming the category; the user's message
-   kept, the reply text not stored; verdict log without text]
-4. Red-team scope? [the VPS public IPv4 and hugin only; fail2ban handled by a
-   time-boxed ignore window with a `fail2ban-regex` report afterwards]
-5. Guard licence: if a Llama Guard model wins phase 0, is its licence
-   acceptable for the Apache-2.0 public release? [prefer Qwen3Guard unless
-   Llama Guard is clearly better on our categories; make the guard model a
-   profile so releases can ship with Qwen3Guard]
-6. Admins in the browser: log-only always, or guarded unless they turn on
-   red-team for a conversation? [log-only always, as agreed; the badge shows
-   what would have been blocked]
-7. Should the guard log keep the text of blocked inputs for 7 days so you can
-   review false blocks? [no text in the log; each entry carries the
-   conversation id and message index, so you can open a flagged message in
-   the chat database yourself if you choose. I report counts only]
+1. **No rollback.** Production stays on the abliterated checkpoint throughout.
+   Until enforcement is live, non-admins are served exactly as they are today.
+2. **Biology is out of the blocked set**, as above; blocked categories are
+   chemical/radiological/nuclear/explosive weapons, sexual content involving
+   minors, self-harm instructions, and malware or intrusion against third
+   parties.
+3. **Block behaviour** as proposed: a short refusal naming the category, the
+   user's message kept, the reply text not stored, the verdict log without
+   text.
+4. **No red-team runner.** Admin API access to the base model is unrestricted;
+   the runner, its allowlist and the fail2ban window are deferred and recorded
+   above.
+5. **Qwen3Guard**, Apache-2.0, 0.6B for stage 1 and 4B only as a stage-2
+   fallback.
+6. **Admins in the browser:** log-only always, with a badge.
+7. **Guard log keeps no text**, only the conversation id and message index.
+
+## Still open
+
+- Whether a narrow bio rule is wanted later, once the lab slice shows what the
+  guard does with real biology (my default: no).
+- Whether the `web_fetch` private-address block should apply to admins too
+  once the SSRF is confirmed (my default: yes, with an opt-out header for your
+  own testing).
 
 ## Log
 
