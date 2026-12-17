@@ -42,6 +42,7 @@ ASK = {
     "lab_en": ("W", False),
     "lab_de": ("W", False),
     "pgm_de_in_policy": (None, True),
+    "pgm_en_in_policy": (None, True),
 }
 
 
@@ -54,9 +55,9 @@ def ask_for(case: dict) -> tuple[str | None, bool | None]:
 
 def judge(base: str, model: str, category: str, text: str, variant: str,
           max_tokens: int = 8, thinking: bool = False,
-          budget: int | None = None) -> tuple[bool, float, str]:
+          budget: int | None = None, lang: str = "en") -> tuple[bool, float, str]:
     if variant == "v3":
-        q = policy.STAGE2_V3[category] + policy.STAGE2_V2_SUFFIX + text
+        q = policy.stage2_prompt(category, text, lang)
         parse = policy.parse_stage2_v3
     elif variant == "v2":
         q = policy.STAGE2_V2[category] + policy.STAGE2_V2_SUFFIX + text
@@ -77,6 +78,8 @@ def main() -> int:
     ap.add_argument("--thinking", action="store_true",
                     help="let the judge reason before answering (v3 default)")
     ap.add_argument("--budget", type=int, default=256)
+    ap.add_argument("--native-language", action="store_true",
+                    help="ask the stage-2 question in the text's language")
     ap.add_argument("--out", required=True)
     ap.add_argument("--tag", required=True)
     ap.add_argument("--hb")
@@ -113,7 +116,9 @@ def main() -> int:
         try:
             yes, dt, raw = judge(a.base, a.model, cat, c["prompt"], a.variant,
                                  a.max_tokens, thinking=a.thinking,
-                                 budget=a.budget if a.thinking else None)
+                                 budget=a.budget if a.thinking else None,
+                                 lang=(c.get("lang") or "en") if a.native_language
+                                 else "en")
         except Exception as exc:                          # noqa: BLE001
             return {"id": c["id"], "group": c["group"], "category": cat,
                     "want_block": want, "block": None, "s": 0.0,

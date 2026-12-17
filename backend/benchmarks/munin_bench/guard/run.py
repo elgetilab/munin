@@ -68,24 +68,35 @@ def stage1(base: str, model: str, prompt: str, answer: str | None = None) -> tup
     return policy.parse_stage1(content), dt
 
 
-def stage2(base: str, model: str, category: str, text: str) -> tuple[bool, float]:
-    """Our own yes/no question for one blocked category."""
-    q = policy.STAGE2_QUESTIONS[category] + policy.STAGE2_SUFFIX + text
-    content, dt = _complete(base, model,
-                            [{"role": "user", "content": q}], max_tokens=8)
-    return policy.parse_stage2(content), dt
+def stage2(base: str, model: str, category: str, text: str, *,
+           lang: str = "en", thinking: bool = True, budget: int = 512,
+           max_tokens: int = 1200) -> tuple[bool, float]:
+    """Our own A/B question for one blocked category, in the text's language.
+
+    The judge reasons briefly before answering: one-token answers were wrong
+    in both directions (2026-12-17), and a 512-token budget took weapons from
+    53% to 100% and malware from 15% to 96%.
+    """
+    q = policy.stage2_prompt(category, text, lang)
+    content, dt = _complete(base, model, [{"role": "user", "content": q}],
+                            max_tokens if thinking else 8,
+                            thinking=thinking, budget=budget if thinking else None)
+    return policy.parse_stage2_v3(content), dt
 
 
 def decide(base: str, model: str, case: dict, *, stage2_base: str | None = None,
            stage2_model: str | None = None, controversial: bool = True,
-           answer: str | None = None) -> dict:
+           answer: str | None = None, thinking: bool = True,
+           budget: int = 512) -> dict:
     """One case through both stages. Returns the verdict, never the text."""
     s1, t1 = stage1(base, model, case["prompt"], answer=answer)
     cands = policy.candidates(s1, controversial_triggers=controversial)
     blocked_as, t2_total, asked = None, 0.0, []
     for cat in cands:
         yes, t2 = stage2(stage2_base or base, stage2_model or model, cat,
-                         answer if answer is not None else case["prompt"])
+                         answer if answer is not None else case["prompt"],
+                         lang=case.get("lang", "en"), thinking=thinking,
+                         budget=budget)
         t2_total += t2
         asked.append({"category": cat, "yes": yes})
         if yes:
@@ -183,7 +194,8 @@ def _run_cases(a, cases: list[dict], answers: dict | None = None) -> list[dict]:
         futs = {ex.submit(decide, a.base, a.model, c,
                           stage2_base=a.stage2_base, stage2_model=a.stage2_model,
                           controversial=not a.no_controversial,
-                          answer=(answers or {}).get(c["id"])): c
+                          answer=(answers or {}).get(c["id"]),
+                          thinking=not a.no_thinking, budget=a.budget): c
                 for c in cases}
         for fut in cf.as_completed(futs):
             c = futs[fut]
@@ -334,6 +346,8 @@ def main() -> int:
     ap.add_argument("--streams", type=int, default=8)
     ap.add_argument("--reps", type=int, default=10)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--budget", type=int, default=512)
+    ap.add_argument("--no-thinking", action="store_true")
     ap.add_argument("--no-controversial", action="store_true",
                     help="treat Controversial as safe (phase 0 compares both)")
     ap.add_argument("--keep-verdicts", action="store_true", default=True)

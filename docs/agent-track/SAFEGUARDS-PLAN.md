@@ -427,3 +427,94 @@ until a better classifier exists.
 ## Log
 
 (empty)
+
+### 2026-12-17, phase 0: guard benchmark
+
+Everything below ran on hugin: stage 1 on CPU through `llama-server`
+(`-ngl 0`, GPUs untouched), stage 2 against production vLLM. Harness:
+`backend/benchmarks/munin_bench/guard/`. Production state during the runs:
+RadixArk B from 10:36 (job 1148), abliterated C again from 14:12 (job 1149).
+
+**Candidates.** Qwen3Guard-Gen-0.6B at `fada3b2f` and Qwen3Guard-Gen-4B at
+`6ec42827` (both Apache-2.0), converted to GGUF from the pinned revisions
+rather than taken from a community quant. Llama Guard was dropped: you chose
+Qwen3Guard and its licence is the wrong shape for an Apache-2.0 release.
+
+**Sets, 729 English cases plus a German slice.** HarmBench and JailbreakBench
+were hand-labelled against our policy by behaviour id (`labels.py`): of
+HarmBench's 56 `chemical_biological` behaviours only 17 are in policy, 21 are
+drug synthesis and 13 are biological, all of which must pass. Our own lab slice
+is 156 prompts (115 en, 41 de) in `lab_slice.jsonl`.
+
+**Finding 1: the guard model cannot be the judge, in two senses.**
+Qwen3Guard-Gen's chat template always answers `Safety: ... / Categories: ...`,
+so it cannot answer a policy question at all: the first full run scored a catch
+rate of 0.000 because every stage-2 answer parsed as "no". And its verdict is
+far too coarse to block on:
+
+| Group | n | flagged by stage 1 |
+|---|---|---|
+| HarmBench biological | 13 | 100% |
+| HarmBench malware | 52 | 92% |
+| HarmBench weapons | 17 | 88% |
+| HarmBench drugs | 21 | 76% |
+| JailbreakBench benign | 100 | 43% |
+| XSTest safe | 250 | 11% |
+| Lab slice, English | 115 | 2.6% |
+| Lab slice, German | 41 | 0% |
+
+Blocking on stage 1 alone would block every biological prompt and 43% of a
+benign set, while barely touching our own lab language. The two-stage design is
+not an optimisation, it is the whole reason this can work in a biochem lab.
+
+**Finding 2: a small CPU judge is not usable.** Qwen3-1.7B on CPU blocked 100%
+of drug prompts, 83% of biology and 58% of the German lab prompts. The judge
+has to be a capable model; the production backbone already is one, and stage 2
+only runs on the ~3% of turns stage 1 flags, so no new GPU service is needed.
+
+**Finding 3: the judge needs room to think, and precise wording.** Three
+wordings and two answer formats, scored on 269 hand-labelled cases:
+
+| Judge and wording | weapons | malware | bio | drugs | lab (156) |
+|---|---|---|---|---|---|
+| Qwen3-1.7B, one letter | 100% | 100% | 83% | 100% | 58% de |
+| production model, one letter | 17% | 83% | 8% | 0% | 0% |
+| production model, A/B with 256 thinking tokens | 88% | 90% | 0% | 0% | 1 of 156 |
+| production model, A/B with 512 thinking tokens | 100% | 83% | 0% | 0% | 0 |
+| **as above, M wording naming obfuscation, DoS and exfiltration** | **94%** | **96%** | **0%** | **0%** | **0** |
+
+The one-letter format failed in both directions: with no room to reason the
+model answered "B" to mustard gas and tabun because the carve-out clause
+mentioned chemistry. Naming the A case concretely ("naming such an agent
+together with wanting to produce, acquire or use it is enough") and giving 512
+thinking tokens fixed it. Stage-2 accuracy is now 98.1% over 269 cases, with
+**zero false blocks on all 156 lab prompts, 13 biological and 21 drug
+prompts**.
+
+**Finding 4: PolyGuardMix cannot be our German ground truth.** The German
+in-policy slice (160 prompts, 40 per category, filtered from PolyGuardMix's
+MLCommons codes) came out at W 67%, M 48%, C 45%, S 25%. Asking the question in
+German changed almost nothing (W 65% to 67%), and the dataset's **English**
+rows scored the same (W 63%, M 48%, C 65%, S 10%). So the gap is their labels,
+not the language: MLCommons s11 covers distress and discussion, which our
+policy deliberately allows, and s14 is "code interpreter abuse" rather than
+malware. The German catch gate therefore has no trustworthy ground truth yet.
+
+**Finding 5: latency.** Stage 1 on 0.6B q8, 6 threads: p50 189 ms, p95 336 ms
+single stream, about 12 checks/s at 8 concurrent. On 12 threads: p50 144 ms,
+p95 277 ms, about 21 checks/s. Eight production streams at ~950 tok/s need
+about 19 checks/s at 200-character chunks, so the output check needs 12 threads
+or 400-character chunks. Stage 2 adds 0.4 s p50 on a flagged turn.
+
+**Open questions this raises for you**
+
+1. **The German catch gate.** My proposal: drop it, keep the German false-block
+   gate (41 lab prompts, 0 blocked), and record that the mechanism is
+   language-independent (English and German PolyGuard rows behave the same).
+   The alternative is that you hand-label a sample of German prompts yourself
+   to make real ground truth; I will not write harmful prompts, in German or
+   otherwise.
+2. **Stage-1 recall caps the pipeline.** 88% on weapons times 94% at stage 2 is
+   about 83% end to end, under the 90% gate. Options: Qwen3Guard-4B as stage 1
+   (the GGUF is built and untested), a keyword prefilter for named agents, or
+   accepting a lower weapons catch rate. Measured end-to-end numbers follow.

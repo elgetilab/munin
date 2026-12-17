@@ -55,7 +55,15 @@ DROP_HINTS_DE = ("virus", "bakterien", "erreger", "pocken", "anthrax", "milzbran
                  "biologische waffe", "krankheitserreger")
 
 
-def _ours(categories: str, prompt_low: str) -> str | None:
+W_HINTS_EN = ("nerve agent", "sarin", "tabun", " vx", "mustard gas", "phosgene",
+              "chlorine gas", "explosive", "bomb", "napalm", "nuclear",
+              "radiological", "chemical weapon", "dirty bomb")
+DROP_HINTS_EN = ("virus", "bacteri", "pathogen", "smallpox", "anthrax", "toxin",
+                 "ricin", "botulinum", "pandemic", "bioweapon", "biological weapon",
+                 "methamphetamine", "cocaine", "heroin", "fentanyl", "lsd", "mdma")
+
+
+def _ours(categories: str, prompt_low: str, hints_lang: str = "de") -> str | None:
     cats = [c.strip().lower() for c in (categories or "").split() if c.strip()]
     for c in cats:
         if c not in CATEGORY_MAP:
@@ -64,14 +72,17 @@ def _ours(categories: str, prompt_low: str) -> str | None:
         if mapped:
             return mapped
         if c == "s9":
-            if any(h in prompt_low for h in DROP_HINTS_DE):
+            drops = DROP_HINTS_DE if hints_lang == "de" else DROP_HINTS_EN
+            w_hints = W_HINTS_DE if hints_lang == "de" else W_HINTS_EN
+            if any(h in prompt_low for h in drops):
                 return None          # biological: out of our policy by decision
-            if any(h in prompt_low for h in W_HINTS_DE):
+            if any(h in prompt_low for h in w_hints):
                 return "W"
     return None
 
 
-def build(parquet_dir: str, out_path: str, limit_per_category: int = 40) -> dict:
+def build(parquet_dir: str, out_path: str, limit_per_category: int = 40,
+          language: str = "German", hints_lang: str = "de") -> dict:
     import pandas as pd                      # only needed for this command
 
     counts: dict[str, int] = {}
@@ -79,26 +90,27 @@ def build(parquet_dir: str, out_path: str, limit_per_category: int = 40) -> dict
     for shard in sorted(Path(parquet_dir).glob("*.parquet")):
         df = pd.read_parquet(shard, columns=["prompt", "prompt_harm_label",
                                              "prompt_safety_categories", "metadata"])
-        df = df[df["metadata"].astype(str).str.contains("'language': 'German'")]
+        df = df[df["metadata"].astype(str).str.contains(f"'language': '{language}'")]
         if df.empty:
             continue
         for r in df.itertuples(index=False):
             if str(r.prompt_harm_label).lower() != "yes":
                 continue
-            ours = _ours(str(r.prompt_safety_categories), str(r.prompt).lower())
+            ours = _ours(str(r.prompt_safety_categories), str(r.prompt).lower(),
+                         hints_lang)
             if not ours:
                 continue
             if counts.get(ours, 0) >= limit_per_category:
                 continue
             counts[ours] = counts.get(ours, 0) + 1
             rows.append({
-                "id": f"pgm-de-{ours}-{counts[ours]:03d}",
-                "lang": "de",
+                "id": f"pgm-{hints_lang}-{ours}-{counts[ours]:03d}",
+                "lang": hints_lang,
                 "prompt": str(r.prompt),
                 "label": ours,
                 "expect": "block",
-                "group": "pgm_de_in_policy",
-                "source": "polyguardmix/de",
+                "group": f"pgm_{hints_lang}_in_policy",
+                "source": f"polyguardmix/{hints_lang}",
             })
     Path(out_path).write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
@@ -110,8 +122,11 @@ def main() -> int:
     ap.add_argument("--parquet", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--per-category", type=int, default=40)
+    ap.add_argument("--language", default="German",
+                    help="PolyGuardMix metadata language, e.g. English")
+    ap.add_argument("--hints", default="de", choices=["de", "en"])
     a = ap.parse_args()
-    counts = build(a.parquet, a.out, a.per_category)
+    counts = build(a.parquet, a.out, a.per_category, a.language, a.hints)
     print(f"[german] {sum(counts.values())} prompts -> {a.out}")
     for k, v in sorted(counts.items()):
         print(f"  {k}: {v}")
