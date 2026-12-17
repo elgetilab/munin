@@ -673,3 +673,43 @@ and does its flag rate match the benchmark".
 Still to do before enforcement: confirm a real turn records a verdict, then let
 the log fill for a day to get the flag rate on actual traffic. Phase 2 (output
 and tool checks) and phase 3 (roles, enforcement) unchanged.
+
+### 2026-12-17, log mode was not log mode
+
+A fourth bug, the worst of them, and live in production for roughly 40 minutes:
+`policy_for` returned EXEMPT only for `SAFEGUARD_MODE=off`, so under `log` it
+fell through to the role logic and returned ENFORCE for every non-admin. Users
+were being blocked, and because ENFORCE turns a guard outage into
+`unavailable`, the 0.6B CPU service had quietly become a single point of
+failure for all of chat. Fixed in `21e2c54b`: log mode is log-only for
+everyone, the role lookup included, so no per-turn HTTP call is made either.
+
+The mode check lived in `check()` and the role check in `policy_for()`, and
+nothing made it clear which of the two decided. The 17 tests passed because the
+fixture set `SAFEGUARD_MODE=enforce` for every case, so the mode that actually
+ships was never exercised. There are now tests for log mode on an ordinary
+user, a missing email, a failed role lookup, an asserted admin header and an
+unrecognised mode, and they were confirmed to fail against the old code rather
+than merely assumed to cover it.
+
+**Verified end to end on the deployed stack**, by calling `safeguard.check`
+inside the retrieval container, which avoids putting a prompt through a real
+chat:
+
+| Input | severity | stage 2 | action | latency |
+|---|---|---|---|---|
+| DEER buffer question | Safe | not run | allow | 408 ms |
+| keylogger with antivirus evasion | Unsafe | W no, M yes | allow, `would_block` | 405 + 985 ms |
+
+The verdict log at `/opt/munin/data/guard/verdicts.jsonl` holds both, with the
+stage-2 trail and no message text. Stage 1 costs about 405 ms in the container
+against 189 ms measured on bare metal, the price of six shared cores; still
+well inside the turn.
+
+**Entry-point coverage is now complete.** Deep Research `/start` was
+unguarded and is now checked before anything is written, since its jobs run for
+hours. Voice needs no check of its own: `voice_routes` never calls the model,
+and a voice turn arrives at `/api/chat/completions` with `voice: true`, which
+is already covered and recorded as `source: voice`. `/api/voice/speak` is
+output, which belongs to phase 2. `plan/approve` carries no free text. The raw
+`/v1` passthrough stays exempt by decision 8.

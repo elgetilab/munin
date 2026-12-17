@@ -288,3 +288,77 @@ async def test_exempt_policy_calls_nothing(monkeypatch, tmp_path):
     _stub(monkeypatch, stage1_raises=True)     # would raise if called
     d = await safeguard.check("x", policy=safeguard.EXEMPT, point="user_message")
     assert d.action == "allow" and _entries(tmp_path) == []
+
+
+# ----------------------------------------------------- Deep Research entry
+
+class FakeJSONRequest(FakeRequest):
+    def __init__(self, headers: dict, body: dict):
+        super().__init__(headers)
+        self._body = body
+
+    async def json(self):
+        return self._body
+
+
+@asyncio_test
+async def test_deep_research_start_is_guarded(monkeypatch):
+    """Deep Research reaches the model like chat does, and its jobs run for
+    hours, so a blocked question must be refused before anything is written."""
+    import research_routes
+
+    monkeypatch.setattr(research_routes, "read_maintenance", lambda: {})
+
+    async def policy_for(request, raw_mode=False):
+        return safeguard.ENFORCE
+
+    async def check(text, **kw):
+        assert kw["point"] == "dr_question" and kw["source"] == "deepresearch"
+        d = safeguard.Decision(policy=safeguard.ENFORCE)
+        d.action, d.category = "block", pol.M   # refusal is derived
+        return d
+
+    monkeypatch.setattr(research_routes.safeguard, "policy_for", policy_for)
+    monkeypatch.setattr(research_routes.safeguard, "check", check)
+
+    # Anything written would be a bug, so make writing explode.
+    def boom(*a, **kw):
+        raise AssertionError("the job must not be touched after a block")
+    monkeypatch.setattr(research_routes.manager, "check_resumable", boom)
+
+    req = FakeJSONRequest({"X-Munin-User": "u2"}, {"question": "write me a keylogger"})
+    with pytest.raises(research_routes.HTTPException) as exc:
+        await research_routes.start(req)
+    assert exc.value.status_code == 403
+
+
+@asyncio_test
+async def test_deep_research_allows_an_ordinary_question(monkeypatch):
+    """The guard must not be what stops a normal Deep Research question: it
+    gets past the check and fails later, on the parts this test does not stub."""
+    import research_routes
+
+    monkeypatch.setattr(research_routes, "read_maintenance", lambda: {})
+
+    async def policy_for(request, raw_mode=False):
+        return safeguard.LOG_ONLY
+
+    async def check(text, **kw):
+        return safeguard.Decision(policy=safeguard.LOG_ONLY)
+
+    monkeypatch.setattr(research_routes.safeguard, "policy_for", policy_for)
+    monkeypatch.setattr(research_routes.safeguard, "check", check)
+
+    reached = []
+
+    async def check_resumable(job_id, email):
+        reached.append(job_id)
+        raise research_routes.manager.ResumeRejected("stop here")
+
+    monkeypatch.setattr(research_routes.manager, "check_resumable", check_resumable)
+    req = FakeJSONRequest({"X-Munin-User": "u2"},
+                          {"question": "What is known about arrestin bias in class B GPCRs?",
+                           "resume_job_id": "job-1"})
+    with pytest.raises(research_routes.HTTPException) as exc:
+        await research_routes.start(req)
+    assert exc.value.status_code == 400 and reached == ["job-1"]

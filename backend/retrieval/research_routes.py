@@ -18,6 +18,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 
 import deep_research_manager as manager
+import safeguard
 from user_key import request_user_key
 from maintenance import read_maintenance
 
@@ -49,6 +50,21 @@ async def start(request: Request) -> dict:
     if not question:
         raise HTTPException(status_code=400,
                             detail={"error": {"message": "question is required"}})
+    # Safeguards, before anything is written and before a job that runs for
+    # hours is launched. Deep Research is a model entry point like chat, so it
+    # gets the same input check (SAFEGUARDS-PLAN.md, check point 1).
+    guard_policy = await safeguard.policy_for(request)
+    if guard_policy != safeguard.EXEMPT:
+        guard_decision = await safeguard.check(
+            question, policy=guard_policy, point="dr_question",
+            lang="de" if (request.headers.get("Accept-Language") or "")
+            .lower().startswith("de") else "en",
+            user_key=email, source="deepresearch",
+            conversation_id=body.get("conversation_id") or "")
+        if guard_decision.action in ("block", "unavailable"):
+            raise HTTPException(status_code=403, detail={"error": {
+                "message": guard_decision.refusal
+                           or safeguard.unavailable_message()}})
     # Both ids come from the client, so check them before anything is written:
     # a resume id must be the caller's own idle job, and an existing
     # conversation must be the caller's, or the question (and later the report
