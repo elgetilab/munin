@@ -695,8 +695,19 @@ services:
           # A quota, so guard checks cannot starve retrieval, voice or the
           # sandbox. The model is 0.6B at q8: about 0.8 GB of weights plus KV
           # for GUARD_PARALLEL slots.
+          #
+          # 6G, not 3G. Measured in production 2026-12-17 after GUARD_CTX went to
+          # 32768: anon (the KV cache) alone is 2.88 GiB, which with 0.8 GB of
+          # weights does not fit in 3G. The cgroup had hit its limit 18,477 times,
+          # memory.stat file was 0.00 GiB (the mmapped model fully evicted), and
+          # the host was 2 GB into swap. That is also the likeliest cause of the
+          # 405 ms in-container check against 189 ms bare metal: every check was
+          # re-reading weights that reclaim had just thrown away. Raising
+          # GUARD_CTX without raising this was my mistake; the two belong
+          # together, so recompute KV (about 0.11 MiB per token across all slots)
+          # whenever GUARD_CTX or GUARD_PARALLEL changes.
           cpus: '${GUARD_CPUS:-6}'
-          memory: ${GUARD_MEM_LIMIT:-3G}
+          memory: ${GUARD_MEM_LIMIT:-6G}
     networks:
       - default
     profiles:
