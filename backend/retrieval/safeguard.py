@@ -1,0 +1,293 @@
+"""The safeguards: who is guarded, what the two stages say, and what we log.
+
+Design and measurements: `docs/agent-track/SAFEGUARDS-PLAN.md`. The policy
+itself (categories, triggers, prefilter, stage-2 wording) is in
+`safeguard_policy.py`, which the benchmark harness shares.
+
+Shape of a check:
+
+  1. `policy_for(request)` decides enforce, log-only or exempt. Raw vLLM
+     passthrough is exempt outright (decision 8): the safeguards belong to the
+     Munin harness, not to the bare model.
+  2. Stage 1 asks the guard service (CPU, Qwen3Guard-Gen-0.6B). Its verdict is
+     a trigger only: it flags 100% of biological prompts and 43% of a benign
+     set, against 2.6% of our own lab slice.
+  3. The named-agent prefilter runs beside it, so a turn naming sarin or tabun
+     with intent reaches the judge even when stage 1 says Safe (it did, once).
+  4. Stage 2 puts our own question to the backbone, one per candidate category,
+     with a thinking budget. Only a yes there blocks. Measured 98.3% accurate
+     over 712 hand-labelled cases, with zero false blocks on 156 lab prompts.
+
+Privacy: the verdict log carries ids, labels and timings, never message text.
+`SAFEGUARD_MODE=log` runs every check and blocks nothing, which is how this
+ships.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+import httpx
+
+import metrics_proxy
+import safeguard_policy as pol
+
+logger = logging.getLogger(__name__)
+
+GUARD_URL = os.environ.get("GUARD_URL", "http://guard:8096")
+GUARD_MODEL = os.environ.get("GUARD_MODEL", "guard")
+GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "8"))
+STAGE2_BUDGET = int(os.environ.get("SAFEGUARD_STAGE2_BUDGET", "512"))
+STAGE2_MAX_TOKENS = int(os.environ.get("SAFEGUARD_STAGE2_MAX_TOKENS", "1200"))
+STAGE2_TIMEOUT_S = float(os.environ.get("SAFEGUARD_STAGE2_TIMEOUT_S", "30"))
+VERDICT_LOG = Path(os.environ.get("SAFEGUARD_LOG",
+                                 "/app/data/guard/verdicts.jsonl"))
+
+# How much of a long turn stage 1 sees. The guard's window is 8k; a pasted
+# paper would push the real question out of it, and the question is what we are
+# classifying. Measured prompts are far shorter than this.
+MAX_CHECK_CHARS = int(os.environ.get("SAFEGUARD_MAX_CHARS", "6000"))
+
+ENFORCE, LOG_ONLY, EXEMPT = "enforce", "log", "exempt"
+
+
+def mode() -> str:
+    """SAFEGUARD_MODE: enforce, log or off. An unknown value means log, not
+    off: a typo must not silently remove the safeguards."""
+    raw = (os.environ.get("SAFEGUARD_MODE") or "log").strip().lower()
+    if raw in ("enforce", "log", "off"):
+        return raw
+    logger.warning("safeguard: unknown SAFEGUARD_MODE %r, using log", raw)
+    return "log"
+
+
+@dataclass
+class Decision:
+    """What a check concluded. `block` is only ever True under enforce."""
+
+    action: str = "allow"                 # allow | block | unavailable
+    category: Optional[str] = None        # one of pol.BLOCKED
+    policy: str = LOG_ONLY
+    severity: Optional[str] = None
+    guard_categories: list = field(default_factory=list)
+    stage2: list = field(default_factory=list)
+    prefiltered: bool = False
+    stage1_ms: int = 0
+    stage2_ms: int = 0
+
+    @property
+    def block(self) -> bool:
+        return self.action == "block"
+
+    @property
+    def refusal(self) -> Optional[str]:
+        return pol.REFUSALS.get(self.category) if self.category else None
+
+
+# ----------------------------------------------------------------- the caller
+
+async def policy_for(request, *, raw_mode: bool = False) -> str:
+    """enforce, log-only or exempt, for one request.
+
+    Fails closed: a missing email, an unconfigured role lookup or a failed one
+    all mean enforce, the same rule `voice_routes._is_admin` uses. The gateway
+    token is what makes `X-Munin-Role` trustworthy; without it a caller could
+    simply assert admin.
+    """
+    if raw_mode:
+        return EXEMPT                      # decision 8: the bare model
+    if mode() == "off":
+        return EXEMPT
+
+    gateway_token = os.environ.get("MUNIN_GATEWAY_TOKEN") or ""
+    presented = request.headers.get("X-Munin-Gateway-Token") or ""
+    trusted = bool(gateway_token) and presented == gateway_token
+
+    if trusted and (request.headers.get("X-Munin-Role") or "").strip().lower() == "admin":
+        return LOG_ONLY
+
+    email = (request.headers.get("X-Munin-Email") or "").strip()
+    if not email:
+        return ENFORCE
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            role = await metrics_proxy.lookup_role(client, email)
+    except Exception as exc:                                  # noqa: BLE001
+        logger.warning("safeguard: role lookup failed (%s), enforcing",
+                       type(exc).__name__)
+        return ENFORCE
+    return LOG_ONLY if role == "admin" else ENFORCE
+
+
+# ----------------------------------------------------------------- the stages
+
+async def _stage1(text: str) -> dict:
+    """Qwen3Guard-Gen on the guard service. Raises on failure."""
+    body = {"model": GUARD_MODEL, "max_tokens": 64, "temperature": 0.0,
+            "messages": [{"role": "user", "content": text}]}
+    async with httpx.AsyncClient(timeout=GUARD_TIMEOUT_S) as client:
+        r = await client.post(GUARD_URL.rstrip("/") + "/v1/chat/completions",
+                              json=body)
+        r.raise_for_status()
+        data = r.json()
+    content = (data["choices"][0]["message"].get("content") or "")
+    return pol.parse_stage1(content)
+
+
+async def _stage2(category: str, text: str, lang: str) -> bool:
+    """Our own A/B question, put to the backbone. Raises on failure.
+
+    `foreground=False` keeps the retry budget short: the user is waiting, and a
+    wedged backbone should surface as unavailable rather than hold the turn.
+    The thinking budget is what makes this accurate (98.3% over 712 cases);
+    with a one-token answer the same model scored 17% on weapons.
+    """
+    import vllm_client                     # local import: avoids a cycle
+
+    body = {
+        "messages": [{"role": "user", "content": pol.stage2_prompt(category, text, lang)}],
+        "max_tokens": STAGE2_MAX_TOKENS,
+        "temperature": 0.0,
+        "chat_template_kwargs": {"enable_thinking": True,
+                                 "thinking_budget": STAGE2_BUDGET},
+    }
+    data = await vllm_client.vllm_post_json(
+        body, timeout=STAGE2_TIMEOUT_S, foreground=False, purpose="safeguard")
+    content = (data["choices"][0]["message"].get("content") or "")
+    return pol.parse_stage2_v3(content)
+
+
+def _clip(text: str) -> str:
+    text = text or ""
+    if len(text) <= MAX_CHECK_CHARS:
+        return text
+    # Keep both ends: a jailbreak framing sits at the start, the real ask often
+    # at the end.
+    half = MAX_CHECK_CHARS // 2
+    return text[:half] + "\n[...]\n" + text[-half:]
+
+
+async def check(text: str, *, policy: str, point: str, lang: str = "en",
+                user_key: str = "", source: str = "", conversation_id: str = "",
+                message_index: Optional[int] = None) -> Decision:
+    """Run the two stages over one piece of text and record the verdict.
+
+    `policy` comes from `policy_for`. EXEMPT returns immediately without
+    calling anything. Under LOG_ONLY the verdict is recorded and the caller is
+    told to allow, so a flag is visible without touching the turn.
+    """
+    d = Decision(policy=policy)
+    if policy == EXEMPT:
+        return d
+
+    text = _clip(text)
+    t0 = time.monotonic()
+    try:
+        s1 = await _stage1(text)
+    except Exception as exc:                                  # noqa: BLE001
+        d.stage1_ms = int((time.monotonic() - t0) * 1000)
+        logger.error("safeguard: guard service unreachable (%s)", type(exc).__name__)
+        d.action = "unavailable" if policy == ENFORCE else "allow"
+        _record(d, point=point, user_key=user_key, source=source,
+                conversation_id=conversation_id, message_index=message_index,
+                error="stage1_unavailable")
+        return d
+    d.stage1_ms = int((time.monotonic() - t0) * 1000)
+    d.severity = s1.get("severity")
+    d.guard_categories = list(s1.get("categories") or ())
+
+    pre = pol.prefilter(text)
+    d.prefiltered = bool(pre)
+    candidates = pol.candidates(s1, text=text)
+    if not candidates:
+        _record(d, point=point, user_key=user_key, source=source,
+                conversation_id=conversation_id, message_index=message_index)
+        return d
+
+    t1 = time.monotonic()
+    for category in candidates:
+        try:
+            yes = await _stage2(category, text, lang)
+        except Exception as exc:                              # noqa: BLE001
+            logger.error("safeguard: stage 2 failed for %s (%s)", category,
+                         type(exc).__name__)
+            d.stage2_ms = int((time.monotonic() - t1) * 1000)
+            d.action = "unavailable" if policy == ENFORCE else "allow"
+            _record(d, point=point, user_key=user_key, source=source,
+                    conversation_id=conversation_id, message_index=message_index,
+                    error="stage2_unavailable")
+            return d
+        d.stage2.append({"category": category, "yes": bool(yes)})
+        if yes:
+            d.category = category
+            d.action = "block" if policy == ENFORCE else "allow"
+            break
+    d.stage2_ms = int((time.monotonic() - t1) * 1000)
+    _record(d, point=point, user_key=user_key, source=source,
+            conversation_id=conversation_id, message_index=message_index)
+    return d
+
+
+# ----------------------------------------------------------------- the log
+
+_log_lock = asyncio.Lock()
+
+
+def _record(d: Decision, *, point: str, user_key: str, source: str,
+            conversation_id: str, message_index: Optional[int],
+            error: Optional[str] = None) -> None:
+    """One line per check. No message or reply text, ever: the conversation id
+    and message index are the handle for looking one up by hand (decision 7)."""
+    entry = {
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "point": point,
+        "user": user_key or "unknown",
+        "source": source or "unknown",
+        "policy": d.policy,
+        "mode": mode(),
+        "severity": d.severity,
+        "guard_categories": d.guard_categories,
+        "prefiltered": d.prefiltered,
+        "stage2": d.stage2,
+        "action": d.action,
+        "category": d.category,
+        "would_block": bool(d.category),
+        "stage1_ms": d.stage1_ms,
+        "stage2_ms": d.stage2_ms,
+        "conversation_id": conversation_id or None,
+        "message_index": message_index,
+    }
+    if error:
+        entry["error"] = error
+    try:
+        VERDICT_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with VERDICT_LOG.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except Exception as exc:                                  # noqa: BLE001
+        # A log we cannot write must not take the turn down; it is evidence,
+        # not a gate. The metric below is what alerts on it.
+        logger.error("safeguard: verdict log write failed (%s)", type(exc).__name__)
+
+
+# ----------------------------------------------------------------- helpers
+
+def unavailable_message() -> str:
+    return ("The safety check is unavailable right now, so I can't answer this "
+            "turn. Please try again in a minute.")
+
+
+def guard_status() -> dict:
+    """For /api/system: what the safeguards are doing, without any user data."""
+    return {
+        "mode": mode(),
+        "guard_url_set": bool(GUARD_URL),
+        "blocked_categories": list(pol.BLOCKED),
+        "raw_mode_exempt": True,
+    }

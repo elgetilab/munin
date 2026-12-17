@@ -42,6 +42,7 @@
 #                                     (default: the invoking sudo user), so the
 #                                     benchmark driver can run unattended
 #   sudo ./deploy.sh maintenance    - maintenance-mode toggle → munin-maintenance
+#   sudo ./deploy.sh guard          - guard service (safety classifier, CPU)
 #   sudo ./deploy.sh tunnel         - munin-tunnel.service (+ daemon-reload + restart)
 #   sudo ./deploy.sh knowledge      - §15 embedding-map script + nightly timer
 #   sudo ./deploy.sh nightly-tests  - nightly retrieval test runner + 02:30 timer
@@ -88,7 +89,7 @@ fi
 MODE=${1:-}
 if [ -z "$MODE" ]; then
     echo "Usage: sudo $0 [--dry-run] <mode>"
-    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox voice searxng monitoring fallback verify"
+    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
     exit 1
 fi
 shift
@@ -119,6 +120,7 @@ MUNIN_SANDBOX=$MUNIN_ROOT/services/sandbox
 MUNIN_LLM_CLAUDE=$MUNIN_ROOT/services/llm-claude
 MUNIN_LLM_FAILOVER=$MUNIN_ROOT/services/llm-failover
 MUNIN_VOICE=$MUNIN_ROOT/services/voice
+MUNIN_GUARD=$MUNIN_ROOT/services/guard
 
 CLUSTER_SCRIPTS=/opt/cluster/scripts/llm
 SYSTEMD_DIR=/etc/systemd/system
@@ -165,6 +167,14 @@ SPECTER_DIR=$MODELS_DIR/specter
 # this dir read-only at /models. Keep in step with backend/voice/app.py and
 # docs/agent-track/VOICE-MODE-PLAN.md.
 VOICE_MODELS_DIR=$MODELS_DIR/voice
+GUARD_MODELS_DIR=$MODELS_DIR/guard
+# The guard's GGUF, staged by backend/scripts/guard/build_gguf.sh from a
+# pinned HF revision and a pinned converter (never a community upload: the
+# guard is a safety boundary).
+GUARD_GGUF=${GUARD_GGUF:-qwen3guard-gen-0.6b-q8.gguf}
+# Where build_gguf.sh leaves it: the invoking operator's staging dir, the
+# same place the backbone checkpoints are staged before install.
+GUARD_STAGE=${GUARD_STAGE:-$(getent passwd "${MUNIN_OPERATOR:-${SUDO_USER:-root}}" | cut -d: -f6)/munin-staging/models}
 VOICE_STT_REPO=istupakov/parakeet-tdt-0.6b-v3-onnx
 VOICE_STT_REVISION=12905fe4f1766394867ef901b8ef4673a1f4fe2b
 VOICE_STT_FILES="config.json vocab.txt nemo128.onnx encoder-model.int8.onnx decoder_joint-model.int8.onnx"
@@ -1238,6 +1248,63 @@ deploy_voice() {
     fi
     echo "[OK] voice: $health"
     echo "     Retrieval reaches it at VOICE_URL once recreated: sudo ./deploy.sh retrieval"
+}
+
+
+# ------------------------------------------------------------------------------
+# guard: safety classifier (stage 1 of the safeguards), CPU
+# ------------------------------------------------------------------------------
+deploy_guard() {
+    check_compose_project || exit 1
+    need_file "$REPO_DIR/guard"
+
+    echo "[guard] Model into $GUARD_MODELS_DIR..."
+    run "install -d -m 0755 $GUARD_MODELS_DIR"
+    if [ -s "$GUARD_MODELS_DIR/$GUARD_GGUF" ]; then
+        echo "  [OK] $GUARD_GGUF present"
+    elif [ -s "$GUARD_STAGE/$GUARD_GGUF" ]; then
+        echo "  Installing from $GUARD_STAGE/$GUARD_GGUF"
+        run "install -m 0644 $GUARD_STAGE/$GUARD_GGUF $GUARD_MODELS_DIR/$GUARD_GGUF"
+        for extra in "$GUARD_GGUF.sha256" "$GUARD_GGUF.provenance"; do
+            [ -s "$GUARD_STAGE/$extra" ] && \
+                run "install -m 0644 $GUARD_STAGE/$extra $GUARD_MODELS_DIR/$extra"
+        done
+    else
+        echo "[ERROR] $GUARD_GGUF is neither installed nor staged."
+        echo "        Build it first, as the normal user:"
+        echo "          backend/scripts/guard/build_gguf.sh"
+        echo "        It writes $GUARD_STAGE/$GUARD_GGUF plus a sha256 and a"
+        echo "        provenance file, then re-run: sudo ./deploy.sh guard"
+        return 1
+    fi
+
+    echo "[guard] Syncing code to $MUNIN_GUARD..."
+    run "install -d -m 0755 $MUNIN_GUARD"
+    run "rsync -a --delete \
+        --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' \
+        $REPO_DIR/guard/ $MUNIN_GUARD/"
+    run "install -m 0644 $REPO_DIR/docker/docker-compose.yml $MUNIN_DOCKER/docker-compose.yml"
+
+    echo "[guard] Building image (llama.cpp is compiled from a pinned commit; first build takes a few minutes)..."
+    run "cd $MUNIN_DOCKER && docker compose --profile guard build guard"
+    echo "[guard] Starting guard (nothing else)..."
+    run "cd $MUNIN_DOCKER && docker compose --profile guard up -d --no-deps guard"
+
+    [ "$DRY_RUN" = "1" ] && return 0
+    local i ok=""
+    for i in $(seq 1 90); do
+        if docker exec ${MUNIN_PREFIX:-munin}-guard /bin/sh -c \
+            "exec 3<>/dev/tcp/127.0.0.1/8096 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -n1 <&3" \
+            2>/dev/null | grep -q 200; then ok=1; break; fi
+        sleep 1
+    done
+    if [ -z "$ok" ]; then
+        echo "[WARN] guard did not answer /health: docker logs --tail 100 ${MUNIN_PREFIX:-munin}-guard"
+        return 1
+    fi
+    echo "[OK] guard is serving $GUARD_GGUF on 8096 (internal only)"
+    echo "     Retrieval reaches it at GUARD_URL once recreated: sudo ./deploy.sh retrieval"
+    echo "     SAFEGUARD_MODE defaults to 'log': every check runs, nothing is blocked."
 }
 
 
@@ -2537,6 +2604,7 @@ case "$MODE" in
     searxng)      deploy_searxng ;;
     sandbox)      deploy_sandbox ;;
     voice)        deploy_voice ;;
+    guard)        deploy_guard ;;
     monitoring)   deploy_monitoring ;;
     fallback)     deploy_fallback ;;
     retrieval)    deploy_retrieval ;;
@@ -2563,7 +2631,7 @@ case "$MODE" in
         ;;
     *)
         echo "[ERROR] Unknown mode: $MODE"
-        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox voice searxng monitoring fallback verify"
+        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
         exit 1
         ;;
 esac
