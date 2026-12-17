@@ -355,7 +355,12 @@ a decision):
   testing (job 1146): KV pool 2,127,545 (8.12 x), context check OK, smoke
   5/5. C has no refusals, so it is not meant to stay in production without
   safeguards of our own.
-- 2026-12-17 09:35Z: back to B (RadixArk NVFP4), TP=2 at 262k (job 1148).
-  The plan is to return to C once our own safeguards exist
-  (`SAFEGUARDS-PLAN.md`): `deploy.sh model activate qwen4-35b-a3b-nvfp4-abl`,
-  then `vllm-service stop` and `start tp2`.
+- 2026-12-17 06:00 local: the cron start brought C back up (job 1147, the
+  active profile was still C).
+- 2026-12-17 10:36 local: back to B (RadixArk NVFP4), TP=2 at 262k (job 1148).
+- 2026-12-17 14:12 local: C again (job 1149, served name
+  `qwen4-35b-a3b-nvfp4-abl`), chosen by the user while the safeguards are
+  built (`varghele/safeguards`, `SAFEGUARDS-PLAN.md`). Until they land, every
+  user gets a model that refuses nothing. Rollback to B:
+  `deploy.sh model activate qwen4-35b-a3b-nvfp4`, then `vllm-service stop`
+  and `start tp2`.
