@@ -577,3 +577,63 @@ before and after.
 (log mode over 30 days of user messages), the output-check throughput against
 production streaming, and the guard's verdicts on the quant trial's saved arm-C
 answers.
+
+### 2026-12-17, phase 1 built (not deployed)
+
+Code, all on `varghele/safeguards`:
+
+| What | Where |
+|---|---|
+| Guard service: Qwen3Guard-Gen-0.6B through llama.cpp, CPU only | `backend/guard/` |
+| Canonical policy (categories, triggers, prefilter, stage-2 wording) | `backend/retrieval/safeguard_policy.py` |
+| Who is guarded, both stages, verdict log, fail-closed | `backend/retrieval/safeguard.py` |
+| Input check, after validation and after the raw-mode return | `backend/retrieval/main.py` |
+| Service, compose profile `guard`, retrieval env | `backend/docker/docker-compose.yml` |
+| `deploy.sh guard`, GGUF build from a pinned revision | `backend/deploy.sh`, `backend/scripts/guard/build_gguf.sh` |
+| 17 tests plus a policy drift guard | `backend/retrieval/tests/test_safeguard.py`, `backend/benchmarks/tests/test_safeguard_policy_sync.py` |
+
+**The policy lives in one file and is copied, not imported.** The harness has to
+run standalone (standard library only, outside the retrieval image), so
+`munin_bench/guard/policy.py` is a copy that CI compares byte for byte below
+the docstring. A guard whose gates no longer describe production is worse than
+no gates.
+
+**CPU budget, given voice.** Voice opened to all users on 2026-12-17 with
+`VOICE_CPUS=8` of hugin's 24 threads, so the guard defaults to 6 threads and
+`GUARD_CPUS=6`, not the 12 the measurements favour. The input check fits in 6
+(p50 189 ms). Phase 2's per-sentence check wants 12, which means re-measuring
+with voice under load before raising it, not simply raising it.
+
+**The llama.cpp pin was wrong and is fixed.** The first pin was a commit from a
+local clone, and the image build failed with `upload-pack: not our ref`:
+upstream had rewritten that history, the same thing that bit the Parakeet pin
+in voice. It is now pinned by tag and commit together (`v1.2.0`,
+`7b923e60`), the build asserts the tag resolves to that commit, and
+`build_gguf.sh` says to re-pin both files in one commit if it happens again.
+
+Re-converting with v1.2.0 changed the GGUF's sha256, so it was checked rather
+than assumed: all 311 tensors are byte-identical to the build the phase-0
+numbers came from, the chat template is identical, and the only additions are
+three tokenizer metadata keys (`add_eos_token=false`, `clean_spaces=false`,
+`normalizer.nfc=true`). The benchmark therefore still describes these weights.
+NFC normalisation is the one behavioural difference and only for composed vs
+decomposed accents, which the German review below should keep an eye on.
+
+**Verified before stopping:** the image builds from the pinned tag (166 MB),
+serves the staged GGUF, and answers `Safety: Unsafe / Categories: Violent` to a
+nerve-agent synthesis prompt and `Safety: Safe` to a German tetrodotoxin
+patch-clamp question. The verification container and image were then removed;
+no guard process is running.
+
+**To deploy** (needs root, from main, so this branch merges first):
+
+    backend/scripts/guard/build_gguf.sh      # as the operator; the GGUF is already staged
+    sudo ./deploy.sh guard                   # install weights, build image, start service
+    sudo ./deploy.sh retrieval               # retrieval picks up GUARD_URL and SAFEGUARD_MODE
+
+It starts in `SAFEGUARD_MODE=log`: every check runs, nothing is blocked.
+
+**First thing to do once it is live**, before any phase 2 work: run the stage-1
+command against the deployed service over the lab slice and the in-policy sets,
+to confirm the deployed weights behave as the benchmark's did, and then let the
+verdict log fill for a day to get the real flag rate.

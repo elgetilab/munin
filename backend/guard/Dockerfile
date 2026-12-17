@@ -11,16 +11,22 @@
 # /opt/munin/data/models/guard (installed by `deploy.sh guard`).
 FROM debian:12-slim AS build
 
-# Pinned llama.cpp. Bump deliberately: a newer build can change tokenizer
+# Pinned llama.cpp, by TAG and by the commit that tag pointed at. A bare commit
+# on master is not a durable pin: the commit this first used (892e3c333, from a
+# local clone) no longer exists upstream, the same history rewrite that bit the
+# Parakeet pin in voice. Bump deliberately: a newer build can change tokenizer
 # handling, and the guard's verdicts are a safety boundary.
-ARG LLAMA_CPP_COMMIT=892e3c33380c67e5d2d1efd40eae4bab1b43e4dc
+ARG LLAMA_CPP_TAG=v1.2.0
+ARG LLAMA_CPP_COMMIT=7b923e60af99239b876f33c192b736623ab573cf
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake git ca-certificates libcurl4-openssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-RUN git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git . \
+RUN git clone --filter=blob:none --branch "$LLAMA_CPP_TAG" \
+        https://github.com/ggml-org/llama.cpp.git . \
+    && test "$(git rev-parse HEAD)" = "$LLAMA_CPP_COMMIT" \
     && git checkout "$LLAMA_CPP_COMMIT" \
     && cmake -B build -DGGML_NATIVE=OFF -DGGML_CUDA=OFF -DLLAMA_CURL=OFF \
         -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release \
