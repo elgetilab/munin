@@ -1040,3 +1040,18 @@ tuning against 13 cases.
 
 Not yet deployed. `SAFEGUARD_MODE` is still `log`, so none of this changes user
 behaviour until enforcement is switched on.
+
+### Operational note: the guard needs a restart after heavy benchmarking
+
+Reproduced twice on 2026-12-17. Sustained benchmark load leaves the guard's
+anonymous memory pinned near its limit (5.95 of 6 GiB) and it does not fall back
+when the load stops, because llama.cpp does not release slot KV. While pinned,
+the cheap input check degrades from ~140 ms to ~300 ms. `docker restart
+munin-guard` returns it to 3.57 GiB and 140 ms, and in log mode the brief outage
+fails open, so it costs nothing.
+
+Worth knowing for two reasons. Benchmarks should end with a restart, or their
+own load will be read as a latency regression on the next measurement. And if
+phase 2 output checks ever ship, this stops being a benchmark artifact and
+becomes steady-state behaviour, which argues for lowering GUARD_PARALLEL or
+GUARD_CTX rather than buying more memory.
