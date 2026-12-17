@@ -1,0 +1,68 @@
+{
+  "n_queries": 40,
+  "n_queries_with_tool_events": 40,
+  "total_tool_calls": 200,
+  "mean_calls_per_query": 5.0,
+  "error_rate": 0.015,
+  "degraded_rate": 0.175,
+  "n_queries_with_failure": 23,
+  "recovery_rate": 1.0,
+  "per_tool": {
+    "search": {
+      "calls": 105,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "source": {
+      "calls": 44,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "web_search": {
+      "calls": 27,
+      "errors": 0,
+      "degraded": 27,
+      "error_rate": 0.0,
+      "degraded_rate": 1.0
+    },
+    "paper_search": {
+      "calls": 9,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "tool_search": {
+      "calls": 5,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "semantic_scholar_search": {
+      "calls": 5,
+      "errors": 0,
+      "degraded": 5,
+      "error_rate": 0.0,
+      "degraded_rate": 1.0
+    },
+    "web_fetch": {
+      "calls": 3,
+      "errors": 3,
+      "degraded": 3,
+      "error_rate": 1.0,
+      "degraded_rate": 1.0
+    },
+    "search_user_docs": {
+      "calls": 2,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    }
+  }
+}

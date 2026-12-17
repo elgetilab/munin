@@ -277,3 +277,50 @@ speech during playback -> stop audio + POST /api/chat/completions/{id}/cancel
     the existing cancel endpoint.
   - Waiting: on tool/routing events, one spoken holding line at most every 8 s.
   - Controls: mute, end call, a screen wake lock while the call is open.
+
+## As built (2026-12-17, overnight build, phases 1 to 3, admin only)
+
+Commits `1f20824` (service), `e4b063b` (retrieval), `39e1367` (frontend),
+merged to main as `42ec8cc`. Built by an 8-agent workflow (about 1.06M
+tokens, 35 minutes): three builders, three reviewers, a fix pass, an
+integration check.
+
+**What exists**
+- `backend/voice/`: munin-voice on port 8095 (Parakeet v3 int8 + Piper
+  kerstin-medium / cori-high), compose profile `voice`, `deploy.sh voice`
+  downloads the pinned models to `/opt/munin/data/models/voice`. Not part of
+  `deploy.sh all`.
+- Retrieval: `/api/voice/{status,transcribe,speak}` behind
+  `VOICE_ENABLED=admin`, `speech_text.py` cleanup (citations, DOIs, URLs
+  dropped; code and tables become "it's in the chat"), `voice: true` turns
+  get a listening note and medium effort.
+- Frontend: dictation mic (never auto-sends, 2 minute limit), read-aloud per
+  reply, call mode (browser Silero VAD, sentence-streamed speech, barge-in).
+  The holding line plays only when a tool runs, not on every turn.
+
+**Checks**
+- Voice service tests 28 with stub models plus 1 with the real models.
+- Retrieval hermetic tier 140/140 files; frontend 1356 tests, tsc and eslint
+  clean (on merged main).
+- Live check against a local container: transcription 0.2 to 0.3 s per
+  clip; first sentence of speech about 0.1 s (kerstin) and 0.4 s (cori);
+  about 1.1 GB memory; image 519 MB, cold start about 1.5 s.
+- Ten review findings, all fixed (among them: mic left live when hanging up
+  during the permission prompt, the 2 minute auto-stop losing the
+  recording, call audio overlapping read-aloud, iOS silent switch).
+
+**Known gaps**
+- Not tested on real devices: iOS Safari, Firefox, Bluetooth headsets. Only
+  headless Chromium.
+- On loudspeakers, echo that the browser does not cancel can trigger
+  barge-in. Headphones avoid it.
+- Ending a call does not cancel a turn already running.
+- No voice marker on stored messages: the chat store has no metadata
+  column, so spoken turns look typed. Needs a schema change.
+- `VOICE_MEM_LIMIT` 2G is tight for clips over a minute; use 3G if needed.
+- URL removal can leave a stray connective word; a rare vad-web ONNX
+  session leak.
+
+**Deploy order** (from main, not during an eval): `deploy.sh voice`, then
+`deploy.sh retrieval`, then the frontend rsync per `frontend/README.md`.
+Phase 0 (own-voice recordings) and phase 4 (latency eval) are still open.

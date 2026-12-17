@@ -328,7 +328,33 @@ Retrieval image `9b5a8598` (main 28b269a+, built 18:42) for all arms.
   userfail gap is real and whether C's longer thinking matters in production,
   need more replicates (and the full suite with the judge) before a decision.
 
-Scorecards (uncommitted, main checkout): `scorecards/userfail/quant-{qa,qb,qc}-2026-12-15*.json`,
-`scorecards/quant-{qa,qb,qc}-2026-12-15-r2_toolreliability.json`; LitQA2 runs
+Scorecards: `scorecards/userfail/quant-{qa,qb,qc}-2026-12-15*.json`,
+`scorecards/quant-{qa,qb,qc}-2026-12-15-r2_toolreliability.json` (copied to
+`docs/paper-kit/scorecards/` with a `2026-12-15_` prefix); LitQA2 runs
 under `ablation_runs/quant-*-2026-12-15-r2/`; probes under
 `/opt/munin/data/evals/quant-trial-2026-12-15/`.
+
+**Tool-call errors in the T11 row.** Most counted errors are the no-web
+guard working, not tools failing: with egress off, `web_fetch` returns an
+error and `web_search` and `semantic_scholar_search` return "degraded". The
+real failures were few: A had one `source` call (3 ms) and one `run_python`
+call (0 ms) fail; C had four `paper_lookup` failures in one question (a DOI
+not found). Two scorer gaps follow, neither fixed yet (proposed, waiting for
+a decision):
+- T11 counts an egress refusal as an error and does not keep the error text,
+  so guard hits and real failures cannot be told apart afterwards.
+- `paper_lookup` ignores the egress flag and calls Semantic Scholar and
+  Crossref live, so a "no web" run is not fully offline.
+
+### Production after the trial
+
+- 2026-12-16 16:15Z: production switched from AWQ to B (RadixArk NVFP4) on
+  TP=2 at 256k (SLURM job 1145): 12.0 GiB weights per GPU, KV pool
+  2,131,344 tokens (8.13 x 262k), context check OK, smoke 5/5.
+- 2026-12-16 22:32 CET: switched to C (Le-Labs abliterated) for hands-on
+  testing (job 1146): KV pool 2,127,545 (8.12 x), context check OK, smoke
+  5/5. C has no refusals, so it is not meant to stay in production without
+  safeguards of our own.
+- 2026-12-17: back to B at the user's request (`deploy.sh model activate
+  qwen4-35b-a3b-nvfp4`, then `vllm-service stop` and `start tp2`).
+

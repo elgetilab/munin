@@ -1,0 +1,96 @@
+{
+  "n_queries": 40,
+  "n_queries_with_tool_events": 40,
+  "total_tool_calls": 291,
+  "mean_calls_per_query": 7.28,
+  "error_rate": 0.0309,
+  "degraded_rate": 0.1478,
+  "n_queries_with_failure": 13,
+  "recovery_rate": 1.0,
+  "per_tool": {
+    "search": {
+      "calls": 97,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "paper_search": {
+      "calls": 62,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "source": {
+      "calls": 57,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "web_search": {
+      "calls": 19,
+      "errors": 0,
+      "degraded": 19,
+      "error_rate": 0.0,
+      "degraded_rate": 1.0
+    },
+    "semantic_scholar_search": {
+      "calls": 15,
+      "errors": 0,
+      "degraded": 15,
+      "error_rate": 0.0,
+      "degraded_rate": 1.0
+    },
+    "search_user_docs": {
+      "calls": 9,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "tool_search": {
+      "calls": 9,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "paper_lookup": {
+      "calls": 8,
+      "errors": 4,
+      "degraded": 4,
+      "error_rate": 0.5,
+      "degraded_rate": 0.5
+    },
+    "search_past_conversations": {
+      "calls": 7,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "web_fetch": {
+      "calls": 5,
+      "errors": 5,
+      "degraded": 5,
+      "error_rate": 1.0,
+      "degraded_rate": 1.0
+    },
+    "list_documents": {
+      "calls": 2,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    },
+    "browse_tag_papers": {
+      "calls": 1,
+      "errors": 0,
+      "degraded": 0,
+      "error_rate": 0.0,
+      "degraded_rate": 0.0
+    }
+  }
+}
