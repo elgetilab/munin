@@ -1,8 +1,8 @@
 """A chat turn sent with "voice": true (docs/agent-track/VOICE-MODE-PLAN.md).
 
-- It gets the voice note at the end of the system prompt and reasoning effort
-  "medium" on every model call of the turn, on the default backbone and on a
-  mapped orchestrator model.
+- It gets the voice note at the end of the system prompt and keeps the
+  configured reasoning effort, unless LLM_VOICE_REASONING_EFFORT overrides it
+  on every model call of the turn (default backbone and mapped orchestrator).
 - A turn without it is unchanged: no note, the configured effort.
 - main.py passes the flag only when it is literally true.
 
@@ -75,9 +75,15 @@ def _stream_body(monkeypatch, voice: bool) -> dict:
     return seen[0]
 
 
-def test_voice_call_uses_medium_effort(monkeypatch):
+def test_voice_call_keeps_the_configured_effort(monkeypatch):
     body = _stream_body(monkeypatch, voice=True)
-    assert body["chat_template_kwargs"]["reasoning_effort"] == "medium"
+    assert body["chat_template_kwargs"]["reasoning_effort"] == "high"
+
+
+def test_voice_call_uses_the_override_when_set(monkeypatch):
+    monkeypatch.setattr(chat_service, "VOICE_REASONING_EFFORT", "low")
+    body = _stream_body(monkeypatch, voice=True)
+    assert body["chat_template_kwargs"]["reasoning_effort"] == "low"
 
 
 def test_plain_call_keeps_the_configured_effort(monkeypatch):
@@ -94,7 +100,8 @@ def test_turn_effort_fields_default_context_is_plain():
     assert chat_service._turn_effort_fields() == {"chat_template_kwargs": {"reasoning_effort": "high"}}
 
 
-def test_mapped_orchestrator_gets_the_voice_effort_too():
+def test_mapped_orchestrator_gets_the_voice_override_too(monkeypatch):
+    monkeypatch.setattr(chat_service, "VOICE_REASONING_EFFORT", "low")
     prof = dataclasses.replace(
         profile_from("qwen3.8-flash-next", "http://flash:1", parse_env_file(str(ROLE_ENV))),
         reasoning_effort="high")
@@ -103,7 +110,7 @@ def test_mapped_orchestrator_gets_the_voice_effort_too():
     def effort():
         shape = chat_service._orch_shape(thinking=True)
         return shape(prof, {"max_tokens": 4000})["chat_template_kwargs"]["reasoning_effort"]
-    assert _in_context(effort, voice=True, tm=tm) == "medium"
+    assert _in_context(effort, voice=True, tm=tm) == "low"
     assert _in_context(effort, voice=False, tm=tm) == "high"
 
 
@@ -164,12 +171,12 @@ def _drive(voice: bool) -> dict:
     return cap
 
 
-def test_voice_turn_gets_the_note_and_medium_effort():
+def test_voice_turn_gets_the_note_and_keeps_the_effort():
     cap = _drive(voice=True)
     assert cap["system"] and cap["system"][0].startswith("BASE PROMPT")
     assert cap["system"][0].endswith(chat_service.VOICE_NOTE)
     assert cap["effort"] and all(
-        e == {"chat_template_kwargs": {"reasoning_effort": "medium"}} for e in cap["effort"])
+        e == {"chat_template_kwargs": {"reasoning_effort": "high"}} for e in cap["effort"])
 
 
 def test_plain_turn_is_unchanged():

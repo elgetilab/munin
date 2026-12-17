@@ -710,10 +710,12 @@ def _error_sse(message: str) -> dict:
 
 # Voice mode (docs/agent-track/VOICE-MODE-PLAN.md): a turn sent with
 # `"voice": true` was spoken and its answer is read aloud. It gets this note in
-# the system prompt and a fixed reasoning effort, so the spoken answer starts
-# soon; nothing else about the turn changes. Set per turn in
+# the system prompt; nothing else about the turn changes. Its reasoning effort
+# is the configured one unless LLM_VOICE_REASONING_EFFORT names another (it
+# must be a value the backbone's template takes: Qwen4 has xhigh/high/low and
+# no "medium", and vLLM rejects anything else with a 400). Set per turn in
 # stream_chat_completion.
-VOICE_REASONING_EFFORT = "medium"
+VOICE_REASONING_EFFORT = os.getenv("LLM_VOICE_REASONING_EFFORT", "").strip()
 VOICE_NOTE = (
     "## Voice conversation\n"
     "The user is speaking to you and will hear your answer read aloud, not see it. "
@@ -726,8 +728,8 @@ _voice_turn: contextvars.ContextVar[bool] = contextvars.ContextVar("voice_turn",
 
 
 def _turn_effort_fields() -> dict:
-    """reasoning_effort_fields() for this turn: the voice effort on a voice turn."""
-    if _voice_turn.get():
+    """reasoning_effort_fields() for this turn: the voice override, if set, on a voice turn."""
+    if _voice_turn.get() and VOICE_REASONING_EFFORT:
         return reasoning_effort_fields(effort=VOICE_REASONING_EFFORT)
     return reasoning_effort_fields()
 
@@ -753,7 +755,7 @@ def _orch_shape(*, thinking: bool, extra: Optional[dict] = None):
             persona, profile=prof.sampling).items() if k != "max_tokens"}
         if thinking:
             effort = prof.effort()
-            if effort and _voice_turn.get():
+            if effort and _voice_turn.get() and VOICE_REASONING_EFFORT:
                 effort = reasoning_effort_fields(effort=VOICE_REASONING_EFFORT)
             out = _merge(out, effort)
             out.update(prof.budget(body.get("max_tokens")))

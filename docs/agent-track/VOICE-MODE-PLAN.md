@@ -105,7 +105,8 @@ speech during playback -> stop audio + POST /api/chat/completions/{id}/cancel
 4. **Voice turn = normal chat turn with `voice: true`.** The backend then:
    - adds a short voice note to the system prompt: spoken answer, short
      paragraphs, no tables, offer details in the chat;
-   - lowers reasoning effort for the turn (default medium, see open question 3);
+   - keeps the configured reasoning effort (was "lower it to medium"; Qwen4 has
+     no medium, see As built);
    - records `via=voice` on the message and in usage_log.
 
    Transcripts are saved as ordinary user messages. Audio is never stored.
@@ -250,7 +251,7 @@ speech during playback -> stop audio + POST /api/chat/completions/{id}/cancel
 - `POST /api/chat/completions` accepts `"voice": true`. That turn gets:
   - the voice note in the system prompt: answer for listening, short, no
     tables or code (point to the chat instead), same language as the user;
-  - reasoning effort `medium`;
+  - reasoning effort: the configured one, optional `LLM_VOICE_REASONING_EFFORT`;
   - a `via=voice` marker on the stored user message, if the chat store has a
     metadata slot (skip the marker otherwise).
 
@@ -293,7 +294,7 @@ integration check.
 - Retrieval: `/api/voice/{status,transcribe,speak}` behind
   `VOICE_ENABLED=admin`, `speech_text.py` cleanup (citations, DOIs, URLs
   dropped; code and tables become "it's in the chat"), `voice: true` turns
-  get a listening note and medium effort.
+  get a listening note and keep the configured effort (high on Qwen4).
 - Frontend: dictation mic (never auto-sends, 2 minute limit), read-aloud per
   reply, call mode (browser Silero VAD, sentence-streamed speech, barge-in).
   The holding line plays only when a tool runs, not on every turn.
@@ -320,6 +321,11 @@ integration check.
 - `VOICE_MEM_LIMIT` 2G is tight for clips over a minute; use 3G if needed.
 - URL removal can leave a stray connective word; a rare vad-web ONNX
   session leak.
+- First admin test (2026-12-17): every voice turn failed with "The model
+  request failed". The build sent reasoning effort `medium`, which Qwen4's
+  template does not take (xhigh, high, low, off), so vLLM answered 400. Voice
+  turns now keep the configured effort (high); `LLM_VOICE_REASONING_EFFORT`
+  can set another value the backbone accepts.
 
 **Deploy order** (from main, not during an eval): `deploy.sh voice`, then
 `deploy.sh retrieval`, then the frontend rsync per `frontend/README.md`.
