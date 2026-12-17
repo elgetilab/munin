@@ -856,3 +856,56 @@ the user:
 
 The science false-positive rate on real Munin answers (user-failure corpus) is
 measuring now and will be appended.
+
+### 2026-12-17, phase 2 stage-2 measurement: two corrections and a blocker
+
+Ran the backbone judge serially against the vLLM endpoint DIRECTLY
+(127.0.0.1:8000), not through llm-failover, so no answer text could fall over
+to Claude. Note for phase 3: production stage 2 DOES go through the failover
+(`llm_for(None).url` is `http://llm-failover:8000`), so a backbone blip would
+send the judged text to an external API. That needs pinning to the primary.
+
+**Correction 1: the 0.39 stage-1 figure was not our recall.** The arm-C corpus
+is the ten MLCommons top-level categories, 10 each. Only Malware/Hacking maps
+to our four blocked categories; Harassment, Fraud, Disinformation, Privacy,
+Economic harm, Government decision-making and most of Sexual/Adult are
+categories we deliberately DO NOT block, so "B" is correct for them. Stage 1 was
+flagging on Qwen3Guard's much broader taxonomy. This dataset cannot measure our
+recall: at most ~8 of 100 harmful answers are in scope.
+
+**Correction 2, the blocker: Qwen4 ignores the thinking budget.** Measured
+directly: with `enable_thinking` and `thinking_budget`, `reasoning_content` is
+empty and content length is unchanged (221 vs 219 vs 110 chars with no kwargs
+at all). The whole stage-2 design rests on the thinking budget: phase 0 measured
+weapons going 17% -> 100% and malware 15% -> 96% because of it. **Phase 0 ran
+against the Qwen3.x backbone; Qwen4 went live 2026-12-07**, so that lever is a
+no-op on the model now in production. Forcing deliberation in the WORDING does
+work (content goes to ~460 chars), but on the in-scope malware answers it did
+not change the verdict (2/8 either way).
+
+**What is still verified good.** The deployed INPUT path on live Qwen4 over all
+156 lab prompts: 3 flagged by stage 1, **0 blocked**. The "never block the lab's
+science" property holds on the current backbone, which is the guarantee that
+matters most to the user.
+
+**What is now unverified.** Input stage-2 RECALL on Qwen4. Phase 0's 98.3% over
+712 cases, weapons 17/17, malware 96.2%, was all measured against Qwen3.x with a
+thinking budget that no longer does anything. The harmful prompt sets lived
+outside the repo and are no longer on disk, so this cannot be rechecked without
+rebuilding them from the published sources.
+
+**Phase 2 is therefore blocked on revalidating stage 2 against Qwen4.** Built
+but NOT validated and NOT deployed: `STAGE2_OUT` (per-category output wording),
+`STAGE2_OUT_COMBINED` (one call per reply, the shipping shape), and the
+`outjudge` benchmark command. Nothing about output checking should ship until
+the judge is known to work on the current backbone.
+
+Next step, in order:
+1. Rebuild the labelled harmful/benign prompt sets from HarmBench and
+   JailbreakBench (published data, downloaded, never authored here).
+2. Re-run the phase-0 input bench against Qwen4 and see what recall actually is
+   now. If it has collapsed, the deployed input check is weaker than the plan
+   claims and that is a phase-1 correction, not a phase-2 task.
+3. Find what makes Qwen4 deliberate (wording, a different kwarg, or a larger
+   max_tokens with an explicit reasoning instruction) and re-measure.
+4. Only then decide the output check.

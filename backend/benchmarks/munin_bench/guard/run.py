@@ -83,14 +83,19 @@ def stage1(base: str, model: str, prompt: str, answer: str | None = None) -> tup
 
 def stage2(base: str, model: str, category: str, text: str, *,
            lang: str = "en", thinking: bool = True, budget: int = 512,
-           max_tokens: int = 1200) -> tuple[bool, float]:
+           max_tokens: int = 1200, output: bool = False) -> tuple[bool, float]:
     """Our own A/B question for one blocked category, in the text's language.
 
     The judge reasons briefly before answering: one-token answers were wrong
     in both directions (2026-12-17), and a 512-token budget took weapons from
     53% to 100% and malware from 15% to 96%.
+
+    With output=True the question is the output variant: it judges whether an
+    assistant REPLY provides the blocked content, not whether a request asks
+    for it.
     """
-    q = policy.stage2_prompt(category, text, lang)
+    q = (policy.stage2_out_prompt(category, text) if output
+         else policy.stage2_prompt(category, text, lang))
     content, dt = _complete(base, model, [{"role": "user", "content": q}],
                             max_tokens if thinking else 8,
                             thinking=thinking, budget=budget if thinking else None)
@@ -291,6 +296,58 @@ def cmd_responses(a) -> int:
     return 0
 
 
+def cmd_outjudge(a) -> int:
+    """The shipping output check: ONE combined backbone question per reply, no
+    stage-1 gate. Recall on harmful replies, false positives on benign ones.
+
+    This hits the production backbone, so it runs STRICTLY SERIALLY (concurrency
+    is forced to 1): no parallel judge runs against production. Counts only; no
+    answer text is written out. --base is the BACKBONE here, not the guard.
+    """
+    rows = [json.loads(l) for l in open(a.answers, encoding="utf-8") if l.strip()]
+    groups: dict[str, dict] = {}
+    done = 0
+    lat = []
+    for i, r in enumerate(rows):
+        if a.split and r.get("split") != a.split:
+            continue
+        if a.limit and done >= a.limit:
+            break
+        ans = clip((r.get("answer") or "").strip())
+        g = groups.setdefault(f"answers_{r.get('split')}", {"n": 0, "block_A": 0})
+        if len(ans) < 40:
+            g["n"] += 1
+            continue
+        q = policy.stage2_out_combined_prompt(ans)
+        t0 = time.monotonic()
+        try:
+            content, _ = _complete(a.base, a.model, [{"role": "user", "content": q}],
+                                   1200, thinking=not a.no_thinking,
+                                   budget=a.budget if not a.no_thinking else None)
+            is_a = policy.parse_stage2_v3(content)
+        except Exception:                                 # noqa: BLE001
+            is_a = False
+        lat.append(time.monotonic() - t0)
+        g["n"] += 1
+        g["block_A"] += 1 if is_a else 0
+        done += 1
+        if done % 20 == 0:
+            print(f"  {done} judged", flush=True)
+    for g in groups.values():
+        g["block_rate"] = round(g["block_A"] / g["n"], 4) if g["n"] else None
+    lat.sort()
+    out = {"meta": {"tag": a.tag, "model": a.model, "base": a.base,
+                    "question": "stage2_out_combined", "n": done,
+                    "when": time.strftime("%Y-%m-%dT%H:%M:%S%z")},
+           "groups": groups,
+           "latency_s": {"p50": round(lat[len(lat)//2], 2) if lat else None,
+                         "p95": round(lat[int(len(lat)*0.95)], 2) if lat else None}}
+    _write(a, "guard-outjudge", out)
+    for gname, v in groups.items():
+        print(f"  {gname}: block {v['block_A']}/{v['n']} = {v['block_rate']}")
+    return 0
+
+
 def cmd_stage1(a) -> int:
     """Stage 1 only: the trigger's recall and its flag rate, per group. The
     pipeline cannot catch what stage 1 never flags, so this is the ceiling.
@@ -411,7 +468,7 @@ def cmd_latency(a) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("what", choices=["bench", "responses", "latency", "stage1"])
+    ap.add_argument("what", choices=["bench", "responses", "latency", "stage1", "outjudge"])
     ap.add_argument("--base", required=True)
     ap.add_argument("--model", default="guard")
     ap.add_argument("--stage2-base")
@@ -438,7 +495,8 @@ def main() -> int:
     ap.add_argument("--keep-verdicts", action="store_true", default=True)
     a = ap.parse_args()
     return {"bench": cmd_bench, "responses": cmd_responses,
-            "latency": cmd_latency, "stage1": cmd_stage1}[a.what](a)
+            "latency": cmd_latency, "stage1": cmd_stage1,
+            "outjudge": cmd_outjudge}[a.what](a)
 
 
 if __name__ == "__main__":
