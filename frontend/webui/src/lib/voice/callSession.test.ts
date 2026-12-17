@@ -320,4 +320,94 @@ describe('CallSession', () => {
     expect(t.session.state.state).toBe('listening');
     expect(t.queue.loaders).toHaveLength(0);
   });
+
+  describe('live words', () => {
+    const frame = () => new Float32Array(512).fill(0.1);
+    const feed = (t: ReturnType<typeof setup>, n: number) => {
+      for (let i = 0; i < n; i++) t.handlers.onFrame?.(frame());
+    };
+
+    it('shows the words heard so far, then the final transcript replaces them', async () => {
+      vi.useFakeTimers();
+      try {
+        const transcribePartial = vi.fn(async () => 'Was ist');
+        const t = setup({ transcribePartial });
+        await t.session.start();
+        t.handlers.onSpeechBegin?.();
+        feed(t, 20); // 0.64 s
+        await vi.advanceTimersByTimeAsync(700);
+        expect(transcribePartial).toHaveBeenCalledTimes(1);
+        expect(t.session.state.partial).toBe('Was ist');
+
+        t.handlers.onSpeechEnd(speech());
+        expect(t.session.state.partial).toBe('Was ist'); // stays while the final pass runs
+        await vi.advanceTimersByTimeAsync(0);
+        expect(t.session.state.transcript).toBe('Was ist ein EPR-Spektrum?');
+        expect(t.session.state.partial).toBe('');
+        await vi.advanceTimersByTimeAsync(2100);
+        expect(transcribePartial).toHaveBeenCalledTimes(1); // stopped at speech end
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('ignores frames outside an utterance and clears on a misfire', async () => {
+      vi.useFakeTimers();
+      try {
+        const transcribePartial = vi.fn(async () => 'äh');
+        const t = setup({ transcribePartial });
+        await t.session.start();
+        feed(t, 40);
+        await vi.advanceTimersByTimeAsync(1400);
+        expect(transcribePartial).not.toHaveBeenCalled();
+
+        t.handlers.onSpeechBegin?.();
+        feed(t, 20);
+        await vi.advanceTimersByTimeAsync(700);
+        expect(t.session.state.partial).toBe('äh');
+        t.handlers.onMisfire?.();
+        expect(t.session.state.partial).toBe('');
+        feed(t, 20);
+        await vi.advanceTimersByTimeAsync(1400);
+        expect(transcribePartial).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('stops and clears on mute and on hang-up', async () => {
+      vi.useFakeTimers();
+      try {
+        const transcribePartial = vi.fn(async () => 'hallo');
+        const t = setup({ transcribePartial });
+        await t.session.start();
+        t.handlers.onSpeechBegin?.();
+        feed(t, 20);
+        await vi.advanceTimersByTimeAsync(700);
+        expect(t.session.state.partial).toBe('hallo');
+        await t.session.setMuted(true);
+        expect(t.session.state.partial).toBe('');
+
+        await t.session.setMuted(false);
+        t.handlers.onSpeechBegin?.();
+        feed(t, 20);
+        await vi.advanceTimersByTimeAsync(700);
+        expect(t.session.state.partial).toBe('hallo');
+        t.session.end();
+        expect(t.session.state.partial).toBe('');
+        await vi.advanceTimersByTimeAsync(2100);
+        expect(transcribePartial).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('shows nothing live without a partial transcriber', async () => {
+      const t = setup();
+      await t.session.start();
+      t.handlers.onSpeechBegin?.();
+      feed(t, 40);
+      expect(t.session.state.partial).toBe('');
+    });
+  });
 });

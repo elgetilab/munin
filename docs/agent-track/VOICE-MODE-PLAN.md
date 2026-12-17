@@ -173,8 +173,12 @@ audio so far and shows each result as a live, greyed-out line.
     the current utterance; while speech is active, a timer every 0.7 s sends a
     snapshot to `/api/voice/transcribe?partial=1`, at most one in flight, and
     skips a tick if nothing new arrived;
-  - snapshots past 20 s send only the last 15 s, and the UI keeps the text
-    already shown for the earlier part;
+  - snapshots past 20 s send only the last 15 s, and the live line then
+    starts with an ellipsis (the final pass still covers the whole clip);
+  - dictation records in 500 ms slices and decodes the slices so far for each
+    snapshot (checked in Chromium: 0.5 to 2.6 s of a live recording decode;
+    Firefox and Safari untested, and a browser that cannot decode a partial
+    recording just shows no live words);
   - the partial text shows greyed out under the mic (dictation) or in the call
     view, replaced on every update and cleared when the final transcript
     arrives; the final pass on the whole utterance is unchanged and is the only
@@ -192,6 +196,10 @@ audio so far and shows each result as a live, greyed-out line.
 - Checks: unit tests for the snapshot timer, the 20 s window, stale replies and
   the 429 skip; service tests for the never-queue rule; a load check of N
   simultaneous speakers (partials per second and CPU on the 4 voice cores).
+- Built 2026-12-17 (branch `varghele/voice-live`): voice service 30 tests,
+  retrieval voice routes 34, frontend 1428 (11 new for the transcriber, 4 for
+  the call session, 1 for the call view), tsc and eslint clean. The load check
+  is still to do once it runs on the real service.
 
 **Phase 4: measure and polish.**
 - Latency per turn, logged as end of speech -> transcript -> first token ->

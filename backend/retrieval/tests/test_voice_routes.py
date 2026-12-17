@@ -36,6 +36,7 @@ class FakeVoice:
 
     def __init__(self):
         self.calls: list[tuple[str, bytes]] = []
+        self.queries: list[str] = []
         self.down = False
         self.status = {"/health": 200, "/transcribe": 200, "/speak": 200}
 
@@ -44,6 +45,8 @@ class FakeVoice:
             raise httpx.ConnectError("refused", request=request)
         path = request.url.path
         self.calls.append((path, request.content))
+        self.queries.append(request.url.query.decode() if isinstance(request.url.query, bytes)
+                            else str(request.url.query))
         code = self.status[path]
         if code >= 400:
             return httpx.Response(code, json={"detail": "audio could not be decoded"})
@@ -191,6 +194,27 @@ def test_transcribe_bad_audio_passes_the_400_through(svc, client):
     r = client.post("/api/voice/transcribe", content=WAV, headers=ADMIN)
     assert r.status_code == 400
     assert r.json()["detail"]["error"]["message"] == "audio could not be decoded"
+
+
+def test_transcribe_partial_passes_the_flag(svc, client):
+    r = client.post("/api/voice/transcribe?partial=1", content=WAV, headers=ADMIN)
+    assert r.status_code == 200
+    assert svc.calls == [("/transcribe", WAV)]
+    assert svc.queries == ["partial=1"]
+    client.post("/api/voice/transcribe", content=WAV, headers=ADMIN)
+    assert svc.queries[-1] == ""
+
+
+def test_transcribe_partial_busy_passes_the_429_through(svc, client):
+    svc.status["/transcribe"] = 429
+    r = client.post("/api/voice/transcribe?partial=1", content=WAV, headers=ADMIN)
+    assert r.status_code == 429
+
+
+def test_transcribe_partial_needs_admin_too(svc, client):
+    r = client.post("/api/voice/transcribe?partial=1", content=WAV, headers=USER)
+    assert r.status_code == 403
+    assert svc.calls == []
 
 
 # -- speak ---------------------------------------------------------------------

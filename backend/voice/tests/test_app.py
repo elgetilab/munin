@@ -155,7 +155,50 @@ def test_speak_non_json_is_400(client):
 def test_health(client):
     assert client.get("/health").json() == {
         "ok": True, "stt": "parakeet-tdt-0.6b-v3-int8",
-        "voices": {"de": "de_DE-kerstin-medium", "en": "en_GB-cori-high"}}
+        "voices": {"de": "de_DE-kerstin-medium", "en": "en_GB-cori-high"},
+        "partials": {"served": 0, "dropped": 0}}
+
+
+# ------------------------------------------------------------------------------
+# Partial transcripts (phase 3b, live words): served when a slot is free,
+# answered 429 at once when both are busy, never queued.
+# ------------------------------------------------------------------------------
+def test_partial_is_transcribed_and_flagged(client, stt):
+    r = client.post("/transcribe?partial=1", content=wav(1.0, 16000))
+    assert r.status_code == 200
+    assert r.json()["text"] == "heard 16000 samples"
+    assert r.json()["partial"] is True
+    assert client.post("/transcribe", content=wav(1.0, 16000)).json()["partial"] is False
+    assert client.get("/health").json()["partials"] == {"served": 1, "dropped": 0}
+
+
+def test_partial_is_dropped_not_queued_when_busy():
+    import threading
+    import time as _time
+
+    gate, entered = threading.Event(), threading.Semaphore(0)
+
+    def blocking_stt(samples):
+        entered.release()
+        gate.wait(5)
+        return "final"
+
+    c = TestClient(voice_app.create_app(blocking_stt, {}, max_audio_s=5))
+    with c:
+        finals = [threading.Thread(target=c.post, args=("/transcribe",),
+                                   kwargs={"content": wav(0.5, 16000)}) for _ in range(2)]
+        for th in finals:
+            th.start()
+        assert entered.acquire(timeout=5) and entered.acquire(timeout=5)  # both slots held
+        t = _time.monotonic()
+        r = c.post("/transcribe?partial=1", content=wav(0.5, 16000))
+        assert r.status_code == 429
+        assert _time.monotonic() - t < 2  # answered at once, did not wait for a slot
+        gate.set()
+        for th in finals:
+            th.join(5)
+        assert c.post("/transcribe?partial=1", content=wav(0.5, 16000)).status_code == 200
+        assert c.get("/health").json()["partials"] == {"served": 1, "dropped": 1}
 
 
 # ------------------------------------------------------------------------------

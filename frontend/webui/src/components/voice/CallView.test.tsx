@@ -8,7 +8,7 @@ import { CallView } from './CallView';
 
 vi.mock('../../lib/voice/vad', () => ({ micVadFactory: () => async () => { throw new Error('real VAD in a test'); } }));
 
-function harness() {
+function harness(extra: Partial<CallDeps> = {}) {
   let handlers!: VadHandlers;
   let emit!: (e: SSEEvent) => void;
   let finish!: () => void;
@@ -35,11 +35,13 @@ function harness() {
         stop: () => { queue.stop(); queue.busy = false; },
       };
     },
+    ...extra,
   };
   const view = render(<CallView sendTurn={sendTurn} cancelTurn={cancelTurn} onClose={onClose} deps={deps} />);
   return {
     view, vad, sendTurn, cancelTurn, onClose, queue,
     speechStart: () => act(() => handlers.onSpeechStart()),
+    get handlers() { return handlers; },
     speechEnd: async () => { await act(async () => { handlers.onSpeechEnd(new Float32Array(1600)); }); },
     emit: (e: SSEEvent) => act(() => emit(e)),
     finish: async () => { await act(async () => finish()); },
@@ -138,5 +140,27 @@ describe('CallView', () => {
     await act(async () => {});
     expect(t.vad.destroy).toHaveBeenCalled();
     expect(wakeRelease).toHaveBeenCalled();
+  });
+
+  it('shows live words greyed while speaking, then the final transcript', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness({ transcribePartial: vi.fn(async () => 'What is') });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => {
+        h.handlers.onSpeechBegin?.();
+        for (let i = 0; i < 20; i++) h.handlers.onFrame?.(new Float32Array(512).fill(0.1));
+        await vi.advanceTimersByTimeAsync(700);
+      });
+      expect(screen.getByTestId('call-partial').textContent).toBe('What is');
+      await act(async () => {
+        h.handlers.onSpeechEnd(new Float32Array(1600));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.queryByTestId('call-partial')).toBeNull();
+      expect(screen.getByText('What is EPR?')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

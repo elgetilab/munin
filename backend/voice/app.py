@@ -120,14 +120,19 @@ def create_app(stt: Callable[[np.ndarray], str], voices: dict[str, Voice],
         max_audio_s = float(os.environ.get("VOICE_MAX_AUDIO_S", "120"))
     app = FastAPI(title="munin-voice", docs_url=None, redoc_url=None, openapi_url=None)
     limiter = anyio.CapacityLimiter(MAX_CONCURRENT)
+    # Live-words snapshots (phase 3b): served only when a slot is free, never
+    # queued, so they cannot delay a final transcript or a spoken sentence.
+    partials = {"served": 0, "dropped": 0}
 
     @app.get("/health")
     def health():
         return {"ok": True, "stt": stt_name,
-                "voices": {lang: v.name for lang, v in voices.items()}}
+                "voices": {lang: v.name for lang, v in voices.items()},
+                "partials": dict(partials)}
 
     @app.post("/transcribe")
     async def transcribe(request: Request):
+        partial = request.query_params.get("partial") in ("1", "true")
         body = await request.body()
         if len(body) > MAX_BODY_BYTES:
             return _error(413, "audio too large")
@@ -142,10 +147,26 @@ def create_app(stt: Callable[[np.ndarray], str], voices: dict[str, Voice],
             return stt(resample(samples, rate))
 
         t = time.perf_counter()
-        text = await anyio.to_thread.run_sync(run, limiter=limiter)
-        took = time.perf_counter() - t
-        logger.info("transcribe audio=%.2fs rate=%d took=%.3fs", seconds, rate, took)
-        return {"text": text, "duration_ms": _ms(seconds), "processing_ms": _ms(took)}
+        if partial:
+            try:
+                limiter.acquire_nowait()
+            except anyio.WouldBlock:
+                partials["dropped"] += 1
+                return _error(429, "busy, partial transcript skipped")
+            try:
+                # The slot is already held, so the worker thread must not wait on it.
+                text = await anyio.to_thread.run_sync(run)
+            finally:
+                limiter.release()
+            partials["served"] += 1
+            took = time.perf_counter() - t
+            logger.debug("transcribe partial audio=%.2fs took=%.3fs", seconds, took)
+        else:
+            text = await anyio.to_thread.run_sync(run, limiter=limiter)
+            took = time.perf_counter() - t
+            logger.info("transcribe audio=%.2fs rate=%d took=%.3fs", seconds, rate, took)
+        return {"text": text, "duration_ms": _ms(seconds), "processing_ms": _ms(took),
+                "partial": partial}
 
     @app.post("/speak")
     async def speak(request: Request):
