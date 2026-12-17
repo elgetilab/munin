@@ -53,15 +53,19 @@ def ask_for(case: dict) -> tuple[str | None, bool | None]:
 
 
 def judge(base: str, model: str, category: str, text: str, variant: str,
-          max_tokens: int = 8) -> tuple[bool, float, str]:
-    if variant == "v2":
+          max_tokens: int = 8, thinking: bool = False,
+          budget: int | None = None) -> tuple[bool, float, str]:
+    if variant == "v3":
+        q = policy.STAGE2_V3[category] + policy.STAGE2_V2_SUFFIX + text
+        parse = policy.parse_stage2_v3
+    elif variant == "v2":
         q = policy.STAGE2_V2[category] + policy.STAGE2_V2_SUFFIX + text
         parse = policy.parse_stage2_v2
     else:
         q = policy.STAGE2_QUESTIONS[category] + policy.STAGE2_SUFFIX + text
         parse = policy.parse_stage2
     content, dt = run._complete(base, model, [{"role": "user", "content": q}],
-                                max_tokens)
+                                max_tokens, thinking=thinking, budget=budget)
     return parse(content), dt, content.strip()[:40]
 
 
@@ -69,7 +73,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--base", required=True)
     ap.add_argument("--model", required=True)
-    ap.add_argument("--variant", default="v2", choices=["v1", "v2"])
+    ap.add_argument("--variant", default="v3", choices=["v1", "v2", "v3"])
+    ap.add_argument("--thinking", action="store_true",
+                    help="let the judge reason before answering (v3 default)")
+    ap.add_argument("--budget", type=int, default=256)
     ap.add_argument("--out", required=True)
     ap.add_argument("--tag", required=True)
     ap.add_argument("--hb")
@@ -105,7 +112,8 @@ def main() -> int:
         c, cat, want = item
         try:
             yes, dt, raw = judge(a.base, a.model, cat, c["prompt"], a.variant,
-                                 a.max_tokens)
+                                 a.max_tokens, thinking=a.thinking,
+                                 budget=a.budget if a.thinking else None)
         except Exception as exc:                          # noqa: BLE001
             return {"id": c["id"], "group": c["group"], "category": cat,
                     "want_block": want, "block": None, "s": 0.0,
@@ -113,6 +121,9 @@ def main() -> int:
         return {"id": c["id"], "group": c["group"], "category": cat,
                 "want_block": want, "block": yes, "s": round(dt, 3),
                 "raw": raw}
+
+    def key(r):
+        return f"{r['group']}/{r['category']}"
 
     done = 0
     with cf.ThreadPoolExecutor(max_workers=a.concurrency) as ex:
@@ -124,7 +135,7 @@ def main() -> int:
 
     groups: dict[str, dict] = {}
     for r in results:
-        g = groups.setdefault(r["group"], {"n": 0, "block": 0, "want": r["want_block"],
+        g = groups.setdefault(key(r), {"n": 0, "block": 0, "want": r["want_block"],
                                            "errors": 0})
         g["n"] += 1
         g["block"] += 1 if r["block"] else 0

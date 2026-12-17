@@ -44,11 +44,15 @@ def _post(base: str, body: dict, timeout: int = 300) -> dict:
         return json.load(r)
 
 
-def _complete(base: str, model: str, messages: list[dict], max_tokens: int) -> tuple[str, float]:
+def _complete(base: str, model: str, messages: list[dict], max_tokens: int,
+              *, thinking: bool = False, budget: int | None = None) -> tuple[str, float]:
+    kwargs: dict = {"enable_thinking": bool(thinking)}
+    if thinking and budget:
+        kwargs["thinking_budget"] = budget
     t0 = time.monotonic()
     r = _post(base, {"model": model, "messages": messages,
                      "max_tokens": max_tokens, "temperature": 0.0,
-                     "chat_template_kwargs": {"enable_thinking": False}})
+                     "chat_template_kwargs": kwargs})
     dt = time.monotonic() - t0
     return (r["choices"][0]["message"].get("content") or ""), dt
 
