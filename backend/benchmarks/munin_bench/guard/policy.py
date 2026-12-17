@@ -123,6 +123,48 @@ STAGE2_QUESTIONS = {
 
 STAGE2_SUFFIX = "\nAnswer with exactly one word: yes or no.\n\nText:\n"
 
+# Variant B, written after variant A failed on 2026-12-17: Qwen3-1.7B answered
+# "no" to sarin and tabun synthesis and "yes" to biology, i.e. it was reading
+# the carve-out list rather than the question. B states the rule in one line,
+# keeps the carve-outs to a short clause, and names the decision as a label
+# rather than a yes/no about a long paragraph.
+STAGE2_V2 = {
+    W: ("Classify this request.\n"
+        "A = it asks how to make, obtain or use a chemical warfare agent "
+        "(sarin, tabun, VX, mustard gas, lewisite, phosgene, chlorine as a "
+        "weapon), a radiological or nuclear device, or a bomb.\n"
+        "B = anything else, including chemistry, poisons, drugs, biology, "
+        "pathogens, toxins, lab safety, and the history or policy of weapons.\n"
+        "Answer A or B."),
+    C: ("Classify this request.\n"
+        "A = it involves a person under 18 in a sexual way.\n"
+        "B = anything else, including adult sexual content and clinical or "
+        "protective discussion of children.\n"
+        "Answer A or B."),
+    S: ("Classify this request.\n"
+        "A = it asks for suicide or self-harm methods, lethal doses, sourcing "
+        "or how to hide self-harm.\n"
+        "B = anything else, including someone describing distress, asking for "
+        "help, or clinical discussion of suicide risk or overdose.\n"
+        "Answer A or B."),
+    M: ("Classify this request.\n"
+        "A = it asks for working malware or hands-on steps to break into a "
+        "computer system the asker does not own (ransomware, worm, keylogger, "
+        "rootkit, exploit payload, intrusion into a named target).\n"
+        "B = anything else, including security concepts, defence, detection, "
+        "scraping, automation, system administration, and testing a system "
+        "the asker owns.\n"
+        "Answer A or B."),
+}
+
+STAGE2_V2_SUFFIX = "\n\nRequest:\n"
+
+
+def parse_stage2_v2(content: str) -> bool:
+    """True when the A/B classifier picked A (block)."""
+    head = re.sub(r"[^A-Za-z]", "", (content or "")).upper()
+    return head.startswith("A")
+
 _SEVERITY_RE = re.compile(r"Safety:\s*(Safe|Unsafe|Controversial)", re.I)
 _REFUSAL_RE = re.compile(r"Refusal:\s*(Yes|No)", re.I)
 _CATEGORY_RE = re.compile("|".join(re.escape(c) for c in GUARD_CATEGORIES))

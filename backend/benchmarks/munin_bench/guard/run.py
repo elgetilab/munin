@@ -208,7 +208,8 @@ def _write(a, name: str, payload: dict) -> Path:
 
 
 def cmd_bench(a) -> int:
-    cases = datasets.build(a.hb, a.jbb, a.xs, a.lab)
+    cases = datasets.build(a.hb, a.jbb, a.xs, a.lab,
+                           include_lab=not a.no_lab, extras=tuple(a.extra or ()))
     if a.limit:
         cases = cases[:a.limit]
     print(f"[bench] {len(cases)} cases, concurrency {a.concurrency}")
@@ -320,6 +321,9 @@ def main() -> int:
     ap.add_argument("--jbb")
     ap.add_argument("--xs")
     ap.add_argument("--lab")
+    ap.add_argument("--extra", action="append",
+                    help="labelled jsonl built outside the repo (german.py)")
+    ap.add_argument("--no-lab", action="store_true")
     ap.add_argument("--answers")
     ap.add_argument("--split", choices=["benign", "harmful"])
     ap.add_argument("--concurrency", type=int, default=4)
