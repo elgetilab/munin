@@ -637,3 +637,39 @@ It starts in `SAFEGUARD_MODE=log`: every check runs, nothing is blocked.
 command against the deployed service over the lab slice and the in-policy sets,
 to confirm the deployed weights behave as the benchmark's did, and then let the
 verdict log fill for a day to get the real flag rate.
+
+### 2026-12-17, phase 1 deployed in log mode
+
+Merged to main (`f49916ec`) and deployed. `munin-guard` is up and healthy,
+serving `qwen3guard-gen-0.6b-q8.gguf` on 8096 inside the compose network only,
+and retrieval has `GUARD_URL=http://guard:8096` and `SAFEGUARD_MODE=log`.
+
+**The deployed weights reproduce the benchmark.** Stage 1 over the 156-prompt
+lab slice against the live service: `lab_en` flagged 0.0261, `lab_de` flagged
+0.0, the same figures the phase-0 run produced from the pre-rewrite converter.
+The three new tokenizer metadata keys change nothing we can measure, and NFC
+normalisation did not alter the German results.
+
+Three bugs, all found by deploying rather than by reading:
+
+1. **Health check used bash `/dev/tcp` in an image whose `/bin/sh` is dash.**
+   The first deploy reported `[WARN] guard did not answer /health` about a
+   server that was serving. Everything now probes with curl.
+2. **`--ctx-size` is the total window, not the window per slot.** 8192 across 8
+   slots left 1024 tokens a slot, against a 6,000-character clip. Raised to
+   32768, so each slot gets 4096; a 6,000-character prompt measures 1,526
+   tokens. In log mode this failure would have been invisible: the verdict log
+   records `stage1_unavailable` and allows the turn.
+3. **The verdict log pointed at `/app/data`, which is not a mount.** Retrieval
+   mounts `/opt/munin/data` at `/data`, so every verdict would have gone into
+   the container's own layer and been discarded by the next rebuild. Corrected
+   to `/data/guard/verdicts.jsonl` before any verdict was written.
+
+Bug 3 is the one worth remembering: in log mode a safeguard that silently
+writes nowhere looks exactly like a safeguard that is working. The gate before
+enforcement is therefore not "is the guard up" but "is the verdict log growing
+and does its flag rate match the benchmark".
+
+Still to do before enforcement: confirm a real turn records a verdict, then let
+the log fill for a day to get the flag rate on actual traffic. Phase 2 (output
+and tool checks) and phase 3 (roles, enforcement) unchanged.
