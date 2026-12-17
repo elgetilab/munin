@@ -107,8 +107,19 @@ async def policy_for(request, *, raw_mode: bool = False) -> str:
     """
     if raw_mode:
         return EXEMPT                      # decision 8: the bare model
-    if mode() == "off":
+
+    m = mode()
+    if m == "off":
         return EXEMPT
+    if m != "enforce":
+        # log mode, and anything unrecognised, which mode() has already turned
+        # into "log". Nobody is blocked, so the role lookup is skipped too: the
+        # verdict log still records would_block for every turn, which is the
+        # whole point of this mode. Returning ENFORCE here was live in
+        # production for about 40 minutes on 2026-12-17, blocking real users
+        # and making the guard a single point of failure for chat, which is
+        # exactly what log mode exists to avoid.
+        return LOG_ONLY
 
     gateway_token = os.environ.get("MUNIN_GATEWAY_TOKEN") or ""
     presented = request.headers.get("X-Munin-Gateway-Token") or ""

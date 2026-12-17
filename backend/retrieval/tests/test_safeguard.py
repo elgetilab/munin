@@ -119,6 +119,43 @@ async def test_role_header_needs_the_gateway_token(monkeypatch):
 
 
 @asyncio_test
+async def test_log_mode_never_enforces_for_anyone(monkeypatch):
+    """The regression that reached production on 2026-12-17: policy_for only
+    exempted on mode 'off', so under SAFEGUARD_MODE=log ordinary users were
+    still enforced against, and a guard outage took chat down with them. Log
+    mode must be log-only for everyone, including the fail-closed paths."""
+    monkeypatch.setenv("SAFEGUARD_MODE", "log")
+
+    async def boom(client, email):
+        raise RuntimeError("auth down")
+    monkeypatch.setattr(safeguard.metrics_proxy, "lookup_role", boom)
+
+    for headers in ({}, {"X-Munin-Email": "user@example.org"},
+                    {"X-Munin-Email": "admin@example.org"},
+                    {"X-Munin-Email": "u@example.org", "X-Munin-Role": "admin"}):
+        assert await safeguard.policy_for(FakeRequest(headers)) == safeguard.LOG_ONLY
+
+    # and an unrecognised mode is log, so it must not enforce either
+    monkeypatch.setenv("SAFEGUARD_MODE", "enfroce")
+    assert await safeguard.policy_for(FakeRequest({})) == safeguard.LOG_ONLY
+
+
+@asyncio_test
+async def test_log_mode_skips_the_role_lookup(monkeypatch):
+    """Nobody is blocked in log mode, so there is nothing for the role to
+    decide: the lookup is a per-turn HTTP call worth not making."""
+    monkeypatch.setenv("SAFEGUARD_MODE", "log")
+    calls = []
+
+    async def role(client, email):
+        calls.append(email)
+        return "user"
+    monkeypatch.setattr(safeguard.metrics_proxy, "lookup_role", role)
+    await safeguard.policy_for(FakeRequest({"X-Munin-Email": "user@example.org"}))
+    assert calls == []
+
+
+@asyncio_test
 async def test_mode_off_exempts_but_a_typo_does_not(monkeypatch):
     monkeypatch.setenv("SAFEGUARD_MODE", "off")
     assert await safeguard.policy_for(FakeRequest({})) == safeguard.EXEMPT
