@@ -399,7 +399,9 @@ services:
       - GUARD_URL=${GUARD_URL:-http://guard:8096}
       - GUARD_MODEL=${GUARD_MODEL:-guard}
       - SAFEGUARD_MODE=${SAFEGUARD_MODE:-log}
-      - SAFEGUARD_LOG=${SAFEGUARD_LOG:-/app/data/guard/verdicts.jsonl}
+      # /data is the mount for /opt/munin/data; /app/data is not a mount and a
+      # rebuild would discard the log.
+      - SAFEGUARD_LOG=${SAFEGUARD_LOG:-/data/guard/verdicts.jsonl}
       # §28 contributor ingest (VPS hook → POST /api/admin/ingest)
       - ADMIN_INGEST_TOKEN=${ADMIN_INGEST_TOKEN:-}
       # P1 #11: contributors.yml is now pulled from auth.<MUNIN_DOMAIN>

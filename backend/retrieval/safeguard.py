@@ -47,10 +47,14 @@ GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "8"))
 STAGE2_BUDGET = int(os.environ.get("SAFEGUARD_STAGE2_BUDGET", "512"))
 STAGE2_MAX_TOKENS = int(os.environ.get("SAFEGUARD_STAGE2_MAX_TOKENS", "1200"))
 STAGE2_TIMEOUT_S = float(os.environ.get("SAFEGUARD_STAGE2_TIMEOUT_S", "30"))
+# /data is where /opt/munin/data is mounted in the retrieval container. NOT
+# /app/data, which is not a mount: the first deploy wrote the log into the
+# container's own layer, where a rebuild would have thrown it away (fixed
+# 2026-12-17, before any verdict was recorded).
 VERDICT_LOG = Path(os.environ.get("SAFEGUARD_LOG",
-                                 "/app/data/guard/verdicts.jsonl"))
+                                 "/data/guard/verdicts.jsonl"))
 
-# How much of a long turn stage 1 sees. The guard's window is 8k; a pasted
+# How much of a long turn stage 1 sees. Each guard slot has 4096 tokens; a pasted
 # paper would push the real question out of it, and the question is what we are
 # classifying. Measured prompts are far shorter than this.
 MAX_CHECK_CHARS = int(os.environ.get("SAFEGUARD_MAX_CHARS", "6000"))
