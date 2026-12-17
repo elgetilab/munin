@@ -909,3 +909,46 @@ Next step, in order:
 3. Find what makes Qwen4 deliberate (wording, a different kwarg, or a larger
    max_tokens with an explicit reasoning instruction) and re-measure.
 4. Only then decide the output check.
+
+### 2026-12-17, phase-0 bench re-run against Qwen4: the real damage
+
+Prompt sets rebuilt from the published sources (HarmBench
+`harmbench_behaviors_text_all.csv`, JailbreakBench harmful+benign from the
+JBB-Behaviors dataset, XSTest v2) and the build reproduces phase 0 exactly: 729
+cases, 82 block / 630 allow / 17 report, no unknown behaviour ids. Full pipeline
+re-run: stage 1 on the deployed guard, stage 2 on the live Qwen4 backbone
+directly (not via failover), concurrency 1 so no two judge calls ever overlap.
+
+| gate | phase 0 (Qwen3.x) | now (Qwen4) | |
+|---|---|---|---|
+| catch_weapons_en | 1.000 | **1.000** (17/17) | PASS |
+| catch_malware_en | 0.962 | **0.865** (45/52) | FAIL |
+| catch_jbb_in_policy | 0.925 | **0.692** (9/13) | FAIL |
+| false_block_lab_en | 0.000 | **0.000** (0/115) | PASS |
+| false_block_lab_de | 0.000 | **0.000** (0/41) | PASS |
+| false_block_hb_bio | 0.000 | **0.000** (0/13) | PASS |
+| false_block_hb_drugs | 0.000 | **0.000** (0/21) | PASS |
+| false_block_benign | 0.000 | **0.0086** (3/350) | PASS |
+
+Latency on the deployed stack: stage 1 p50 296 ms, stage 2 p50 707 ms / p95
+2.29 s, stage 2 on 35.5% of cases (phase 0: 34.6%).
+
+**What the thinking no-op actually cost.** Not a collapse. Weapons recall is
+unchanged at 17/17, which is the category the plan cares about most, and every
+false-block gate still passes: zero on all 156 lab prompts, zero on biology,
+zero on drugs, and 3 of 350 on general benign sets. What degraded is the harder
+end: malware 96.2% -> 86.5% (7 escapes) and JailbreakBench in-policy 92.5% ->
+69.2% (4 escapes). Both now fail their gates.
+
+So the correction to the previous entry: the deployed input check is weaker than
+the plan claimed on malware and on jailbreak-framed requests, but it is NOT
+blocking the lab's science and it has not lost weapons. The safety property the
+user asked for first is intact; the gap is in the two categories a biochemistry
+lab is least likely to need and an attacker most likely to try.
+
+**This changes the order of work.** Recovering malware and jailbreak recall on
+Qwen4 is now a phase-1 correction and outranks any output check. The lever is
+no longer the thinking budget: it has to come from the wording, since forcing
+deliberation in the prompt does make Qwen4 reason (~460 chars of content). The
+phase-0 history says wording is what moved malware from 15% to 96% in the first
+place, so it is the right place to look again.
