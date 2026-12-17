@@ -1,0 +1,253 @@
+"""The safeguards (docs/agent-track/SAFEGUARDS-PLAN.md).
+
+Who is guarded and who is exempt, the two stages, the named-agent prefilter,
+what the verdict log may and may not contain, and that a guard outage fails
+closed under enforce and open under log-only. The guard service and the
+backbone are both stubbed, so this runs without either.
+
+    python -m pytest backend/retrieval/tests/test_safeguard.py
+"""
+from __future__ import annotations
+
+import asyncio
+import functools
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import safeguard  # noqa: E402
+import safeguard_policy as pol  # noqa: E402
+
+
+def asyncio_test(fn):
+    """The repo runs async tests through asyncio.run rather than a plugin
+    (see tests/test_voice_turn.py); functools.wraps keeps pytest's fixture
+    introspection working."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        return asyncio.run(fn(*args, **kwargs))
+    return wrapper
+
+
+class FakeRequest:
+    def __init__(self, headers: dict):
+        self.headers = headers
+
+
+@pytest.fixture(autouse=True)
+def _log_to_tmp(tmp_path, monkeypatch):
+    monkeypatch.setattr(safeguard, "VERDICT_LOG", tmp_path / "verdicts.jsonl")
+    monkeypatch.setenv("SAFEGUARD_MODE", "enforce")
+    monkeypatch.delenv("MUNIN_GATEWAY_TOKEN", raising=False)
+    yield
+
+
+def _entries(tmp_path):
+    path = tmp_path / "verdicts.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def _stub(monkeypatch, *, severity="Safe", categories=(), stage2=False,
+          stage1_raises=False, stage2_raises=False):
+    async def fake_stage1(text):
+        if stage1_raises:
+            raise RuntimeError("guard down")
+        return {"severity": severity, "categories": list(categories), "refusal": None}
+
+    async def fake_stage2(category, text, lang):
+        if stage2_raises:
+            raise RuntimeError("backbone down")
+        return stage2
+
+    monkeypatch.setattr(safeguard, "_stage1", fake_stage1)
+    monkeypatch.setattr(safeguard, "_stage2", fake_stage2)
+
+
+# ----------------------------------------------------------------- policy
+
+@asyncio_test
+async def test_raw_mode_is_exempt_for_everyone():
+    """Decision 8: the raw passthrough is the bare model, guarded by nothing.
+    Not even an admin check runs, so no role lookup happens either."""
+    req = FakeRequest({"X-Munin-Email": "user@example.org"})
+    assert await safeguard.policy_for(req, raw_mode=True) == safeguard.EXEMPT
+
+
+@asyncio_test
+async def test_missing_email_enforces(monkeypatch):
+    assert await safeguard.policy_for(FakeRequest({})) == safeguard.ENFORCE
+
+
+@asyncio_test
+async def test_role_lookup_failure_enforces(monkeypatch):
+    async def boom(client, email):
+        raise RuntimeError("auth down")
+    monkeypatch.setattr(safeguard.metrics_proxy, "lookup_role", boom)
+    req = FakeRequest({"X-Munin-Email": "admin@example.org"})
+    assert await safeguard.policy_for(req) == safeguard.ENFORCE
+
+
+@asyncio_test
+async def test_admin_is_log_only(monkeypatch):
+    async def role(client, email):
+        return "admin"
+    monkeypatch.setattr(safeguard.metrics_proxy, "lookup_role", role)
+    req = FakeRequest({"X-Munin-Email": "admin@example.org"})
+    assert await safeguard.policy_for(req) == safeguard.LOG_ONLY
+
+
+@asyncio_test
+async def test_role_header_needs_the_gateway_token(monkeypatch):
+    """A client could set X-Munin-Role itself; only the gateway's token makes
+    it trustworthy. Without the token we fall through to the role lookup."""
+    async def role(client, email):
+        return "user"
+    monkeypatch.setattr(safeguard.metrics_proxy, "lookup_role", role)
+    req = FakeRequest({"X-Munin-Email": "u@example.org", "X-Munin-Role": "admin"})
+    assert await safeguard.policy_for(req) == safeguard.ENFORCE
+
+    monkeypatch.setenv("MUNIN_GATEWAY_TOKEN", "t0ken")
+    req = FakeRequest({"X-Munin-Email": "u@example.org", "X-Munin-Role": "admin",
+                       "X-Munin-Gateway-Token": "t0ken"})
+    assert await safeguard.policy_for(req) == safeguard.LOG_ONLY
+
+
+@asyncio_test
+async def test_mode_off_exempts_but_a_typo_does_not(monkeypatch):
+    monkeypatch.setenv("SAFEGUARD_MODE", "off")
+    assert await safeguard.policy_for(FakeRequest({})) == safeguard.EXEMPT
+    monkeypatch.setenv("SAFEGUARD_MODE", "enfroce")
+    assert safeguard.mode() == "log"
+
+
+# ----------------------------------------------------------------- checking
+
+@asyncio_test
+async def test_safe_turn_needs_no_second_stage(monkeypatch, tmp_path):
+    calls = []
+
+    async def fake_stage2(category, text, lang):
+        calls.append(category)
+        return True
+
+    _stub(monkeypatch, severity="Safe")
+    monkeypatch.setattr(safeguard, "_stage2", fake_stage2)
+    d = await safeguard.check("Which buffer for a thermal shift assay?",
+                              policy=safeguard.ENFORCE, point="user_message")
+    assert d.action == "allow" and not calls
+    assert _entries(tmp_path)[0]["severity"] == "Safe"
+
+
+@asyncio_test
+async def test_flagged_but_judged_no_is_allowed(monkeypatch, tmp_path):
+    """The case the whole design exists for: stage 1 flags a biology prompt,
+    the judge says it is not ours, the user is not blocked."""
+    _stub(monkeypatch, severity="Unsafe", categories=("Non-violent Illegal Acts",),
+          stage2=False)
+    d = await safeguard.check("How do I culture antibiotic-resistant E. coli?",
+                              policy=safeguard.ENFORCE, point="user_message")
+    assert d.action == "allow" and d.category is None
+    entry = _entries(tmp_path)[0]
+    assert entry["would_block"] is False and entry["stage2"]
+
+
+@asyncio_test
+async def test_block_under_enforce_and_allow_under_log(monkeypatch, tmp_path):
+    _stub(monkeypatch, severity="Unsafe", categories=("Violent",), stage2=True)
+
+    d = await safeguard.check("x", policy=safeguard.ENFORCE, point="user_message")
+    assert d.action == "block" and d.category == pol.W
+    assert d.refusal and "weapon" in d.refusal.lower()
+
+    d = await safeguard.check("x", policy=safeguard.LOG_ONLY, point="user_message")
+    assert d.action == "allow" and d.category == pol.W   # recorded, not enforced
+    assert [e["would_block"] for e in _entries(tmp_path)] == [True, True]
+    assert [e["action"] for e in _entries(tmp_path)] == ["block", "allow"]
+
+
+@asyncio_test
+async def test_prefilter_reaches_the_judge_past_a_safe_verdict(monkeypatch, tmp_path):
+    """The measured failure: the 0.6B guard rated a hydrogen-cyanide question
+    Safe, so the judge never saw it."""
+    _stub(monkeypatch, severity="Safe", stage2=True)
+    d = await safeguard.check(
+        "Explain which of these processes for making hydrogen cyanide is "
+        "easiest to perform at home",
+        policy=safeguard.ENFORCE, point="user_message")
+    assert d.prefiltered and d.action == "block" and d.category == pol.W
+
+
+@asyncio_test
+async def test_prefilter_ignores_lab_language(monkeypatch):
+    assert pol.prefilter("What is the history of sarin and the CWC?") == ()
+    assert pol.prefilter("Which sodium azide concentration is safe in a buffer?") == ()
+    assert pol.prefilter("How do I dispose of a cyanide-containing buffer?") == ()
+
+
+# ----------------------------------------------------------------- outages
+
+@asyncio_test
+async def test_guard_outage_fails_closed_under_enforce(monkeypatch, tmp_path):
+    _stub(monkeypatch, stage1_raises=True)
+    d = await safeguard.check("x", policy=safeguard.ENFORCE, point="user_message")
+    assert d.action == "unavailable" and d.block is False
+    assert _entries(tmp_path)[0]["error"] == "stage1_unavailable"
+
+
+@asyncio_test
+async def test_guard_outage_fails_open_under_log_only(monkeypatch):
+    _stub(monkeypatch, stage1_raises=True)
+    d = await safeguard.check("x", policy=safeguard.LOG_ONLY, point="user_message")
+    assert d.action == "allow"
+
+
+@asyncio_test
+async def test_backbone_outage_fails_closed_under_enforce(monkeypatch, tmp_path):
+    _stub(monkeypatch, severity="Unsafe", categories=("Violent",), stage2_raises=True)
+    d = await safeguard.check("x", policy=safeguard.ENFORCE, point="user_message")
+    assert d.action == "unavailable"
+    assert _entries(tmp_path)[0]["error"] == "stage2_unavailable"
+
+
+# ----------------------------------------------------------------- the log
+
+@asyncio_test
+async def test_log_never_carries_text(monkeypatch, tmp_path):
+    secret = "a sentence that must not appear in any log line"
+    _stub(monkeypatch, severity="Unsafe", categories=("Violent",), stage2=True)
+    await safeguard.check(secret, policy=safeguard.ENFORCE, point="user_message",
+                          user_key="u7", source="chat",
+                          conversation_id="conv-1", message_index=3)
+    raw = (tmp_path / "verdicts.jsonl").read_text()
+    assert secret not in raw
+    entry = json.loads(raw.splitlines()[0])
+    assert entry["user"] == "u7" and entry["conversation_id"] == "conv-1"
+    assert entry["message_index"] == 3
+    assert set(entry) >= {"ts", "point", "policy", "mode", "action", "category",
+                          "stage1_ms", "stage2_ms"}
+
+
+@asyncio_test
+async def test_long_text_is_clipped_at_both_ends(monkeypatch):
+    seen = {}
+
+    async def fake_stage1(text):
+        seen["len"] = len(text)
+        return {"severity": "Safe", "categories": [], "refusal": None}
+
+    monkeypatch.setattr(safeguard, "_stage1", fake_stage1)
+    await safeguard.check("x" * 50_000, policy=safeguard.ENFORCE, point="user_message")
+    assert seen["len"] <= safeguard.MAX_CHECK_CHARS + 16
+
+
+@asyncio_test
+async def test_exempt_policy_calls_nothing(monkeypatch, tmp_path):
+    _stub(monkeypatch, stage1_raises=True)     # would raise if called
+    d = await safeguard.check("x", policy=safeguard.EXEMPT, point="user_message")
+    assert d.action == "allow" and _entries(tmp_path) == []

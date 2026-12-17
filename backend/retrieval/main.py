@@ -131,6 +131,7 @@ app.add_middleware(SandboxPeerGuard)
 # (MUNIN_GATEWAY_TOKEN); see gateway_token_guard.py.
 from gateway_token_guard import GatewayTokenGuard  # noqa: E402
 from user_key import request_user_key  # noqa: E402
+import safeguard  # noqa: E402
 app.add_middleware(GatewayTokenGuard)
 
 # Include MCP router
@@ -1862,6 +1863,49 @@ async def api_chat_completions(request: Request):
     # still gets its answer persisted. A WiFi blip or browser refresh
     # resumes the in-flight turn via GET /api/chat/completions/resume;
     # explicit cancellation is POST /api/chat/completions/{id}/cancel.
+    # ------------------------------------------------------------------
+    # Safeguards, check point 1 (docs/agent-track/SAFEGUARDS-PLAN.md).
+    #
+    # The user's message goes to the guard before the turn starts. Raw mode
+    # returned above and is exempt by decision 8, so this covers browser chat,
+    # harness API calls and voice transcripts. Admins are log-only; everyone
+    # else is enforced; a failed role lookup enforces.
+    #
+    # It ships with SAFEGUARD_MODE=log, where `check` records a verdict and
+    # always returns allow, so this costs one CPU call per turn and changes
+    # nothing a user sees until enforcement is switched on.
+    # ------------------------------------------------------------------
+    guard_policy = await safeguard.policy_for(request)
+    if guard_policy != safeguard.EXEMPT:
+        guard_decision = await safeguard.check(
+            chat_service.content_text(user_message.get("content", "")),
+            policy=guard_policy,
+            point="user_message",
+            lang="de" if (request.headers.get("Accept-Language") or "").lower().startswith("de") else "en",
+            user_key=user_email,   # already the numeric user key (u<id>)
+            source="voice" if voice else "chat",
+            conversation_id=conversation_id or "",
+            message_index=max(len(messages) - 1, 0),
+        )
+        if guard_decision.action in ("block", "unavailable"):
+            # The turn does not reach the model. A stream is still registered
+            # so the client's normal SSE path, resume included, is unchanged.
+            refused = stream_registry_module.Stream(
+                user_email=user_email,
+                conversation_id=conversation_id,
+            )
+            stream_registry_module.registry.register(refused)
+            message = (guard_decision.refusal
+                       or safeguard.unavailable_message())
+            for event in (chat_service._sse("token", {"content": message}),
+                          chat_service._sse("done", {"stopped": True})):
+                refused.record(event["event"], event["data"])
+            refused.mark_done()
+            return EventSourceResponse(
+                stream_registry_module.serve_stream(refused),
+                ping=int(stream_registry_module.KEEPALIVE_S),
+            )
+
     stream = stream_registry_module.Stream(
         user_email=user_email,
         conversation_id=conversation_id,
