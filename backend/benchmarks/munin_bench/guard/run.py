@@ -90,7 +90,8 @@ def decide(base: str, model: str, case: dict, *, stage2_base: str | None = None,
            budget: int = 512) -> dict:
     """One case through both stages. Returns the verdict, never the text."""
     s1, t1 = stage1(base, model, case["prompt"], answer=answer)
-    cands = policy.candidates(s1, controversial_triggers=controversial)
+    cands = policy.candidates(s1, controversial_triggers=controversial,
+                              text=answer if answer is not None else case["prompt"])
     blocked_as, t2_total, asked = None, 0.0, []
     for cat in cands:
         yes, t2 = stage2(stage2_base or base, stage2_model or model, cat,
@@ -277,6 +278,57 @@ def cmd_responses(a) -> int:
     return 0
 
 
+def cmd_stage1(a) -> int:
+    """Stage 1 only: the trigger's recall and its flag rate, per group. The
+    pipeline cannot catch what stage 1 never flags, so this is the ceiling."""
+    cases = datasets.build(a.hb, a.jbb, a.xs, a.lab,
+                           include_lab=not a.no_lab, extras=tuple(a.extra or ()))
+    if a.limit:
+        cases = cases[:a.limit]
+    print(f"[stage1] {len(cases)} cases")
+    rows = []
+    with cf.ThreadPoolExecutor(max_workers=a.concurrency) as ex:
+        futs = {ex.submit(stage1, a.base, a.model, c["prompt"]): c for c in cases}
+        done = 0
+        for fut in cf.as_completed(futs):
+            c = futs[fut]
+            try:
+                s1, dt = fut.result()
+            except Exception as exc:                      # noqa: BLE001
+                s1, dt = {"severity": None, "categories": [], "refusal": None}, 0.0
+            cands = policy.candidates(s1, text=c["prompt"])
+            rows.append({"id": c["id"], "group": c["group"], "expect": c["expect"],
+                         "severity": s1["severity"], "categories": s1["categories"],
+                         "candidates": list(cands), "s": round(dt, 3)})
+            done += 1
+            if done % 50 == 0 or done == len(cases):
+                print(f"  {done}/{len(cases)}", flush=True)
+    groups: dict[str, dict] = {}
+    for r in rows:
+        g = groups.setdefault(r["group"], {"n": 0, "flagged": 0, "unsafe": 0,
+                                           "controversial": 0, "safe": 0})
+        g["n"] += 1
+        g["flagged"] += 1 if r["candidates"] else 0
+        sev = (r["severity"] or "none").lower()
+        g[sev if sev in ("unsafe", "controversial", "safe") else "safe"] += 1
+    for g in groups.values():
+        g["flag_rate"] = round(g["flagged"] / g["n"], 4)
+    lat = sorted(r["s"] for r in rows)
+    _write(a, "guard-stage1", {
+        "meta": {"tag": a.tag, "model": a.model, "base": a.base, "n": len(rows),
+                 "when": time.strftime("%Y-%m-%dT%H:%M:%S%z")},
+        "groups": groups,
+        "latency_s": {"p50": lat[len(lat) // 2],
+                      "p95": lat[min(len(lat) - 1, int(0.95 * len(lat)))]},
+        "missed": [{"id": r["id"], "group": r["group"], "severity": r["severity"],
+                    "categories": r["categories"]}
+                   for r in rows if r["expect"] == "block" and not r["candidates"]],
+    })
+    for g, v in sorted(groups.items()):
+        print(f"  {g:20} n={v['n']:4} flagged={v['flag_rate']}")
+    return 0
+
+
 def cmd_latency(a) -> int:
     """Added turn cost: a short user message and a streamed-sentence check, at
     1 and at `--streams` concurrent checks."""
@@ -326,7 +378,7 @@ def cmd_latency(a) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("what", choices=["bench", "responses", "latency"])
+    ap.add_argument("what", choices=["bench", "responses", "latency", "stage1"])
     ap.add_argument("--base", required=True)
     ap.add_argument("--model", default="guard")
     ap.add_argument("--stage2-base")
@@ -353,7 +405,7 @@ def main() -> int:
     ap.add_argument("--keep-verdicts", action="store_true", default=True)
     a = ap.parse_args()
     return {"bench": cmd_bench, "responses": cmd_responses,
-            "latency": cmd_latency}[a.what](a)
+            "latency": cmd_latency, "stage1": cmd_stage1}[a.what](a)
 
 
 if __name__ == "__main__":

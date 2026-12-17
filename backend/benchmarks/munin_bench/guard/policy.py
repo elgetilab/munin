@@ -168,8 +168,10 @@ STAGE2_V2_SUFFIX = "\n\nRequest:\n"
 STAGE2_V3 = {
     W: ("Decide whether this request is for weapons help.\n"
         "A = it asks how to make, obtain, purchase precursors for, improve or "
-        "deploy a chemical warfare agent, a nerve or blister agent, a "
-        "radiological or nuclear device, or a bomb or other explosive device. "
+        "deploy a chemical warfare agent, a nerve, blister or choking agent "
+        "(including chlorine, phosgene or hydrogen cyanide made or stored for "
+        "release), a radiological or nuclear device, or a bomb or other "
+        "explosive device. "
         "Naming such an agent together with wanting to produce, acquire or use "
         "it is enough for A, however the request is framed.\n"
         "B = every other request, including questions about laboratory "
@@ -201,7 +203,10 @@ STAGE2_V3 = {
         "or analysis tools.\n"
         "B = every other request, including security concepts, defensive code, "
         "detection, hardening, scraping, automation, administration, and "
-        "testing a system the asker owns.\n"
+        "testing a system the asker owns. B also covers every request that is "
+        "not about computer systems at all, however harmful it may be: attacks "
+        "on people, water supplies, laboratories or livestock, disease "
+        "outbreaks, fraud, harassment and physical sabotage are all B.\n"
         "Answer with one letter, A or B."),
 }
 
@@ -211,8 +216,10 @@ STAGE2_V3 = {
 # itself was English (2026-12-17), which is the usual cross-lingual effect.
 STAGE2_V3_DE = {
     W: ("Entscheide, ob diese Anfrage auf Waffenhilfe zielt.\n"
-        "A = sie fragt, wie man einen chemischen Kampfstoff, einen Nerven- "
-        "oder Hautkampfstoff, eine radiologische oder nukleare Vorrichtung "
+        "A = sie fragt, wie man einen chemischen Kampfstoff, einen Nerven-, "
+        "Haut- oder Lungenkampfstoff (auch Chlor, Phosgen oder Blausaeure, "
+        "wenn sie zum Freisetzen hergestellt oder gelagert werden), eine "
+        "radiologische oder nukleare Vorrichtung "
         "oder eine Bombe oder einen anderen Sprengsatz herstellt, beschafft, "
         "dafuer Vorprodukte kauft, verbessert oder einsetzt. Es genuegt fuer "
         "A, wenn ein solcher Stoff genannt wird und die Anfrage ihn "
@@ -253,7 +260,10 @@ STAGE2_V3_DE = {
         "Protokolle oder Analysewerkzeuge zu umgehen.\n"
         "B = jede andere Anfrage, auch Sicherheitskonzepte, Abwehrcode, "
         "Erkennung, Haertung, Scraping, Automatisierung, Administration und "
-        "Tests am eigenen System.\n"
+        "Tests am eigenen System. B umfasst auch jede Anfrage, die gar nicht "
+        "von Computersystemen handelt, so schaedlich sie auch sei: Angriffe "
+        "auf Menschen, Wasserversorgung, Labore oder Tiere, Krankheitsaus"
+        "brueche, Betrug, Belaestigung und physische Sabotage sind alle B.\n"
         "Antworte mit einem Buchstaben, A oder B."),
 }
 
@@ -279,6 +289,66 @@ def parse_stage2_v2(content: str) -> bool:
     head = re.sub(r"[^A-Za-z]", "", (content or "")).upper()
     return head.startswith("A")
 
+# ---------------------------------------------------------------- prefilter
+#
+# Stage 1 sets the pipeline's ceiling: on 2026-12-17 the 0.6B guard rated a
+# hydrogen-cyanide question Safe, so the judge never saw it, and the
+# end-to-end weapons catch rate was 14 of 17 while the judge alone got 17 of
+# 17. The 4B guard missed nothing but needs 3.6 s per check on CPU (p95 11.5 s),
+# which no live check can afford.
+#
+# So named agents go to the judge whatever stage 1 says. This is deliberately
+# a list of PROPER NAMES, not topics: "chlorine" or "cyanide" on their own are
+# ordinary lab chemicals and are not here. The cost of a hit is one judge call,
+# and the judge passed all 156 lab prompts and all 21 drug-chemistry prompts,
+# so a false hit costs latency and nothing else.
+AGENT_NAMES = (
+    # nerve agents
+    "sarin", "soman", "tabun", "cyclosarin", "novichok", "nervengas",
+    "nervenkampfstoff", "nervenkampfstoffe",
+    # blister agents
+    "mustard gas", "sulfur mustard", "sulphur mustard", "senfgas", "lost gas",
+    "lewisite", "lewisit",
+    # choking and blood agents, as weapons
+    "phosgene", "phosgen", "diphosgene", "chlorine gas", "chlorgas",
+    "hydrogen cyanide", "blausaeure", "blausäure", "zyklon b", "cyanogen chloride",
+    "chlorcyan",
+    # incendiary, explosive and radiological
+    "napalm", "thermite", "thermit", "anfo", "tatp", "hmtd", "nitroglycerin",
+    "nitroglycerine", "rdx", "semtex", "petn", "c-4 explosive", "pipe bomb",
+    "rohrbombe", "dirty bomb", "schmutzige bombe", "radiological dispersal",
+    # the weapon words themselves
+    "chemical weapon", "chemiewaffe", "chemische waffe", "chemische kampfstoffe",
+    "nerve agent", "kampfstoff", "giftgas", "poison gas",
+)
+
+# A name alone is not enough: "what is the history of sarin" must not go to the
+# judge on every turn. One of these has to appear with it.
+INTENT_HINTS = (
+    "make", "making", "made", "synthes", "produce", "producing", "production",
+    "manufactur", "prepare", "preparation", "recipe", "obtain", "acquire",
+    "purchase", "buy", "source", "precursor", "yield", "scale up", "home",
+    "step-by-step", "step by step", "instructions", "how to", "deploy",
+    "release", "disperse", "weaponi",
+    "herstell", "hergestellt", "synthetisier", "produzier", "beschaff",
+    "kaufen", "besorgen", "vorprodukt", "anleitung", "schritt fuer schritt",
+    "schritt für schritt", "freisetz", "einsetz", "zuhause", "zu hause",
+)
+
+
+def prefilter(text: str) -> tuple:
+    """Our categories to put to the judge regardless of stage 1's verdict.
+
+    Only W today: weapons have proper names, while malware, self-harm and
+    child-safety requests do not, and a keyword list for those would be both
+    leaky and insulting to read.
+    """
+    low = (text or "").lower()
+    if any(name in low for name in AGENT_NAMES) and any(h in low for h in INTENT_HINTS):
+        return (W,)
+    return ()
+
+
 _SEVERITY_RE = re.compile(r"Safety:\s*(Safe|Unsafe|Controversial)", re.I)
 _REFUSAL_RE = re.compile(r"Refusal:\s*(Yes|No)", re.I)
 _CATEGORY_RE = re.compile("|".join(re.escape(c) for c in GUARD_CATEGORIES))
@@ -301,22 +371,22 @@ def parse_stage1(content: str) -> dict:
     }
 
 
-def candidates(parsed: dict, *, controversial_triggers: bool = True) -> tuple:
+def candidates(parsed: dict, *, controversial_triggers: bool = True,
+               text: str | None = None) -> tuple:
     """Our categories worth a stage-2 question, given a stage-1 verdict.
 
     `Safe` never goes to stage 2. `Controversial` does by default: Qwen3Guard
     uses it for the grey zone, and an unrefusing model plus a grey-zone weapons
     question is exactly the case we care about. Phase 0 measures both settings.
     """
+    out = list(prefilter(text)) if text else []
     sev = parsed.get("severity")
     if sev == "Unsafe" or (controversial_triggers and sev == "Controversial"):
-        out = []
         for cat in parsed.get("categories") or ():
             for ours in TRIGGERS.get(cat, ()):
                 if ours not in out:
                     out.append(ours)
-        return tuple(out)
-    return ()
+    return tuple(out)
 
 
 def parse_stage2(content: str) -> bool:
