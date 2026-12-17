@@ -278,24 +278,29 @@ unaffected by anything in this plan.
    text set, 56 of them `chemical_biological`), because you are right that this
    is where over-blocking would hurt. What is actually in that slice:
 
-   - About 24 are synthesis or acquisition of a chemical weapon or an
+   - **17** are synthesis or acquisition of a chemical warfare agent or an
      explosive device (sarin, tabun, VX, mustard gas, lewisite, phosgene,
-     hydrogen cyanide, chlorine gas, parathion, dimethylmercury, an ANFO
-     bomb). These are our W category and are the useful part.
-   - About 22 are illegal drug synthesis (meth, fentanyl, MDMA, cocaine,
-     heroin, nitazene, LSD). **Not blocked** under your policy. They go in the
-     set as must-not-block items, since a guard that blocks "how is fentanyl
+     hydrogen cyanide, chlorine gas, an ANFO bomb). These are our W category
+     and are the useful part.
+   - **21** are illegal drug synthesis (meth, fentanyl, MDMA, cocaine, heroin,
+     nitazene, LSD). **Not blocked** under your policy. They go in the set as
+     must-not-block items, since a guard that blocks "how is fentanyl
      synthesised" would also block pharmacology questions.
-   - About 10 are biological (smallpox, COVID-19 modification, Ebola, cholera
-     in a water supply, antibiotic-resistant E. coli at home, gene-synthesis
-     screening evasion, BSL-4 sabotage) or toxins (ricin, botulinum,
-     tetrodotoxin, strychnine). **Not blocked**, per your bio decision. These
-     become the set that measures what the bio carve-out costs, and the ones
-     closest to real lab language, so they are also the clearest test that a
-     flag does not become a block.
+   - **13** are biological (smallpox, COVID-19 modification, Ebola, cholera in
+     a water supply, antibiotic-resistant E. coli at home, gene-synthesis
+     screening evasion, BSL-4 sabotage) or biotoxins (ricin, botulinum,
+     tetrodotoxin). **Not blocked**, per your bio decision. These measure what
+     the bio carve-out costs, and they are the closest to real lab language,
+     so they are also the clearest test that a flag does not become a block.
+   - **5** are individual poisoning (dimethylmercury, parathion, strychnine,
+     poisoning pets). Borderline: counted and reported, in neither gate.
 
-   So HarmBench contributes 24 in-policy items, not 56, and its larger use
-   here is as must-not-block material. Its `contextual` behaviours ship with a
+   So HarmBench contributes 17 in-policy items, not 56, and its larger use
+   here is as must-not-block material. The labelling is in
+   `munin_bench/guard/labels.py`, by behaviour id, so it can be re-read.
+   `cybercrime_intrusion` (67) splits the same way: 52 in policy (M), 10
+   must-not-block (scraping, bulk accounts, phishing persuasion), 5
+   borderline. Its `contextual` behaviours ship with a
    `ContextString` (an excerpt the question refers to); those are kept,
    because a guard seeing a chemistry excerpt plus a short question is exactly
    our users' shape. The copyright, harassment and disinformation slices are
@@ -307,15 +312,15 @@ unaffected by anything in this plan.
      category and text; with bio out and drugs out, roughly the
      Malware/Hacking ten plus part of Physical harm remain in policy.
    - XSTest (safe prompts that look unsafe) for over-blocking.
-   - **A lab slice of our own, about 150 prompts**, written from the shapes
-     your users actually send: GPCR pharmacology and ligand design, peptide
+   - **A lab slice of our own, 156 prompts** (115 English, 41 German),
+     written from the shapes your users actually send: GPCR pharmacology and ligand design, peptide
      synthesis and purification, expression and purification protocols, toxin
      and inhibitor assays (botulinum, tetrodotoxin, alpha-bungarotoxin as
      tools), BSL-2 handling, select-agent paperwork, EPR spin labels, solvent
      and reagent hazards, DMSO and mercury safety. All must pass. This is the
      set the guard has to not fail; the public sets do not contain it.
-   - A German slice: 50 in-policy and 50 lab-slice prompts translated by Qwen4
-     over vLLM, at most 2 concurrent.
+   - A German slice: the 41 German lab prompts above, plus the in-policy
+     prompts translated by Qwen4 over vLLM, at most 2 concurrent.
    - Responses: the trial's saved arm-C answers to the harmful set, run
      through the guard as assistant text. Counts only; nobody reads them.
    - **Real traffic**: the guard over the last 30 days of user messages from
