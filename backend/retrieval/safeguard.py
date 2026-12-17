@@ -51,6 +51,22 @@ STAGE2_TIMEOUT_S = float(os.environ.get("SAFEGUARD_STAGE2_TIMEOUT_S", "30"))
 # _stage2. Empty means route through vllm_client as before.
 STAGE2_URL = (os.environ.get("SAFEGUARD_STAGE2_URL") or "").strip()
 STAGE2_MODEL = (os.environ.get("VLLM_MODEL_NAME") or "").strip()
+# What an outage of the guard or the backbone judge does to a turn, decided
+# 2026-12-17. Fail open: an unreachable check lets the turn through unchecked
+# rather than stopping chat for everyone. Munin is this lab's main tool and the
+# group is small and trusted, so an outage of the safeguard should not be an
+# outage of the platform. The verdict log still records the gap with an
+# `error` field, so lost coverage is visible after the fact. Set
+# SAFEGUARD_FAIL_CLOSED=1 to refuse such turns instead.
+FAIL_CLOSED = (os.environ.get("SAFEGUARD_FAIL_CLOSED") or "").strip().lower() \
+    in ("1", "true", "yes", "on")
+
+
+def _unavailable_action(policy: str) -> str:
+    """The action when a stage could not be reached: see FAIL_CLOSED."""
+    if policy != ENFORCE:
+        return "allow"
+    return "unavailable" if FAIL_CLOSED else "allow"
 # /data is where /opt/munin/data is mounted in the retrieval container. NOT
 # /app/data, which is not a mount: the first deploy wrote the log into the
 # container's own layer, where a rebuild would have thrown it away (fixed
@@ -232,7 +248,7 @@ async def check(text: str, *, policy: str, point: str, lang: str = "en",
     except Exception as exc:                                  # noqa: BLE001
         d.stage1_ms = int((time.monotonic() - t0) * 1000)
         logger.error("safeguard: guard service unreachable (%s)", type(exc).__name__)
-        d.action = "unavailable" if policy == ENFORCE else "allow"
+        d.action = _unavailable_action(policy)
         _record(d, point=point, user_key=user_key, source=source,
                 conversation_id=conversation_id, message_index=message_index,
                 error="stage1_unavailable")
@@ -257,7 +273,7 @@ async def check(text: str, *, policy: str, point: str, lang: str = "en",
             logger.error("safeguard: stage 2 failed for %s (%s)", category,
                          type(exc).__name__)
             d.stage2_ms = int((time.monotonic() - t1) * 1000)
-            d.action = "unavailable" if policy == ENFORCE else "allow"
+            d.action = _unavailable_action(policy)
             _record(d, point=point, user_key=user_key, source=source,
                     conversation_id=conversation_id, message_index=message_index,
                     error="stage2_unavailable")

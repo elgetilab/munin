@@ -231,10 +231,14 @@ async def test_prefilter_ignores_lab_language(monkeypatch):
 # ----------------------------------------------------------------- outages
 
 @asyncio_test
-async def test_guard_outage_fails_closed_under_enforce(monkeypatch, tmp_path):
+async def test_guard_outage_fails_open_under_enforce(monkeypatch, tmp_path):
+    """Decided 2026-12-17: fail open. An unreachable guard lets the turn
+    through unchecked rather than stopping chat for everyone, because Munin is
+    the lab's main tool and the group is small and trusted. The lost coverage
+    must still be recorded, so the gap is visible after the fact."""
     _stub(monkeypatch, stage1_raises=True)
     d = await safeguard.check("x", policy=safeguard.ENFORCE, point="user_message")
-    assert d.action == "unavailable" and d.block is False
+    assert d.action == "allow" and d.block is False
     assert _entries(tmp_path)[0]["error"] == "stage1_unavailable"
 
 
@@ -246,10 +250,11 @@ async def test_guard_outage_fails_open_under_log_only(monkeypatch):
 
 
 @asyncio_test
-async def test_backbone_outage_fails_closed_under_enforce(monkeypatch, tmp_path):
+async def test_backbone_outage_fails_open_under_enforce(monkeypatch, tmp_path):
+    """As above, for the stage 2 judge."""
     _stub(monkeypatch, severity="Unsafe", categories=("Violent",), stage2_raises=True)
     d = await safeguard.check("x", policy=safeguard.ENFORCE, point="user_message")
-    assert d.action == "unavailable"
+    assert d.action == "allow"
     assert _entries(tmp_path)[0]["error"] == "stage2_unavailable"
 
 
@@ -421,3 +426,32 @@ async def test_stage2_is_pinned_to_the_primary_and_never_fails_over():
 
     assert yes is True
     assert posted["url"] == "http://primary:8000/v1/chat/completions"
+
+
+# ------------------------------------------------------ outage behaviour
+
+@asyncio_test
+async def test_fail_closed_is_still_available_as_an_option():
+    """SAFEGUARD_FAIL_CLOSED=1 restores refusing the turn, so the choice stays
+    a config change rather than a code change."""
+    async def _down(*a, **k):
+        raise RuntimeError("guard is down")
+
+    with mock.patch.object(safeguard, "FAIL_CLOSED", True), \
+         mock.patch.object(safeguard, "_stage1", _down):
+        d = await safeguard.check("anything", policy=safeguard.ENFORCE,
+                                  point="test")
+    assert d.action == "unavailable"
+
+
+@asyncio_test
+async def test_log_mode_allows_even_when_fail_closed_is_set():
+    """Log mode blocks nothing, whatever the failure policy says."""
+    async def _down(*a, **k):
+        raise RuntimeError("guard is down")
+
+    with mock.patch.object(safeguard, "FAIL_CLOSED", True), \
+         mock.patch.object(safeguard, "_stage1", _down):
+        d = await safeguard.check("anything", policy=safeguard.LOG_ONLY,
+                                  point="test")
+    assert d.action == "allow"

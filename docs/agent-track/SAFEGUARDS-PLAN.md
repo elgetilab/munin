@@ -1098,3 +1098,40 @@ the verdict (`part ... [partial run, not scored: hb_malware absent]`).
 Still open before enforcement: widen the in-policy jailbreak pool so the
 jailbreak dimension has a gate of its own, and gather a production flag rate
 from the verdict log. Phase 2 (output checking) remains unbuilt.
+
+### 2026-12-17, outage behaviour: fail open
+
+Verifying the stage-2 pinning surfaced a consequence that had never been an
+explicit decision: `unavailable` is handled identically to `block` in the chat
+route, so enforcement was strictly fail-closed. If the guard container died
+while vLLM was healthy, chat would have stopped for everyone.
+
+Decided: **fail open.** An unreachable guard or judge lets the turn through
+unchecked rather than taking the platform down with it. Munin is this lab's
+main tool and the group is small and trusted, so an outage of the safeguard
+should not be an outage of the thing it protects. The verdict log still records
+the gap via its `error` field, so lost coverage is visible after the fact
+rather than silent.
+
+`SAFEGUARD_FAIL_CLOSED=1` restores refusing those turns, so the trade stays a
+config change rather than a code change. Log mode allows regardless. Three
+tests cover the three combinations.
+
+### Status at the pause, 2026-12-17
+
+Deployed and verified live: the TRIGGERS recall fix, the guard-before-delete
+ordering, stage 2 pinned to the primary (confirmed no fallback: with the
+primary dead, stage 2 returns unavailable rather than answering), and no
+message text in the log. `SAFEGUARD_MODE` remains `log`, so nothing is blocked.
+
+Production data so far is **15 turns from 2 users**, all Safe, none reaching
+stage 2, none would-block. An earlier note in this log said 20 turns from 3
+users; that was wrong, because the filter only excluded a `selftest` prefix and
+counted an eval harness (`eval-userfail@munin.local`) as a user. Filter on
+`u<id>` keys. Either way the sample is far too small to decide enforcement on.
+
+Next, in order: let the log fill for about a week, then read the real flag
+rate; widen the in-policy jailbreak pool so that dimension gets a gate instead
+of an advisory metric; then enforcement; then phase 2 output checking, which
+roughly doubles per-turn GPU cost and is worth paying only once input blocking
+has proved itself.
