@@ -1,7 +1,7 @@
 # Safeguards for the abliterated production backbone
 
-Status: PLAN, 2026-12-17. Waiting for "proceed". Nothing built, downloaded or
-deployed.
+Status: APPROVED 2026-12-17, phase 0 in progress. All seven decisions plus the
+raw-mode exemption (option c) are settled; see Decisions.
 
 ## Why
 
@@ -155,8 +155,8 @@ either can be decided later, since it only matters at phase 3:
   with no hole. This changes behaviour for any non-admin who already points an
   OpenAI-compatible client at `/v1`: their calls would route to the harness
   path with a persona and tools, which is a visible product change.
-- **c: as instructed, raw exempt for everyone.** This is what the plan builds
-  unless you say otherwise.
+- **c: raw exempt for everyone. DECIDED 2026-12-17, this is what gets built.**
+  Options a and b are kept above only so the trade is on record.
 
 **When the guard itself is down** for an enforced caller: the turn is refused
 with a plain "the safety check is unavailable, try again in a minute"
@@ -414,8 +414,7 @@ until a better classifier exists.
 
 - Whether a narrow bio rule is wanted later, once the lab slice shows what the
   guard does with real biology (my default: no).
-- Whether to narrow the raw-mode exemption before enforcement goes live
-  (options a, b, c above; my recommendation is a, the plan currently builds c).
+(The raw-mode exemption is settled: option c, 2026-12-17.)
 - Whether the `web_fetch` private-address block should apply to admins too
   once the SSRF is confirmed (my default: yes, with an opt-out header for your
   own testing).
