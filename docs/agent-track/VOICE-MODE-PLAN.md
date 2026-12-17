@@ -163,6 +163,36 @@ speech during playback -> stop audio + POST /api/chat/completions/{id}/cancel
   (`--use-fake-device-for-media-stream --use-file-for-fake-audio-capture`) and
   checks that a voice turn is created and audio requests follow.
 
+**Phase 3b: live words while speaking (added 2026-12-17 after the first admin
+test).** The first build shows nothing until the speaker stops; Claude's voice
+mode shows the words as they are heard. Parakeet is not a streaming model, but
+it transcribes a 10 s clip in 0.1 to 0.3 s on CPU, so the browser re-sends the
+audio so far and shows each result as a live, greyed-out line.
+- Frontend (`src/lib/voice/`):
+  - the recorder (dictation) and the VAD (call mode) keep the speech frames of
+    the current utterance; while speech is active, a timer every 0.7 s sends a
+    snapshot to `/api/voice/transcribe?partial=1`, at most one in flight, and
+    skips a tick if nothing new arrived;
+  - snapshots past 20 s send only the last 15 s, and the UI keeps the text
+    already shown for the earlier part;
+  - the partial text shows greyed out under the mic (dictation) or in the call
+    view, replaced on every update and cleared when the final transcript
+    arrives; the final pass on the whole utterance is unchanged and is the only
+    text ever sent or put in the input;
+  - a late partial reply that arrives after the final one is dropped.
+- Retrieval: `partial=1` passes through to the voice service; same admin gate
+  and size cap; partial requests are not logged at INFO (one line per final).
+- Voice service: `/transcribe?partial=1` never queues: if both transcription
+  slots are busy it answers 429 at once, which the browser treats as "skip
+  this tick". Final requests keep their queue. A separate counter in
+  `/health` reports partial requests served and dropped.
+- Open questions (defaults taken): both dictation and call mode; 0.7 s
+  interval, only while voice activity is detected; admin only, like the rest
+  of voice, until the CPU cost is measured.
+- Checks: unit tests for the snapshot timer, the 20 s window, stale replies and
+  the 429 skip; service tests for the never-queue rule; a load check of N
+  simultaneous speakers (partials per second and CPU on the 4 voice cores).
+
 **Phase 4: measure and polish.**
 - Latency per turn, logged as end of speech -> transcript -> first token ->
   first audio, reported as p50/p90 on the admin page.
