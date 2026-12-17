@@ -211,7 +211,7 @@ speech during playback -> stop audio + POST /api/chat/completions/{id}/cancel
 - Models, read-only mount of `/opt/munin/data/models/voice`:
   - `/models/parakeet-tdt-0.6b-v3/`: `config.json`, `vocab.txt`, `nemo128.onnx`,
     `encoder-model.int8.onnx`, `decoder_joint-model.int8.onnx` from
-    `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `743e48668fed59e6a048e6dfb00776385f4b9ee9`.
+    `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `12905fe4f1766394867ef901b8ef4673a1f4fe2b`.
     Loaded with `onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", path, quantization="int8")`.
   - `/models/piper/de_DE-kerstin-medium.onnx(.json)` and
     `/models/piper/en_GB-cori-high.onnx(.json)` from `rhasspy/piper-voices` @

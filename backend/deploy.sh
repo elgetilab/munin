@@ -166,7 +166,7 @@ SPECTER_DIR=$MODELS_DIR/specter
 # docs/agent-track/VOICE-MODE-PLAN.md.
 VOICE_MODELS_DIR=$MODELS_DIR/voice
 VOICE_STT_REPO=istupakov/parakeet-tdt-0.6b-v3-onnx
-VOICE_STT_REVISION=743e48668fed59e6a048e6dfb00776385f4b9ee9
+VOICE_STT_REVISION=12905fe4f1766394867ef901b8ef4673a1f4fe2b
 VOICE_STT_FILES="config.json vocab.txt nemo128.onnx encoder-model.int8.onnx decoder_joint-model.int8.onnx"
 VOICE_TTS_REPO=rhasspy/piper-voices
 VOICE_TTS_REVISION=614fc090ceb399b07c52e6c9e4c8cc6523a44b9f
