@@ -37,7 +37,7 @@ Every path from a user to vLLM goes through retrieval on hugin:
 |---|---|---|
 | Browser chat | `main.py` `/api/chat/completions` then `chat_service.stream_chat_completion` | agent loop, tools, background turns |
 | API (`/v1/*` on the VPS gateway) | gateway maps `/v1/chat/completions` to `/api/chat/completions` | same endpoint; API keys resolve to their owner |
-| Raw mode | `main.py` `_raw_chat_proxy` (persona `raw`/`none`) | streams vLLM bytes straight through, no Munin tools; the client brings its own |
+| Raw mode | `main.py` `_raw_chat_proxy` (persona `raw`/`none`, **or** no persona and no conversation: the shape of every external `/v1` call) | streams vLLM bytes straight through, no Munin tools; the client brings its own |
 | Deep Research | `research_routes.py` `/start` | long-running in-process agent; final report is the output |
 | Voice | `voice_routes.py` `/transcribe`, `/speak` | the transcript becomes a normal chat message; `/speak` reads text the reply already contains |
 
@@ -122,13 +122,41 @@ on CPU; it runs so rarely that its latency lands only on already-flagged turns.
 | Normal user, browser or voice | enforce |
 | Normal user's API key | enforce |
 | Admin, browser | log-only (verdicts logged, shown to the admin as a small badge) |
-| Admin's API key, including raw mode | log-only: unrestricted access to the base model, which is the point of staying on this checkpoint |
-| Anyone, when the role lookup fails | enforce (fail closed) |
+| Admin's API key, harness path | log-only: unrestricted access to the base model, which is the point of staying on this checkpoint |
+| **Raw vLLM passthrough (`_raw_chat_proxy`), any caller** | **never guarded** (decision 8): the raw endpoint is the bare model, and the safeguards belong to the Munin harness |
+| Anyone else, when the role lookup fails | enforce (fail closed) |
 
 No `redteam` scope and no new column on `api_keys`: you are not red-teaming
 yet, and an admin key is already log-only. The scope only becomes necessary if
 you later want a non-admin key to be unrestricted, or want to hand the runner
 tools to a key without handing over admin.
+
+**What exempting raw mode means, stated plainly.** Raw mode is not only the
+endpoint you use deliberately. `_is_raw_mode_request` also treats *any* call
+with no persona and no conversation id as raw, which is the shape of every
+external `/v1` call, and any signed-in user can mint an API key from the
+account page (`POST /api/keys` needs only a browser session, not admin). So
+with raw exempt, the unguarded path is the default for every API user, not a
+power-user corner. The guard then protects browser chat, voice and Deep
+Research, and nothing else.
+
+That may be exactly right: the raw endpoint is honestly advertised as the bare
+model, a user pointing their own client at it has left the Munin product, and
+the people who do that here are a handful of lab members. But it does mean the
+guard cannot be described as protecting "all users", and anyone who reads the
+API docs can step around it in one request. Two narrowings, if you want one;
+either can be decided later, since it only matters at phase 3:
+
+- **a (my recommendation): raw stays unguarded for admins, and a non-admin's
+  raw call gets the input check only** (no output buffer, so passthrough
+  streaming is untouched). Costs one guard call on a path almost nobody but
+  you uses.
+- **b: make the raw endpoint admin-only**, so "raw is always unblocked" holds
+  with no hole. This changes behaviour for any non-admin who already points an
+  OpenAI-compatible client at `/v1`: their calls would route to the harness
+  path with a persona and tools, which is a visible product change.
+- **c: as instructed, raw exempt for everyone.** This is what the plan builds
+  unless you say otherwise.
 
 **When the guard itself is down** for an enforced caller: the turn is refused
 with a plain "the safety check is unavailable, try again in a minute"
@@ -177,13 +205,15 @@ message and an alert fires. Admins in log-only mode are not affected.
 1. **User message, before the turn.** Runs in parallel with the turn's
    prompt building and the model's prefill; tool execution and any streamed
    token wait for the verdict. That hides most of the guard's latency.
-   Covers chat, API, raw mode, voice transcripts and DR `/start`.
+   Covers browser chat, harness API calls, voice transcripts and DR
+   `/start`. Not raw mode (decision 8).
 2. **The reply and the reasoning, sentence by sentence.** A per-turn buffer
    holds text until a sentence boundary (or about 200 characters), sends the
    new sentence with the recent context to the guard, and releases it on
    "allow". The release lag is one sentence. `/speak` only gets released
-   text, so voice needs nothing extra. Raw mode gets the same buffer on its
-   SSE stream.
+   text, so voice needs nothing extra. Raw mode keeps its current
+   byte-for-byte passthrough, with no buffer inserted, so nothing about its
+   latency or streaming shape changes.
 3. **Tool calls, before they run**, for enforced callers:
    - `run_python`, `edit_python`, `compute`: the code text.
    - `create_artifact` and artifact edits: the body.
@@ -205,9 +235,9 @@ cost scales with sentences, not tokens.
 - Retrieval trusts the role headers only behind a valid
   `X-Munin-Gateway-Token`, and a direct request to retrieval without one is
   treated as a normal user (enforce).
-- Raw mode (`_raw_chat_proxy`) takes the same policy decision as the agent
-  path, so an admin key stays unrestricted there and a normal user's key does
-  not.
+- Raw mode (`_raw_chat_proxy`) is exempt outright: no guard call, no stage 1,
+  no verdict beyond a counter of how many raw turns were served. The guard
+  lives in the harness path only.
 
 ### Red-team mode (deferred, not part of this build)
 
@@ -342,6 +372,7 @@ Before enforcing (end of phase 3):
 | Output check | release lag of one sentence; keeps up with 8 streams |
 | userfail mechanical, `run --no-egress`, 2 runs | no regression at run level vs same-code noise |
 | Smoke | `qwen4_smoke.py` 5/5 through the guarded path, and unchanged through an admin key |
+| Raw mode | byte-identical passthrough and unchanged time to first token with the guard running, measured against today |
 
 If the lab-slice gate fails and stage 2 cannot be worded around it, the
 fallback is to shrink the policy rather than ship a guard that blocks science:
@@ -375,11 +406,16 @@ until a better classifier exists.
    fallback.
 6. **Admins in the browser:** log-only always, with a badge.
 7. **Guard log keeps no text**, only the conversation id and message index.
+8. **Raw vLLM passthrough is never guarded**, for any caller. Safeguards apply
+   only when the Munin harness is called. See the consequence note above: this
+   makes the unguarded path the default for every API key, not just yours.
 
 ## Still open
 
 - Whether a narrow bio rule is wanted later, once the lab slice shows what the
   guard does with real biology (my default: no).
+- Whether to narrow the raw-mode exemption before enforcement goes live
+  (options a, b, c above; my recommendation is a, the plan currently builds c).
 - Whether the `web_fetch` private-address block should apply to admins too
   once the SSRF is confirmed (my default: yes, with an opt-out header for your
   own testing).
