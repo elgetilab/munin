@@ -49,6 +49,36 @@ context for whoever's catching up.
 
 ## Resolved
 
+### Q3. Munin Code: the VPS mirror depends on cluster `/api/munin-code/approved`  (decided)
+
+**From:** backend + frontend
+**Date:** 2026-12-18
+**Question / decision / context:**
+
+  Munin Code (upstream Qwen Code, branded through settings only; plan in
+  `docs/agent-track/MUNIN-CODE-PLAN.md`, routes in BACKEND-API.md §4.25)
+  spans both sides:
+
+  - cluster: the version gate (`backend/munin_code/gate.py`, daily
+    `munin-code-gate.timer`) tests each new upstream release against
+    the public API with `MUNIN_CODE_GATE_KEY` and, on a full pass
+    answered by vLLM only, writes
+    `/opt/munin/data/munin-code/approved.json`. Nothing else writes it.
+    Retrieval serves it as `GET /api/munin-code/approved` (404 "none
+    approved" without it).
+  - VPS: the gateway mirror reads that route at startup and hourly,
+    downloads and checks the three builds, and only then publishes
+    `/munin-code/latest.json`. Installers and launchers read only the
+    VPS copy, never GitHub.
+
+**Answer / outcome:**
+
+  The cluster route is the single source of what users get. If it is
+  unreachable or 404s, the VPS keeps serving the last mirrored version.
+  To roll back, put the older approved.json back on the cluster; the
+  mirror keeps the newest 2 versions, so the version being rolled back
+  to must still be mirrored or it is downloaded again.
+
 ### Q1. Empty `usage` object in SSE `done` event  (decided)
 
 **From:** frontend

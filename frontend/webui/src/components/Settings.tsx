@@ -10,6 +10,7 @@ import { EmailAddresses } from './EmailAddresses';
 import { ThemePicker } from './ThemePicker';
 import { PageHeader } from './ui/PageHeader';
 import { CreditMunin } from './CreditMunin';
+import { MuninCodeSetup } from './MuninCodeSetup';
 
 interface SettingsProps {
   profile: UserProfile;
@@ -506,6 +507,12 @@ print(response.choices[0].message.content)`;
         </div>
         {saveError && <ErrorNotice message={saveError} className="mt-3" />}
         {muninError && <ErrorNotice message={muninError} className="mt-3" />}
+
+        {/* ── Divider ── */}
+        <div className="border-t border-border my-10" />
+
+        {/* ── Munin Code (above the key list, where its keys show up) ── */}
+        <MuninCodeSetup />
 
         {/* ── Divider ── */}
         <div className="border-t border-border my-10" />

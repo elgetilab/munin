@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily Munin Code version gate
+Documentation=https://github.com/elgetilab/munin/blob/main/docs/agent-track/MUNIN-CODE-PLAN.md
+
+[Timer]
+# 10:30 Europe/Berlin: vLLM is up (it stops 02:00-06:00) and the gate skips
+# itself anyway when vLLM is not serving or the hosted fallback answers.
+OnCalendar=*-*-* 10:30:00 Europe/Berlin
+RandomizedDelaySec=300
+Persistent=true
+Unit=munin-code-gate.service
+
+[Install]
+WantedBy=timers.target

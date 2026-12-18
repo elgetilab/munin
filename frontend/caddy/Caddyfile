@@ -69,10 +69,29 @@
 	}
 }
 
+# Munin Code downloads, public. The gateway serves the promoted build record,
+# the settings file and the mirrored archives; the installers are static
+# files in landing/munin-code/, sent as plain text so PowerShell's irm reads
+# them as a string. Redeeming a code is on the api host.
+(munin-code) {
+	@munin-code-gw path /munin-code/latest.json /munin-code/settings.json /munin-code/files/*
+	handle @munin-code-gw {
+		reverse_proxy 127.0.0.1:8070
+	}
+	@munin-code-installer path /munin-code/install.sh /munin-code/install.ps1
+	handle @munin-code-installer {
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "no-cache"
+		root * /srv/static/landing
+		file_server
+	}
+}
+
 # ── Landing Page (public, NO auth) ──────────────────────────────────────────
 {$MUNIN_DOMAIN} {
 	import shared-assets
 	import facts
+	import munin-code
 	handle {
 		root * /srv/static/landing
 		# /cite serves cite.html (the "Cite Munin" page every footer links).

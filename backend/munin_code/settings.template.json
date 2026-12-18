@@ -1,0 +1,39 @@
+{
+  "modelProviders": {
+    "openai": [
+      {
+        "id": "munin",
+        "name": "Munin",
+        "envKey": "MUNIN_API_KEY",
+        "baseUrl": "https://api.muninai.org/v1",
+        "generationConfig": {
+          "contextWindowSize": 131072,
+          "modalities": {
+            "image": true
+          }
+        }
+      }
+    ]
+  },
+  "security": {
+    "auth": {
+      "selectedType": "openai"
+    }
+  },
+  "model": {
+    "name": "munin",
+    "catalogRefresh": false
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  },
+  "general": {
+    "enableAutoUpdate": false
+  },
+  "ui": {
+    "customBannerTitle": "Munin Code",
+    "customBannerSubtitle": "powered by Qwen Code",
+    "customAsciiArt": "         _..._\n   ___.-'  o  `.\n  <___          \\\n      `--.       \\\n         /        `-._\n        /             `-.\n       (     .--.       `.\n        \\   (    `-._     \\\n         `.  `-.     `-.__/\n           `-.__`--.____.'\n              _|_|_\n   ==========='===`========",
+    "hideTips": false
+  }
+}

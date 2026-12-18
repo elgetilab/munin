@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 import time
 import uuid
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
 import backend_failover
+import munin_code
 from backend_failover import NORMAL, REDUCED
 from models import CreateKeyRequest, CreateKeyResponse, KeyInfo
 
@@ -290,6 +292,7 @@ def init_db():
         if col not in ucols:
             conn.execute(f"ALTER TABLE usage_log ADD COLUMN {col} TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_group_time ON usage_log(group_id, timestamp)")
+    munin_code.init_schema(conn)
     conn.commit()
     conn.close()
 
@@ -1365,6 +1368,10 @@ async def stream_download(client: httpx.AsyncClient, upstream_req: httpx.Request
 
     headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() in _DOWNLOAD_HEADERS}
     return StreamingResponse(body(), status_code=upstream_resp.status_code, headers=headers)
+
+
+# Munin Code (connect codes, settings, build mirror); before the catch-all.
+munin_code.register(app, sys.modules[__name__])
 
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])

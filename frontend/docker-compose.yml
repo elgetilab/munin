@@ -125,8 +125,12 @@ services:
     volumes:
       - gateway_data:/data
       - ${MUNIN_FRONTEND_SRC:-.}/config/quotas.yml:/data/quotas.yml:ro
+      # Munin Code: mirrored upstream builds and latest.json.
+      - ${MUNIN_UPLOADS_DIR:-/mnt/uploads}/munin-code:/mnt/uploads/munin-code
     environment:
       SECRET_KEY: ${AUTH_SECRET_KEY}
+      # Munin Code install commands, download URLs and settings use it.
+      MUNIN_DOMAIN: ${MUNIN_DOMAIN:?MUNIN_DOMAIN must be set}
       # The backend's address. Default: the VPS end of the reverse SSH tunnel.
       # CLUSTER_TUNNEL is the old name and still works.
       CLUSTER_TUNNEL: ${BACKEND_URL:-${CLUSTER_TUNNEL:-http://127.0.0.1:18080}}

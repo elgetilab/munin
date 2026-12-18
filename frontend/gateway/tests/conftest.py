@@ -17,6 +17,8 @@ def gw_env(tmp_path, monkeypatch):
     quotas_path.write_text("defaults:\n  requests_per_minute: 1000\n")
     monkeypatch.setenv("DB_PATH", str(db_path))
     monkeypatch.setenv("QUOTAS_PATH", str(quotas_path))
+    # No Munin Code mirror task in tests; its tests drive mirror_once by hand.
+    monkeypatch.setenv("MUNIN_CODE_MIRROR_DISABLED", "1")
 
     # Force a fresh import of main so it picks up the patched env.
     for mod in list(sys.modules):
@@ -27,6 +29,7 @@ def gw_env(tmp_path, monkeypatch):
     # Override the module-level Path constants too (env is read at import).
     main.DB_PATH = db_path
     main.QUOTAS_PATH = quotas_path
+    monkeypatch.setattr(main.munin_code, "MIRROR_DIR", tmp_path / "munin-code")
     yield main
 
 

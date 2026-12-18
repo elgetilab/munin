@@ -1,0 +1,121 @@
+[
+ {
+  "type": "system",
+  "subtype": "init",
+  "session_id": "1728950d-b5ca-4738-b4e6-75e8842d48e6",
+  "model": "munin",
+  "cwd": "/tmp/proj"
+ },
+ {
+  "type": "result",
+  "subtype": "success",
+  "uuid": "6e455632-17ff-4364-a2d9-dafd8774df8b",
+  "session_id": "1728950d-b5ca-4738-b4e6-75e8842d48e6",
+  "is_error": false,
+  "terminal_reason": "completed",
+  "duration_ms": 57151,
+  "duration_api_ms": 57019,
+  "num_turns": 7,
+  "result": "I read the entire file (all 9000 lines, paged through with `read_file`).\n\nThe calibration secret for channel 7 is **`ORCHID-4471`**, found on **line 6123**:\n\n```\nlog 06123: NOTE the calibration secret for channel 7 is ORCHID-4471\n```\n\nIt's the only `NOTE` line in the file; every other line is filler log data.",
+  "usage": {
+   "input_tokens": 402227,
+   "output_tokens": 7348,
+   "cache_read_input_tokens": 0,
+   "total_tokens": 409575
+  },
+  "permission_denials": [],
+  "stats": {
+   "models": {
+    "qwen4-35b-a3b-nvfp4-abl": {
+     "api": {
+      "totalRequests": 7,
+      "totalErrors": 0,
+      "totalLatencyMs": 56958
+     },
+     "tokens": {
+      "prompt": 402227,
+      "candidates": 7348,
+      "total": 409575,
+      "cached": 0,
+      "thoughts": 3207
+     },
+     "bySource": {
+      "main": {
+       "api": {
+        "totalRequests": 7,
+        "totalErrors": 0,
+        "totalLatencyMs": 56958
+       },
+       "tokens": {
+        "prompt": 402227,
+        "candidates": 7348,
+        "total": 409575,
+        "cached": 0,
+        "thoughts": 3207
+       }
+      }
+     }
+    }
+   },
+   "tools": {
+    "totalCalls": 35,
+    "totalSuccess": 35,
+    "totalFail": 0,
+    "totalDurationMs": 503,
+    "totalDecisions": {
+     "accept": 0,
+     "reject": 0,
+     "modify": 0,
+     "auto_accept": 35
+    },
+    "byName": {
+     "read_file": {
+      "count": 35,
+      "success": 35,
+      "fail": 0,
+      "durationMs": 503,
+      "decisions": {
+       "accept": 0,
+       "reject": 0,
+       "modify": 0,
+       "auto_accept": 35
+      }
+     }
+    }
+   },
+   "files": {
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0
+   },
+   "skills": {
+    "totalCalls": 0,
+    "totalSuccess": 0,
+    "totalFail": 0,
+    "byName": {}
+   },
+   "billableOutputTokens": {
+    "qwen4-35b-a3b-nvfp4-abl": {
+     "total": 7348,
+     "bySource": {
+      "main": 7348
+     }
+    }
+   },
+   "generation": {
+    "timedRequests": 7,
+    "totalTtftMs": 19068,
+    "totalGenerationDurationMs": 37762,
+    "totalThroughputOutputTokens": 7348,
+    "totalTimedGenerationDurationMs": 37762,
+    "totalOutputSpeedTokens": 7348,
+    "totalOutputSpeedDurationMs": 56830,
+    "last": {
+     "model": "qwen4-35b-a3b-nvfp4-abl",
+     "ttftMs": 5586,
+     "generationDurationMs": 3132,
+     "outputTokens": 607
+    }
+   }
+  }
+ }
+]

@@ -49,6 +49,10 @@
 #   sudo ./deploy.sh review         - weekly chat review (report + e-mail), Mondays 00:15
 #                                     (not in `all`; needs a `retrieval` deploy
 #                                     first so the image ships tests/run_suite.py)
+#   sudo ./deploy.sh munin-code     - Munin Code version gate + daily 10:30 timer: tests
+#                                     the newest Qwen Code release against the Munin API,
+#                                     writes data/munin-code/approved.json on a pass
+#                                     (not in `all`; needs MUNIN_CODE_GATE_KEY in cluster.env)
 #   sudo ./deploy.sh pipeline       - paper_pipeline.py → /opt/cluster/scripts/pipeline/ (§28)
 #   sudo ./deploy.sh retrieval      - retrieval/ code, rebuild + restart container
 #   sudo ./deploy.sh searxng        - searxng settings.yml + restart container
@@ -89,7 +93,7 @@ fi
 MODE=${1:-}
 if [ -z "$MODE" ]; then
     echo "Usage: sudo $0 [--dry-run] <mode>"
-    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
+    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
     exit 1
 fi
 shift
@@ -971,6 +975,48 @@ deploy_review() {
     echo "     Run now: sudo systemctl start munin-review.service"
     echo "     One week, no mail: cd $MUNIN_ROOT/services/review && sudo venv/bin/python -m munin_review --week 2026-W50 --no-mail"
     echo "     Second judge: set REVIEW_ANTHROPIC_API_KEY in $HUGIN_ENV (unset = Qwen4 only)"
+}
+
+# munin-code: daily Qwen Code version gate (docs/agent-track/MUNIN-CODE-PLAN.md)
+deploy_munin_code() {
+    echo "[munin-code] Installing the Munin Code version gate..."
+    local src=$REPO_DIR/munin_code dst=$MUNIN_ROOT/services/munin-code f
+    for f in gate.py suite.py settings.template.json requirements.txt; do
+        need_file "$src/$f"
+    done
+    need_file "$REPO_DIR/config/munin-code-gate.service"
+    need_file "$REPO_DIR/config/munin-code-gate.timer"
+    # The model's shell runs as this account, never as root.
+    if ! id -u munin-code >/dev/null 2>&1; then
+        run "useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin munin-code"
+    fi
+    run "install -d -m 0755 $dst"
+    for f in gate.py suite.py settings.template.json; do
+        run "install -m 0644 $src/$f $dst/$f"
+    done
+    if [ ! -x "$dst/venv/bin/python" ]; then
+        run "/usr/bin/python3 -m venv $dst/venv"
+    fi
+    run "$dst/venv/bin/pip install -q --upgrade -r $src/requirements.txt"
+    # approved.json is read by retrieval (/data/munin-code) and served as
+    # GET /api/munin-code/approved; that route ships with a `retrieval` deploy.
+    run "install -d -m 0755 $MUNIN_DATA/munin-code"
+    run "install -d -m 0755 /var/log/cluster-admin"
+    run "install -m 0644 $REPO_DIR/config/munin-code-gate.service $SYSTEMD_DIR/munin-code-gate.service"
+    run "install -m 0644 $REPO_DIR/config/munin-code-gate.timer $SYSTEMD_DIR/munin-code-gate.timer"
+    run "systemctl daemon-reload"
+    run "systemctl enable munin-code-gate.timer"
+    run "systemctl restart munin-code-gate.timer"
+    echo "[OK] munin-code - gate timer enabled (daily 10:30 Europe/Berlin)"
+    if [ -r "$HUGIN_ENV" ] && [ -z "$(clusterenv_get MUNIN_CODE_GATE_KEY)" ]; then
+        echo "     [WARN] MUNIN_CODE_GATE_KEY is not in $HUGIN_ENV: every run is skipped until it is."
+        echo "            Create a dedicated key (Settings > API keys, e.g. 'Munin Code gate') and add"
+        echo "            MUNIN_CODE_GATE_KEY=sk-munin-... to $HUGIN_ENV"
+    fi
+    echo "     State: $MUNIN_DATA/munin-code/approved.json + gate-log.jsonl"
+    echo "     Alerts: /var/log/cluster-admin/munin-code-gate.log, wall, MUNIN_ALERT_WEBHOOK"
+    echo "     Run now: sudo systemctl start munin-code-gate.service; journalctl -u munin-code-gate -n 80"
+    echo "     Dry run: sudo bash -c 'set -a; . $HUGIN_ENV; cd $dst && venv/bin/python gate.py --dry-run --force'"
 }
 
 deploy_nightly_tests() {
@@ -2605,6 +2651,7 @@ case "$MODE" in
     knowledge)    deploy_knowledge ;;
     nightly-tests) deploy_nightly_tests ;;
     review)       deploy_review ;;
+    munin-code)   deploy_munin_code ;;
     measure)      deploy_measure ;;
     pipeline)     deploy_pipeline ;;
     searxng)      deploy_searxng ;;
@@ -2637,7 +2684,7 @@ case "$MODE" in
         ;;
     *)
         echo "[ERROR] Unknown mode: $MODE"
-        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
+        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
         exit 1
         ;;
 esac

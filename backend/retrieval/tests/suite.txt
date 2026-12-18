@@ -40,6 +40,7 @@ test_code_repair.py                      hermetic        pytest
 test_decides_model.py                    hermetic        pytest
 test_inner_loop.py                       hermetic        pytest
 test_llm_roles.py                        hermetic        pytest
+test_munin_code_routes.py                hermetic
 test_orchestrator_guard.py               hermetic        pytest
 test_orchestrator_turn.py                hermetic        pytest
 test_review_routes.py                    hermetic        pytest

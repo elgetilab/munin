@@ -253,6 +253,20 @@ export async function revokeApiKey(id: string): Promise<void> {
   if (!res.ok) throw new Error('Failed to revoke API key');
 }
 
+/** A one-time install command for Munin Code (gateway POST /api/munin-code/connect). */
+export interface MuninCodeConnect {
+  code: string;
+  expires_at: string;
+  linux: string;
+  windows: string;
+}
+
+export async function createMuninCodeConnect(): Promise<MuninCodeConnect> {
+  const res = await apiFetch(`${API}/munin-code/connect`, { method: 'POST' });
+  if (!res.ok) throw new Error('Failed to create an install command');
+  return res.json();
+}
+
 /** One model's share of a user's usage (gateway /api/usage/me/summary). */
 export interface ModelUsage {
   model: string;

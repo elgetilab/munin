@@ -1970,6 +1970,112 @@ body when nothing speakable is left. **400** for a missing or non-string
 `text`, an unknown `lang`, more than 8000 characters, or more than 1000
 characters after cleaning (send one sentence or paragraph at a time).
 
+### 4.25 Munin Code: `/api/munin-code/*` and `/munin-code/*`
+
+Munin Code is upstream Qwen Code (Apache-2.0), unmodified, branded only
+through its own `settings.json` and connected to the public `/v1` API.
+Plan and decisions: `docs/agent-track/MUNIN-CODE-PLAN.md`. One route is
+on the cluster; the rest are on the VPS gateway (`frontend/gateway/munin_code.py`).
+Gateway errors use the §3 envelope with a `code` field:
+`{"error": {"code": "...", "message": "..."}}`.
+
+#### C1 `GET /api/munin-code/approved` (cluster, retrieval)
+
+The Qwen Code release the version gate (`backend/munin_code/gate.py`,
+daily timer) last approved. Read from `/data/munin-code/approved.json`
+(host `/opt/munin/data/munin-code/approved.json`, written only by the
+gate). Public like §4.1b: a version, asset names and checksums, nothing
+else. Defined in `retrieval/munin_code_routes.py`.
+
+```json
+{"version": "0.30.6", "tag": "v0.30.6", "tested_at": "2026-12-18T09:30:00Z",
+ "assets": {"linux-x64":   {"name": "qwen-code-linux-x64.tar.gz",   "sha256": "<hex>"},
+            "linux-arm64": {"name": "qwen-code-linux-arm64.tar.gz", "sha256": "<hex>"},
+            "win-x64":     {"name": "qwen-code-win-x64.zip",        "sha256": "<hex>"}},
+ "suite": {"passed": 3, "total": 3}}
+```
+
+**404** `{"detail": "none approved"}` when the file is missing,
+unreadable or malformed. The gate approves a release only when the whole
+suite passed and every answer came from the vLLM model (`/api/system`
+is checked before and after the suite, and the model id qwen reports
+must equal `serving.served_model`); otherwise the run is logged as
+skipped and nothing is written.
+
+#### G1 `POST /api/munin-code/connect` (gateway, browser session)
+
+Same auth as `POST /api/keys` (browser session; **401** otherwise). No
+body. Returns a one-time connect code and the two install commands:
+
+```json
+{"code": "ABCD-EFGH", "expires_at": "2026-12-18T09:45:00+00:00",
+ "linux": "curl -fsSL https://muninai.org/munin-code/install.sh | sh -s -- ABCD-EFGH",
+ "windows": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& ([scriptblock]::Create((irm https://muninai.org/munin-code/install.ps1))) -Code ABCD-EFGH\""}
+```
+
+Code: 8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, single use,
+valid 15 min, stored hashed (`munin_code_codes`). At most 5 open codes
+per user: a new one retires the oldest.
+
+#### G2 `POST /munin-code/redeem` (gateway, api host, public)
+
+On `https://api.<domain>`. Body
+`{"code": "ABCD-EFGH", "hostname": "lab-pc", "platform": "linux-x64|linux-arm64|win-x64"}`.
+Rate limited to 10 attempts per 10 min per client IP. Creates an API
+key for the code's user in `api_keys`, exactly as `POST /api/keys` does,
+and marks the code used.
+
+```json
+{"api_key": "sk-munin-...", "key_name": "Munin Code (lab-pc)",
+ "settings": {"...": "the G4 object"}, "latest": {"...": "the G3 object, or null"}}
+```
+
+The hostname is sanitized and cut to 40 characters. `Cache-Control: no-store`.
+
+- **400** `invalid_code`: unknown, used or expired code.
+- **400** `invalid_request`: body not JSON, or unknown `platform`.
+- **429** `rate_limited`.
+
+#### G3 `GET /munin-code/latest.json` (gateway, public)
+
+The newest fully mirrored build:
+
+```json
+{"version": "0.30.6", "tag": "v0.30.6", "promoted_at": "<iso>",
+ "assets": {"linux-x64": {"url": "https://muninai.org/munin-code/files/0.30.6/qwen-code-linux-x64.tar.gz",
+                          "sha256": "<hex>", "size": 94371840},
+            "linux-arm64": {"...": "..."}, "win-x64": {"...": "..."}}}
+```
+
+**404** `not_found` until a version is mirrored. Mirror: a gateway task
+(at startup, then hourly) reads C1; for a new version it downloads the
+three builds from the upstream GitHub release, checks each sha256
+against C1, stores them under `/mnt/uploads/munin-code/<version>/` and
+only then writes `latest.json`. The newest 2 versions are kept. A
+partial version is never served.
+
+#### G4 `GET /munin-code/settings.json` (gateway, public)
+
+The canonical Qwen Code `settings.json`, with no key. The provider
+(`modelProviders.openai[0]`) is `id: "munin"`, `name: "Munin (<backbone.display>)"`,
+`envKey: "MUNIN_API_KEY"`, `baseUrl: "https://api.<domain>/v1"`,
+`generationConfig.contextWindowSize` from `backbone.context_window`
+(131072 when unknown) and `generationConfig.modalities.image` from
+`backbone.vision` (true when unknown). Also `security.auth.selectedType: "openai"`,
+`model.name: "munin"`, usage statistics off, auto update off, the
+models.dev catalog refresh off, and the Munin Code banner (`ui.*`). The
+approval mode is not set: upstream's default stays. Facts come from the
+gateway's cached §4.1b.
+
+#### G5 `GET /munin-code/files/<version>/<asset name>` (gateway, public)
+
+Download of a mirrored build. **404** `not_found` for an unknown version
+or name. Cached as immutable.
+
+Routing (Caddy): `<domain>/munin-code/latest.json`, `settings.json` and
+`files/*` go to the gateway; `install.sh` and `install.ps1` are static
+files from `frontend/static/landing/munin-code/`; G2 is on the api host.
+
 ---
 
 ## 5. SSE event catalogue for `/api/chat/completions`

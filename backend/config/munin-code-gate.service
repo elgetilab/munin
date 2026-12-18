@@ -1,0 +1,33 @@
+[Unit]
+Description=Munin Code version gate (newest Qwen Code release vs the Munin API)
+Documentation=https://github.com/elgetilab/munin/blob/main/docs/agent-track/MUNIN-CODE-PLAN.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root for the state dir, the alert log and wall. The Qwen Code runs and the
+# checks drop to the unprivileged munin-code account with a clean
+# environment, so the model never sees cluster.env.
+User=root
+Group=root
+WorkingDirectory=/opt/munin/services/munin-code
+ExecStart=/opt/munin/services/munin-code/venv/bin/python /opt/munin/services/munin-code/gate.py
+
+# MUNIN_CODE_GATE_KEY (a dedicated sk-munin key, added by hand), MUNIN_DOMAIN,
+# MUNIN_ALERT_WEBHOOK, optional GITHUB_TOKEN. No key: the run is skipped.
+EnvironmentFile=-/opt/hugin/config/cluster.env
+Environment="MUNIN_CODE_STATE_DIR=/opt/munin/data/munin-code"
+Environment="MUNIN_CODE_RUNNER_USER=munin-code"
+# Three suite cases, at most 5 + 15 + 15 min, plus ~250 MB of downloads.
+TimeoutStartSec=60min
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=munin-code-gate
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/munin/data/munin-code /var/log/cluster-admin

@@ -145,6 +145,10 @@ app.include_router(research_router)
 from voice_routes import router as voice_router  # noqa: E402
 app.include_router(voice_router)
 
+# Munin Code: the Qwen Code version the cluster gate approved (public).
+from munin_code_routes import router as munin_code_router  # noqa: E402
+app.include_router(munin_code_router)
+
 # Expose Prometheus /metrics on the same FastAPI app (P1 #12). Caddy
 # only proxies /api/* and /paper/* externally, so /metrics is naturally
 # cluster-internal — no auth, scraped by a Prometheus running inside

@@ -1,0 +1,3 @@
+# The gate itself is stdlib only. pytest is for the suite: the model runs the
+# tests it writes with it, and the gate re-runs them to check.
+pytest==8.3.4

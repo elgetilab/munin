@@ -164,6 +164,12 @@ export const handlers = [
     return HttpResponse.json({ key: 'sk-munin-secret-value', ...body });
   }),
   http.delete('/api/keys/:id', () => new HttpResponse(null, { status: 204 })),
+  http.post('/api/munin-code/connect', () => HttpResponse.json({
+    code: 'ABCD-EFGH',
+    expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+    linux: 'curl -fsSL https://muninai.org/munin-code/install.sh | sh -s -- ABCD-EFGH',
+    windows: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://muninai.org/munin-code/install.ps1))) -Code ABCD-EFGH"',
+  })),
   http.get('/api/profile', () => HttpResponse.json(MOCK_PROFILE)),
   http.put('/api/profile', () => HttpResponse.json(MOCK_PROFILE)),
   http.get('/api/projects', () => HttpResponse.json(MOCK_PROJECTS)),

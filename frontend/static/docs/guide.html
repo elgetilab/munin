@@ -52,6 +52,7 @@
                     <li><a href="#knowledge-sources">Knowledge Sources</a></li>
                     <li><a href="#contributing">Contributing papers</a></li>
                     <li><a href="#api-access">API Access</a></li>
+                    <li><a href="#munin-code">Munin Code</a></li>
                     <li><a href="#opencode">Using Munin with opencode</a></li>
                     <li><a href="#credit">Crediting Munin in a paper</a></li>
                     <li><a href="#quality">How failed answers improve Munin</a></li>
@@ -338,6 +339,53 @@ with httpx.stream(
   }'
 
 # Returns SSE stream with event/data lines</pre>
+
+            <h2 id="munin-code">Munin Code</h2>
+            <p>
+                Munin Code is a coding assistant for your terminal on Windows and Linux. It reads your project, edits files and runs commands, with Munin's model ({{ $model }} today) doing the thinking. It is <a href="https://github.com/QwenLM/qwen-code" target="_blank" rel="noopener">Qwen Code</a>, set up to connect to Munin. No config files to edit, no Node.js or admin rights needed.
+            </p>
+
+            <h3>Install</h3>
+            <ol>
+                <li>Open <a href="{{env "MUNIN_URL_CHAT"}}">Chat</a>, click your name, then <strong>Settings</strong> and go to <strong>Munin Code</strong>.</li>
+                <li>Pick <strong>Windows</strong> or <strong>Linux</strong> and click <strong>Get install command</strong>. Copy the command.</li>
+                <li>Windows: open PowerShell, paste, press Enter. Linux: open a terminal, paste, press Enter.</li>
+            </ol>
+            <p>
+                The command holds a one-time code, never your API key. It is valid for 15 minutes and works once. The installer downloads Munin Code from this server, checks it, and creates an API key just for this computer, named <strong>Munin Code (computer name)</strong> in your API key list. Each install has its own key, so you can disconnect one computer without touching the others.
+            </p>
+
+            <h3>First session</h3>
+            <pre class="code">cd your-project
+munin-code</pre>
+            <p>
+                Describe what you want in plain words ("add a test for the parser", "why does this script crash?"). Munin Code shows each file edit and command as it goes. It either asks before an action or approves safe ones by itself; <kbd>Shift</kbd>+<kbd>Tab</kbd> switches between these modes. Type <code>/help</code> for commands and <code>/quit</code> to leave.
+            </p>
+            <p>
+                Munin Code talks to Munin through the API in raw mode, so it counts against your {{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million tokens per month</strong>{{ else }}monthly token quota{{ end }}. Usage shows in Settings.
+            </p>
+
+            <h3>Updates</h3>
+            <p>
+                Munin offers only Qwen Code versions that passed our tests against the Munin API. Munin Code checks once a day when it starts and asks before updating. To update right away, run <code>munin-code update</code>; <code>munin-code version</code> shows the installed version.
+            </p>
+
+            <h3>Uninstall</h3>
+            <p>
+                Run <code>munin-code uninstall</code>. It removes the program and its settings from your computer. Then revoke its key in Settings under <strong>API Keys</strong> (the one named after that computer).
+            </p>
+
+            <h3>Troubleshooting</h3>
+            <ul>
+                <li><strong>"Code expired" or "invalid code":</strong> each command works once, for 15 minutes. Get a new command in Settings.</li>
+                <li><strong><code>munin-code</code> is not found:</strong> open a new terminal window, so it picks up the updated PATH. On Linux the command lives in <code>~/.local/bin</code>; if that folder is not on your PATH, the installer tells you the line to add.</li>
+                <li><strong>Quota or "try again later" errors:</strong> your monthly tokens may be used up (see Settings), or Munin's own model may be stopped for the night or for maintenance. See <a href="#availability">Availability</a> for the service hours and what answers in the meantime.</li>
+                <li><strong>Stopped working after you revoked a key:</strong> install again with a new command to get a new key.</li>
+            </ul>
+
+            <p>
+                <small>Munin Code runs <a href="https://github.com/QwenLM/qwen-code" target="_blank" rel="noopener">Qwen Code</a> by the Qwen team, licensed under Apache-2.0. Munin hosts unmodified copies of the official releases and only adds its own settings (connection and branding). It is not affiliated with or endorsed by the Qwen team.</small>
+            </p>
 
             <h2 id="opencode">Using Munin with opencode</h2>
             <p>
