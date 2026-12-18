@@ -110,9 +110,9 @@ jobs:
           python backend/scripts/vllm/tests/test_check_context_window.py
           python backend/scripts/vllm/tests/test_model_env.py
           python backend/scripts/vllm/tests/test_schedule_vllm.py
-          python -m pytest -q backend/munin_code/tests
           pip install pytest
           pytest frontend/monitoring/tests -q
+          python -m pytest -q backend/munin_code/tests
       - name: benchmarks unit tests (pure functions)
         run: |
           pip install -r backend/benchmarks/requirements-ci.txt
