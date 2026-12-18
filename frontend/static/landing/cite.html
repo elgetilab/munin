@@ -58,7 +58,8 @@
 {{- $b := dig "backbone" dict $f -}}
 {{- $model := dig "display" "[MODEL]" $b -}}
 {{- $refs := dig "references" dict $f -}}
-{{- $mref := dig "reference" dict $b }}
+{{- $mref := dig "reference" dict $b -}}
+{{- $s := dig "serving" dict $f -}}{{- if not (kindIs "map" $s) }}{{ $s = dict }}{{ end }}
             <h1>Cite Munin</h1>
             <p class="lede">How to credit Munin, and the language model behind it, when it helped with your research or your writing.</p>
 
@@ -96,7 +97,8 @@ responsibility for the content of the publication.</pre>
             <h3>Munin</h3>
             <p>{{ .apa }}</p>
             <pre class="code">{{ .bibtex }}</pre>
-            <p class="note">The software itself is archived on Zenodo: <a href="https://doi.org/10.5281/zenodo.23191403">doi:10.5281/zenodo.23191403</a> (always the newest version). The repository's <a href="https://github.com/elgetilab/munin/blob/main/CITATION.cff">CITATION.cff</a> carries the same.</p>
+            {{- $doi := .software_doi | default "10.5281/zenodo.23191403" }}
+            <p class="note">The software itself is archived on Zenodo: <a href="https://doi.org/{{ $doi }}">doi:{{ $doi }}</a> (always the newest version). The repository's <a href="https://github.com/elgetilab/munin/blob/main/CITATION.cff">CITATION.cff</a> carries the same.</p>
             {{- else }}
             <h3>Munin</h3>
             <p>Fischer, M., Meiler, J., &amp; Elgeti, M. (2026). MuninAI: A Self-Hosted Agentic Framework for independent Research Groups. arXiv:2610.23480. <a href="https://arxiv.org/abs/2610.23480">https://arxiv.org/abs/2610.23480</a></p>
@@ -127,7 +129,7 @@ runs on.</pre>
                 <li>request, conversation, Deep Research and token counts per model, and a CSV export;</li>
                 <li>the disclosure statement above, filled in with those models and dates, plus the matching references and BibTeX.</li>
             </ul>
-            <p>Only metadata is used: which model answered, when, and how many tokens. Nothing from your chats goes into it. If part of your range fell into a cluster outage, some requests may have been answered by a hosted model (Claude, through the Anthropic API); the statement lists that separately, which matters if your data-protection statement says data stayed on site.</p>
+            <p>Only metadata is used: which model answered, when, and how many tokens. Nothing from your chats goes into it. If part of your range fell into a cluster outage or a nightly service stop{{ with $s.service_window }} (currently {{ .stop }} to {{ .start }}, {{ .tz }}){{ end }}, some requests may have been answered by a hosted model (Claude, through the Anthropic API); the statement lists that separately, which matters if your data-protection statement says data stayed on site.</p>
 
             <h2 id="publishers">Where publishers want it</h2>
             <p>Policies as checked on 2026-11-21. They change; the linked page is the authority.</p>

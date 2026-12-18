@@ -167,6 +167,9 @@ if [ "$VLLM_MAX_MODEL_LEN" = "65536" ]; then
 else
     export VLLM_MAX_CONTEXT=$((VLLM_MAX_MODEL_LEN - 5536))
 fi
+# Mode and concurrency for /api/system, as this job serves them.
+export VLLM_SERVE_PROFILE=single
+export VLLM_MAX_NUM_SEQS="$VLLM_MAX_NUM_SEQS_SINGLE"
 
 # ------------------------------------------------------------------------------
 # Start Retrieval Service (for knowledge base tools)

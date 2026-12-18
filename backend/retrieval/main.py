@@ -677,7 +677,7 @@ async def api_models():
     entry: dict = {
         "id": VLLM_MODEL_NAME, "object": "model", "created": 0, "owned_by": "munin",
         "served": False, "max_model_len": None, "model_path": None,
-        "context_window": int(os.getenv("VLLM_MAX_MODEL_LEN", "65536")),
+        "context_window": model_facts.context_window(),
         "thinking_mode": database.LLM_THINKING_MODE,
         "reasoning_effort": database.LLM_REASONING_EFFORT or None,
         "thinking_token_budget": database.LLM_THINKING_BUDGET or None,
@@ -694,6 +694,9 @@ async def api_models():
                                   "max_model_len": m.get("max_model_len"),
                                   "model_path": m.get("root")})
                     break
+            live = model_facts.parse_vllm_models(payload, VLLM_MODEL_NAME)
+            if live["max_model_len"]:
+                entry["context_window"] = live["max_model_len"]
             fallback = llm_fallback_block(payload)
             if fallback is not None:
                 # API clients see who is answering while the id stays stable.
@@ -701,6 +704,38 @@ async def api_models():
     except Exception:
         pass
     return {"object": "list", "data": [entry]}
+
+
+# One /v1/models probe shared by /api/system calls: kept 60 s when it answers,
+# 15 s when it does not, so a down vLLM costs at most one short timeout.
+_VLLM_PROBE: dict = {"at": 0.0, "ttl": 0.0, "val": None}
+_VLLM_PROBE_OK_TTL = 60.0
+_VLLM_PROBE_FAIL_TTL = 15.0
+
+
+async def _vllm_probe() -> dict:
+    """{served, fallback, live} from the LLM endpoint's /v1/models; never raises."""
+    now = time.monotonic()
+    if _VLLM_PROBE["val"] is not None and now - _VLLM_PROBE["at"] < _VLLM_PROBE["ttl"]:
+        return _VLLM_PROBE["val"]
+    val = {"served": False, "fallback": None, "live": None}
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(f"{VLLM_URL}/v1/models", timeout=2.0,
+                                 headers=LLM_HEADERS)
+        if r.status_code in (200, 503):
+            payload = r.json()
+            val["fallback"] = llm_fallback_block(payload)
+            live = model_facts.parse_vllm_models(payload, VLLM_MODEL_NAME)
+            val["live"] = live
+            # Served means vLLM itself serves the model, not the standby
+            # answering under its name.
+            val["served"] = r.status_code == 200 and live["served_model"] == VLLM_MODEL_NAME
+    except Exception:
+        pass
+    ttl = _VLLM_PROBE_OK_TTL if (val["live"] or {}).get("served_model") else _VLLM_PROBE_FAIL_TTL
+    _VLLM_PROBE.update(at=now, ttl=ttl, val=val)
+    return val
 
 
 @app.get("/api/system")
@@ -713,27 +748,19 @@ async def api_system():
     (model_facts), not from literals, so a `deploy.sh model activate` changes
     what the docs say. The VPS gateway caches this and Caddy renders it into
     the docs pages; it carries no hostnames, ports or secrets.
+
+    backbone.context_window and `serving` describe the running vLLM: its
+    /v1/models (cached), then the env the start scripts pin on this
+    container, then service-hours.env from schedule-vllm.sh.
     """
-    served: Optional[bool] = None
-    fallback: Optional[dict] = None
-    try:
-        async with httpx.AsyncClient() as client:
-            r = await client.get(f"{VLLM_URL}/v1/models", timeout=3.0,
-                                 headers=LLM_HEADERS)
-        served = False
-        if r.status_code in (200, 503):
-            payload = r.json()
-            served = r.status_code == 200 and any(
-                m.get("id") == VLLM_MODEL_NAME for m in (payload.get("data") or []))
-            fallback = llm_fallback_block(payload)
-    except Exception:
-        served = False
+    probe = await _vllm_probe()
+    served, fallback = probe["served"], probe["fallback"]
     # No fallback block: LLM_BASE_URL is not the llm-failover proxy, or the
     # proxy did not answer, so no hosted model is named.
     standby = (fallback or {}).get("standby_model")
     facts = model_facts.system_facts(served=served, fallback=fallback,
                                      paper_encoder=database.PAPER_ENCODER,
-                                     fallback_model=standby)
+                                     fallback_model=standby, live=probe["live"])
     # Roles mapped to models (slug and model only), stamped by the eval runners.
     import llm_roles
     facts["roles"] = llm_roles.public_roles()

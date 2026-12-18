@@ -374,6 +374,10 @@ services:
       # substitutes the invoking shell's env here; defaults = single-GPU.
       - VLLM_MAX_MODEL_LEN=${VLLM_MAX_MODEL_LEN:-65536}
       - VLLM_MAX_CONTEXT=${VLLM_MAX_CONTEXT:-60000}
+      # Serving mode (tp2|single) and concurrent requests, exported by
+      # model-env.sh and the start scripts for /api/system. Blank = unknown.
+      - VLLM_SERVE_PROFILE=${VLLM_SERVE_PROFILE:-}
+      - VLLM_MAX_NUM_SEQS=${VLLM_MAX_NUM_SEQS:-}
       # A3: up-front per-turn router. See munin.env.
       - ROUTER_ENABLED=${ROUTER_ENABLED:-true}
       # Semantic Scholar API (for semantic_scholar_search tool)

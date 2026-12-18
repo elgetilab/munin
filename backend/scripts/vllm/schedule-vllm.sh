@@ -7,11 +7,16 @@
 #   - 6:00 AM: start
 #   - 2:00 AM: stop (frees GPU for batch jobs)
 #
-# Usage: ./schedule-vllm.sh [start [single|tp2]|stop|status|enable-24x7|disable-24x7]
+# Usage: ./schedule-vllm.sh [start [single|tp2]|stop|status|enable-24x7|disable-24x7|service-hours]
+#
+# SERVICE HOURS. Every action except status rewrites
+# /opt/munin/config/service-hours.env from the cron lines (ALWAYS_ON,
+# WINDOW_STOP, WINDOW_START, TZ). Retrieval reads it for /api/system, so the
+# docs say whether chat runs 24/7. `service-hours` only rewrites the file.
 #
 # PROFILES (added 2026-08-25). Two SBATCH scripts serve the same model:
-#   single  start-vllm-service.sh      1 GPU,  64k, --max-num-seqs 2
-#   tp2     start-vllm-service-tp2.sh  2 GPUs, 64k, --max-num-seqs 8
+#   single  start-vllm-service.sh      1 GPU,  window/seqs from the model profile
+#   tp2     start-vllm-service-tp2.sh  2 GPUs, the profile's *_TP2 window/seqs
 # `start tp2` PERSISTS the choice, so the 6am cron brings the same profile back
 # up rather than silently reverting. Before this existed the scheduler matched
 # only the job name "vllm-service" while the TP=2 script is named
@@ -22,7 +27,8 @@
 # ==============================================================================
 
 ACTION=${1:-status}
-LOG_FILE="/var/log/cluster-admin/vllm-schedule.log"
+LOG_DIR="${VLLM_SCHEDULE_LOG_DIR:-/var/log/cluster-admin}"
+LOG_FILE="$LOG_DIR/vllm-schedule.log"
 TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
 # BOTH job names, or a TP=2 job is invisible to stop/status/start. squeue -n
 # takes a comma-separated list.
@@ -31,11 +37,12 @@ VLLM_USER="root"  # Or create dedicated llm-service user
 SCRIPT_DIR="/opt/cluster/scripts/llm"
 # Which profile the 6am cron should bring back. Survives reboots; defaults to
 # `single` when absent so a cluster that never opted in behaves exactly as before.
-PROFILE_FILE="/opt/munin/logs/vllm_profile"
-CRON_FILE="/etc/cron.d/hugin-cluster"
+PROFILE_FILE="${VLLM_PROFILE_FILE:-/opt/munin/logs/vllm_profile}"
+CRON_FILE="${VLLM_CRON_FILE:-/etc/cron.d/hugin-cluster}"
+SERVICE_HOURS_FILE="${MUNIN_SERVICE_HOURS_FILE:-/opt/munin/config/service-hours.env}"
 
 # Ensure log directory exists
-mkdir -p /var/log/cluster-admin
+mkdir -p "$LOG_DIR"
 
 log() {
     echo "$TIMESTAMP: $1" | tee -a "$LOG_FILE"
@@ -75,7 +82,53 @@ is_24x7() {
     grep -q '^#.*schedule-vllm\.sh stop' "$CRON_FILE" 2>/dev/null
 }
 
+# HH:MM of the cron line for $1 (start|stop), commented out or not.
+cron_time() {
+    [ -r "$CRON_FILE" ] || return 0
+    sed -nE "s/^#?[[:space:]]*([0-9]{1,2})[[:space:]]+([0-9]{1,2})[[:space:]].*schedule-vllm\.sh $1([[:space:]].*)?$/\2 \1/p" \
+        "$CRON_FILE" | head -1 | { read -r h m && printf '%02d:%02d' "$((10#$h))" "$((10#$m))"; }
+}
+
+host_tz() {
+    [ -n "${MUNIN_SERVICE_TZ:-}" ] && { echo "$MUNIN_SERVICE_TZ"; return; }
+    if [ -r /etc/timezone ]; then
+        tr -d '[:space:]' < /etc/timezone
+    else
+        readlink -f /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p'
+    fi
+}
+
+# service-hours.env for retrieval's /api/system. Unknown (no cron file) is
+# ALWAYS_ON= so the docs say nothing rather than something wrong. Written to a
+# temp file and moved, so a reader never sees half a file. Never fatal.
+write_service_hours() {
+    local always="" stop start tz dir tmp
+    if [ -f "$CRON_FILE" ]; then
+        if is_24x7; then always=1; else always=0; fi
+    fi
+    stop=$(cron_time stop); start=$(cron_time start)
+    tz=$(host_tz)
+    dir=$(dirname "$SERVICE_HOURS_FILE")
+    [ -d "$dir" ] || return 0
+    tmp=$(mktemp "$dir/.service-hours.XXXXXX" 2>/dev/null) || return 0
+    {
+        echo "# Written by schedule-vllm.sh $(date -Iseconds). Read by retrieval /api/system."
+        echo "ALWAYS_ON=$always"
+        echo "WINDOW_STOP=${stop:-02:00}"
+        echo "WINDOW_START=${start:-06:00}"
+        echo "TZ=$tz"
+    } > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$SERVICE_HOURS_FILE" || rm -f "$tmp"
+}
+
 case "$ACTION" in
+    start|stop|service-hours) write_service_hours ;;
+esac
+
+case "$ACTION" in
+    service-hours)
+        cat "$SERVICE_HOURS_FILE" 2>/dev/null
+        ;;
+
     start)
         # `start tp2` / `start single` sets the profile AND persists it; a bare
         # `start` (what cron runs) reuses whatever was last chosen.
@@ -164,7 +217,8 @@ case "$ACTION" in
         sed -i 's|^\(0 6 .*schedule-vllm\.sh start\)|#\1|' "$CRON_FILE"
         sed -i 's|^\(0 2 .*schedule-vllm\.sh stop\)|#\1|' "$CRON_FILE"
 
-        log "24/7 mode enabled — cron start/stop disabled"
+        write_service_hours
+        log "24/7 mode enabled - cron start/stop disabled"
 
         # Start if not already running
         JOB_ID=$(get_vllm_job_id)
@@ -188,11 +242,12 @@ case "$ACTION" in
         sed -i 's|^#\(0 6 .*schedule-vllm\.sh start\)|\1|' "$CRON_FILE"
         sed -i 's|^#\(0 2 .*schedule-vllm\.sh stop\)|\1|' "$CRON_FILE"
 
-        log "24/7 mode disabled — cron scheduling restored (6am - 2am)"
+        write_service_hours
+        log "24/7 mode disabled - cron scheduling restored (6am - 2am)"
         ;;
 
     *)
-        echo "Usage: $0 [start [single|tp2]|stop|status|enable-24x7|disable-24x7]"
+        echo "Usage: $0 [start [single|tp2]|stop|status|enable-24x7|disable-24x7|service-hours]"
         exit 1
         ;;
 esac

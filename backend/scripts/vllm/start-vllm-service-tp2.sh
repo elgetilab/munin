@@ -210,6 +210,9 @@ echo ""
 echo "Pinning backend context window (VLLM_MAX_MODEL_LEN=$MAX_MODEL_LEN)..."
 export VLLM_MAX_MODEL_LEN="$MAX_MODEL_LEN"
 export VLLM_MAX_CONTEXT="$BACKEND_MAX_CONTEXT"
+# Mode and concurrency for /api/system, as this job serves them.
+export VLLM_SERVE_PROFILE=tp2
+export VLLM_MAX_NUM_SEQS="$MAX_NUM_SEQS"
 
 # ------------------------------------------------------------------------------
 # Start Retrieval Service (for knowledge base tools)

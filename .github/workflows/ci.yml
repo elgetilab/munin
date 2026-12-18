@@ -108,6 +108,8 @@ jobs:
         run: |
           bash backend/scripts/vllm/tests/test_check_vllm_health.sh
           python backend/scripts/vllm/tests/test_check_context_window.py
+          python backend/scripts/vllm/tests/test_model_env.py
+          python backend/scripts/vllm/tests/test_schedule_vllm.py
           pip install pytest
           pytest frontend/monitoring/tests -q
       - name: benchmarks unit tests (pure functions)
@@ -181,9 +183,11 @@ jobs:
         # The history was rewritten before release, which changed every hash;
         # this fails as soon as a cited commit no longer resolves.
         run: python3 backend/scripts/ci/check_commit_refs.py
-      - name: No served page names a model by hand (docs render it from /api/system)
+      - name: No served page names a model or a live number by hand (docs render them from /api/system)
         # docs/DOCS-SYNC-AND-CREDIT-PLAN.md: the docs said Qwen3.8-27B and
         # SPECTER long after both were replaced. Terms come from the profiles.
+        # Also the context window, output cap and monthly quota in the docs
+        # and landing pages (the guide said 65536 while vLLM served 262144).
         run: python3 scripts/check_docs_drift.py
       - name: Compose config resolves, and the invariants hold
         # Cheap (no images pulled) and guards the properties the whole

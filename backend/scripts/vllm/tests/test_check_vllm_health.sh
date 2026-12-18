@@ -13,14 +13,18 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/state" "$T/log"
 
 # curl: a POST records its body in posts.txt; anything else is the health
-# probe, which succeeds iff $T/healthy exists.
+# probe, which succeeds iff $T/healthy exists. The probe prints models.json
+# (vLLM) or system.json (/api/system) when the test wrote one.
 cat > "$T/bin/curl" <<STUB
 #!/bin/bash
-post=0; body=""
+post=0; body=""; url=""
 while [ \$# -gt 0 ]; do
     case "\$1" in
         -X) [ "\$2" = POST ] && post=1; shift ;;
         -d) body="\$2"; shift ;;
+        -H|--max-time) shift ;;
+        -*) ;;
+        *) url="\$1" ;;
     esac
     shift
 done
@@ -28,7 +32,12 @@ if [ \$post = 1 ]; then
     [ -f "$T/post_fails" ] && exit 22
     printf '%s\n' "\$body" >> "$T/posts.txt"; exit 0
 fi
-[ -f "$T/healthy" ]
+[ -f "$T/healthy" ] || exit 7
+case "\$url" in
+    */v1/models) [ -f "$T/models.json" ] && cat "$T/models.json" ;;
+    */api/system) [ -f "$T/system.json" ] && cat "$T/system.json" ;;
+esac
+exit 0
 STUB
 cat > "$T/bin/scontrol" <<STUB
 #!/bin/bash
@@ -47,6 +56,7 @@ run() {
     VLLM_HEALTH_LOG_DIR="$T/log" VLLM_HEALTH_STATE_DIR="$T/state" \
     VLLM_HEALTH_CLUSTER_ENV="$T/cluster.env" \
     VLLM_HEALTH_SCHEDULE_VLLM="$T/bin/schedule-vllm.sh" \
+    VLLM_HEALTH_RETRIEVAL_WINDOW_CMD="cat '$T/window'" \
     VLLM_HEALTH_HOUR=12 MUNIN_ALERT_FORMAT="" \
         bash "$SCRIPT" "$@" >/dev/null 2>&1
 }
@@ -125,6 +135,34 @@ check "placeholder webhook never POSTs"   [ "$(posts)" -eq 5 ]
 # 9. Outside the serving window nothing is probed or posted.
 VLLM_HEALTH_HOUR=3 run
 check "outside window is a no-op"         [ "$(posts)" -eq 5 ]
+
+# 10. Drift: /api/system and the retrieval window against vLLM. Warnings only.
+rm -f "$T/state/vllm-health.incident"
+touch "$T/healthy"
+echo '{"data":[{"id":"m1","owned_by":"vllm","max_model_len":262144}]}' > "$T/models.json"
+echo '{"backbone":{"served_name":"m1","context_window":262144},"serving":{"served_model":"m1"}}' > "$T/system.json"
+echo 262144 > "$T/window"
+: > "$T/log/vllm-health.log"
+run; rc=$?
+check "drift: matching facts log no warning"   bash -c "! grep -q 'drift' '$T/log/vllm-health.log'"
+check "drift: healthy run still exits 0"      [ "$rc" -eq 0 ]
+echo '{"backbone":{"served_name":"m0","context_window":65536}}' > "$T/system.json"
+echo 65536 > "$T/window"
+run; rc=$?
+check "drift: stale window is warned"         grep -q 'WARNING: drift: /api/system context_window=65536' "$T/log/vllm-health.log"
+check "drift: other model is warned"          grep -q 'WARNING: drift: active profile is m0' "$T/log/vllm-health.log"
+check "drift: missing serving is warned"      grep -q 'WARNING: drift: /api/system has no serving' "$T/log/vllm-health.log"
+check "drift: retrieval window is warned"     grep -q 'WARNING: drift: retrieval trims to VLLM_MAX_MODEL_LEN=65536' "$T/log/vllm-health.log"
+check "drift: never fails the run"           [ "$rc" -eq 0 ]
+check "drift: never posts an alert"           [ "$(posts)" -eq 5 ]
+# Standby answering under the primary's id (no max_model_len): no verdict.
+echo '{"data":[{"id":"m1","owned_by":"munin","root":"claude-haiku-5-5"}]}' > "$T/models.json"
+: > "$T/log/vllm-health.log"
+run
+check "drift: failover answer is ignored"     bash -c "! grep -q 'drift' '$T/log/vllm-health.log'"
+: > "$T/log/vllm-health.log"
+VLLM_HEALTH_HOUR=3 run
+check "drift: quiet in the nightly window"    bash -c "! grep -q 'drift' '$T/log/vllm-health.log'"
 
 [ $FAIL = 0 ] && echo "PASS" || { echo "FAILED"; tail -30 "$T/log/vllm-health.log"; }
 exit $FAIL

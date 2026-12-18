@@ -1,7 +1,8 @@
-# Lines in served pages that may name a model, for scripts/check_docs_drift.py.
+# Lines in served pages that may name a model, or type a context window,
+# output cap or monthly quota, for scripts/check_docs_drift.py.
 # Format: path, two or more spaces, a substring of the line, then  # reason.
-# Only results tied to the model they were measured on belong here; anything
-# describing what runs today must come from /_facts.json instead.
+# Only results tied to the model or setting they were measured on belong here;
+# anything describing what runs today must come from /_facts.json instead.
 frontend/static/landing/index.html  data-model="0">Sage-A1.5</button>  # results tab: measured on this backbone (2026-11-13 scorecards)
 frontend/static/landing/index.html  data-model="1">Qwen3.8-27B</button>  # paper results tab: measured on this backbone
 frontend/static/landing/index.html  data-model="2">Qwen3.6-35B-A3B</button>  # paper results tab: measured on this backbone

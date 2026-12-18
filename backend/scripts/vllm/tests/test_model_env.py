@@ -137,8 +137,31 @@ def check_overrides() -> int:
         print(f"[{'PASS' if ok else 'FAIL'}] overrides {env} {mode}: {got} (want {want})")
     return failures
 
+def serving_exports(mode: str, env_extra: dict | None = None) -> str:
+    """VLLM_SERVE_PROFILE|VLLM_MAX_NUM_SEQS as a child process sees them."""
+    prof = BACKEND / "config" / "models" / "qwen4-35b-a3b.env"
+    script = (f"source '{MODEL_ENV}' && MUNIN_VLLM_MODE={mode} munin_load_model_env '{prof}' >/dev/null 2>&1 && "
+              "bash -c 'printf \"%s|%s\" \"$VLLM_SERVE_PROFILE\" \"$VLLM_MAX_NUM_SEQS\"'")
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                         env={"PATH": "/usr/bin:/bin", "MUNIN_ROOT": "/nonexistent", **(env_extra or {})})
+    return out.stdout if out.returncode == 0 else f"rc={out.returncode}"
+
+
+def check_serving_exports() -> int:
+    """The mode and concurrency reach docker compose for /api/system."""
+    cases = [("tp2", {}, "tp2|8"), ("single", {}, "single|2"), ("", {}, "single|2"),
+             ("single", {"MUNIN_VLLM_MAX_NUM_SEQS": "3"}, "single|3")]
+    failures = 0
+    for mode, env, want in cases:
+        got = serving_exports(mode, env)
+        ok = got == want
+        failures += not ok
+        print(f"[{'PASS' if ok else 'FAIL'}] serving exports {mode or '(none)'} {env}: {got} (want {want})")
+    return failures
+
+
 def main() -> int:
-    failures = check_venv() + check_reasoning() + check_overrides()
+    failures = check_venv() + check_reasoning() + check_overrides() + check_serving_exports()
     for profile in PROFILES:
         got = load(profile)
         ok = got["MODEL_NAME"] and got["VLLM_MODEL_NAME"] == got["MODEL_NAME"] == got["exported"]

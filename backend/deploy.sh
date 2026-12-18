@@ -630,6 +630,11 @@ deploy_vllm() {
     run "install -m 0755 $REPO_DIR/scripts/vllm/start-vllm-instance.sh $CLUSTER_SCRIPTS/start-vllm-instance.sh"
     run "install -m 0755 $REPO_DIR/scripts/vllm/backbone_gates.py $CLUSTER_SCRIPTS/backbone_gates.py"
     run "ln -sf $CLUSTER_SCRIPTS/schedule-vllm.sh /usr/local/bin/vllm-service"
+    # service-hours.env (24/7 or the nightly window) for /api/system, from the
+    # current cron state; schedule-vllm.sh keeps it current after this.
+    run "install -d -m 0755 $MUNIN_CONFIG"
+    run "MUNIN_SERVICE_HOURS_FILE=$MUNIN_CONFIG/service-hours.env $CLUSTER_SCRIPTS/schedule-vllm.sh service-hours > /dev/null"
+    echo "[OK] service hours -> $MUNIN_CONFIG/service-hours.env (rewritten by every vllm-service start/stop/24x7 change)"
     # Model profiles. The SLURM scripts source the ACTIVE one at job start.
     run "install -d -m 0755 $MODEL_PROFILES_DST"
     local _prof
@@ -646,8 +651,8 @@ deploy_vllm() {
     fi
     echo "[OK] vllm - scripts installed. Takes effect on the NEXT vLLM start."
     echo "     Profiles (the choice PERSISTS, so the nightly 6am start restores it):"
-    echo "       single : 1 GPU,  64k, --max-num-seqs 2   sudo vllm-service start single"
-    echo "       tp2    : 2 GPUs, 64k, --max-num-seqs 8   sudo vllm-service start tp2"
+    echo "       single : 1 GPU,  profile window and seqs   sudo vllm-service start single"
+    echo "       tp2    : 2 GPUs, profile *_TP2 window/seqs sudo vllm-service start tp2"
     echo "     Cut over with: sudo vllm-service stop && sudo vllm-service start"
     echo "     Do NOT sbatch the tp2 script directly: that leaves the profile"
     echo "     unset, so the 6am cron silently brings back the single-GPU one."

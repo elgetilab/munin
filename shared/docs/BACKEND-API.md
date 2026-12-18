@@ -241,6 +241,9 @@ routed through the gateway.
   it is truthful even while vLLM is down (`served: false`, `max_model_len` and
   `model_path` null).
 - `served` is true only when vLLM currently lists that id.
+- `context_window` is the window vLLM serves: its `max_model_len` when vLLM
+  answers, else the container's `VLLM_MAX_MODEL_LEN`, else the active
+  profile's value for the serving mode (`model_facts.context_window`).
 - `thinking_mode` / `reasoning_effort` are the profile's sub-task reasoning
   policy and user-turn effort; informational. `thinking_token_budget` is the
   profile's cap on the reasoning trace in tokens (`null` = none; sage-a1.5
@@ -253,8 +256,8 @@ routed through the gateway.
 ### 4.1b `GET /api/system`
 
 Public facts about what the deployment runs, read from the active model
-profile and `/app/config/model-history.jsonl` (`model_facts.py`), never from
-literals. The VPS gateway caches it (60 s, kept on disk) and serves it
+profile, `/app/config/model-history.jsonl`, `/app/config/service-hours.env`
+and the running vLLM (`model_facts.py`), never from literals. The VPS gateway caches it (60 s, kept on disk) and serves it
 unauthenticated at `/api/system`; Caddy renders it into the docs pages as
 `/_facts.json`. Holds no hostnames, ports or secrets.
 
@@ -263,10 +266,13 @@ unauthenticated at `/api/system`; Caddy renders it into the docs pages as
   "backbone": {"slug": "sage-a1.5", "served_name": "sage-a1.5", "display": "Sage-A1.5",
                "developer": "...", "base": "...", "architecture": "...", "quantization": "...",
                "checkpoint": "cyankiwi/Sage-A1.5-AWQ-INT4", "revision": "<40-hex>",
-               "license": "Apache-2.0", "url": "...", "context_window": 65536, "vision": false,
+               "license": "Apache-2.0", "url": "...", "context_window": 262144, "vision": false,
                "thinking_budget": 8192, "since": "2026-11-12T17:46:00Z", "vllm_version": "0.33.0",
                "reference": {"author": "...", "title": "...", "year": "2026", "url": "...",
                              "arxiv": "...", "apa": "...", "bibtex": "..."}},
+  "serving": {"profile": "tp2", "max_num_seqs": 8, "max_output_tokens": 16384,
+              "served_model": "sage-a1.5", "model_mismatch": false, "always_on": false,
+              "service_window": {"stop": "02:00", "start": "06:00", "tz": "Europe/Berlin"}},
   "served": true,
   "fallback": {"model": "claude-haiku-5-5", "display": "Claude Haiku 5.5", "active": false,
                "since": null, "hosted_by": "Anthropic API"},
@@ -280,7 +286,40 @@ unauthenticated at `/api/system`; Caddy renders it into the docs pages as
 }
 ```
 
-`backbone` is `{}` when no profile is active. The gateway adds
+`backbone` is `{}` when no profile is active.
+
+`backbone.context_window` is the window vLLM actually serves, not the
+profile's single-GPU number: vLLM's `/v1/models` `max_model_len` when it
+answers, else the retrieval container's `VLLM_MAX_MODEL_LEN` (pinned by the
+start scripts), else the profile's `VLLM_MAX_MODEL_LEN_TP2` when serving
+`tp2`, else `VLLM_MAX_MODEL_LEN`. The `/v1/models` probe is cached 60 s (15 s
+when it failed) and never blocks the route for long (2 s timeout). The probe
+goes through the `llm-failover` proxy, so only an entry that carries
+`max_model_len` counts as vLLM; the standby answering under the primary's id
+does not (and `served` is then false).
+
+`serving` says how the backbone runs now. Every field may be null when
+unknown; docs must then use neutral wording.
+
+| field | source |
+|---|---|
+| `profile` | `tp2` or `single`, `VLLM_SERVE_PROFILE` exported by `model-env.sh` and the start scripts |
+| `max_num_seqs` | concurrent requests vLLM takes, `VLLM_MAX_NUM_SEQS` (same path) |
+| `max_output_tokens` | Munin-mode answer cap, `VLLM_MAX_OUTPUT_TOKENS` |
+| `served_model` | the id vLLM's `/v1/models` reports; null when vLLM is down or the standby answers |
+| `model_mismatch` | `served_model` set and different from `backbone.served_name` (profile re-activated without a vLLM restart, or the reverse) |
+| `always_on` | from `service-hours.env`: true = 24/7, false = nightly window active, null = file missing |
+| `service_window` | `{"stop", "start", "tz"}` while the nightly window is active, else null |
+
+`service-hours.env` (`ALWAYS_ON=1|0`, `WINDOW_STOP`, `WINDOW_START`, `TZ`) is
+written by `schedule-vllm.sh` (`vllm-service`) on start, stop, `enable-24x7`
+and `disable-24x7` from the cron lines in `/etc/cron.d/hugin-cluster`, and
+once by `deploy.sh vllm`; `vllm-service service-hours` rewrites it on demand.
+Re-read on mtime change. `check-vllm-health.sh` logs a `WARNING: drift:` line
+when `/api/system`, or the window retrieval trims to, disagrees with vLLM.
+
+The VPS gateway adds `quota` (`{"tokens_per_month": int}`) from its own
+quota config. The gateway also adds
 `available` and `stale` (true while it serves its last cached copy) and
 writes every `{{` as `{\u007b`, because Caddy's `httpInclude` executes the
 included body as a template.

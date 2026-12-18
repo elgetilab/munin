@@ -3,7 +3,7 @@ What this deployment serves, and what it served when: the facts behind the
 public docs (`/api/system`, rendered into docs pages by Caddy) and behind the
 publication-usage summary (which model answered a user's turns in a date range).
 
-Two files, both under the read-only config mount (/app/config =
+Three files, all under the read-only config mount (/app/config =
 /opt/munin/config):
 
 - ``active-model.env``: the active backbone profile written by
@@ -13,9 +13,11 @@ Two files, both under the read-only config mount (/app/config =
 - ``model-history.jsonl``: one line per activation, seeded from
   backend/config/model-history.jsonl and appended by ``model activate``. An
   entry runs until the next one starts.
+- ``service-hours.env``: written by schedule-vllm.sh from the cron state,
+  whether vLLM runs 24/7 or stops for a nightly window.
 
-The env file is parsed, never executed: KEY=VALUE lines, optional single or
-double quotes, comments skipped. Both files are re-read when their mtime
+The env files are parsed, never executed: KEY=VALUE lines, optional single or
+double quotes, comments skipped. All files are re-read when their mtime
 changes, so a model switch shows up without a container restart.
 """
 
@@ -32,6 +34,10 @@ ACTIVE_MODEL_ENV = os.getenv("MUNIN_ACTIVE_MODEL_ENV_PATH",
                              os.path.join(CONFIG_DIR, "active-model.env"))
 MODEL_HISTORY = os.getenv("MUNIN_MODEL_HISTORY_PATH",
                           os.path.join(CONFIG_DIR, "model-history.jsonl"))
+# Written by schedule-vllm.sh (and deploy.sh vllm) from the cron state:
+# ALWAYS_ON=1|0, WINDOW_STOP, WINDOW_START, TZ.
+SERVICE_HOURS_ENV = os.getenv("MUNIN_SERVICE_HOURS_PATH",
+                              os.path.join(CONFIG_DIR, "service-hours.env"))
 
 # Serving software, cited alongside the model (Kwon et al., SOSP '23).
 VLLM_REFERENCE = {
@@ -326,13 +332,117 @@ def catalog() -> dict[str, dict]:
     return out
 
 
+def _int_or_none(v) -> Optional[int]:
+    v = (v or "").strip() if isinstance(v, str) else v
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v if v > 0 else None
+    return int(v) if isinstance(v, str) and v.isdigit() and int(v) > 0 else None
+
+
+def serve_profile(env=None) -> Optional[str]:
+    """The serving mode the start script passed in (VLLM_SERVE_PROFILE)."""
+    env = os.environ if env is None else env
+    p = (env.get("VLLM_SERVE_PROFILE") or "").strip()
+    return p if p in ("tp2", "single") else None
+
+
+def parse_vllm_models(payload, model_name: Optional[str]) -> dict:
+    """What a /v1/models answer says about the running vLLM.
+
+    VLLM_URL is the llm-failover proxy. While it routes to the hosted
+    standby it answers with the primary's id but no max_model_len, so only
+    an entry carrying max_model_len counts as vLLM, and nothing counts while
+    the proxy reports the fallback active."""
+    out = {"served_model": None, "max_model_len": None}
+    if not isinstance(payload, dict):
+        return out
+    info = payload.get("munin_llm")
+    if isinstance(info, dict) and info.get("fallback_active"):
+        return out
+    real = [m for m in (payload.get("data") or [])
+            if isinstance(m, dict) and m.get("id") and _int_or_none(m.get("max_model_len"))]
+    if not real:
+        return out
+    hit = next((m for m in real if m.get("id") == model_name), real[0])
+    out["served_model"] = hit["id"]
+    out["max_model_len"] = _int_or_none(hit.get("max_model_len"))
+    return out
+
+
+def context_window(live_max_model_len=None, profile: Optional[dict] = None,
+                   env=None) -> Optional[int]:
+    """The window vLLM serves: the live /v1/models value, else the container's
+    VLLM_MAX_MODEL_LEN (the start scripts pin it), else the active profile's
+    key for the current mode, else the profile's single-GPU value."""
+    env = os.environ if env is None else env
+    p = active_profile() if profile is None else profile
+    for v in (live_max_model_len, env.get("VLLM_MAX_MODEL_LEN"),
+              p.get("VLLM_MAX_MODEL_LEN_TP2") if serve_profile(env) == "tp2" else None,
+              p.get("VLLM_MAX_MODEL_LEN")):
+        n = _int_or_none(v)
+        if n:
+            return n
+    return None
+
+
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _load_service_hours(path: Optional[str]) -> dict:
+    out = {"always_on": None, "service_window": None}
+    if not path:
+        return out
+    d = parse_env_file(path)
+    flag = d.get("ALWAYS_ON", "").strip()
+    if flag not in ("0", "1"):
+        return out
+    out["always_on"] = flag == "1"
+    stop, start = d.get("WINDOW_STOP", "").strip(), d.get("WINDOW_START", "").strip()
+    if not out["always_on"] and _HHMM.match(stop) and _HHMM.match(start):
+        out["service_window"] = {"stop": stop, "start": start,
+                                 "tz": d.get("TZ", "").strip() or None}
+    return out
+
+
+def service_hours() -> dict:
+    """always_on / service_window from service-hours.env; nulls when absent."""
+    return dict(_cached(SERVICE_HOURS_ENV, _load_service_hours))
+
+
+def serving(live: Optional[dict] = None, served_name: Optional[str] = None,
+            env=None) -> dict:
+    """The `serving` object of /api/system: how the backbone is run now."""
+    env = os.environ if env is None else env
+    live = live or {}
+    served_model = live.get("served_model")
+    seqs = _int_or_none(env.get("VLLM_MAX_NUM_SEQS"))
+    return {
+        "profile": serve_profile(env),
+        "max_num_seqs": seqs,
+        "max_output_tokens": _int_or_none(env.get("VLLM_MAX_OUTPUT_TOKENS")),
+        "served_model": served_model,
+        "model_mismatch": bool(served_model and served_model != served_name),
+        **service_hours(),
+    }
+
+
 def system_facts(*, served: Optional[bool], fallback: Optional[dict],
-                 paper_encoder: str, fallback_model: Optional[str]) -> dict:
-    """Everything `/api/system` returns. No hostnames, ports or secrets."""
+                 paper_encoder: str, fallback_model: Optional[str],
+                 live: Optional[dict] = None) -> dict:
+    """Everything `/api/system` returns. No hostnames, ports or secrets.
+
+    ``live`` is parse_vllm_models() of the running vLLM (None = not probed)."""
     enc = PAPER_ENCODERS.get(paper_encoder, (paper_encoder, None))
     rows = history()
+    bb = backbone()
+    cat = catalog()
+    if bb:
+        bb["context_window"] = context_window((live or {}).get("max_model_len"))
+        if bb.get("served_name") in cat:
+            cat[bb["served_name"]]["context_window"] = bb["context_window"]
     return {
-        "backbone": backbone(),
+        "backbone": bb,
+        "serving": serving(live, bb.get("served_name")),
         "served": served,
         "fallback": {
             "model": fallback_model or None,
@@ -349,7 +459,7 @@ def system_facts(*, served: Optional[bool], fallback: Optional[dict],
         "history": [{k: r.get(k) for k in ("slug", "display", "model_id", "revision", "vllm",
                                             "from", "to", "approximate", "hosted")}
                     for r in rows],
-        "catalog": catalog(),
+        "catalog": cat,
         "references": static_references(),
         "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }

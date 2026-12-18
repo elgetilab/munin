@@ -37,6 +37,9 @@ HOLD_FILE="$STATE_DIR/vllm-health.hold"
 INCIDENT_FILE="$STATE_DIR/vllm-health.incident"
 SCHEDULE_VLLM="${VLLM_HEALTH_SCHEDULE_VLLM:-/opt/cluster/scripts/llm/schedule-vllm.sh}"
 HEALTH_URL="${VLLM_HEALTH_URL:-http://127.0.0.1:8000/v1/models}"
+SYSTEM_URL="${VLLM_HEALTH_SYSTEM_URL:-http://127.0.0.1:8080/api/system}"
+# Prints the retrieval container's VLLM_MAX_MODEL_LEN (the window it trims to).
+RETRIEVAL_WINDOW_CMD="${VLLM_HEALTH_RETRIEVAL_WINDOW_CMD:-docker exec munin-retrieval printenv VLLM_MAX_MODEL_LEN}"
 
 # Serving window, matching the cron in Hugin setup/07-scheduling-setup.sh
 # (start 06:00, stop 02:00). Outside it vLLM is MEANT to be down and the GPUs
@@ -191,6 +194,54 @@ alert() {
 }
 
 # ------------------------------------------------------------------------------
+# Drift: does /api/system (and the window retrieval trims to) match what vLLM
+# serves? Logs one WARNING line per mismatch and never changes the exit code:
+# chat works, the docs or the trimming are just wrong until the next start.
+# ------------------------------------------------------------------------------
+check_drift() {
+    local tmp models system window
+    tmp=$(mktemp -d 2>/dev/null) || return 0
+    models="$tmp/models.json"; system="$tmp/system.json"
+    if ! curl -fsS --max-time 10 "$HEALTH_URL" > "$models" 2>/dev/null || [ ! -s "$models" ]; then
+        rm -rf "$tmp"; return 0
+    fi
+    if ! curl -fsS --max-time 10 "$SYSTEM_URL" > "$system" 2>/dev/null || [ ! -s "$system" ]; then
+        log "WARNING: drift check skipped: $SYSTEM_URL did not answer"
+        rm -rf "$tmp"; return 0
+    fi
+    window=$(bash -c "$RETRIEVAL_WINDOW_CMD" 2>/dev/null | tr -d '[:space:]')
+    python3 - "$models" "$system" "$window" <<'PY' 2>/dev/null | while IFS= read -r line; do log "WARNING: drift: $line"; done
+import json, sys
+try:
+    m = json.load(open(sys.argv[1]))
+    s = json.load(open(sys.argv[2]))
+except Exception:
+    sys.exit(0)
+real = [e for e in (m.get("data") or []) if isinstance(e, dict) and isinstance(e.get("max_model_len"), int)]
+if not real:
+    sys.exit(0)
+ids = [e.get("id") for e in real]
+bb = s.get("backbone") or {}
+name = bb.get("served_name")
+hit = next((e for e in real if e.get("id") == name), real[0])
+served_len = hit["max_model_len"]
+if name and name not in ids:
+    print(f"active profile is {name} but vLLM serves {ids}; re-activate the profile or restart vLLM")
+if bb.get("context_window") != served_len:
+    print(f"/api/system context_window={bb.get('context_window')} but vLLM max_model_len={served_len}")
+sv = s.get("serving")
+if not isinstance(sv, dict):
+    print("/api/system has no serving object; retrieval predates it, redeploy retrieval")
+elif sv.get("served_model") and sv.get("served_model") != hit.get("id"):
+    print(f"/api/system serving.served_model={sv.get('served_model')} but vLLM serves {hit.get('id')}")
+w = sys.argv[3]
+if w.isdigit() and int(w) != served_len:
+    print(f"retrieval trims to VLLM_MAX_MODEL_LEN={w} but vLLM max_model_len={served_len}; restart vLLM through vllm-service so retrieval is recreated")
+PY
+    rm -rf "$tmp"
+}
+
+# ------------------------------------------------------------------------------
 # Window guard
 # ------------------------------------------------------------------------------
 # VLLM_HEALTH_HOUR pins the clock for the test, which may run at 03:00.
@@ -220,6 +271,7 @@ if curl -fsS --max-time 10 "$HEALTH_URL" >/dev/null 2>&1; then
         fi
     fi
     rm -f "$STAMP_FILE"          # healthy again, so the next outage may restart
+    check_drift
     exit 0
 fi
 

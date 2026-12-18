@@ -23,6 +23,7 @@
 #
 test_answer_tags.py                      hermetic
 test_api_contract.py                     hermetic
+test_api_system_serving.py               hermetic
 test_artifact_dedup.py                   hermetic
 test_background_streams.py               hermetic
 test_bibref.py                           hermetic

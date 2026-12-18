@@ -55,6 +55,7 @@
                     <li><a href="#opencode">Using Munin with opencode</a></li>
                     <li><a href="#credit">Crediting Munin in a paper</a></li>
                     <li><a href="#quality">How failed answers improve Munin</a></li>
+                    <li><a href="#availability">Availability</a></li>
                     <li><a href="#tips">Tips</a></li>
                 </ol>
             </div>
@@ -67,7 +68,14 @@
 {{- $b := dig "backbone" dict $f -}}
 {{- $model := dig "display" "the current model" $b -}}
 {{- $served := dig "served_name" "munin" $b -}}
-{{- $ctx := dig "context_window" 0.0 $b }}
+{{- $ctx := dig "context_window" 0.0 $b -}}
+{{- /* serving, quota and fallback may be missing or null: guard each map so
+     a missing key falls back to neutral wording, never to a stale number. */ -}}
+{{- $s := dig "serving" dict $f -}}{{- if not (kindIs "map" $s) }}{{ $s = dict }}{{ end -}}
+{{- $qt := dig "quota" dict $f -}}{{- if not (kindIs "map" $qt) }}{{ $qt = dict }}{{ end -}}
+{{- $quota := dig "tokens_per_month" 0.0 $qt -}}
+{{- $fb := dig "fallback" dict $f -}}{{- if not (kindIs "map" $fb) }}{{ $fb = dict }}{{ end -}}
+{{- $profile := printf "%v" $s.profile }}
             <p class="crumbs"><a href=".">Docs</a><span aria-hidden="true">/</span><span>User Guide</span></p>
             <h1>User Guide</h1>
             <p class="lede">How to use Chat, Paper Search, the Knowledge Browser and Upload, and how to reach Munin from your own code.</p>
@@ -151,12 +159,13 @@
             <p>Tags tell the assistant which part of the knowledge base to search. Without tags, it searches everything.</p>
 
             <h2 id="knowledge-sources">Knowledge Sources</h2>
-            <p>When you ask a question, Munin can draw from three sources:</p>
+            <p>When you ask a question, Munin can draw from these sources:</p>
 
             <dl class="defs">
-                <div><dt>Web Search</dt><dd>Munin can search the web for current information: news, documentation, tutorials, or anything beyond their training data.</dd></div>
-                <div><dt>Academic Databases</dt><dd>Munin queries Semantic Scholar and OpenAlex to find published papers, citations, and author information across all scientific fields.</dd></div>
-                <div><dt>Internal Paper Database</dt><dd>Our own curated collection of papers, searchable by meaning (not just keywords). This is the same database that powers Paper Search.</dd></div>
+                <div><dt>Web Search</dt><dd>Munin can search the web for current information: news, documentation, tutorials, or anything beyond the model's training data. Searches go to the Brave Search API, a third-party service that receives the search query (not your conversation). SearXNG, which runs on the cluster, adds further results.</dd></div>
+                <div><dt>Academic Databases</dt><dd>Munin queries Semantic Scholar to find published papers, citations, and author information across all scientific fields. When Semantic Scholar does not answer, OpenAlex stands in.</dd></div>
+                <div><dt>Internal Paper Database</dt><dd>Our own curated collection of papers, searchable by meaning (not just keywords). Besides titles and abstracts it holds the full text of most papers, split into passages, so Munin can find the part of a paper that answers you. This is the same database that powers Paper Search.</dd></div>
+                <div><dt>Your Own Files</dt><dd>Files you attach in a chat, and documents you add to a project. They are searchable by meaning too, and only you can use them.</dd></div>
             </dl>
 
             <p>Munin will indicate which source a piece of information came from. If you're unsure whether an answer is grounded in a source or generated from the model's training, just ask.</p>
@@ -169,12 +178,12 @@
                 <li>Drag and drop PDFs (or click to browse). You can upload up to 1,000 files at once.</li>
                 <li>Uploads are resumable: if your connection drops, they pick up where they left off.</li>
                 <li>Uploaded papers are automatically indexed (title, abstract, metadata extracted) and become searchable for all users.</li>
-                <li>This is different from attaching a file in chat. Files attached in chat are only visible in that conversation. Files uploaded via the Upload page go into the shared database permanently.</li>
+                <li>This is different from attaching a file in chat. A file attached in chat belongs to that conversation, and a document added to a project is available in all of that project's chats; neither is shared with other users. Files uploaded via the Upload page go into the shared database permanently.</li>
             </ul>
 
             <h2 id="api-access">API Access</h2>
             <p>
-                Munin provides an API at <code>{{env "MUNIN_URL_API"}}</code>. The API supports two modes: a <strong>raw mode</strong> that is fully OpenAI-compatible, and a <strong>persona mode</strong> that uses Munin's research assistants with custom SSE streaming.
+                Munin provides an API at <code>{{env "MUNIN_URL_API"}}</code>. The API supports two modes: a <strong>raw mode</strong> that is fully OpenAI-compatible, and a <strong>Munin mode</strong> that runs the full assistant, with tools, and streams custom SSE events.
             </p>
 
             <h3>Getting an API key</h3>
@@ -199,11 +208,11 @@
 
             <dl class="defs wide">
                 <div><dt>Raw mode (default, OpenAI-compatible)</dt><dd>
-                    <p>Omit the <code>persona</code> field or set it to <code>"raw"</code>. The model runs without any system prompt: your messages are passed directly to the LLM. Returns <strong>standard OpenAI JSON</strong>.</p>
+                    <p>Omit the <code>persona</code> field (with no <code>conversation_id</code> or <code>project_id</code>) or set it to <code>"raw"</code>. The model runs without any system prompt: your messages are passed directly to the LLM. Returns <strong>standard OpenAI JSON</strong>.</p>
                     <p>This mode works with the OpenAI Python SDK, Cursor, aider, and any OpenAI-compatible client.</p>
                 </dd></div>
                 <div><dt>Munin mode (full pipeline)</dt><dd>
-                    <p>Omit <code>"persona"</code> (or set it to <code>"munin"</code>) to let Munin auto-route. To force a mode, set <code>"persona"</code> to <code>"chat"</code>, <code>"code"</code>, or <code>"research"</code>. The system prompt is injected and tools (web search, paper search, citations) are available. Returns a <strong>custom SSE stream</strong>.</p>
+                    <p>Set <code>"persona"</code> to <code>"munin"</code> to let Munin auto-route. To force a mode, set <code>"persona"</code> to <code>"chat"</code>, <code>"code"</code>, or <code>"research"</code>. The system prompt is injected and tools (web search, paper search, citations) are available. Returns a <strong>custom SSE stream</strong>.</p>
                     <p>Standard OpenAI SDKs will not parse the persona SSE response correctly; use a raw HTTP client or SSE library instead.</p>
                 </dd></div>
             </dl>
@@ -229,32 +238,36 @@
     "total_tokens": 57
   }
 }</pre>
-            <p>The <code>reasoning</code> field contains the model's chain-of-thought (always-on). The <code>model</code> field names the model that answered: currently <strong>{{ $model }}</strong>{{ with $b.architecture }} ({{ . }}){{ end }}. The <a href="architecture.html#model">architecture page</a> lists its details.</p>
+            <p>The <code>reasoning</code> field contains the model's chain-of-thought. Thinking is on by default; send <code>"chat_template_kwargs": {"enable_thinking": false}</code> to turn it off for a request. The <code>model</code> field names the model that answered: currently <strong>{{ $model }}</strong>{{ with $b.architecture }} ({{ . }}){{ end }}. The <a href="architecture.html#model">architecture page</a> lists its details.</p>
 
             <h3>Munin mode: custom SSE response</h3>
-            <p>When using persona mode, the response is a Server-Sent Events stream with these event types:</p>
+            <p>When using Munin mode, the response is a Server-Sent Events stream. The main event types:</p>
             <div class="table-scroll">
             <table>
                 <thead><tr><th>Event</th><th>Contents</th></tr></thead>
                 <tbody>
+                    <tr><td><code>routing</code></td><td>Always the first event: the mode Munin picked for this turn and how it decided.</td></tr>
                     <tr><td><code>conversation</code></td><td>Conversation metadata (ID, title). Sent at the start and when the title is generated.</td></tr>
                     <tr><td><code>thinking</code></td><td>Chain-of-thought reasoning tokens. Can be ignored if you only want the final answer.</td></tr>
                     <tr><td><code>token</code></td><td>Response content tokens. Concatenate these to build the assistant's reply.</td></tr>
                     <tr><td><code>tool_call</code></td><td>Tool invocation (web search, paper search, etc.).</td></tr>
+                    <tr><td><code>tool_result</code></td><td>The tool's result, once it finishes. Its <code>id</code> matches the <code>tool_call</code>.</td></tr>
                     <tr><td><code>done</code></td><td>Final event with usage statistics and finish reason.</td></tr>
+                    <tr><td><code>error</code></td><td>A plain error message. The stream ends after it.</td></tr>
                 </tbody>
             </table>
             </div>
+            <p>Other events (artifacts, plans, clarification questions, retries) are listed with their fields in the <a href="https://github.com/elgetilab/munin/blob/main/shared/docs/BACKEND-API.md#5-sse-event-catalogue-for-apichatcompletions">API reference, section 5</a>.</p>
 
             <h3>Quota</h3>
             <ul>
-                <li><strong>100,000,000</strong> tokens per month (API usage only; browser chat does not count)</li>
+                <li>{{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million</strong> tokens per month{{ else }}A monthly token quota{{ end }} (API usage only; browser chat does not count)</li>
             </ul>
-            <p>There is no requests-per-minute limit and no cap on concurrent requests: send as many as you like and the server queues them. The monthly token quota is the only limit. When it is exhausted you'll receive a <code>429</code> response. Check your current usage in chat Settings.</p>
+            <p>There is no requests-per-minute limit and no cap on concurrent requests: send as many as you like and the server queues them{{ with $s.max_num_seqs }} (it works on up to {{ printf "%.0f" . }} requests at once, shared by all users){{ end }}. The monthly token quota is the only limit. When it is exhausted you'll receive a <code>429</code> response. Check your current usage in chat Settings.</p>
 
             <h3>Context window</h3>
-            <p>The model has a {{ if $ctx }}<strong>{{ printf "%.0f" $ctx }}-token</strong>{{ else }}fixed{{ end }} context window, shared between your prompt and the generated response. If a request's prompt plus its <code>max_tokens</code> would exceed that, Munin automatically reduces <code>max_tokens</code> to fit and retries, so long sessions keep working. If the prompt <em>alone</em> exceeds the window you'll get a clear <code>400</code> error ("maximum context length is ... tokens"). Trim the conversation or start a new chat.</p>
-            <div class="callout"><p><strong>Tip:</strong> some clients (e.g. Positron) default <code>max_tokens</code> to a large value like 16384, which reserves a quarter of the window for output and makes long sessions fail sooner. Lowering <code>max_tokens</code> (e.g. 2048–4096) leaves much more room for conversation history.</p></div>
+            <p>The model has a {{ if $ctx }}<strong>{{ printf "%.0f" $ctx }}-token</strong>{{ else }}fixed{{ end }} context window, shared between your prompt and the generated response. If a request's prompt plus its <code>max_tokens</code> would exceed that, Munin lowers <code>max_tokens</code> to the room left before it sends the request, so long sessions keep working. If the prompt <em>alone</em> leaves too little room you'll get a <code>400</code> error with code <code>context_length_exceeded</code> and a message like "Prompt is too long: ~N tokens, but the model's context window is N tokens". Trim the conversation or start a new chat.</p>
+            <div class="callout"><p><strong>Tip:</strong> some clients (e.g. Positron) default <code>max_tokens</code> to a large value, which holds back room for output and makes long sessions run out of window sooner. Lowering <code>max_tokens</code> (e.g. 2048 to 4096) leaves more room for conversation history.</p></div>
 
             <h3>Python example: raw mode (OpenAI SDK)</h3>
             <pre class="code">from openai import OpenAI
@@ -328,7 +341,7 @@ with httpx.stream(
 
             <h2 id="opencode">Using Munin with opencode</h2>
             <p>
-                <a href="https://opencode.ai" target="_blank" rel="noopener">opencode</a> is an open-source terminal coding agent that supports any OpenAI-compatible API. You can point it at Munin as your local coding assistant; set <code>persona</code> to <code>code</code> to force the code mode, or leave it to auto-route. The setup is a single config file.
+                <a href="https://opencode.ai" target="_blank" rel="noopener">opencode</a> is an open-source terminal coding agent that supports any OpenAI-compatible API. You can point it at Munin as your local coding assistant. The setup is a single config file.
             </p>
 
             <h3>1. Install opencode</h3>
@@ -367,11 +380,11 @@ curl -s -H "Authorization: Bearer sk-munin-..." {{env "MUNIN_URL_API"}}/models</
       },
       "models": {
         "munin": {
-          "name": "Munin",
+          "name": "Munin"{{ if $ctx }},
           "limit": {
-            "context": {{ if $ctx }}{{ printf "%.0f" $ctx }}{{ else }}65536{{ end }},
-            "output": 16384
-          }
+            "context": {{ printf "%.0f" $ctx }}{{ with $s.max_output_tokens }},
+            "output": {{ printf "%.0f" . }}{{ end }}
+          }{{ end }}
         }
       }
     }
@@ -380,9 +393,9 @@ curl -s -H "Authorization: Bearer sk-munin-..." {{env "MUNIN_URL_API"}}/models</
             <p>Notes:</p>
             <ul>
                 <li>Replace <code>APIKEYHERE</code> with the <code>sk-munin-</code> key from step 2. opencode reads the key literally, so paste it in directly. If you keep <code>opencode.json</code> in a project, don't commit it: the key grants access to your quota.</li>
-                <li>The <code>limit</code> block matches the current deployment: a {{ if $ctx }}<strong>{{ printf "%.0f" $ctx }}-token</strong> {{ end }}context window with up to <strong>16,384 tokens</strong> of output per turn. opencode uses these to manage its context and compaction. The model id <code>munin</code> always points at the serving model ({{ $model }} today), so the file needs no edit when the model changes.</li>
+                <li>{{ if $ctx }}The <code>limit</code> block matches the current deployment: a <strong>{{ printf "%.0f" $ctx }}-token</strong> context window{{ with $s.max_output_tokens }}, and an output limit of <strong>{{ printf "%.0f" . }} tokens</strong>, the cap Munin's own chat uses per answer{{ end }}. opencode uses these to manage its context and compaction.{{ else }}The context window could not be read just now, so the example has no <code>limit</code> block. Add one with the window shown on the <a href="architecture.html#model">architecture page</a>; opencode uses it to manage its context and compaction.{{ end }} Raw mode has no fixed output cap of its own: a <code>max_tokens</code> larger than the room left in the window is cut to fit. The model id <code>munin</code> always points at the serving model ({{ $model }} today), so the file needs no edit when the model changes.</li>
                 <li>opencode uses standard OpenAI chat completions, so requests automatically hit Munin's <strong>raw mode</strong>: the underlying model with no Munin persona, no system prompt, and no Munin tools. Opencode injects its own coding agent prompt.</li>
-                <li>Munin's only API limit is <strong>100M tokens/month</strong>, with no request-rate or concurrency cap. Opencode can burn tokens fast on large repos, so keep an eye on usage in chat Settings.</li>
+                <li>Munin's only API limit is {{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million tokens per month</strong>{{ else }}a monthly token quota{{ end }}, with no request-rate or concurrency cap. Opencode can burn tokens fast on large repos, so keep an eye on usage in chat Settings.</li>
             </ul>
 
             <h3>5. Run it</h3>
@@ -403,12 +416,21 @@ opencode</pre>
             <h2 id="quality">How failed answers improve Munin</h2>
             <p>When Munin gets something wrong (you report a chat, correct an answer, or have to ask again), that exchange may become a test case. Every new version of Munin, and every new model, is run against these cases, so a problem that was fixed stays fixed.</p>
             <ul>
+                <li><strong>Weekly review:</strong> once a week an automated review reads the past week's chats to find answers that went wrong. It runs on the cluster with Munin's own model. Its report is seen only by the Munin administrators, who decide which findings become test cases.</li>
                 <li><strong>What is kept:</strong> your question, any file it needs, and a note on what a good answer should contain. Your name and email are not part of a test case.</li>
                 <li><strong>Where:</strong> only on the Munin server, outside the public source code. Published results show pass rates, never your questions.</li>
                 <li><strong>Grading:</strong> to grade a test run, the question, the expected answer and Munin's new answer are sent to a fixed Claude model through Anthropic's API. Under Anthropic's API terms this data is not used to train their models.</li>
                 <li><strong>Temporary chats</strong> are not stored, so they are never used.</li>
                 <li><strong>Opting out:</strong> write to <a href="mailto:{{env "MUNIN_SUPPORT_EMAIL"}}">support</a> and we remove your conversations from the test set.</li>
             </ul>
+
+            <h2 id="availability">Availability</h2>
+            <dl class="defs">
+                <div><dt>Service hours</dt><dd>{{ if kindIs "bool" $s.always_on }}{{ if $s.always_on }}Munin's own model runs around the clock.{{ else }}{{ with $s.service_window }}Munin's own model stops each night from <strong>{{ .stop }}</strong> to <strong>{{ .start }}</strong> ({{ .tz }}), which frees the cluster's GPUs for other work.{{ else }}Munin's own model stops for a few hours each night, which frees the cluster's GPUs for other work.{{ end }}{{ end }}{{ else }}Munin's own model runs on the cluster and can be stopped for maintenance; the chat shows a banner while it is.{{ end }}</dd></div>
+                <div><dt>Fallback</dt><dd>{{ with $fb.model }}While the cluster's model is stopped{{ with $s.service_window }}, at night or in an outage{{ end }}, {{ dig "display" . $fb }} answers instead, through the {{ $fb.hosted_by }}, within a daily budget. Messages from those turns leave the cluster and go to that provider. The chat shows a banner while it does.{{ if $fb.active }} <strong>It is answering right now.</strong>{{ end }}{{ else }}While the cluster's model is stopped, chat and API requests can fail; an API error says when to try again.{{ end }}</dd></div>
+                <div><dt>Serving</dt><dd>{{ if eq $profile "tp2" }}The model is split across two GPUs (tensor parallel).{{ else if eq $profile "single" }}The model runs on one GPU.{{ else }}The model runs on the cluster's GPUs.{{ end }}{{ with $s.max_num_seqs }} It works on up to <strong>{{ printf "%.0f" . }}</strong> requests at once, shared by all users; more are queued, not refused.{{ end }}{{ with $b.context_window }} Each request has a {{ printf "%.0f" . }}-token context window.{{ end }}</dd></div>
+                <div><dt>Voice</dt><dd>Where voice mode is switched on, the chat has a microphone for speaking your question and can read answers aloud, in English and German. Speech is turned into text and back on the cluster's own processors; transcripts and reply text are not logged.</dd></div>
+            </dl>
 
             <h2 id="tips">Tips</h2>
             <ul>

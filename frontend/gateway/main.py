@@ -869,9 +869,18 @@ def template_safe_json(obj) -> str:
     return json.dumps(obj, separators=(",", ":")).replace("{{", "{\\u007b")
 
 
+def public_quota() -> dict:
+    """The default monthly API token quota, as the gateway enforces it. Added
+    to every /api/system answer (cluster up or not) so the docs can state it."""
+    try:
+        return {"tokens_per_month": int(quotas_config["default"]["tokens_per_month"])}
+    except (KeyError, TypeError, ValueError):
+        return {"tokens_per_month": DEFAULT_QUOTAS["tokens_per_month"]}
+
+
 @app.get("/api/system")
 async def api_system():
-    facts = await get_system_facts()
+    facts = {**await get_system_facts(), "quota": public_quota()}
     return Response(content=template_safe_json(facts), media_type="application/json",
                     headers={"Cache-Control": "public, max-age=60"})
 

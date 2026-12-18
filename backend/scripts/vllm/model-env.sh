@@ -178,6 +178,14 @@ munin_load_model_env() {
         fi
     fi
     export VLLM_MAX_MODEL_LEN
+    # Mode and concurrency for /api/system (retrieval's `serving` object).
+    # No mode file means single, as schedule-vllm.sh assumes.
+    if [ "$_mode" = "tp2" ]; then
+        VLLM_SERVE_PROFILE=tp2; VLLM_MAX_NUM_SEQS=$VLLM_MAX_NUM_SEQS_TP2
+    else
+        VLLM_SERVE_PROFILE=single; VLLM_MAX_NUM_SEQS=$VLLM_MAX_NUM_SEQS_SINGLE
+    fi
+    export VLLM_SERVE_PROFILE VLLM_MAX_NUM_SEQS
 
     MODEL_PROFILE_FILE=$file
     MODEL_PATH=$MUNIN_MODELS_DIR/$MODEL_DIR
