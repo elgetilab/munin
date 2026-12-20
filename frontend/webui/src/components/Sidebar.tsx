@@ -14,7 +14,7 @@ import { isApplePlatform, isSearchKey, isSearchShortcut, searchShortcutAria, sea
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { DIALOG_BACKDROP, LOGO_FILTER } from './ui/themeClasses';
-import { BookIcon, ChatIcon, FolderIcon, PageIcon, PlusIcon, SearchIcon, HomeIcon } from './ui/icons';
+import { BookIcon, ChatIcon, CodeIcon, FolderIcon, PageIcon, PlusIcon, SearchIcon, HomeIcon } from './ui/icons';
 
 // P2 #26 commit 3: user identity slots (userEmail / userName /
 // userAvatar / isAdmin) and activeProjectId pulled from stores
@@ -249,6 +249,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
   const isAdmin = useUserStore(s => s.isAdmin);
   const activeProjectId = useWorkspaceStore(s => s.activeProjectId);
   const showToast = useUiStore(s => s.showToast);
+  const setShowMuninCode = useUiStore(s => s.setShowMuninCode);
   const [chats, setChats] = useState<ConversationSummary[]>([]);
   const [chatsTotal, setChatsTotal] = useState(0);
   const [chatsState, setChatsState] = useState<LoadState>('loading');
@@ -629,6 +630,12 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
     } catch {
       showToast(chat.pinned ? 'Could not unpin the chat' : 'Could not pin the chat');
     }
+  };
+
+  const openMuninCode = () => {
+    profileMenu.close();
+    onCloseDrawer?.();
+    setShowMuninCode(true);
   };
 
   const openHelp = () => {
@@ -1052,6 +1059,10 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   <PageIcon size={16} className="text-text-secondary" />
                   Docs
                 </a>
+                <button role="menuitem" onClick={openMuninCode} className={`${ACCOUNT_ITEM} xl:hidden`}>
+                  <CodeIcon size={16} className="text-text-secondary" />
+                  Munin Code
+                </button>
               </div>
               <button role="menuitem" onClick={openHelp} className={`border-t border-border ${ACCOUNT_ITEM}`}>
                 <ChatIcon size={16} className="text-text-secondary" />

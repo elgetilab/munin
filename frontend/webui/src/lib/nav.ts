@@ -64,6 +64,9 @@ export interface OverlayState<P extends { id: string } = { id: string }> {
   // The project being edited, when view is 'project'.
   project: P | null;
   drawer: boolean;
+  // The hash the entry's URL carries ("#api" for a Settings tab, "" for none).
+  // Left out, the entry keeps whatever hash the address bar has.
+  hash?: string;
 }
 
 interface OverlayEntry extends OverlayState {
@@ -83,9 +86,9 @@ export function readOverlayEntry(): OverlayEntry {
   return (window.history.state as Record<string, OverlayEntry> | null)?.[OVERLAY_KEY] ?? NO_OVERLAY;
 }
 
-function overlayUrl(): string {
+function overlayUrl(hashOverride?: string): string {
   const { pathname, search, hash } = window.location;
-  return `${pathname}${search}${hash}`;
+  return `${pathname}${search}${hashOverride ?? hash}`;
 }
 
 /**
@@ -96,10 +99,13 @@ export function syncOverlayHistory(wanted: OverlayState): void {
   if (pendingPath !== null) return;
   const current = readOverlayEntry();
   const sameView = wanted.view === current.view && wanted.project?.id === current.project?.id;
-  if (sameView && wanted.drawer === current.drawer) return;
+  // Only an overlay entry carries a hash of its own: the page under it keeps a
+  // clean URL, so Back never lands on one that names a Settings tab.
+  const sameHash = wanted.hash === undefined || !wanted.view || wanted.hash === (current.hash ?? '');
+  if (sameView && wanted.drawer === current.drawer && sameHash) return;
 
   const write = (method: 'pushState' | 'replaceState', depth: number) => {
-    window.history[method]({ [OVERLAY_KEY]: { ...wanted, depth } }, '', overlayUrl());
+    window.history[method]({ [OVERLAY_KEY]: { ...wanted, depth } }, '', overlayUrl(wanted.view ? wanted.hash : undefined));
     knownDepth = depth;
   };
 
@@ -161,7 +167,10 @@ export function finishAppPath(): boolean {
  */
 export function syncChatPath(path: string): void {
   if (pendingPath !== null) pendingPath = path;
-  else if (readOverlayEntry().depth > 0) window.history.replaceState(window.history.state, '', path);
+  else if (readOverlayEntry().depth > 0) {
+    // The overlay keeps its own hash (a Settings tab) under the new path.
+    window.history.replaceState(window.history.state, '', `${path}${readOverlayEntry().hash ?? ''}`);
+  }
   else window.history.pushState(null, '', path);
 }
 

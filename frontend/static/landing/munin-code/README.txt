@@ -32,4 +32,4 @@ Munin Code checks for a newer approved version once a day and asks before
 updating. Updates keep your API key and settings.
 
 The API key is named "Munin Code (<computer name>)" in Munin > Settings >
-API Keys. Revoke it there if this computer is lost or after uninstalling.
+API & tools > Your keys. Revoke it there if this computer is lost or after uninstalling.

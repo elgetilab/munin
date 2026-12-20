@@ -1,8 +1,9 @@
 import { useId, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { createMuninCodeConnect } from '../lib/api';
 import type { MuninCodeConnect } from '../lib/api';
-import { copyText } from '../lib/copyText';
 import { DOCS_URL } from '../lib/urls';
+import { CopyButton } from './ui/CopyButton';
 import { ErrorNotice } from './ui/ErrorNotice';
 
 // Munin Code: upstream Qwen Code, set up to talk to Munin. The panel asks the
@@ -27,19 +28,27 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function MuninCodeSetup() {
+interface MuninCodeSetupProps {
+  // 'settings' (default): the card on the Settings page, with its own heading
+  // and intro, above the API key list. 'dialog': inside the header's Munin Code
+  // dialog, which brings its own heading and intro.
+  variant?: 'settings' | 'dialog';
+}
+
+export function MuninCodeSetup({ variant = 'settings' }: MuninCodeSetupProps = {}) {
+  const inSettings = variant === 'settings';
   const id = useId();
   const [platform, setPlatform] = useState<Platform>(guessPlatform);
   const [connect, setConnect] = useState<MuninCodeConnect | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const getCommand = async () => {
     if (loading) return;
     setLoading(true);
     setError('');
-    setCopyState('idle');
+    setCopyFailed(false);
     try {
       setConnect(await createMuninCodeConnect());
     } catch {
@@ -54,39 +63,50 @@ export function MuninCodeSetup() {
   const current = PLATFORMS.find(p => p.id === platform) ?? PLATFORMS[0];
   const until = connect ? formatTime(connect.expires_at) : '';
 
-  const copy = async () => {
-    if (!command) return;
-    if (await copyText(command)) {
-      setCopyState('copied');
-      setTimeout(() => setCopyState(s => (s === 'copied' ? 'idle' : s)), 2000);
-    } else {
-      setCopyState('failed');
-    }
-  };
-
-  const choose = (p: Platform) => {
+  const tabId = (p: Platform) => `${id}-tab-${p}`;
+  const choose = (p: Platform, focus = false) => {
     setPlatform(p);
-    setCopyState('idle');
+    setCopyFailed(false);
+    if (focus) document.getElementById(tabId(p))?.focus();
+  };
+  // ARIA tabs: arrows move and select (wrapping), Home and End jump.
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const i = PLATFORMS.findIndex(p => p.id === platform);
+    const last = PLATFORMS.length - 1;
+    const next = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1)
+      : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    choose(PLATFORMS[next].id, true);
   };
 
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`} className="text-lg font-semibold text-text-primary mb-2">Munin Code</h3>
-      <p className="text-sm text-text-secondary mb-4">
-        A terminal coding assistant on your computer, powered by Qwen Code and connected to Munin.{' '}
-        <a href={`${DOCS_URL}/guide.html#munin-code`} className="text-accent hover:underline">How it works</a>
-      </p>
+    <section aria-labelledby={inSettings ? `${id}-h` : undefined}>
+      {inSettings && (
+        <>
+          <h3 id={`${id}-h`} className="text-lg font-semibold text-text-primary mb-2">Munin Code</h3>
+          <p className="text-sm text-text-secondary mb-4">
+            A terminal coding assistant on your computer, powered by Qwen Code and connected to Munin.{' '}
+            <a href={`${DOCS_URL}/guide.html#munin-code`} className="text-accent hover:underline">How it works</a>
+          </p>
+        </>
+      )}
 
       <div role="tablist" aria-label="Your computer" className="inline-flex rounded-lg border border-border overflow-hidden text-sm mb-4">
         {PLATFORMS.map(p => (
           <button
             key={p.id}
-            id={`${id}-tab-${p.id}`}
+            id={tabId(p.id)}
             role="tab"
             type="button"
             aria-selected={platform === p.id}
             aria-controls={`${id}-panel`}
+            tabIndex={platform === p.id ? 0 : -1}
             onClick={() => choose(p.id)}
+            onKeyDown={onTabKey}
             className={`px-4 py-1.5 cursor-pointer transition-colors ${platform === p.id ? 'bg-bg-tertiary text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
           >
             {p.label}
@@ -94,14 +114,14 @@ export function MuninCodeSetup() {
         ))}
       </div>
 
-      <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${platform}`}>
+      <div id={`${id}-panel`} role="tabpanel" aria-labelledby={tabId(platform)}>
         {!connect && (
           <button
             onClick={getCommand}
             disabled={loading}
             className="px-4 py-2 bg-accent text-bg-primary rounded-lg text-sm font-medium hover:bg-accent-hover transition-colors cursor-pointer disabled:opacity-50"
           >
-            {loading ? 'Creating...' : 'Get install command'}
+            {loading ? 'Creating…' : 'Get install command'}
           </button>
         )}
 
@@ -117,17 +137,15 @@ export function MuninCodeSetup() {
                 data-testid="munin-code-command"
                 className="flex-1 min-w-0 bg-bg-secondary border border-border rounded-lg p-3 text-xs text-text-primary whitespace-pre-wrap wrap-anywhere select-all"
               >{command}</pre>
-              <button
-                onClick={copy}
-                aria-label={copyState === 'copied' ? 'Copied install command' : 'Copy install command'}
-                className="px-3 py-2 bg-bg-primary border border-border rounded-lg text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer flex-shrink-0"
-              >
-                {copyState === 'copied' ? 'Copied!' : 'Copy'}
-              </button>
+              <CopyButton
+                text={command}
+                label="Copy install command"
+                onResult={r => setCopyFailed(r === 'failed')}
+              />
             </div>
-            <p role="status" className="text-xs text-error mt-1">
-              {copyState === 'failed' && 'Copy failed. Select the command above and copy it by hand.'}
-            </p>
+            {copyFailed && (
+              <p className="text-xs text-error mt-1">Select the command above and copy it by hand.</p>
+            )}
             <p className="text-xs text-text-secondary mt-1">
               Valid for 15 minutes{until ? ` (until ${until})` : ''}, works once.{' '}
               <button
@@ -135,7 +153,7 @@ export function MuninCodeSetup() {
                 disabled={loading}
                 className="text-accent hover:text-accent-hover cursor-pointer disabled:opacity-50"
               >
-                {loading ? 'Creating...' : 'Get a new command'}
+                {loading ? 'Creating…' : 'Get a new command'}
               </button>
             </p>
           </div>
@@ -145,8 +163,8 @@ export function MuninCodeSetup() {
       </div>
 
       <p className="text-xs text-text-secondary mt-4">
-        Each install gets its own API key, listed below as "Munin Code (computer name)". Revoke it there to
-        disconnect that computer.
+        Each install gets its own API key, listed {inSettings ? 'under Your keys' : 'in Settings under API & tools, Your keys'} as
+        "Munin Code (computer name)". Revoke it there to disconnect that computer.
       </p>
     </section>
   );

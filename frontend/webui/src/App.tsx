@@ -3,6 +3,7 @@ import { useChatLifecycle } from './hooks/useChatLifecycle';
 import { friendlyError } from './lib/modelError';
 import { useChatStore } from './stores/chatStore';
 import { takeAdminDeepLink } from './lib/adminLink';
+import { settingsTabFromHash } from './lib/settingsTabs';
 import { useUiStore } from './stores/uiStore';
 import { useUserStore } from './stores/userStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
@@ -29,6 +30,7 @@ import { isWidget } from './lib/artifactDisplay';
 import { ProjectSettings } from './components/ProjectSettings';
 import { AdminPanel } from './components/AdminPanel';
 import { ReportDialog } from './components/ReportDialog';
+import { MuninCodeDialog } from './components/MuninCodeDialog';
 import { PhoneHeader } from './components/PhoneHeader';
 import { CHAT_COLUMN } from './components/ui/chatColumn';
 import { canResend } from './lib/resend';
@@ -169,6 +171,8 @@ export default function App() {
   const setShowAdmin = useUiStore(s => s.setShowAdmin);
   const showReportDialog = useUiStore(s => s.showReportDialog);
   const setShowReportDialog = useUiStore(s => s.setShowReportDialog);
+  const showMuninCode = useUiStore(s => s.showMuninCode);
+  const setShowMuninCode = useUiStore(s => s.setShowMuninCode);
   const toast = useUiStore(s => s.toast);
   const setToast = useUiStore(s => s.setToast);
   const showToast = useUiStore(s => s.showToast);
@@ -279,6 +283,13 @@ export default function App() {
 
   useEffect(() => {
     const path = window.location.pathname;
+    // /#api and the other tab names open Settings on that tab. The hash leaves
+    // the page's own entry; Settings' entry gets it back while it is open.
+    const tabFromHash = settingsTabFromHash(window.location.hash);
+    if (tabFromHash) {
+      window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
+      setShowSettings(true, tabFromHash);
+    }
     const knowledgeMatch = path.match(/^\/knowledge(?:\/(.+))?$/);
     if (knowledgeMatch) {
       setShowKnowledgePage(knowledgeMatch[1] || true);
@@ -306,7 +317,7 @@ export default function App() {
       // Clean the URL
       window.history.replaceState(null, '', window.location.pathname);
     }
-  }, [loadConversation, setActiveProjectId, setIsEphemeral, setSelectedPersona, setShowKnowledgePage]);
+  }, [loadConversation, setActiveProjectId, setIsEphemeral, setSelectedPersona, setShowKnowledgePage, setShowSettings]);
 
   // Update URL when conversation changes
   useEffect(() => {
@@ -334,14 +345,17 @@ export default function App() {
   const drawerOpen = sidebarOpen && belowLg && !showKnowledgePage;
   const overlayView = showAdmin ? 'admin' : editingProject ? 'project' : showSettings ? 'settings' : null;
   const overlayProject = overlayView === 'project' ? editingProject : null;
+  // While Settings is open its entry's URL names the tab (#api), for a link or reload.
+  const settingsTab = useUiStore(s => s.settingsTab);
+  const overlayHash = overlayView === 'settings' ? `#${settingsTab}` : '';
   const overlayHistoryStarted = useRef(false);
   useEffect(() => {
     if (!overlayHistoryStarted.current) {
       overlayHistoryStarted.current = true;
       dropStaleOverlayEntry();
     }
-    syncOverlayHistory({ view: overlayView, project: overlayProject, drawer: drawerOpen });
-  }, [overlayView, overlayProject, drawerOpen]);
+    syncOverlayHistory({ view: overlayView, project: overlayProject, drawer: drawerOpen, hash: overlayHash });
+  }, [overlayView, overlayProject, drawerOpen, overlayHash]);
 
   const drawerModal = useModal({ onClose: () => setSidebarOpen(false), active: drawerOpen });
 
@@ -753,7 +767,7 @@ export default function App() {
         return;
       }
       const overlay = readOverlayEntry();
-      setShowSettings(overlay.view === 'settings');
+      setShowSettings(overlay.view === 'settings', settingsTabFromHash(window.location.hash) ?? 'general');
       setShowAdmin(overlay.view === 'admin');
       setEditingProject(overlay.view === 'project' ? overlay.project as Project : null);
       if (isBelowLg()) setSidebarOpen(overlay.drawer);
@@ -916,6 +930,7 @@ export default function App() {
             <a href={SITE_HOME} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
             <a href={SEARCH_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
             <a href={DOCS_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
             <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Knowledge</span>
             <a
               href="/"
@@ -943,6 +958,7 @@ export default function App() {
           }}
         />
         <SessionNotice />
+        {showMuninCode && <MuninCodeDialog />}
       </div>
     );
   }
@@ -1100,6 +1116,8 @@ export default function App() {
             <a href={SITE_HOME} className={`${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
             <a href={SEARCH_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
             <a href={DOCS_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
+            {/* xl only: at md/lg the busy header has no room (responsive.spec "busy header"); the account menu carries it below xl. */}
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`${NAV_ITEM} ${NAV_IDLE} max-xl:hidden`}>Munin Code</button>
             <a
               href="/knowledge"
               onClick={(e) => {
@@ -1332,6 +1350,8 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {showMuninCode && <MuninCodeDialog />}
 
       {/* Report dialog */}
       {showReportDialog && conversationId && (

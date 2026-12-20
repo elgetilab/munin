@@ -734,6 +734,20 @@ describe('Sidebar profile menu', () => {
     useUiStore.getState().setToast(null);
   });
 
+  it('Munin Code opens its dialog and closes the menu and the phone drawer', async () => {
+    const user = userEvent.setup();
+    const onCloseDrawer = vi.fn();
+    renderSidebar({ onCloseDrawer });
+
+    await user.click(screen.getByText('a@b.c'));
+    await user.click(screen.getByRole('menuitem', { name: 'Munin Code' }));
+
+    expect(useUiStore.getState().showMuninCode).toBe(true);
+    expect(onCloseDrawer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menuitem', { name: 'Munin Code' })).not.toBeInTheDocument();
+    useUiStore.getState().setShowMuninCode(false);
+  });
+
   it('Sign out is the last item and posts to the auth service', async () => {
     const user = userEvent.setup();
     renderSidebar();

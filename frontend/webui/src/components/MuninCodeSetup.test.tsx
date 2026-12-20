@@ -20,7 +20,7 @@ describe('MuninCodeSetup', () => {
     render(<MuninCodeSetup />);
     expect(screen.getByRole('heading', { name: 'Munin Code' })).toBeInTheDocument();
     expect(screen.getByText(/terminal coding assistant on your computer, powered by Qwen Code/)).toBeInTheDocument();
-    expect(screen.getByText(/listed below as "Munin Code \(computer name\)"/)).toBeInTheDocument();
+    expect(screen.getByText(/listed under Your keys as "Munin Code \(computer name\)"/)).toBeInTheDocument();
     expect(screen.queryByTestId('munin-code-command')).not.toBeInTheDocument();
   });
 
@@ -56,8 +56,9 @@ describe('MuninCodeSetup', () => {
     await getCommand(user);
     await user.click(screen.getByRole('tab', { name: 'Linux' }));
     await user.click(screen.getByRole('button', { name: 'Copy install command' }));
-    expect(await screen.findByRole('button', { name: 'Copied install command' })).toHaveTextContent('Copied!');
     expect(write).toHaveBeenCalledWith(LINUX);
+    expect(screen.getByRole('button', { name: 'Copy install command' })).toHaveTextContent('Copied');
+    expect(screen.getByRole('status')).toHaveTextContent('Copied');
   });
 
   it('says the copy failed when the browser refuses it', async () => {
@@ -66,6 +67,41 @@ describe('MuninCodeSetup', () => {
     await getCommand(user);
     await user.click(screen.getByRole('button', { name: 'Copy install command' }));
     expect(await screen.findByText(/Select the command above and copy it by hand/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy install command' })).toHaveTextContent('Copy failed');
+  });
+
+  it('moves between the platform tabs with the arrow keys (roving tabindex)', async () => {
+    const user = userEvent.setup();
+    await getCommand(user);
+    const windows = screen.getByRole('tab', { name: 'Windows' });
+    const linux = screen.getByRole('tab', { name: 'Linux' });
+    await user.click(windows);
+    expect(windows).toHaveAttribute('tabindex', '0');
+    expect(linux).toHaveAttribute('tabindex', '-1');
+
+    await user.keyboard('{ArrowRight}');
+    expect(linux).toHaveFocus();
+    expect(linux).toHaveAttribute('aria-selected', 'true');
+    expect(linux).toHaveAttribute('tabindex', '0');
+    expect(windows).toHaveAttribute('tabindex', '-1');
+    expect(command()).toHaveTextContent(LINUX);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', linux.id);
+
+    await user.keyboard('{ArrowRight}');
+    expect(windows).toHaveFocus();
+    expect(command()).toHaveTextContent(WINDOWS);
+    await user.keyboard('{ArrowLeft}');
+    expect(linux).toHaveFocus();
+    await user.keyboard('{Home}');
+    expect(windows).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(linux).toHaveFocus();
+  });
+
+  it('in the dialog variant brings no heading and points to Settings', () => {
+    render(<MuninCodeSetup variant="dialog" />);
+    expect(screen.queryByRole('heading', { name: 'Munin Code' })).not.toBeInTheDocument();
+    expect(screen.getByText(/listed in Settings under API & tools, Your keys/)).toBeInTheDocument();
   });
 
   it('shows an error when the server refuses, and a retry can succeed', async () => {

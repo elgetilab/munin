@@ -1,9 +1,9 @@
 import { useId, useState } from 'react';
 import { fetchUsageSummary, usageSummaryCsvUrl } from '../lib/api';
 import type { UsageSummary } from '../lib/api';
-import { copyText } from '../lib/copyText';
 import { useVoiceStatus } from '../hooks/useVoiceStatus';
 import { SITE_HOME } from '../lib/urls';
+import { CopyButton } from './ui/CopyButton';
 import { ErrorNotice } from './ui/ErrorNotice';
 
 // "Credit Munin in a paper": which models answered this user in a date range,
@@ -19,28 +19,15 @@ function formatCount(n: number): string {
 }
 
 function CopyBlock({ label, text }: { label: string; text: string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const copy = async () => {
-    const ok = await copyText(text);
-    setState(ok ? 'copied' : 'failed');
-    if (ok) setTimeout(() => setState(s => (s === 'copied' ? 'idle' : s)), 2000);
-  };
+  const [failed, setFailed] = useState(false);
   return (
     <div className="mb-5">
       <div className="flex items-center justify-between gap-3 mb-2">
         <h5 className="text-sm font-medium text-text-primary">{label}</h5>
-        <button
-          onClick={copy}
-          aria-label={state === 'copied' ? `Copied ${label}` : `Copy ${label}`}
-          className="px-3 py-1 bg-bg-primary border border-border rounded-lg text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer flex-shrink-0"
-        >
-          {state === 'copied' ? 'Copied!' : 'Copy'}
-        </button>
+        <CopyButton text={text} label={`Copy ${label}`} onResult={r => setFailed(r === 'failed')} />
       </div>
       <pre className="bg-bg-secondary border border-border rounded-lg p-4 text-xs text-text-secondary whitespace-pre-wrap wrap-anywhere">{text}</pre>
-      <p role="status" className="text-xs text-error mt-1">
-        {state === 'failed' && 'Copy failed. Select the text above and copy it by hand.'}
-      </p>
+      {failed && <p className="text-xs text-error mt-1">Select the text above and copy it by hand.</p>}
     </div>
   );
 }
@@ -96,7 +83,7 @@ export function CreditMunin() {
         </label>
         <button
           onClick={load} disabled={loading}
-          className="px-4 py-2 bg-accent text-bg-primary rounded-lg text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+          className="px-4 py-2 bg-accent text-bg-primary rounded-lg text-sm font-medium hover:bg-accent-hover transition-colors cursor-pointer disabled:opacity-50"
         >
           {loading ? 'Loading…' : summary ? 'Update' : 'Show my usage'}
         </button>

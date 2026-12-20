@@ -316,9 +316,9 @@ function Invoke-Uninstall([string[]]$Rest) {
     }
     Say 'Munin Code was removed from this computer.'
     if ($s['key_name']) {
-        Say "Its API key `"$($s['key_name'])`" still works until you revoke it in Munin > Settings > API Keys."
+        Say "Its API key `"$($s['key_name'])`" still works until you revoke it in Munin > Settings > API & tools > Your keys."
     } else {
-        Say 'Its API key still works until you revoke it in Munin > Settings > API Keys.'
+        Say 'Its API key still works until you revoke it in Munin > Settings > API & tools > Your keys.'
     }
 }
 
