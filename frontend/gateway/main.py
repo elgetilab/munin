@@ -1551,6 +1551,18 @@ async def proxy_api(request: Request, path: str):
 
 # ── OpenAI-compatible /v1 endpoints (for api.<domain>) ───────────────────────
 
+
+def _public_model_entry(m: dict) -> dict:
+    """One /v1/models entry: the OpenAI fields plus the context window, under
+    the names clients look for (vLLM's max_model_len, context_length as
+    OpenRouter-style clients read it, Munin's context_window)."""
+    entry = {"id": m.get("id"), "object": "model",
+             "created": m.get("created", 0), "owned_by": "munin"}
+    ctx = m.get("max_model_len") or m.get("context_window")
+    if isinstance(ctx, int) and ctx > 0:
+        entry.update(max_model_len=ctx, context_length=ctx, context_window=ctx)
+    return entry
+
 @app.api_route("/v1/{path:path}", methods=["GET", "POST"])
 async def proxy_v1(request: Request, path: str):
     """Proxy /v1/* requests, mapping to /api/* on the cluster."""
@@ -1575,15 +1587,13 @@ async def proxy_v1(request: Request, path: str):
             r = await client.get("/api/models", timeout=5.0)
             if r.status_code == 200:
                 d = r.json()
-                data = [{"id": m.get("id"), "object": "model",
-                         "created": m.get("created", 0), "owned_by": "munin"}
-                        for m in d.get("data", []) if m.get("id")]
+                data = [_public_model_entry(m) for m in d.get("data", []) if m.get("id")]
                 if data:
                     # The stable alias: a client configured with "munin"
                     # keeps working across backbone changes (raw mode maps
-                    # it to the served model).
-                    data.append({"id": "munin", "object": "model",
-                                 "created": data[0]["created"], "owned_by": "munin"})
+                    # it to the served model). Same window as the served model.
+                    alias = dict(data[0], id="munin")
+                    data.append(alias)
                     return JSONResponse(content={"object": "list", "data": data})
         except Exception:
             pass
@@ -1593,15 +1603,11 @@ async def proxy_v1(request: Request, path: str):
         cached = _system_cache.get("facts") or {}
         model_id = ((cached.get("backbone") or {}).get("served_name")
                     or os.environ.get("VLLM_MODEL_NAME") or "munin")
-        return JSONResponse(content={
-            "object": "list",
-            "data": [{
-                "id": model_id,
-                "object": "model",
-                "created": 0,
-                "owned_by": "munin",
-            }],
+        entry = _public_model_entry({
+            "id": model_id, "created": 0,
+            "context_window": (cached.get("backbone") or {}).get("context_window"),
         })
+        return JSONResponse(content={"object": "list", "data": [entry]})
 
     rate_error = check_rate_limits(caller)
     if rate_error:

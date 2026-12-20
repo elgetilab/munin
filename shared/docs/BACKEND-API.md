@@ -217,6 +217,11 @@ probe, like `/api/status`. Reports the **production** instance only; a
 secondary (eval) backbone instance answers on its own port and is never
 routed through the gateway.
 
+The gateway's public `/v1/models` keeps only the OpenAI fields plus the
+window: each entry (and the `munin` alias) carries `max_model_len`,
+`context_length` and `context_window`, all the served window, omitted when
+unknown (2026-12-20; before that it dropped the window and clients guessed).
+
 ```json
 {
   "object": "list",

@@ -200,7 +200,7 @@
             <h3>Available endpoints</h3>
             <dl class="defs wide">
                 <div><dt><code>POST /v1/chat/completions</code></dt><dd>Send a chat message. Accepts the same JSON body as the OpenAI API (model + messages array). Response format depends on the mode; see below.</dd></div>
-                <div><dt><code>GET /v1/models</code></dt><dd>List available models in OpenAI format. Clients that probe this on connect (Positron, Cursor, the OpenAI SDK) use it to validate the provider and populate the model picker. Returns the served model, <code>{{ $served }}</code>, and the alias <code>munin</code>, which always means whichever model is serving. Use <code>munin</code> in configs so they survive model changes.</dd></div>
+                <div><dt><code>GET /v1/models</code></dt><dd>List available models in OpenAI format. Clients that probe this on connect (Positron, Cursor, the OpenAI SDK) use it to validate the provider and populate the model picker. Returns the served model, <code>{{ $served }}</code>, and the alias <code>munin</code>, which always means whichever model is serving. Use <code>munin</code> in configs so they survive model changes. Each entry also reports the context window (<code>context_length</code>, <code>max_model_len</code>), so clients can size requests without guessing.</dd></div>
             </dl>
 
             <h3>Two modes</h3>
