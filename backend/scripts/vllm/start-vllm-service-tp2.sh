@@ -3,14 +3,14 @@
 #SBATCH --partition=vllm-serving
 #SBATCH --gres=gpu:vllm:1,gpu:batch:1
 #SBATCH --cpus-per-task=12
-#SBATCH --mem=56G
+#SBATCH --mem=64G
 #SBATCH --time=20:00:00
 #SBATCH --output=/opt/munin/logs/vllm-service-%j.out
 #SBATCH --error=/opt/munin/logs/vllm-service-%j.err
-# --mem 56G (128G 2026-12-08..20, 64G on 2026-12-07, 32G before): measured
+# --mem 64G (56G briefly, 128G 2026-12-08..20, 64G on 2026-12-07, 32G before): measured
 # cgroup memory.peak of the live TP2 job (both ranks, load included, 256k
 # context) is 39.7 GiB, so the feared second n-gram copy does not happen;
-# 56G = peak + 40%. hugin drops to 128 GB RAM with 72000 MB schedulable
+# 64G = peak + ~24 GB, same as the single-GPU scripts. hugin drops to 128 GB RAM with 72000 MB schedulable
 # (Hugin slurm.conf RealMemory=122000, MemSpecLimit=50000), so 128G never
 # schedules there. Hard ceiling 70G. Re-measure memory.peak on a new backbone.
 # Qwen4 keeps its 20.5B-parameter n-gram
