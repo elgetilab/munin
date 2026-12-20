@@ -11,6 +11,7 @@ import { ThemePicker } from './ThemePicker';
 import { PageHeader } from './ui/PageHeader';
 import { CreditMunin } from './CreditMunin';
 import { MuninCodeSetup } from './MuninCodeSetup';
+import { ApiQuickAccess } from './ApiQuickAccess';
 
 interface SettingsProps {
   profile: UserProfile;
@@ -522,6 +523,7 @@ print(response.choices[0].message.content)`;
         <p className="text-sm text-text-secondary mb-4">
           Use API keys to access Munin from scripts, notebooks, or any OpenAI-compatible client. Keys are tied to your account, whichever address you sign in with.
         </p>
+        <ApiQuickAccess onKeyCreated={loadKeys} />
         <div className="text-xs text-text-secondary mb-6 flex flex-wrap gap-x-4 gap-y-1">
           {usage && usage.current_month.tokens_limit > 0 && (
             <span>{formatTokens(usage.current_month.tokens_limit)} tokens/month</span>

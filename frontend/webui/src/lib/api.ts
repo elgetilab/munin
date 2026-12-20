@@ -261,6 +261,17 @@ export interface MuninCodeConnect {
   windows: string;
 }
 
+/** The parts of the public /api/system facts the API card shows. */
+export interface SystemFacts {
+  backbone?: { served_name?: string | null; display?: string | null; context_window?: number | null } | null;
+}
+
+export async function fetchSystemFacts(): Promise<SystemFacts> {
+  const res = await apiFetch(`${API}/system`);
+  if (!res.ok) throw new Error('Failed to load system facts');
+  return res.json();
+}
+
 export async function createMuninCodeConnect(): Promise<MuninCodeConnect> {
   const res = await apiFetch(`${API}/munin-code/connect`, { method: 'POST' });
   if (!res.ok) throw new Error('Failed to create an install command');

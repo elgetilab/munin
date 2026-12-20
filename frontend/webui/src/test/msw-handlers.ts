@@ -158,6 +158,9 @@ export const handlers = [
   http.post('/api/chats/:id/pin', () => new HttpResponse(null, { status: 200 })),
   http.delete('/api/chats/:id/pin', () => new HttpResponse(null, { status: 200 })),
   http.get('/api/status', () => HttpResponse.json(MOCK_STATUS)),
+  http.get('/api/system', () => HttpResponse.json({
+    backbone: { served_name: 'qwen4-35b-a3b-nvfp4-abl', display: 'Qwen4-35B-A3B', context_window: 262144 },
+  })),
   http.get('/api/keys', () => HttpResponse.json({ keys: MOCK_API_KEYS })),
   http.post('/api/keys', async ({ request }) => {
     const body = await request.json() as Record<string, unknown>;
