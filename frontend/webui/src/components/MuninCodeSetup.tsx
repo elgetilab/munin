@@ -27,7 +27,15 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function MuninCodeSetup() {
+interface MuninCodeSetupProps {
+  // 'settings' (default): the card on the Settings page, with its own heading
+  // and intro, above the API key list. 'dialog': inside the header's Munin Code
+  // dialog, which brings its own heading and intro.
+  variant?: 'settings' | 'dialog';
+}
+
+export function MuninCodeSetup({ variant = 'settings' }: MuninCodeSetupProps = {}) {
+  const inSettings = variant === 'settings';
   const id = useId();
   const [platform, setPlatform] = useState<Platform>(guessPlatform);
   const [connect, setConnect] = useState<MuninCodeConnect | null>(null);
@@ -70,12 +78,16 @@ export function MuninCodeSetup() {
   };
 
   return (
-    <section aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`} className="text-lg font-semibold text-text-primary mb-2">Munin Code</h3>
-      <p className="text-sm text-text-secondary mb-4">
-        A terminal coding assistant on your computer, powered by Qwen Code and connected to Munin.{' '}
-        <a href={`${DOCS_URL}/guide.html#munin-code`} className="text-accent hover:underline">How it works</a>
-      </p>
+    <section aria-labelledby={inSettings ? `${id}-h` : undefined}>
+      {inSettings && (
+        <>
+          <h3 id={`${id}-h`} className="text-lg font-semibold text-text-primary mb-2">Munin Code</h3>
+          <p className="text-sm text-text-secondary mb-4">
+            A terminal coding assistant on your computer, powered by Qwen Code and connected to Munin.{' '}
+            <a href={`${DOCS_URL}/guide.html#munin-code`} className="text-accent hover:underline">How it works</a>
+          </p>
+        </>
+      )}
 
       <div role="tablist" aria-label="Your computer" className="inline-flex rounded-lg border border-border overflow-hidden text-sm mb-4">
         {PLATFORMS.map(p => (
@@ -145,8 +157,8 @@ export function MuninCodeSetup() {
       </div>
 
       <p className="text-xs text-text-secondary mt-4">
-        Each install gets its own API key, listed below as "Munin Code (computer name)". Revoke it there to
-        disconnect that computer.
+        Each install gets its own API key, listed {inSettings ? 'below' : 'in Settings under API keys'} as
+        "Munin Code (computer name)". Revoke it there to disconnect that computer.
       </p>
     </section>
   );

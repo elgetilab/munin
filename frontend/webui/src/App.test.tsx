@@ -515,6 +515,46 @@ describe('header', () => {
   });
 });
 
+describe('Munin Code in the header', () => {
+  it('opens the install panel in a dialog, with a link to the guide', async () => {
+    const user = userEvent.setup();
+    openAt('/');
+    const nav = await screen.findByRole('button', { name: 'Munin Code' });
+    await user.click(nav);
+
+    const dialog = screen.getByRole('dialog', { name: 'Munin Code' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByRole('button', { name: 'Get install command' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('tab', { name: 'Windows' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'How it works' }).getAttribute('href')).toMatch(/\/guide\.html#munin-code$/);
+    // The dialog has its own heading, so the panel's Settings heading stays out.
+    expect(within(dialog).queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/listed in Settings under API keys/)).toBeInTheDocument();
+  });
+
+  it('closes on Escape and hands focus back to the nav button', async () => {
+    const user = userEvent.setup();
+    openAt('/');
+    const nav = await screen.findByRole('button', { name: 'Munin Code' });
+    await user.click(nav);
+    expect(screen.getByRole('dialog', { name: 'Munin Code' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Munin Code' })).not.toBeInTheDocument();
+    expect(useUiStore.getState().showMuninCode).toBe(false);
+    expect(nav).toHaveFocus();
+  });
+
+  it('closes with its Close button', async () => {
+    const user = userEvent.setup();
+    openAt('/');
+    await user.click(await screen.findByRole('button', { name: 'Munin Code' }));
+    const dialog = screen.getByRole('dialog', { name: 'Munin Code' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Munin Code' })).not.toBeInTheDocument();
+  });
+});
+
 describe('error banner', () => {
   const failedTurn = (content: string) => ({
     conversationId: 'c1',

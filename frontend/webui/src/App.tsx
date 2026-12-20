@@ -29,6 +29,7 @@ import { isWidget } from './lib/artifactDisplay';
 import { ProjectSettings } from './components/ProjectSettings';
 import { AdminPanel } from './components/AdminPanel';
 import { ReportDialog } from './components/ReportDialog';
+import { MuninCodeDialog } from './components/MuninCodeDialog';
 import { PhoneHeader } from './components/PhoneHeader';
 import { CHAT_COLUMN } from './components/ui/chatColumn';
 import { canResend } from './lib/resend';
@@ -169,6 +170,8 @@ export default function App() {
   const setShowAdmin = useUiStore(s => s.setShowAdmin);
   const showReportDialog = useUiStore(s => s.showReportDialog);
   const setShowReportDialog = useUiStore(s => s.setShowReportDialog);
+  const showMuninCode = useUiStore(s => s.showMuninCode);
+  const setShowMuninCode = useUiStore(s => s.setShowMuninCode);
   const toast = useUiStore(s => s.toast);
   const setToast = useUiStore(s => s.setToast);
   const showToast = useUiStore(s => s.showToast);
@@ -916,6 +919,7 @@ export default function App() {
             <a href={SITE_HOME} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
             <a href={SEARCH_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
             <a href={DOCS_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
             <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Knowledge</span>
             <a
               href="/"
@@ -943,6 +947,7 @@ export default function App() {
           }}
         />
         <SessionNotice />
+        {showMuninCode && <MuninCodeDialog />}
       </div>
     );
   }
@@ -1100,6 +1105,7 @@ export default function App() {
             <a href={SITE_HOME} className={`${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
             <a href={SEARCH_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
             <a href={DOCS_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
             <a
               href="/knowledge"
               onClick={(e) => {
@@ -1332,6 +1338,8 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {showMuninCode && <MuninCodeDialog />}
 
       {/* Report dialog */}
       {showReportDialog && conversationId && (

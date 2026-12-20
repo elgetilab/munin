@@ -45,6 +45,8 @@ interface UiState {
   showReportDialog: boolean;
   // Set while the report dialog is about one reply; null for the whole chat.
   reportReply: ReportReplyTarget | null;
+  // The Munin Code install dialog, opened from the header nav or the account menu.
+  showMuninCode: boolean;
   showInstallBanner: boolean;
   artifactPanelOpen: boolean;
   selectedArtifactId: string | null;
@@ -81,6 +83,7 @@ interface UiState {
   setAdminLink: (link: { tab: string; week: string | null } | null) => void;
   setShowReportDialog: (open: boolean) => void;
   openReportForReply: (target: ReportReplyTarget) => void;
+  setShowMuninCode: (open: boolean) => void;
   setShowInstallBanner: (open: boolean) => void;
   // The two side panels share one place on screen, so opening either closes the
   // other. That keeps a header pill's state in step with what is showing.
@@ -140,6 +143,7 @@ export const useUiStore = create<UiState>()(
       adminLink: null,
       showReportDialog: false,
       reportReply: null,
+      showMuninCode: false,
       showInstallBanner: false,
       artifactPanelOpen: false,
       selectedArtifactId: null,
@@ -164,6 +168,7 @@ export const useUiStore = create<UiState>()(
       // Opening from the header, or closing, is about the whole chat again.
       setShowReportDialog: (open) => set(state => { state.showReportDialog = open; state.reportReply = null; }),
       openReportForReply: (target) => set(state => { state.showReportDialog = true; state.reportReply = target; }),
+      setShowMuninCode: (open) => set(state => { state.showMuninCode = open; }),
       setShowInstallBanner: (open) => set(state => { state.showInstallBanner = open; }),
       setArtifactPanelOpen: (open) => set(state => {
         state.artifactPanelOpen = open;
@@ -230,6 +235,7 @@ export function _resetUiStoreForTests(): void {
     adminLink: null,
     showReportDialog: false,
     reportReply: null,
+    showMuninCode: false,
     showInstallBanner: false,
     artifactPanelOpen: false,
     selectedArtifactId: null,
