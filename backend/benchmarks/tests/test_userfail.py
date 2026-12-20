@@ -235,3 +235,53 @@ def test_judge_sees_the_users_images_scaled_and_labelled(tmp_path):
 def test_judge_without_images_sends_plain_text(tmp_path):
     c = parse_case(_case(rubric=["a"]))
     assert isinstance(request_params(c, _rec("x"), store=tmp_path)["messages"][0]["content"], str)
+
+
+def test_judge_sees_each_runs_outcome_and_tail():
+    from munin_bench.userfail import judge
+    fail = {"stdout": "", "stderr": "Traceback ...\nFileNotFoundError: data.txt", "error": "FileNotFoundError: data.txt",
+            "artifacts": [], "timed_out": False}
+    ok = {"stdout": "fit 1 done\n" + "x" * 5000 + "\nall fits done", "stderr": "", "error": None,
+          "artifacts": [{"filename": "fit_A.pdf"}, {"filename": "fit_B.pdf"}], "timed_out": False}
+    slow = {"stdout": "", "stderr": "", "error": None, "artifacts": [], "timed_out": True}
+    rec = {"turns": [{"answer": "Getestet, läuft durch.", "tools": ["run_python"] * 3 + ["paper_search"],
+                      "tool_results": [{"name": "run_python", "result": json.dumps(fail)},
+                                       {"name": "run_python", "result": json.dumps(slow)},
+                                       {"name": "run_python", "result": json.dumps(ok)},
+                                       {"name": "paper_search", "result": json.dumps({"results": []})}]}],
+           "artifacts": [{"filename": "fit_A.pdf", "turn": 1}], "error": None}
+    p = build_prompt(parse_case(_case()), rec)
+    report = p.split("<munin_tool_results>")[1].split("</munin_tool_results>")[0]
+    assert "- run_python: error" in report and "FileNotFoundError: data.txt" in report
+    assert "- run_python: timed out" in report
+    assert "- run_python: ok (files: fit_A.pdf, fit_B.pdf; output ends: " in report and "all fits done" in report
+    assert "- paper_search: ok\n" in report and "results" not in report      # no tail for non-code tools
+    assert "files created in turn 1: fit_A.pdf" in report
+    assert max(len(line) for line in report.splitlines()) < judge.RUN_TAIL_CHARS + 120
+    assert "against this run's tool results" in judge.SYSTEM
+
+
+def test_tool_outcome_shapes():
+    from munin_bench.userfail.judge import tool_outcome
+    assert tool_outcome(json.dumps({"ran": False, "verify_level": "failed", "errors": []})) == "error"   # compute
+    assert tool_outcome(json.dumps({"ran": True, "verify_level": "executed"})) == "ok"
+    assert tool_outcome(json.dumps(json.dumps({"error": "boom"}))) == "error"                         # encoded twice
+    assert tool_outcome(json.dumps({"stdout": "a" * 30, "timed_out": True})[:25] + '"timed_out": true') == "timed out"
+    assert tool_outcome('{"stdout": "aaaa') == "unknown"
+    assert tool_outcome(None) == "unknown"
+
+
+def test_judge_falls_back_to_names_without_results():
+    p = build_prompt(parse_case(_case()), _rec("x", tools=["paper_search"]))
+    assert "- paper_search: outcome not recorded" in p
+
+
+def test_runner_keeps_the_end_of_long_results():
+    from munin_bench.labanalysis.client import TOOL_RESULT_KEEP, keep_result
+    big = {"stdout": "start " + "y" * 50_000 + " THE END", "error": None, "timed_out": False}
+    s = keep_result(big)
+    assert len(s) <= TOOL_RESULT_KEEP
+    d = json.loads(s)
+    assert d["stdout"].endswith("THE END") and d["timed_out"] is False
+    assert keep_result({"a": 1}) == '{"a": 1}'
+    assert len(keep_result("z" * 30_000)) == TOOL_RESULT_KEEP

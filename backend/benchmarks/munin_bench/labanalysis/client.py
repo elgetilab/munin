@@ -31,6 +31,20 @@ EVAL_USER = "eval-lab@munin.local"
 META_EXTS = (".png", ".pdf", ".svg", ".tif", ".tiff")
 MAX_FETCH = 64 * 1024 ** 2   # artifacts larger than this are not re-hashed
 TOOL_RESULT_KEEP = 20_000     # chars of each tool result kept in a record
+FIELD_KEEP = 3_000            # chars kept of each long text field when a result is too big
+
+
+def keep_result(result) -> str:
+    """A tool result JSON-encoded for a record, at most TOOL_RESULT_KEEP chars.
+    A too big dict keeps the END of its long text fields (stdout, stderr,
+    code), so the record stays valid JSON and still shows how a run ended."""
+    s = json.dumps(result, default=str)
+    if len(s) <= TOOL_RESULT_KEEP or not isinstance(result, dict):
+        return s[:TOOL_RESULT_KEEP]
+    short = {k: (f"[... {len(v) - FIELD_KEEP} chars cut ...]" + v[-FIELD_KEEP:]
+                 if isinstance(v, str) and len(v) > FIELD_KEEP else v)
+             for k, v in result.items()}
+    return json.dumps(short, default=str)[:TOOL_RESULT_KEEP]
 DONE_KEYS = ("usage", "usage_by_purpose", "usage_by_model", "models", "model",
              "terminal_reason", "finish_reason", "orchestrator")
 
@@ -100,8 +114,7 @@ class LabClient:
                 elif event == "tool_call" and d.get("name"):
                     tr.tools.append(d["name"])
                 elif event == "tool_result" and d.get("name"):
-                    tr.tool_results.append({"name": d["name"],
-                                            "result": json.dumps(d.get("result"), default=str)[:TOOL_RESULT_KEEP]})
+                    tr.tool_results.append({"name": d["name"], "result": keep_result(d.get("result"))})
                 elif event == "answer_revised":
                     tr.revision_notes = d.get("notes")
                 elif event == "error":

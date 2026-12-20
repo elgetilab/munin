@@ -89,3 +89,5 @@ Run both from `/opt/munin/services/review` with `sudo venv/bin/python -m munin_r
 
 The judge sees the images a case's user attached (scaled to 1568 px; decided 2026-12-15), so a rubric can say what a correct answer about a photo contains.
 
+The judge also sees, per turn, each tool call's outcome (ok, error, timed out), the end of each code run's error or output and the files created (2026-12-20). Claims about what happened in the run (tested, ran, created) are graded against these, so a case's reference facts may describe the original chat without failing a replay that really ran.
+

@@ -1,6 +1,7 @@
 """Claude judge for rubric-tier cases (pinned model, Message Batches API).
 
-Only the case's turns, verified truth, rubric, Munin's final answer and the
+Only the case's turns, verified truth, rubric, Munin's final answer, the
+run's tool outcomes (code runs with a short error/output tail) and the
 images the user attached (scaled down; decided 2026-12-15 so photo cases are
 graded on what the photos show, not on which tool opened them) go to the API. The judge returns a per-criterion verdict as structured JSON; a case
 passes the judge when every criterion passes.
@@ -11,6 +12,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import time
 from pathlib import Path
 from typing import Optional
@@ -24,17 +26,24 @@ MAX_TURN_CHARS = 12_000
 JUDGE_IMAGE_EDGE = 1568
 MAX_JUDGE_IMAGES = 12
 RAW_IMAGE_LIMIT = 3_700_000          # without Pillow: send as is only below this (base64 < 5 MB)
+# Per turn, the judge sees each tool call's outcome; code runs also show the
+# end of their error or output and the files they made, so a claim that code
+# ran or was tested is graded against this run, not the original chat.
+CODE_RUNNERS = {"run_python", "edit_python", "compute"}
+RUN_TAIL_CHARS = 400
+MAX_CALLS_PER_TURN = 40
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp", ".gif": "image/gif"}
 
 SYSTEM = """You grade one answer from Munin, a scientific research assistant, against a fixed rubric.
 
-You get the user's message(s), reference facts verified by a human-supervised curator, a numbered rubric, and Munin's final answer (with the tools it called and files it created).
+You get the user's message(s), reference facts verified by a human-supervised curator, a numbered rubric, Munin's final answer, and what happened in this run: per turn, each tool call with its outcome (ok, error, timed out), for code runs the end of the error or output, and the files created.
 
 Rules:
-- Judge each rubric criterion independently, only from the answer text, the listed tools/files and the user's attached images.
+- Judge each rubric criterion independently, only from the answer text, this run's tool results and files, and the user's attached images.
 - When the user's attached images are included, they are exactly what the user sent and what Munin was given. Check what the answer says about them against the images themselves. How Munin looked at them (directly or through a tool) is not a criterion unless the rubric says so.
-- Use the reference facts as ground truth. Do not reward claims that contradict them, however well argued.
+- Use the reference facts as ground truth for facts about the subject. Do not reward claims that contradict them, however well argued.
+- The reference facts may describe the original conversation the case was built from. Judge statements about what Munin did in this run (tested, ran, read, created files) against this run's tool results instead: a code run that ended ok with fitting output backs a claim that it ran; an error, a timeout or no run does not.
 - A criterion about citations fails if any cited work is clearly not real or misattributed according to the reference facts.
 - Partial fulfilment of a criterion is a fail; say what is missing.
 - Ignore style unless a criterion is about style, length or language.
@@ -67,16 +76,102 @@ def _clip(s: str, n: int) -> str:
     return s if len(s) <= n else s[: n - 2000] + f"\n[... {len(s) - n} chars omitted ...]\n" + s[-2000:]
 
 
+def _result_dict(raw) -> Optional[dict]:
+    """A recorded tool result (the runner stores it JSON-encoded) as a dict."""
+    for _ in range(2):           # a tool that returned a JSON string is encoded twice
+        if isinstance(raw, dict):
+            return raw
+        if not isinstance(raw, str):
+            return None
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _oneline(s, n: int) -> str:
+    s = re.sub(r"\s+", " ", str(s or "")).strip()
+    return s if len(s) <= n else "..." + s[-(n - 3):]
+
+
+def tool_outcome(raw) -> str:
+    """"ok", "error", "timed out" or "unknown" for one recorded tool result."""
+    d = _result_dict(raw)
+    if d is None:     # cut at the record limit or not JSON: look for the markers
+        s = raw if isinstance(raw, str) else ""
+        if re.search(r'\\?"timed_out\\?": true', s):
+            return "timed out"
+        if re.search(r'\\?"error\\?": \\?"', s):
+            return "error"
+        return "unknown"
+    if d.get("timed_out"):
+        return "timed out"
+    if (d.get("error") or d.get("success") is False or d.get("ok") is False
+            or d.get("ran") is False or d.get("verify_level") == "failed"
+            or str(d.get("status") or "").lower() in ("error", "failed")):
+        return "error"
+    return "ok"
+
+
+def _code_detail(d: dict, outcome: str) -> str:
+    """Files made and the end of the error or output of one code run."""
+    parts = []
+    names = [a.get("filename") for a in d.get("artifacts") or [] if isinstance(a, dict) and a.get("filename")]
+    if names:
+        parts.append("files: " + ", ".join(names))
+    if outcome == "ok":
+        tail = d.get("stdout") or d.get("result") or ""
+        label = "output ends"
+    else:
+        last = (d.get("errors") or [{}])[-1] if isinstance(d.get("errors"), list) else {}
+        err = d.get("error") or (last.get("reason") if isinstance(last, dict) else "") or ""
+        stderr = d.get("stderr") or (last.get("stderr_tail") if isinstance(last, dict) else "") or ""
+        tail = f"{err} {stderr}".strip()
+        label = "error ends"
+    if tail:
+        parts.append(f'{label}: "{_oneline(tail, RUN_TAIL_CHARS)}"')
+    return "; ".join(parts)
+
+
+def tool_report(rec: dict) -> str:
+    """Per turn: each tool call with its outcome, code-run details, files created."""
+    lines = []
+    for i, t in enumerate(rec.get("turns") or [], 1):
+        results = t.get("tool_results")
+        calls = []
+        if results:
+            for r in results:
+                name = r.get("name") or "?"
+                outcome = tool_outcome(r.get("result"))
+                line = f"- {name}: {outcome}"
+                d = _result_dict(r.get("result")) if name in CODE_RUNNERS else None
+                if d is not None:
+                    detail = _code_detail(d, outcome)
+                    if detail:
+                        line += f" ({detail})"
+                calls.append(line)
+        else:     # an older record without results: names only
+            calls = [f"- {n}: outcome not recorded" for n in t.get("tools") or []]
+        if len(calls) > MAX_CALLS_PER_TURN:
+            calls = calls[:MAX_CALLS_PER_TURN] + [f"- ... {len(calls) - MAX_CALLS_PER_TURN} more calls"]
+        files = [a.get("filename") for a in rec.get("artifacts") or [] if a.get("turn") == i]
+        lines.append(f"turn {i}:")
+        lines += calls or ["- no tool calls"]
+        if files:
+            lines.append(f"- files created in turn {i}: {', '.join(files)}")
+    return "\n".join(lines) or "none"
+
+
 def build_prompt(case, rec: dict) -> str:
     turns = "\n\n".join(f"<user_turn n={i}>\n{_clip(t.text, MAX_TURN_CHARS)}\n</user_turn>"
                         for i, t in enumerate(case.turns, 1))
     final = rec["turns"][-1] if rec.get("turns") else {}
-    tools = sorted({x for t in rec.get("turns") or [] for x in t.get("tools") or []})
     files = [a.get("filename") for a in rec.get("artifacts") or []]
     rubric = "\n".join(f"{i}. {r}" for i, r in enumerate(case.rubric, 1))
     return (f"{turns}\n\n<reference_facts>\n{case.truth or '(none)'}\n</reference_facts>\n\n"
             f"<rubric>\n{rubric}\n</rubric>\n\n"
-            f"<munin_tools_called>{', '.join(tools) or 'none'}</munin_tools_called>\n"
+            f"<munin_tool_results>\n{tool_report(rec)}\n</munin_tool_results>\n"
             f"<munin_files_created>{', '.join(files) or 'none'}</munin_files_created>\n\n"
             f"<munin_final_answer>\n{_clip(final.get('answer') or '', MAX_ANSWER_CHARS)}\n</munin_final_answer>\n\n"
             f"Grade criteria 1 to {len(case.rubric)}.")
