@@ -23,6 +23,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { immer } from 'zustand/middleware/immer';
 
 import type { Announcement } from '../lib/api';
+import type { SettingsTab } from '../lib/settingsTabs';
 
 
 /** The reply a report is about, when it came from that reply's own button. */
@@ -38,6 +39,9 @@ export type ArtifactView = 'preview' | 'source';
 interface UiState {
   // Modals / panels
   showSettings: boolean;
+  // The Settings tab showing. Opening Settings picks General unless the caller
+  // names a tab (a deep link such as /#api, or "Your keys" in Munin Code).
+  settingsTab: SettingsTab;
   showAdmin: boolean;
   // Where the admin dashboard opens next time, set by a deep link
   // (?admin=review&week=2026-W50 from the weekly review e-mail). Taken once.
@@ -78,7 +82,8 @@ interface UiState {
   // Actions — written as direct setters because the call sites
   // (App.tsx side-effects, panel close buttons) are simple boolean
   // flips that don't benefit from a custom-named action.
-  setShowSettings: (open: boolean) => void;
+  setShowSettings: (open: boolean, tab?: SettingsTab) => void;
+  setSettingsTab: (tab: SettingsTab) => void;
   setShowAdmin: (open: boolean) => void;
   setAdminLink: (link: { tab: string; week: string | null } | null) => void;
   setShowReportDialog: (open: boolean) => void;
@@ -139,6 +144,7 @@ export const useUiStore = create<UiState>()(
   persist(
     immer((set) => ({
       showSettings: false,
+      settingsTab: 'general',
       showAdmin: false,
       adminLink: null,
       showReportDialog: false,
@@ -162,7 +168,11 @@ export const useUiStore = create<UiState>()(
 
       toast: null,
 
-      setShowSettings: (open) => set(state => { state.showSettings = open; }),
+      setShowSettings: (open, tab = 'general') => set(state => {
+        state.showSettings = open;
+        if (open) state.settingsTab = tab;
+      }),
+      setSettingsTab: (tab) => set(state => { state.settingsTab = tab; }),
       setShowAdmin: (open) => set(state => { state.showAdmin = open; }),
       setAdminLink: (link) => set(state => { state.adminLink = link; }),
       // Opening from the header, or closing, is about the whole chat again.
@@ -231,6 +241,7 @@ export function _resetUiStoreForTests(): void {
   wideSidebarOpen = true;
   useUiStore.setState({
     showSettings: false,
+    settingsTab: 'general',
     showAdmin: false,
     adminLink: null,
     showReportDialog: false,

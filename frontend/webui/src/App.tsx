@@ -3,6 +3,7 @@ import { useChatLifecycle } from './hooks/useChatLifecycle';
 import { friendlyError } from './lib/modelError';
 import { useChatStore } from './stores/chatStore';
 import { takeAdminDeepLink } from './lib/adminLink';
+import { settingsTabFromHash } from './lib/settingsTabs';
 import { useUiStore } from './stores/uiStore';
 import { useUserStore } from './stores/userStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
@@ -282,6 +283,13 @@ export default function App() {
 
   useEffect(() => {
     const path = window.location.pathname;
+    // /#api and the other tab names open Settings on that tab. The hash leaves
+    // the page's own entry; Settings' entry gets it back while it is open.
+    const tabFromHash = settingsTabFromHash(window.location.hash);
+    if (tabFromHash) {
+      window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
+      setShowSettings(true, tabFromHash);
+    }
     const knowledgeMatch = path.match(/^\/knowledge(?:\/(.+))?$/);
     if (knowledgeMatch) {
       setShowKnowledgePage(knowledgeMatch[1] || true);
@@ -309,7 +317,7 @@ export default function App() {
       // Clean the URL
       window.history.replaceState(null, '', window.location.pathname);
     }
-  }, [loadConversation, setActiveProjectId, setIsEphemeral, setSelectedPersona, setShowKnowledgePage]);
+  }, [loadConversation, setActiveProjectId, setIsEphemeral, setSelectedPersona, setShowKnowledgePage, setShowSettings]);
 
   // Update URL when conversation changes
   useEffect(() => {
@@ -337,14 +345,17 @@ export default function App() {
   const drawerOpen = sidebarOpen && belowLg && !showKnowledgePage;
   const overlayView = showAdmin ? 'admin' : editingProject ? 'project' : showSettings ? 'settings' : null;
   const overlayProject = overlayView === 'project' ? editingProject : null;
+  // While Settings is open its entry's URL names the tab (#api), for a link or reload.
+  const settingsTab = useUiStore(s => s.settingsTab);
+  const overlayHash = overlayView === 'settings' ? `#${settingsTab}` : '';
   const overlayHistoryStarted = useRef(false);
   useEffect(() => {
     if (!overlayHistoryStarted.current) {
       overlayHistoryStarted.current = true;
       dropStaleOverlayEntry();
     }
-    syncOverlayHistory({ view: overlayView, project: overlayProject, drawer: drawerOpen });
-  }, [overlayView, overlayProject, drawerOpen]);
+    syncOverlayHistory({ view: overlayView, project: overlayProject, drawer: drawerOpen, hash: overlayHash });
+  }, [overlayView, overlayProject, drawerOpen, overlayHash]);
 
   const drawerModal = useModal({ onClose: () => setSidebarOpen(false), active: drawerOpen });
 
@@ -756,7 +767,7 @@ export default function App() {
         return;
       }
       const overlay = readOverlayEntry();
-      setShowSettings(overlay.view === 'settings');
+      setShowSettings(overlay.view === 'settings', settingsTabFromHash(window.location.hash) ?? 'general');
       setShowAdmin(overlay.view === 'admin');
       setEditingProject(overlay.view === 'project' ? overlay.project as Project : null);
       if (isBelowLg()) setSidebarOpen(overlay.drawer);

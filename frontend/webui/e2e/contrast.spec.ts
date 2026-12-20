@@ -157,7 +157,12 @@ test.describe('contrast', () => {
     await openAccountMenu(page);
     await page.getByRole('menuitem', { name: 'Settings' }).click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-    await expectReadable(page);
+    // Each tab in turn, so every panel's text is checked, not only General's.
+    for (const name of ['General', 'Personalization', 'API & tools', 'Credit']) {
+      await page.getByRole('tab', { name }).click();
+      await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+      await expectReadable(page);
+    }
   });
 
   test('the admin dashboard', async ({ page }, info) => {

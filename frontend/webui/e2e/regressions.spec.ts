@@ -28,6 +28,21 @@ test.describe('overlays and Back', () => {
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeHidden();
   });
 
+  test('a /#api link opens Settings on API & tools; tabs follow in the hash; Back leaves a clean URL', async ({ page }) => {
+    await installMocks(page, { conversations: [conversationSummary('cA', 'Conversation A')] });
+    await page.goto('/c/cA#api');
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'API & tools' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/\/c\/cA#api$/);
+
+    await page.getByRole('tab', { name: 'Credit' }).click();
+    await expect(page).toHaveURL(/\/c\/cA#credit$/);
+
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeHidden();
+    await expect(page).toHaveURL(/\/c\/cA$/);
+  });
+
   test('Settings opened before a new chat has its id: Back closes it and keeps the chat', async ({ page }) => {
     await installMocks(page);
     let release = () => {};
@@ -46,7 +61,8 @@ test.describe('overlays and Back', () => {
     await expect(heading).toBeVisible();
 
     release();
-    await expect(page).toHaveURL(/\/c\/conv-e2e$/);
+    // Settings' entry keeps its tab in the hash under the chat's new path.
+    await expect(page).toHaveURL(/\/c\/conv-e2e#general$/);
     await expect(heading).toBeVisible();
 
     await page.goBack();
@@ -135,7 +151,7 @@ test.describe('an edited artifact beside the chat', () => {
     await expect(heading).toBeVisible();
     await page.getByRole('link', { name: 'New chat' }).click();
     await expect(heading).toBeVisible();
-    await expect(page).toHaveURL(/\/c\/cA$/);
+    await expect(page).toHaveURL(/\/c\/cA#general$/);
     await expect(editor).toHaveValue('A changed draft');
   });
 });
