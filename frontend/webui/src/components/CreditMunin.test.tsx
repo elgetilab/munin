@@ -61,6 +61,22 @@ describe('CreditMunin', () => {
     expect(await screen.findByText('Could not load your usage.')).toBeInTheDocument();
   });
 
+  it('copies a statement and says so, or asks to copy by hand when refused', async () => {
+    server.use(http.get('/api/usage/me/summary', () => HttpResponse.json(SUMMARY)));
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const user = userEvent.setup();
+    render(<CreditMunin />);
+    await user.click(screen.getByRole('button', { name: 'Show my usage' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy BibTeX' }));
+    expect(write).toHaveBeenCalledWith('@misc{munin2026}');
+    expect(screen.getByRole('button', { name: 'Copy BibTeX' })).toHaveTextContent('Copied');
+
+    write.mockRejectedValue(new Error('denied'));
+    await user.click(screen.getByRole('button', { name: 'Copy Methods statement' }));
+    expect(screen.getByRole('button', { name: 'Copy Methods statement' })).toHaveTextContent('Copy failed');
+    expect(screen.getByText('Select the text above and copy it by hand.')).toBeInTheDocument();
+  });
+
   it('credits the speech models only where voice is on', async () => {
     _resetVoiceStatusForTests();
     server.use(http.get('/api/voice/status', () => HttpResponse.json({ enabled: true, call_mode: false, voices: {} })));
