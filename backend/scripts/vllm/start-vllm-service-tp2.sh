@@ -3,12 +3,17 @@
 #SBATCH --partition=vllm-serving
 #SBATCH --gres=gpu:vllm:1,gpu:batch:1
 #SBATCH --cpus-per-task=12
-#SBATCH --mem=128G
+#SBATCH --mem=56G
 #SBATCH --time=20:00:00
 #SBATCH --output=/opt/munin/logs/vllm-service-%j.out
 #SBATCH --error=/opt/munin/logs/vllm-service-%j.err
-# --mem 128G (64G on 2026-12-07, 32G before): under TP=2 each rank may pin its
-# own copy of Qwen4's n-gram table, so budget two. Qwen4 keeps its 20.5B-parameter n-gram
+# --mem 56G (128G 2026-12-08..20, 64G on 2026-12-07, 32G before): measured
+# cgroup memory.peak of the live TP2 job (both ranks, load included, 256k
+# context) is 39.7 GiB, so the feared second n-gram copy does not happen;
+# 56G = peak + 40%. hugin drops to 128 GB RAM with 72000 MB schedulable
+# (Hugin slurm.conf RealMemory=122000, MemSpecLimit=50000), so 128G never
+# schedules there. Hard ceiling 70G. Re-measure memory.peak on a new backbone.
+# Qwen4 keeps its 20.5B-parameter n-gram
 # table in pinned host RAM (~19 GiB at FP8, engine RSS ~35 GiB); the cgroup
 # limit counts it, so 16G OOM-kills the load. Other backbones use far less.
 
