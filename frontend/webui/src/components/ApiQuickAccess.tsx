@@ -222,7 +222,7 @@ export function ApiQuickAccess({ onKeyCreated }: ApiQuickAccessProps = {}) {
             <p className="text-xs text-error mt-1">Select the text above and copy it by hand.</p>
           )}
           <p className="text-xs text-text-secondary mt-1">
-            {key ? 'Your new key is filled in.' : `Generate a key above to fill in ${KEY_PLACEHOLDER}.`}
+            {key ? 'Your new key is filled in.' : 'Generate a key above to fill in your key.'}
           </p>
         </div>
       </div>
