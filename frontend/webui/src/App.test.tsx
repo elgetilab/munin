@@ -529,7 +529,7 @@ describe('Munin Code in the header', () => {
     expect(within(dialog).getByRole('link', { name: 'How it works' }).getAttribute('href')).toMatch(/\/guide\.html#munin-code$/);
     // The dialog has its own heading, so the panel's Settings heading stays out.
     expect(within(dialog).queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
-    expect(within(dialog).getByText(/listed in Settings under API keys/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/listed in Settings under API & tools, Your keys/)).toBeInTheDocument();
   });
 
   it('closes on Escape and hands focus back to the nav button', async () => {

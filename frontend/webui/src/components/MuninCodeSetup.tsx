@@ -163,7 +163,7 @@ export function MuninCodeSetup({ variant = 'settings' }: MuninCodeSetupProps = {
       </div>
 
       <p className="text-xs text-text-secondary mt-4">
-        Each install gets its own API key, listed {inSettings ? 'under Your keys' : 'in Settings under API keys'} as
+        Each install gets its own API key, listed {inSettings ? 'under Your keys' : 'in Settings under API & tools, Your keys'} as
         "Munin Code (computer name)". Revoke it there to disconnect that computer.
       </p>
     </section>

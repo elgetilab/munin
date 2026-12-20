@@ -1116,7 +1116,8 @@ export default function App() {
             <a href={SITE_HOME} className={`${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
             <a href={SEARCH_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
             <a href={DOCS_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
-            <button type="button" onClick={() => setShowMuninCode(true)} className={`${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
+            {/* xl only: at md/lg the busy header has no room (responsive.spec "busy header"); the account menu carries it below xl. */}
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`${NAV_ITEM} ${NAV_IDLE} max-xl:hidden`}>Munin Code</button>
             <a
               href="/knowledge"
               onClick={(e) => {

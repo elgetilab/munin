@@ -311,9 +311,9 @@ cmd_uninstall() {
     rm -f "$MC_BIN"
     say "Munin Code was removed from this computer."
     if [ -n "$key_name" ]; then
-        say "Its API key \"$key_name\" still works until you revoke it in Munin > Settings > API Keys."
+        say "Its API key \"$key_name\" still works until you revoke it in Munin > Settings > API & tools > Your keys."
     else
-        say "Its API key still works until you revoke it in Munin > Settings > API Keys."
+        say "Its API key still works until you revoke it in Munin > Settings > API & tools > Your keys."
     fi
 }
 

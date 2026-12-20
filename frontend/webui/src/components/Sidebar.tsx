@@ -1059,7 +1059,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   <PageIcon size={16} className="text-text-secondary" />
                   Docs
                 </a>
-                <button role="menuitem" onClick={openMuninCode} className={ACCOUNT_ITEM}>
+                <button role="menuitem" onClick={openMuninCode} className={`${ACCOUNT_ITEM} xl:hidden`}>
                   <CodeIcon size={16} className="text-text-secondary" />
                   Munin Code
                 </button>

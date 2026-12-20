@@ -101,7 +101,7 @@ describe('MuninCodeSetup', () => {
   it('in the dialog variant brings no heading and points to Settings', () => {
     render(<MuninCodeSetup variant="dialog" />);
     expect(screen.queryByRole('heading', { name: 'Munin Code' })).not.toBeInTheDocument();
-    expect(screen.getByText(/listed in Settings under API keys/)).toBeInTheDocument();
+    expect(screen.getByText(/listed in Settings under API & tools, Your keys/)).toBeInTheDocument();
   });
 
   it('shows an error when the server refuses, and a retry can succeed', async () => {
