@@ -147,12 +147,12 @@ first real job waits for the isolation tests.
 - Live: the cluster doc's isolation tests, then one job of each image (CPU,
   GPU, notebook) end to end, including a timeout and an out-of-memory job.
 
-## Open (defaults in brackets)
+## Decided later (2026-12-21)
 
-- Jobs through API keys and Munin Code? [later, after the page has run for
-  a while]
-- A monthly CPU/GPU-hours budget per user, beyond the at-once limits? [none
-  at first; admins can pause; revisit with real usage]
-- Queue information: position only, or an estimated start time? [position
-  only]
-- Total ceiling for all Munin jobs and per-job CPUs: see the cluster doc.
+- Jobs through API keys and Munin Code: later, after the page has run for a
+  while.
+- No monthly CPU/GPU-hours budget at first; admins can pause; revisit with
+  real usage.
+- Queue information: position only.
+- Ceiling for all Munin jobs together 16 CPUs, 64 GB, 1 GPU; at most 8 CPUs
+  per job.
