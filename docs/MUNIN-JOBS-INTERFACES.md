@@ -593,7 +593,10 @@ check into a logged warning, for an admin-only trial only.
   failure: an `OSError` for the plain verbs (the poller retries next tick)
   and `(False, "ssh: ...")` for `check`/`kill` (the uid stays out of the
   pool). A semaphore (`jobdir_ssh_parallel`, 4) bounds the calls in flight
-  so log polling cannot exhaust sshd's `MaxStartups`. The ControlMaster
+  so log polling cannot exhaust sshd's `MaxStartups`; the long verbs
+  (`reclaim`, `delete`, `du`) may hold at most all but one of them, so log
+  reads and short verbs always find a slot, and a call over 30 s is logged
+  (`munin-jobdir <verb> took N s`). The ControlMaster
   socket lives in the broker's private `/opt/munin/data/jobs/ssh`, not in
   `/opt/munin/run/jobs`, which the retrieval container mounts.
 - `SudoJobDirs(root, runner)` (single-host trial, `jobdir_transport: sudo`):

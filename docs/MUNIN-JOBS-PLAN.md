@@ -184,11 +184,16 @@ first real job waits for the isolation tests.
   cluster.env; a mismatch stops the deploy, and a key from `ssh-keyscan` is
   pinned only with it. `deploy.sh jobs-key` makes the broker key and the pin
   without touching the running broker (runbook step 5a).
-- One semaphore for every ssh verb (review LOW 7): `SshJobDirs` bounds the
-  calls in flight (4 by default) across all verbs, so slow `reclaim` or
-  `delete` calls (up to about 10 minutes each) can hold every slot and delay
-  log reads and the poller's short calls. Separate budgets for short and
-  long verbs are left for when real load shows it matters.
+- One semaphore for every ssh verb (review LOW 7): closed 2026-12-22. The
+  long verbs (`reclaim`, `delete`, `du`) may hold at most 3 of the 4 slots,
+  so a log read or a short verb always finds one; a helper call over 30 s
+  is logged (`munin-jobdir <verb> took N s`), so real load shows whether
+  more is needed. Context: the poller calls the helper one at a time, so
+  only concurrent page requests (deleting large ended jobs) could fill the
+  slots; retrieval gives log reads 10 s and JSON calls 15 s. A manual
+  DELETE of a large job still waits for the helper inside the request: past
+  15 s the page shows an error while the delete finishes (a retry is
+  harmless).
 - Hugin's `tests/test-munin-jobs-node.sh` compares the wrapper with
   `jobdir.py` `TIMEOUTS` (the sudo values); the ssh path now waits
   `REMOTE_TIMEOUTS` + kill grace + ConnectTimeout + margin

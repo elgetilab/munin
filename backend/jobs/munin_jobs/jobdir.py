@@ -9,15 +9,19 @@ the cleanup checks on a uid."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 from typing import Optional, Protocol
 
 from .models import JOB_ID_RE
 from .paths import open_file_read
 from .slurm import CommandRunner, RunResult
+
+log = logging.getLogger("munin-jobs")
 
 _JOB_ID = re.compile(JOB_ID_RE)
 
@@ -155,6 +159,11 @@ REMOTE_TIMEOUTS = {"create": 55, "lease": 110, "reclaim": 590, "delete": 590, "l
                    "check": 110, "kill": 110, "whereami": 25}
 REMOTE_KILL_GRACE = 2
 SSH_MARGIN = 3
+# Verbs that can run for minutes (a large tree to chown, delete or measure).
+# They share all but one of SshJobDirs' slots, so log reads and the short
+# verbs always find one free (review LOW 7).
+LONG_VERBS = frozenset({"reclaim", "delete", "du"})
+SLOW_CALL_S = 30.0  # a helper call slower than this is logged
 
 
 class SudoJobDirs:
@@ -283,6 +292,7 @@ class SshJobDirs(SudoJobDirs):
         self.connect_timeout = int(connect_timeout)
         self.parallel = max(1, int(parallel))
         self._sem: Optional[asyncio.Semaphore] = None
+        self._long_sem: Optional[asyncio.Semaphore] = None
         self._sem_loop: Optional[asyncio.AbstractEventLoop] = None
         self.in_flight = 0          # for tests and the log
         self.max_in_flight = 0
@@ -306,16 +316,31 @@ class SshJobDirs(SudoJobDirs):
         loop = asyncio.get_running_loop()
         if self._sem is None or self._sem_loop is not loop:
             self._sem, self._sem_loop = asyncio.Semaphore(self.parallel), loop
+            self._long_sem = asyncio.Semaphore(max(1, self.parallel - 1))
         return self._sem
 
     async def _exec(self, args: tuple[str, ...]) -> RunResult:
-        async with self._semaphore():
-            self.in_flight += 1
-            self.max_in_flight = max(self.max_in_flight, self.in_flight)
-            try:
-                return await super()._exec(args)
-            finally:
-                self.in_flight -= 1
+        sem = self._semaphore()
+        if args[0] in LONG_VERBS:
+            # the long gate first, so a waiting long call holds no shared slot
+            async with self._long_sem:
+                async with sem:
+                    return await self._timed(args)
+        async with sem:
+            return await self._timed(args)
+
+    async def _timed(self, args: tuple[str, ...]) -> RunResult:
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        t0 = time.monotonic()
+        try:
+            return await super()._exec(args)
+        finally:
+            self.in_flight -= 1
+            took = time.monotonic() - t0
+            if took > SLOW_CALL_S:
+                log.warning("munin-jobdir %s took %.0f s (%d of %d ssh slots busy)",
+                            args[0], took, self.in_flight + 1, self.parallel)
 
     def _unreachable(self, r: RunResult) -> bool:
         # 255: ssh's own failure; -9 "timeout after": the runner killed ssh

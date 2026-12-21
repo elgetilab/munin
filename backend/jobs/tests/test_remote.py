@@ -234,6 +234,67 @@ def test_semaphore_survives_a_second_event_loop():
     assert len(r.calls) == 4 and d.max_in_flight == 1
 
 
+class Gate(Runner):
+    """Long verbs (delete, reclaim, du) wait for ``release``; the rest answer
+    at once. Records how many long calls were in flight at most."""
+
+    def __init__(self, replies=None):
+        super().__init__(replies)
+        self.release = asyncio.Event()
+        self.long_now = 0
+        self.long_max = 0
+
+    async def run(self, argv, timeout):
+        if self.verb(argv) in ("delete", "reclaim", "du"):
+            self.long_now += 1
+            self.long_max = max(self.long_max, self.long_now)
+            try:
+                await self.release.wait()
+            finally:
+                self.long_now -= 1
+        return await super().run(argv, timeout)
+
+
+def test_long_calls_leave_a_slot_for_short_ones():
+    # LOW 7: slow reclaim/delete/du must not hold every slot, or log reads
+    # (retrieval waits 10 s) and the poller's short calls stall behind them.
+    r = Gate({"log": b"0\n", "du": b"0\n"})
+    d = ssh_jd(r, parallel=4)
+
+    async def scenario():
+        longs = [asyncio.ensure_future(d.delete(JID)) for _ in range(3)]
+        longs += [asyncio.ensure_future(d.reclaim(JID)), asyncio.ensure_future(d.usage_bytes(JID, "work"))]
+        await asyncio.sleep(0.05)
+        assert r.long_max == 3                      # parallel - 1
+        await asyncio.wait_for(d.read_log(JID, 0, 1), timeout=1)   # not stuck behind them
+        r.release.set()
+        await asyncio.gather(*longs)
+
+    run(scenario())
+    assert r.long_max == 3 and d.in_flight == 0
+
+
+def test_long_calls_with_one_slot_still_run():
+    r = Gate({"du": b"0\n"})
+    r.release.set()
+    d = ssh_jd(r, parallel=1)
+
+    async def two():
+        await asyncio.gather(d.delete(JID), d.reclaim(JID))
+
+    run(two())
+    assert r.long_max == 1 and d.in_flight == 0
+
+
+def test_slow_calls_are_logged(caplog, monkeypatch):
+    import munin_jobs.jobdir as jd
+    monkeypatch.setattr(jd, "SLOW_CALL_S", 0.01)
+    d = ssh_jd(Runner({"log": b"0\n"}, delay=0.03), parallel=2)
+    with caplog.at_level("WARNING", logger="munin-jobs"):
+        run(d.read_log(JID, 0, 1))
+    assert any("munin-jobdir log took" in m for m in caplog.messages)
+
+
 def test_a_failed_call_releases_its_slot():
     class Boom(Runner):
         async def run(self, argv, timeout):
