@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installMocks } from './fixtures/mock';
-import { installJobsMocks } from './fixtures/jobs';
+import { CLUSTER_DRAINED, installJobsMocks } from './fixtures/jobs';
 
 // The Jobs page against a fake broker (e2e/fixtures/jobs.ts): a job from the
 // form to its results, and the page's header at each width. The contrast of
@@ -141,6 +141,17 @@ test.describe('jobs', () => {
       expect(await load.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     });
   }
+
+  test('a drained node says it takes no jobs', async ({ page }) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    broker.cluster = CLUSTER_DRAINED;
+    await page.goto('/compute');
+    const load = page.getByRole('region', { name: 'Cluster load' });
+    await expect(load.getByText('draining, not taking jobs')).toBeVisible();
+    await expect(page.getByRole('meter', { name: 'CPUs on sleipnir', exact: true })).toHaveAttribute('aria-valuenow', '0');
+    await expect(load.getByText('1 running, 2 waiting on the cluster')).toBeVisible();
+  });
 
   test('the cluster load stays off the form, and out of sight when the backend has no endpoint', async ({ page }) => {
     await installMocks(page);

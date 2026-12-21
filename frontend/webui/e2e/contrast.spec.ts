@@ -4,7 +4,7 @@ import { ev, tokens } from './fixtures/sse';
 import * as S from './fixtures/scenarios';
 import { formatFailures, measureContrast } from './fixtures/contrast';
 import { expectProjectTheme } from './fixtures/theme';
-import { installJobsMocks, type FakeBroker } from './fixtures/jobs';
+import { CLUSTER_DRAINED, installJobsMocks, type FakeBroker } from './fixtures/jobs';
 
 // Every visible piece of text on the main screens, against what is painted
 // behind it: 4.5:1, or 3:1 for large text (e2e/fixtures/contrast.ts). It runs
@@ -345,6 +345,16 @@ test.describe('contrast', () => {
     await expectProjectTheme(page, info);
     await expect(page.getByRole('region', { name: 'Cluster load' })).toContainText('Compute jobs run here');
     await expect(page.getByRole('table')).toContainText('queued sweep');
+    await expectReadable(page);
+  });
+
+  test('the Compute list with a drained node', async ({ page }, info) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    broker.cluster = CLUSTER_DRAINED;
+    await page.goto('/compute');
+    await expectProjectTheme(page, info);
+    await expect(page.getByRole('region', { name: 'Cluster load' })).toContainText('draining, not taking jobs');
     await expectReadable(page);
   });
 

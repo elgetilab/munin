@@ -94,6 +94,18 @@ export const CLUSTER = {
   updated_at: '2026-12-21T10:00:00Z',
 };
 
+// sleipnir drained (as during the Monday maintenance): nothing allocated, and
+// the card must not read that as free.
+export const CLUSTER_DRAINED = {
+  ...CLUSTER,
+  nodes: [
+    { ...CLUSTER.nodes[0], state: 'IDLE+DRAIN', cpus_alloc: 0, mem_alloc_mb: 0, gpus_alloc: 0 },
+    CLUSTER.nodes[1],
+  ],
+  jobs_running: 1,
+  jobs_pending: 2,
+};
+
 // A drain far ahead, so no warning shows unless a test wants one.
 const NEXT_DRAIN = '2099-01-05T03:00:00Z';
 

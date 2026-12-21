@@ -2,8 +2,8 @@ import { act, render, screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw-server';
 import { MOCK_CLUSTER_LOAD } from '../../test/jobsHandlers';
-import { formatGb, meterTone } from '../../lib/jobsFormat';
-import { CLUSTER_POLL_MS, ClusterLoadCard } from './ClusterLoad';
+import { formatGb, meterTone, nodeUnavailable } from '../../lib/jobsFormat';
+import { CLUSTER_POLL_MS, ClusterLoadCard, STALE_AFTER_FAILURES } from './ClusterLoad';
 
 function setVisibility(state: 'visible' | 'hidden') {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
@@ -51,6 +51,78 @@ describe('ClusterLoadCard', () => {
     expect(formatGb(0)).toBe('0');
     expect(formatGb(65536)).toBe('64');
     expect(formatGb(125000)).toBe('122.1');
+  });
+
+  it('marks a node that takes no jobs, so its empty meters do not read as free', async () => {
+    server.use(http.get('/api/jobs/cluster', () => HttpResponse.json({
+      ...MOCK_CLUSTER_LOAD,
+      nodes: [
+        { ...MOCK_CLUSTER_LOAD.nodes[0], state: 'IDLE+DRAIN', cpus_alloc: 0, mem_alloc_mb: 0, gpus_alloc: 0 },
+        { ...MOCK_CLUSTER_LOAD.nodes[1], state: 'DOWN*' },
+      ],
+    })));
+    render(<ClusterLoadCard />);
+    const card = await screen.findByRole('region', { name: 'Cluster load' });
+    const items = within(card).getAllByRole('listitem');
+    expect(within(items[0]).getByText('draining, not taking jobs')).toBeInTheDocument();
+    expect(within(items[1]).getByText('down')).toBeInTheDocument();
+    expect(screen.getByRole('meter', { name: 'CPUs on sleipnir' }).className).toContain('opacity-50');
+  });
+
+  it('shows no badge on a node that is plainly up', async () => {
+    render(<ClusterLoadCard />);
+    await screen.findByRole('region', { name: 'Cluster load' });
+    expect(screen.queryByText(/not taking jobs|^down$/)).not.toBeInTheDocument();
+    expect(screen.getByRole('meter', { name: 'CPUs on sleipnir' }).className).not.toContain('opacity-50');
+  });
+
+  it.each([
+    ['IDLE', null], ['MIXED', null], ['ALLOCATED', null], ['mixed', null], ['', null],
+    ['IDLE+DRAIN', 'draining, not taking jobs'], ['MIXED+DRAIN', 'draining, not taking jobs'],
+    ['DRAINING', 'draining, not taking jobs'], ['drained', 'draining, not taking jobs'],
+    ['DOWN', 'down'], ['DOWN*', 'down'], ['IDLE*', 'down'], ['DOWN+DRAIN', 'down'],
+    ['IDLE+NOT_RESPONDING', 'down'], ['FAIL', 'down'], ['MIXED+FAIL', 'down'],
+    ['IDLE+MAINT', 'maintenance, not taking jobs'],
+  ])('reads the node state %s', (state, label) => {
+    expect(nodeUnavailable(state)?.label ?? null).toBe(label);
+  });
+
+  it('keeps the last snapshot through a failed read, and drops it only after several in a row', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let calls = 0;
+      let fail = false;
+      server.use(http.get('/api/jobs/cluster', () => {
+        calls += 1;
+        return fail ? HttpResponse.json({}, { status: 503 }) : HttpResponse.json(MOCK_CLUSTER_LOAD);
+      }));
+      render(<ClusterLoadCard />);
+      expect(await screen.findByRole('region', { name: 'Cluster load' })).toBeInTheDocument();
+
+      fail = true;
+      for (let i = 1; i < STALE_AFTER_FAILURES; i++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS + 50); });
+        await vi.waitFor(() => expect(calls).toBe(1 + i));
+        await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+        expect(screen.getByRole('region', { name: 'Cluster load' })).toBeInTheDocument();
+      }
+
+      // A good read in between resets the count.
+      fail = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS + 50); });
+      fail = true;
+      for (let i = 1; i < STALE_AFTER_FAILURES; i++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS + 50); });
+      }
+      await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+      expect(screen.getByRole('region', { name: 'Cluster load' })).toBeInTheDocument();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS + 50); });
+      await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Cluster load' })).not.toBeInTheDocument());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('leaves out the GPU column on a node without GPUs', async () => {

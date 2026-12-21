@@ -291,6 +291,25 @@ export function formatGb(mb: number): string {
 }
 
 /** The fill: the accent, warning from 75 %, error from 90 %. */
+/** Why a node takes no new jobs, from its SLURM state ('IDLE+DRAIN', 'DOWN*',
+ *  'MIXED+MAINT'), or null when it is plainly up. Such a node reports nothing
+ *  allocated, which would otherwise read as free. A trailing '*' means the
+ *  node is not responding. */
+export function nodeUnavailable(state: string | null | undefined): { label: string; tone: string } | null {
+  const raw = (state ?? '').toUpperCase();
+  const flags = raw.split('+').map(f => f.replace(/[^A-Z_]/g, ''));
+  if (flags.some(f => f === 'DOWN' || f === 'FAIL' || f === 'FAILING' || f === 'NOT_RESPONDING') || /\*/.test(raw)) {
+    return { label: 'down', tone: 'bg-error/10 text-error' };
+  }
+  if (flags.some(f => f === 'DRAIN' || f === 'DRAINING' || f === 'DRAINED')) {
+    return { label: 'draining, not taking jobs', tone: 'bg-warning/15 text-warning' };
+  }
+  if (flags.some(f => f === 'MAINT')) {
+    return { label: 'maintenance, not taking jobs', tone: 'bg-warning/15 text-warning' };
+  }
+  return null;
+}
+
 export function meterTone(pct: number): string {
   if (pct >= 90) return 'bg-error';
   if (pct >= 75) return 'bg-warning';

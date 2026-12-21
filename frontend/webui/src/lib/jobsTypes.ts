@@ -94,7 +94,8 @@ export interface ClusterGpu {
   name: string;
   mem_used_mb: number;
   mem_total_mb: number;
-  util_pct: number;
+  /** null when nvidia-smi prints [N/A]. */
+  util_pct: number | null;
 }
 
 export interface ClusterNode {
