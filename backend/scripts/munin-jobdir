@@ -146,19 +146,21 @@ case "$cmd" in
         [ $# -eq 2 ] || die "usage: lease <job_id> <uid>"
         valid_id "$1"; valid_uid "$2"; d=$(jobdir "$1"); need_dir "$d"
         getent passwd "$2" > /dev/null || die "no user with uid $2"
+        # the group explicitly: coreutils refuses "<numeric uid>:" (invalid spec)
+        gid=$(id -g "$2")
         strip_specials "$d"
-        chown -R --no-dereference "$2:" "$d/in" "$d/work"
+        chown -R --no-dereference "$2:$gid" "$d/in" "$d/work"
         chmod 0700 "$d/in" "$d/work"
         rm -rf --one-file-system -- "$d/tmp"
-        install -d -m 0700 -o "$2" -g "$(id -g "$2")" "$d/tmp"
+        install -d -m 0700 -o "$2" -g "$gid" "$d/tmp"
         for f in job.sh job.json; do
             [ -f "$d/$f" ] && [ ! -L "$d/$f" ] || die "$f missing"
-            chown --no-dereference "$2:" "$d/$f"
+            chown --no-dereference "$2:$gid" "$d/$f"
         done
         chmod 0700 "$d/job.sh"; chmod 0600 "$d/job.json"
         rm -f -- "$d/out/log.txt" "$d/out/exit_code"
-        install -m 0600 -o "$2" -g "$(id -g "$2")" /dev/null "$d/out/log.txt"
-        install -m 0600 -o "$2" -g "$(id -g "$2")" /dev/null "$d/out/exit_code"
+        install -m 0600 -o "$2" -g "$gid" /dev/null "$d/out/log.txt"
+        install -m 0600 -o "$2" -g "$gid" /dev/null "$d/out/exit_code"
         chown root:root "$d" "$d/out"
         chmod 0711 "$d" "$d/out"
         project "$d" "$2"

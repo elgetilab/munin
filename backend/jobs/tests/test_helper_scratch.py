@@ -15,7 +15,10 @@ JID = "j3f9a0c1b2d4e"
 
 STUBS = {
     "id": '#!/bin/bash\ncase "$1" in -u) echo 0 ;; -g) echo 61007 ;; *) /usr/bin/id "$@" ;; esac\n',
-    "chown": '#!/bin/bash\necho "chown $*" >> "$STUB_LOG"\n',
+    # like coreutils: a numeric owner with an empty group ("61031:") is an
+    # "invalid spec" (found on sleipnir 2026-12-21, step 10)
+    "chown": ('#!/bin/bash\nfor a in "$@"; do case "$a" in [0-9]*:) echo "chown: invalid spec: $a" >&2; exit 1 ;; esac; done\n'
+              'echo "chown $*" >> "$STUB_LOG"\n'),
     "getent": '#!/bin/bash\necho "munin-job-007:x:61007:61007::/nonexistent:/usr/sbin/nologin"\n',
     "pgrep": "#!/bin/bash\nexit 1\n",
     # a file system without project quotas: quota_mode says none, project() does nothing
