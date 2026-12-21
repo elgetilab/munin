@@ -16,7 +16,7 @@ from .jobscript import job_json, job_sh
 from .models import ENDED_STATES, iso
 from .paths import open_dir
 from .service import Broker, parse_iso
-from .slurm import BackendError, SubmitError, SubmitSpec
+from .slurm import BackendError, EnforcementError, SubmitError, SubmitSpec
 
 log = logging.getLogger("munin-jobs")
 
@@ -159,7 +159,12 @@ class Poller:
                 if lease is None:
                     reason = "pool"
                 else:
-                    if await self._dispatch_one(job, *lease):
+                    done = await self._dispatch_one(job, *lease)
+                    if done is None:
+                        # SLURM refused to be used (no enforcement): the
+                        # rest wait for the next tick too.
+                        break
+                    if done:
                         for k in used:
                             used[k] += job[k]
                     continue
@@ -170,9 +175,11 @@ class Poller:
                 except Conflict:
                     pass
 
-    async def _dispatch_one(self, job: dict[str, Any], pool_user: str, uid: int) -> bool:
+    async def _dispatch_one(self, job: dict[str, Any], pool_user: str, uid: int) -> Optional[bool]:
         """Write job.sh and job.json (while the directory is still the
-        broker's), hand the directory to the uid, sbatch. True when submitted."""
+        broker's), hand the directory to the uid, sbatch. True when submitted,
+        None when the backend refused before sbatch and the job went back to
+        the queue."""
         b = self.b
         jid = job["id"]
         job_dir = b.jobdirs.path(jid)
@@ -196,6 +203,9 @@ class Poller:
                           image=job["image"], deadline=drain[0] if drain else None)
         try:
             sid = await b.backend.submit(spec)
+        except EnforcementError:
+            # Logged by the backend; sbatch did not run, so nothing is lost.
+            return await self._unlease(job, pool_user)
         except SubmitError as e:
             log.warning("sbatch refused job %s: %s", jid, e)
             await self._end_unsubmitted(job, pool_user, str(e))
@@ -221,6 +231,26 @@ class Poller:
             cur = b.store.get(jid, c)
         if cur and cur["cancel_requested_by"]:
             await b.backend.cancel(sid, pool_user)
+
+    async def _unlease(self, job: dict[str, Any], pool_user: str) -> Optional[bool]:
+        """The backend would not run sbatch (a temporary refusal): the
+        directory comes back to the broker, the unused uid is freed and the
+        job stays queued for the next tick. None, or False when the job had
+        to be ended because its directory could not be taken back."""
+        b = self.b
+        try:
+            await b.jobdirs.reclaim(job["id"])
+        except Exception:  # noqa: BLE001
+            log.exception("reclaim of job %s failed after a refused submit", job["id"])
+            await self._end_unsubmitted(job, pool_user, "not submitted (SLURM enforcement missing)")
+            return False
+        b.pool.unlease_unused(pool_user, job["id"])
+        try:
+            with b.store.tx() as c:
+                b.store.update(c, job["id"], wait_reason="slurm", guard="state='queued'")
+        except Conflict:
+            pass
+        return None
 
     async def _end_unsubmitted(self, job: dict[str, Any], pool_user: str, detail: str) -> None:
         """No SLURM job exists: take the directory back, end the job, and

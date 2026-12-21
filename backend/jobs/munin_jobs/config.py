@@ -164,6 +164,10 @@ class JobsConfig:
     # sudo rule and the ceiling rely on it. Off only for an admin-only trial.
     require_helper_match: bool = True
     require_enforce: bool = True
+    # The real backend repeats the enforcement check before each sbatch; a
+    # pass is trusted this many seconds (a failure only briefly), so a
+    # rollback of the enforcement stops new submits within this time.
+    enforce_check_s: int = 120
 
     # ── Derived ──────────────────────────────────────────────────────────
 

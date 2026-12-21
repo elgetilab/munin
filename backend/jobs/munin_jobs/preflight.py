@@ -13,7 +13,9 @@
 - SLURM enforces associations, limits and QOS: the sbatch sudo rule lets a
   repeated --partition/--account through, and only enforcement (with
   DenyAccounts on people's partitions) keeps pool users in the munin-jobs
-  partition and under the QOS ceiling;
+  partition and under the QOS ceiling (SudoSlurm checks this again before
+  every sbatch, cached, since it can be switched off while the broker
+  runs: see SudoSlurm.ensure_enforced);
 - the pool users resolve here with the expected uids (sbatch and scancel
   run as them on this host).
 
@@ -24,17 +26,15 @@ from __future__ import annotations
 import hashlib
 import logging
 import pwd
-import re
 from pathlib import Path
 from typing import Callable, Optional
 
 from .config import JobsConfig
 from .jobdir import JobDirs
-from .slurm import CommandRunner
+from .slurm import ENFORCE_NEEDED, CommandRunner, enforce_problem, enforce_values  # noqa: F401  (re-exported)
 
 log = logging.getLogger("munin-jobs")
 
-ENFORCE_NEEDED = ("associations", "limits", "qos")
 SLEIPNIR_FIX = ("on sleipnir: git pull the munin checkout named by MUNIN_JOBDIR_SRC in cluster.env "
                 "(the same commit as this broker), then sudo ./deploy.sh munin-jobs-node in the Hugin repo")
 
@@ -56,14 +56,6 @@ def file_sha256(path: str) -> Optional[str]:
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
     except OSError:
         return None
-
-
-def enforce_values(scontrol_config: str) -> set[str]:
-    """The AccountingStorageEnforce values in ``scontrol show config``."""
-    m = re.search(r"^AccountingStorageEnforce\s*=\s*(\S*)", scontrol_config, re.M)
-    if not m:
-        return set()
-    return {v.strip().lower() for v in m.group(1).split(",") if v.strip()}
 
 
 async def preflight(cfg: JobsConfig, jobdirs: JobDirs, runner: CommandRunner,
@@ -96,17 +88,8 @@ async def preflight(cfg: JobsConfig, jobdirs: JobDirs, runner: CommandRunner,
                f"with ({want[:12]}); {SLEIPNIR_FIX}")
     _gate(want is not None and have == want, cfg.require_helper_match, msg, "MUNIN_JOBS_REQUIRE_HELPER_MATCH")
 
-    r = await runner.run([cfg.scontrol, "show", "config"], 30)
-    if r.returncode != 0:
-        values: set[str] = set()
-        msg = f"scontrol show config exited {r.returncode}: {r.err.strip()[:200]}; cannot see AccountingStorageEnforce"
-    else:
-        values = enforce_values(r.out)
-        msg = (f"SLURM does not enforce {','.join(ENFORCE_NEEDED)} (AccountingStorageEnforce="
-               f"{','.join(sorted(values)) or 'none'}): pool users would not be held to the munin-jobs "
-               "partition and QOS (Hugin docs/MUNIN-JOBS-BUILD.md section 6, step 7)")
-    # "safe" implies associations and limits but not qos, so it is not a shortcut.
-    _gate(all(v in values for v in ENFORCE_NEEDED), cfg.require_enforce, msg, "MUNIN_JOBS_REQUIRE_ENFORCE")
+    problem = enforce_problem(await runner.run([cfg.scontrol, "show", "config"], 30))
+    _gate(problem is None, cfg.require_enforce, problem or "", "MUNIN_JOBS_REQUIRE_ENFORCE")
 
     wrong = []
     for name, uid in cfg.pool():

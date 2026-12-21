@@ -22,7 +22,7 @@ Retrieval forwards `/api/jobs/*` and `/api/admin/jobs*` to it with the
 | `states.py` | allowed transitions, SLURM state mapping |
 | `limits.py` | per-user limits, admin overrides, pause, the global close |
 | `pool.py` | uid lease, release after the cleanup checks, quarantine |
-| `slurm.py` | `SlurmBackend` protocol, `SudoSlurm` (real), `CommandRunner` |
+| `slurm.py` | `SlurmBackend` protocol, `SudoSlurm` (real; checks SLURM enforcement again before each sbatch), `CommandRunner` |
 | `fake_slurm.py` | `FakeSlurm`: deterministic, clock-driven, for tests and laptops |
 | `jobdir.py` | `LocalJobDirs` (fake mode), `SshJobDirs` (the `munin-jobdir` helper on sleipnir through a forced-command key), `SudoJobDirs` (the helper on this host, single-host trial) |
 | `preflight.py` | startup checks of the real backend: job node, quota, helper hash, SLURM enforcement, pool users |
@@ -98,6 +98,12 @@ This repo's part:
    32 pool users here. It exits 2 and says which check failed
    (`journalctl -u munin-jobs -n 50`). Pause new jobs in the admin Jobs tab,
    run Hugin's isolation test, then the admin trial.
+   The enforcement check is repeated before every sbatch (a pass is
+   trusted for `enforce_check_s`, default 120 s; a failure is asked again
+   after 15 s): if enforcement is rolled back while the broker runs, it
+   logs "not submitting to SLURM" with the fix (Hugin step 7) and queued
+   jobs stay queued (`wait_reason: slurm`) until it is back. With
+   `MUNIN_JOBS_REQUIRE_ENFORCE=0` it only logs an UNSAFE warning.
 
 How the broker reaches the helper (`jobdir_transport` in
 `munin-jobs.yml`, or `MUNIN_JOBS_JOBDIR_TRANSPORT` in cluster.env): `ssh`
