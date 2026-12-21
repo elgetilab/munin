@@ -140,12 +140,21 @@ class LocalJobDirs:
         return {"node": "local", "quota": "none"}
 
 
-# Seconds the broker waits per verb. The forced command on sleipnir
-# (Hugin scripts/munin-jobs/munin-jobs-node.sh) runs each verb under
-# `timeout` a little shorter than this, so the remote side never outlives the
-# call (Hugin docs/MUNIN-JOBS-BUILD.md 1.3).
+# Seconds the broker waits per verb with the sudo transport (the helper on
+# this host, no ssh in between).
 TIMEOUTS = {"create": 60, "lease": 120, "reclaim": 600, "delete": 600, "log": 30, "du": 300,
             "check": 120, "kill": 120, "whereami": 30}
+
+# The forced command on sleipnir (Hugin scripts/munin-jobs/munin-jobs-node.sh)
+# runs each verb under `timeout -k REMOTE_KILL_GRACE <T>` with these T. Over
+# ssh the broker waits ConnectTimeout + T + grace + SSH_MARGIN, so the remote
+# side never outlives the call even when connecting took all of
+# ConnectTimeout (Hugin docs/MUNIN-JOBS-BUILD.md 1.3). The tests compare
+# these with the wrapper when a Hugin checkout is beside this one.
+REMOTE_TIMEOUTS = {"create": 55, "lease": 110, "reclaim": 590, "delete": 590, "log": 25, "du": 290,
+                   "check": 110, "kill": 110, "whereami": 25}
+REMOTE_KILL_GRACE = 2
+SSH_MARGIN = 3
 
 
 class SudoJobDirs:
@@ -170,8 +179,11 @@ class SudoJobDirs:
     def _argv(self, *args: str) -> list[str]:
         return ["sudo", "-n", self.helper, *args]
 
+    def timeout(self, verb: str) -> int:
+        return TIMEOUTS[verb]
+
     async def _exec(self, args: tuple[str, ...]) -> RunResult:
-        return await self.runner.run(self._argv(*args), TIMEOUTS[args[0]])
+        return await self.runner.run(self._argv(*args), self.timeout(args[0]))
 
     def _unreachable(self, r: RunResult) -> bool:
         """True when the call never reached the helper (ssh: exit 255)."""
@@ -284,6 +296,9 @@ class SshJobDirs(SudoJobDirs):
                 "-o", "ControlMaster=auto", "-o", "ControlPersist=60",
                 "-o", f"ControlPath={self.control_dir.rstrip('/')}/cm-%C",
                 "-T", self.target, "--", *args]
+
+    def timeout(self, verb: str) -> int:
+        return REMOTE_TIMEOUTS[verb] + REMOTE_KILL_GRACE + self.connect_timeout + SSH_MARGIN
 
     def _semaphore(self) -> asyncio.Semaphore:
         # One per event loop: preflight runs in its own asyncio.run before

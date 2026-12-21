@@ -17,7 +17,7 @@ import pytest
 
 from munin_jobs import config as config_mod
 from munin_jobs.config import JobsConfig
-from munin_jobs.jobdir import TIMEOUTS, SshJobDirs, SudoJobDirs, make_jobdirs
+from munin_jobs.jobdir import REMOTE_KILL_GRACE, REMOTE_TIMEOUTS, TIMEOUTS, SshJobDirs, SudoJobDirs, make_jobdirs
 from munin_jobs.preflight import PreflightError, PreflightUnreachable, enforce_values, preflight
 from munin_jobs.slurm import RunResult
 
@@ -87,23 +87,60 @@ def test_ssh_argv_and_timeout_per_verb():
     assert run(d.uid_clean(61007)) == (True, "")
     assert run(d.kill_uid(61007)) == (True, "")
     assert run(d.whereami()) == {"node": "sleipnir", "quota": "xfs"}
+    # wrapper T + kill grace 2 + ConnectTimeout 10 + margin 3
     assert r.calls == [
-        (SSH_PREFIX + ["create", JID], 60), (SSH_PREFIX + ["lease", JID, "61007"], 120),
-        (SSH_PREFIX + ["reclaim", JID], 600), (SSH_PREFIX + ["delete", JID], 600),
-        (SSH_PREFIX + ["log", JID, "0", "12"], 30), (SSH_PREFIX + ["du", JID, "work"], 300),
-        (SSH_PREFIX + ["check", "61007"], 120), (SSH_PREFIX + ["kill", "61007"], 120),
-        (SSH_PREFIX + ["whereami"], 30)]
+        (SSH_PREFIX + ["create", JID], 70), (SSH_PREFIX + ["lease", JID, "61007"], 125),
+        (SSH_PREFIX + ["reclaim", JID], 605), (SSH_PREFIX + ["delete", JID], 605),
+        (SSH_PREFIX + ["log", JID, "0", "12"], 40), (SSH_PREFIX + ["du", JID, "work"], 305),
+        (SSH_PREFIX + ["check", "61007"], 125), (SSH_PREFIX + ["kill", "61007"], 125),
+        (SSH_PREFIX + ["whereami"], 40)]
+
+
+HUGIN_WRAPPER = Path("/home/vi/PycharmProjects/Hugin/scripts/munin-jobs/munin-jobs-node.sh")
+
+
+def _wrapper_timeouts(text: str) -> tuple[dict[str, int], int]:
+    """The verb timeouts and the SIGKILL grace from munin-jobs-node.sh's
+    ``case "$verb"`` table (``a|b)   want=N; t=T ;;``) and KILL_GRACE=."""
+    import re
+    grace = int(re.search(r"^KILL_GRACE=(\d+)$", text, re.M).group(1))
+    out: dict[str, int] = {}
+    for verbs, t in re.findall(r"^\s+([a-z|]+)\)\s+want=\d+;\s*t=(\d+)\s*;;", text, re.M):
+        for v in verbs.split("|"):
+            out[v] = int(t)
+    out.pop("ping", None)
+    return out, grace
+
+
+def _check_remote_timeouts(remote: dict[str, int], kill_grace: int) -> None:
+    # The helper may live T + grace once ssh is connected, and connecting may
+    # take ConnectTimeout first: the broker must still be waiting after both.
+    assert set(remote) == set(TIMEOUTS)
+    for ct in (5, 10, 30):
+        d = ssh_jd(Runner(), connect_timeout=ct)
+        for v, t in remote.items():
+            assert d.timeout(v) > t + kill_grace + ct, (v, ct)
 
 
 def test_remote_timeouts_stay_under_the_broker_timeouts():
-    # munin-jobs-node (Hugin) runs each verb under `timeout` with these values.
-    # `timeout -k 2 <T>`: the helper may live T + 2 s, which must still end
-    # before the broker gives up (and maybe retries the verb).
-    remote = {"log": 25, "whereami": 25, "create": 55, "lease": 110, "check": 110, "kill": 110, "du": 290,
-              "reclaim": 590, "delete": 590}
-    kill_grace = 2
-    assert set(remote) == set(TIMEOUTS)
-    assert all(remote[v] + kill_grace < TIMEOUTS[v] for v in remote)
+    # The values the broker was built against (Hugin munin-jobs-node.sh).
+    assert REMOTE_TIMEOUTS == {"log": 25, "whereami": 25, "create": 55, "lease": 110, "check": 110, "kill": 110,
+                               "du": 290, "reclaim": 590, "delete": 590}
+    assert REMOTE_KILL_GRACE == 2
+    _check_remote_timeouts(REMOTE_TIMEOUTS, REMOTE_KILL_GRACE)
+
+
+@pytest.mark.skipif(not HUGIN_WRAPPER.is_file(), reason="no Hugin checkout beside this one")
+def test_remote_timeouts_match_the_hugin_wrapper():
+    remote, grace = _wrapper_timeouts(HUGIN_WRAPPER.read_text())
+    assert (remote, grace) == (REMOTE_TIMEOUTS, REMOTE_KILL_GRACE), "munin-jobs-node.sh changed: update jobdir.py"
+    _check_remote_timeouts(remote, grace)
+
+
+def test_wrapper_table_parser():
+    text = ('KILL_GRACE=3\ncase "$verb" in\n    ping)           want=0; t=0 ;;\n'
+            "    log)            want=3; t=20 ;;\n    reclaim|delete) want=1; t=500 ;;\nesac\n")
+    assert _wrapper_timeouts(text) == ({"log": 20, "reclaim": 500, "delete": 500}, 3)
 
 
 def test_ssh_arguments_are_validated_before_anything_runs():
