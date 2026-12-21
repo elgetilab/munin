@@ -270,6 +270,10 @@ class FakeSlurm:
         rss = j.spec.mem_gb * 1024 if j.state == "OUT_OF_MEMORY" else j.spec.mem_gb * 1024 // 4
         return Accounting(elapsed, elapsed * j.spec.cpus // 2, rss)
 
+    async def find(self, job_id: str) -> Optional[str]:
+        j = self.by_job_id(job_id)
+        return j.slurm_id if j is not None and not j.forgotten else None
+
     async def node_info(self) -> Optional[NodeInfo]:
         running = [j for j in self.jobs.values() if j.state == "RUNNING"]
         state = "DRAIN" if self._held else ("MIXED" if running else "IDLE")

@@ -245,15 +245,19 @@ class Broker:
             log.warning("mail for job %s failed: %s", after["id"], type(e).__name__)
 
     def fail_submit(self, job: dict[str, Any], detail: str) -> Optional[dict[str, Any]]:
+        """End a queued job that never reached SLURM: failed submit_error, or
+        cancelled when a cancel came in meanwhile."""
         now = self.now()
         with self.store.tx() as c:
             cur = self.store.get(job["id"], c)
             if cur is None or cur["state"] != "queued":
                 return None
-            extra = {"notified_at": iso(now)} if should_mail(cur, "failed", "submit_error") else {}
+            by = cur["cancel_requested_by"]
+            state, reason = ("cancelled", by) if by in ("user", "admin") else ("failed", "submit_error")
+            extra = {"notified_at": iso(now)} if should_mail(cur, state, reason) else {}
             row = self.store.transition(
-                c, job["id"], "failed", now, expect={"queued"}, detail=f"submit_error: {detail[:200]}",
-                reason="submit_error", ended_at=iso(now), wait_reason=None, output_bytes=0,
+                c, job["id"], state, now, expect={"queued"}, detail=f"submit_error: {detail[:200]}",
+                reason=reason, ended_at=iso(now), wait_reason=None, output_bytes=0,
                 expires_at=iso(now + timedelta(days=self.cfg.limits.retention_days)), **extra)
         self._mail_if_due(cur, row)
         return row

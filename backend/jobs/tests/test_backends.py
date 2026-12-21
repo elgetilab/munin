@@ -88,6 +88,22 @@ def test_poll_squeue_then_sacct():
     assert out["14"].state == "GONE"
 
 
+def test_find_by_name_squeue_then_sacct():
+    r = StubRunner(["4242\n"])
+    assert run(SudoSlurm(r, sacct=True).find("j3f9a0c1b2d4e")) == "4242"
+    assert r.calls == [["/usr/bin/squeue", "--noheader", "--name=munin-j3f9a0c1b2d4e", "--format=%i"]]
+    r = StubRunner(["", "4240\n4240.batch\n4241\n"])
+    assert run(SudoSlurm(r, sacct=True).find("j3f9a0c1b2d4e")) == "4241"
+    assert r.calls[1] == ["/usr/bin/sacct", "--noheader", "--parsable2", "--allusers",
+                          "--name=munin-j3f9a0c1b2d4e", "--starttime=now-7days", "--format=JobID"]
+    r = StubRunner([""])
+    assert run(SudoSlurm(r, sacct=False).find("j3f9a0c1b2d4e")) is None and len(r.calls) == 1
+    with pytest.raises(BackendError):
+        run(SudoSlurm(StubRunner([RunResult(1, b"", b"down")]), sacct=True).find("j3f9a0c1b2d4e"))
+    with pytest.raises(ValueError):
+        run(SudoSlurm(StubRunner(), sacct=True).find("x,--all"))
+
+
 def test_poll_squeue_failure_raises_not_gone():
     r = StubRunner([RunResult(1, b"", b"slurm_load_jobs error: Unable to contact slurm controller")])
     with pytest.raises(BackendError):

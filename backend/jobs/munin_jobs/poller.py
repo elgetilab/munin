@@ -20,6 +20,10 @@ from .slurm import BackendError, SubmitError, SubmitSpec
 
 log = logging.getLogger("munin-jobs")
 
+# A leased job without a SLURM id older than this is an orphan (a dispatch
+# never takes longer: sbatch times out after 60 s).
+ORPHAN_AFTER_S = 120
+
 
 class Poller:
     def __init__(self, broker: Broker):
@@ -52,6 +56,7 @@ class Poller:
         if self._lock is None:
             self._lock = asyncio.Lock()
         async with self._lock:
+            await self.reconcile()
             await self.poll()
             await self.dispatch()
             await self.cleanup()
@@ -168,16 +173,70 @@ class Poller:
             sid = await b.backend.submit(spec)
         except SubmitError as e:
             log.warning("sbatch refused job %s: %s", jid, e)
-            await b.jobdirs.reclaim(jid)
-            b.fail_submit(job, str(e))
-            await b.pool.release(pool_user)
+            await self._end_unsubmitted(job, pool_user, str(e))
             return False
+        except Exception as e:  # noqa: BLE001  (sudo missing, a timeout: sbatch may or may not have run)
+            log.exception("sbatch for job %s failed", jid)
+            try:
+                sid = await b.backend.find(jid)
+            except Exception:  # noqa: BLE001  (SLURM cannot say: reconcile() asks again later)
+                log.warning("job %s: cannot tell whether sbatch ran; left for reconcile", jid)
+                return False
+            if sid is None:
+                await self._end_unsubmitted(job, pool_user, type(e).__name__)
+                return False
+            log.warning("job %s: sbatch raised but SLURM has it as %s; adopted", jid, sid)
+        await self._adopt(jid, sid, pool_user)
+        return True
+
+    async def _adopt(self, jid: str, sid: str, pool_user: str) -> None:
+        b = self.b
         with b.store.tx() as c:
             b.store.update(c, jid, slurm_job_id=sid, wait_reason="slurm")
             cur = b.store.get(jid, c)
         if cur and cur["cancel_requested_by"]:
             await b.backend.cancel(sid, pool_user)
-        return True
+
+    async def _end_unsubmitted(self, job: dict[str, Any], pool_user: str, detail: str) -> None:
+        """No SLURM job exists: take the directory back, end the job, and
+        release the uid through the cleanup checks."""
+        b = self.b
+        try:
+            await b.jobdirs.reclaim(job["id"])
+        except Exception:  # noqa: BLE001  (the uid checks below decide whether it is reusable)
+            log.exception("reclaim of job %s failed", job["id"])
+        b.fail_submit(job, detail)
+        await b.pool.release(pool_user)
+
+    # ── 0. reconcile ────────────────────────────────────────────────────
+
+    async def reconcile(self) -> None:
+        """Queued jobs with a uid but no SLURM id outside a dispatch (the
+        broker died between leasing and storing the id, or could not tell
+        whether sbatch ran): adopt the SLURM job named munin-<id>, or end the
+        job and release the uid through the checks."""
+        b = self.b
+        cutoff = iso(b.now() - timedelta(seconds=ORPHAN_AFTER_S))
+        rows = b.store.jobs("state='queued' AND slurm_job_id IS NULL AND pool_user IS NOT NULL")
+        for job in rows:
+            lease = b.store.query("SELECT since FROM pool WHERE user=? AND job_id=?", (job["pool_user"], job["id"]))
+            since = lease[0]["since"] if lease else None
+            if since is not None and since > cutoff:
+                continue
+            try:
+                sid = await b.backend.find(job["id"])
+            except Exception as e:  # noqa: BLE001
+                log.warning("reconcile of job %s skipped: %s", job["id"], type(e).__name__)
+                continue
+            try:
+                if sid is not None:
+                    log.warning("job %s: adopting SLURM job %s found by name", job["id"], sid)
+                    await self._adopt(job["id"], sid, job["pool_user"])
+                else:
+                    log.warning("job %s: leased but never submitted; ending it", job["id"])
+                    await self._end_unsubmitted(job, job["pool_user"], "not submitted (broker restarted)")
+            except Exception:  # noqa: BLE001
+                log.exception("reconcile of job %s failed", job["id"])
 
     @staticmethod
     def _write_scripts(job_dir, sh: str, js: str) -> None:

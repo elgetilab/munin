@@ -69,6 +69,10 @@ class SlurmBackend(Protocol):
     async def poll(self, slurm_ids: list[str]) -> dict[str, SlurmStatus]: ...
     async def accounting(self, slurm_id: str) -> Optional[Accounting]: ...
     async def node_info(self) -> Optional[NodeInfo]: ...
+    async def find(self, job_id: str) -> Optional[str]:
+        """The SLURM id of the job named ``munin-<job_id>``, None when SLURM
+        knows none; BackendError when SLURM cannot be asked."""
+        ...
 
 
 # ── command runner ──────────────────────────────────────────────────────────
@@ -169,6 +173,7 @@ def parse_mem_mb(v: str) -> Optional[int]:
 
 
 _SLURM_ID = re.compile(r"^[0-9]+$")
+_JOB_NAME_ID = re.compile(r"^j[0-9a-f]{12}$")
 
 
 class SudoSlurm:
@@ -288,6 +293,22 @@ class SudoSlurm:
         cpu = parse_duration(main[6]) or 0
         rss = [parse_mem_mb(p[7]) for p in rows if parse_mem_mb(p[7]) is not None]
         return Accounting(elapsed, cpu, max(rss) if rss else None)
+
+    async def find(self, job_id: str) -> Optional[str]:
+        if not _JOB_NAME_ID.fullmatch(job_id or ""):
+            raise ValueError(f"bad job id {job_id!r}")
+        name = f"--name=munin-{job_id}"
+        r = await self.runner.run([self.bin["squeue"], "--noheader", name, "--format=%i"], 30)
+        if r.returncode != 0:
+            raise BackendError(f"squeue exited {r.returncode}: {r.err.strip()[:200]}")
+        ids = [x.strip() for x in r.out.split() if _SLURM_ID.fullmatch(x.strip())]
+        if not ids and self.sacct:
+            r = await self.runner.run([self.bin["sacct"], "--noheader", "--parsable2", "--allusers", name,
+                                       "--starttime=now-7days", "--format=JobID"], 30)
+            if r.returncode != 0:
+                raise BackendError(f"sacct exited {r.returncode}: {r.err.strip()[:200]}")
+            ids = [x.strip() for x in r.out.split() if _SLURM_ID.fullmatch(x.strip())]
+        return max(ids, key=int) if ids else None
 
     async def node_info(self) -> Optional[NodeInfo]:
         r = await self.runner.run([self.bin["scontrol"], "show", "node", self.node, "--oneliner"], 15)
