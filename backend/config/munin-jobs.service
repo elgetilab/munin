@@ -1,0 +1,43 @@
+[Unit]
+Description=Munin jobs broker (users' scripts on sleipnir through SLURM under pool accounts)
+Documentation=https://github.com/elgetilab/munin/blob/main/docs/MUNIN-JOBS-PLAN.md
+After=network.target
+
+[Service]
+Type=simple
+# A system user, not root: it reaches the pool accounts only through the
+# narrow rules in /etc/sudoers.d/munin-jobs (sbatch/scancel as munin-job-NNN,
+# the munin-jobdir helper as root). Installed by `sudo ./deploy.sh jobs`.
+User=munin-jobs
+Group=munin-jobs
+WorkingDirectory=/opt/munin/services/jobs
+ExecStart=/opt/munin/services/jobs/venv/bin/python -m munin_jobs serve
+
+# SMTP_* (or JOBS_SMTP_*) and MUNIN_DOMAIN for the links in the mail.
+EnvironmentFile=-/opt/hugin/config/cluster.env
+Environment="MUNIN_JOBS_SOCKET=/opt/munin/run/jobs/broker.sock"
+Environment="MUNIN_JOBS_DB=/opt/munin/data/jobs/jobs.db"
+Environment="MUNIN_JOBS_ROOT=/srv/munin-jobs"
+Environment="MUNIN_JOBS_CONFIG=/opt/munin/config/munin-jobs.yml"
+Environment="MUNIN_JOBS_BACKEND=slurm"
+# 0 while slurmdbd is not running: end states then come from out/exit_code.
+Environment="MUNIN_JOBS_SACCT=1"
+
+Restart=on-failure
+RestartSec=5
+# The socket is 0660 (group munin-jobs); retrieval runs as root in its
+# container and mounts /opt/munin/run/jobs (the directory, not the socket).
+UMask=0007
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=munin-jobs
+
+# sudo needs setuid, so no NoNewPrivileges. No PrivateTmp either: the helper
+# runs in this unit's namespace and checks the real /tmp for a uid's files.
+ProtectSystem=full
+ProtectHome=yes
+ReadWritePaths=/opt/munin/data/jobs /opt/munin/run/jobs /srv/munin-jobs
+
+[Install]
+WantedBy=multi-user.target

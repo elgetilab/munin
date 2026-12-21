@@ -41,6 +41,8 @@
 #                                     munin-maintenance for MUNIN_OPERATOR
 #                                     (default: the invoking sudo user), so the
 #                                     benchmark driver can run unattended
+#                                     (+ /etc/sudoers.d/munin-jobs once `jobs` has
+#                                     made the munin-jobs user)
 #   sudo ./deploy.sh maintenance    - maintenance-mode toggle → munin-maintenance
 #   sudo ./deploy.sh guard          - guard service (safety classifier, CPU)
 #   sudo ./deploy.sh tunnel         - munin-tunnel.service (+ daemon-reload + restart)
@@ -49,6 +51,11 @@
 #   sudo ./deploy.sh review         - weekly chat review (report + e-mail), Mondays 00:15
 #                                     (not in `all`; needs a `retrieval` deploy
 #                                     first so the image ships tests/run_suite.py)
+#   sudo ./deploy.sh jobs           - Munin jobs broker (docs/MUNIN-JOBS-PLAN.md): system
+#                                     user munin-jobs, package + venv in services/jobs,
+#                                     config/munin-jobs.yml, the munin-jobdir root helper,
+#                                     munin-jobs.service. Not in `all`; follow with
+#                                     `sudoers` for its sudo rules.
 #   sudo ./deploy.sh munin-code     - Munin Code version gate + daily 10:30 timer: tests
 #                                     the newest Qwen Code release against the Munin API,
 #                                     writes data/munin-code/approved.json on a pass
@@ -93,7 +100,7 @@ fi
 MODE=${1:-}
 if [ -z "$MODE" ]; then
     echo "Usage: sudo $0 [--dry-run] <mode>"
-    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
+    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review jobs munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
     exit 1
 fi
 shift
@@ -975,6 +982,67 @@ deploy_review() {
     echo "     Run now: sudo systemctl start munin-review.service"
     echo "     One week, no mail: cd $MUNIN_ROOT/services/review && sudo venv/bin/python -m munin_review --week 2026-W50 --no-mail"
     echo "     Second judge: set REVIEW_ANTHROPIC_API_KEY in $HUGIN_ENV (unset = Qwen4 only)"
+}
+
+# jobs: the Munin jobs broker (docs/MUNIN-JOBS-PLAN.md, MUNIN-JOBS-INTERFACES.md)
+# A host service, not a container: it needs sudo for the pool accounts. The
+# socket directory is persistent (not a RuntimeDirectory) because retrieval
+# bind-mounts it; a directory recreated under a mount would go stale.
+JOBS_USER=munin-jobs
+deploy_jobs() {
+    echo "[jobs] Installing the Munin jobs broker..."
+    local dst=$MUNIN_ROOT/services/jobs
+    need_file "$REPO_DIR/jobs/munin_jobs/__main__.py"
+    need_file "$REPO_DIR/jobs/requirements.txt"
+    need_file "$REPO_DIR/config/munin-jobs.service"
+    need_file "$REPO_DIR/config/munin-jobs.yml"
+    need_file "$REPO_DIR/scripts/munin-jobdir"
+    if ! id "$JOBS_USER" > /dev/null 2>&1; then
+        run "useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin $JOBS_USER"
+    fi
+    run "install -d -m 0755 $dst"
+    run "rsync -a --delete --exclude '__pycache__' $REPO_DIR/jobs/munin_jobs/ $dst/munin_jobs/"
+    if [ ! -x "$dst/venv/bin/python" ]; then
+        run "/usr/bin/python3 -m venv $dst/venv"
+    fi
+    run "$dst/venv/bin/pip install -q --upgrade -r $REPO_DIR/jobs/requirements.txt"
+    run "install -d -m 0750 -o $JOBS_USER -g $JOBS_USER $MUNIN_DATA/jobs"
+    run "install -d -m 0755 $MUNIN_ROOT/run"
+    run "install -d -m 0750 -o $JOBS_USER -g $JOBS_USER $MUNIN_ROOT/run/jobs"
+    run "install -m 0644 $REPO_DIR/config/munin-jobs.yml $MUNIN_CONFIG/munin-jobs.yml"
+    run "install -m 0755 -o root -g root $REPO_DIR/scripts/munin-jobdir /usr/local/sbin/munin-jobdir"
+    run "install -m 0644 $REPO_DIR/config/munin-jobs.service $SYSTEMD_DIR/munin-jobs.service"
+    run "systemctl daemon-reload"
+    run "systemctl enable munin-jobs.service"
+    run "systemctl restart munin-jobs.service"
+    echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend from MUNIN_JOBS_BACKEND in the unit)"
+    echo "     Sudo rules: sudo ./deploy.sh sudoers (renders /etc/sudoers.d/munin-jobs)"
+    echo "     Before the first real job: the isolation tests in the Hugin repo's MUNIN-JOBS-CLUSTER.md"
+    echo "     Log: journalctl -u munin-jobs -n 50"
+    echo "     Health: curl --unix-socket $MUNIN_ROOT/run/jobs/broker.sock http://broker/health"
+}
+
+# The broker's sudo rules (config/sudoers.d/munin-jobs.template), rendered for
+# the munin-jobs user and the 32 pool accounts, checked with visudo first.
+deploy_sudoers_jobs() {
+    if ! id "$JOBS_USER" > /dev/null 2>&1; then
+        echo "[sudoers] no $JOBS_USER user yet: skipping /etc/sudoers.d/munin-jobs (run deploy.sh jobs first)"
+        return 0
+    fi
+    need_file "$REPO_DIR/config/sudoers.d/munin-jobs.template"
+    local tmp pool
+    pool=$(seq -f 'munin-job-%03g' 1 32 | paste -sd, -)
+    tmp=$(mktemp)
+    sed -e "s#@BROKER@#$JOBS_USER#g" -e "s#@POOL_USERS@#$pool#g" \
+        "$REPO_DIR/config/sudoers.d/munin-jobs.template" > "$tmp"
+    echo "[sudoers] Rendered for the jobs broker '$JOBS_USER':"
+    grep -v '^#' "$tmp" | sed 's/^/    /'
+    if ! visudo -cf "$tmp" > /dev/null; then
+        echo "[ERROR] rendered munin-jobs sudoers file does not validate; nothing installed"; rm -f "$tmp"; exit 1
+    fi
+    run "install -m 0440 -o root -g root $tmp /etc/sudoers.d/munin-jobs"
+    rm -f "$tmp"
+    echo "[OK] sudoers -> /etc/sudoers.d/munin-jobs (remove with: sudo rm /etc/sudoers.d/munin-jobs)"
 }
 
 # munin-code: daily Qwen Code version gate (docs/agent-track/MUNIN-CODE-PLAN.md)
@@ -2375,6 +2443,7 @@ deploy_sudoers() {
     rm -f "$tmp"
     echo "[OK] sudoers -> /etc/sudoers.d/munin-operator (remove with: sudo rm /etc/sudoers.d/munin-operator)"
     echo "     Test as $operator:  sudo -n $REPO_DIR/deploy.sh model status"
+    deploy_sudoers_jobs
 }
 
 deploy_verify() {
@@ -2651,6 +2720,7 @@ case "$MODE" in
     knowledge)    deploy_knowledge ;;
     nightly-tests) deploy_nightly_tests ;;
     review)       deploy_review ;;
+    jobs)         deploy_jobs ;;
     munin-code)   deploy_munin_code ;;
     measure)      deploy_measure ;;
     pipeline)     deploy_pipeline ;;
@@ -2684,7 +2754,7 @@ case "$MODE" in
         ;;
     *)
         echo "[ERROR] Unknown mode: $MODE"
-        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
+        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review jobs munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
         exit 1
         ;;
 esac

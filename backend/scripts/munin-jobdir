@@ -1,0 +1,144 @@
+#!/bin/bash
+# munin-jobdir: the root helper of the Munin jobs broker
+# (docs/MUNIN-JOBS-INTERFACES.md section 3.4). Installed root-owned to
+# /usr/local/sbin/munin-jobdir by `sudo ./deploy.sh jobs`; the broker user
+# (munin-jobs) may run it through sudo, nothing else as root.
+#
+#   munin-jobdir create  <job_id>                 <root>/<id>/{in,work,out}, broker-owned
+#   munin-jobdir lease   <job_id> <uid>           hand the directory to a pool uid
+#   munin-jobdir reclaim <job_id>                 take it back after the job ended
+#   munin-jobdir delete  <job_id>
+#   munin-jobdir log     <job_id> <offset> <len>  "<size>\n" then up to <len> bytes of out/log.txt
+#   munin-jobdir du      <job_id> in|work|out     bytes used
+#   munin-jobdir check   <uid>                    exit 0 when the uid is clean, else a note
+#
+# Every argument is validated here: job ids ^j[0-9a-f]{12}$, uids 61001-61032,
+# no symlinks anywhere it touches. While a job runs, the directory itself and
+# out/ belong to root (0711), so the job cannot swap out/ or log.txt for a
+# symlink; in/ and work/ belong to the uid (0700).
+#
+# Where it runs: the processes and /tmp checks in `check` only mean something
+# on the node that runs the jobs (sleipnir). /srv/munin-jobs is NFS with
+# root_squash on hugin, so root on hugin cannot chown there either. Open
+# point J0 in the cluster doc: this helper's interface stays the same when it
+# moves to sleipnir behind a forced-command key.
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+ROOT=/srv/munin-jobs
+BROKER=munin-jobs
+UID_MIN=61001
+UID_MAX=61032
+
+die() { echo "munin-jobdir: $*" >&2; exit 2; }
+
+[ "$(id -u)" = 0 ] || die "must run as root"
+[ -d "$ROOT" ] && [ ! -L "$ROOT" ] || die "$ROOT is missing or a symlink"
+
+valid_id() { [[ ${1:-} =~ ^j[0-9a-f]{12}$ ]] || die "bad job id"; }
+valid_uid() { [[ ${1:-} =~ ^[0-9]{5}$ ]] && (( $1 >= UID_MIN && $1 <= UID_MAX )) || die "bad uid"; }
+valid_num() { [[ ${1:-} =~ ^[0-9]{1,15}$ ]] || die "bad number"; }
+
+jobdir() {
+    local d="$ROOT/$1"
+    [ -L "$d" ] && die "job directory is a symlink"
+    echo "$d"
+}
+
+need_dir() {
+    local d=$1
+    [ -d "$d" ] && [ ! -L "$d" ] || die "no such job directory"
+    local a
+    for a in in work out; do
+        [ -L "$d/$a" ] && die "$a is a symlink"
+    done
+    return 0
+}
+
+# Remove what a job may leave that the broker never makes: symlinks, fifos,
+# sockets, devices, and hard links to files elsewhere.
+strip_specials() {
+    find "$1" -xdev \( -type l -o -type p -o -type s -o -type b -o -type c \) -delete
+    find "$1" -xdev -type f -links +1 -delete
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+
+case "$cmd" in
+    create)
+        [ $# -eq 1 ] || die "usage: create <job_id>"
+        valid_id "$1"; d=$(jobdir "$1")
+        [ -e "$d" ] && die "exists"
+        install -d -m 0700 -o "$BROKER" -g "$BROKER" "$d" "$d/in" "$d/work" "$d/out"
+        ;;
+    lease)
+        [ $# -eq 2 ] || die "usage: lease <job_id> <uid>"
+        valid_id "$1"; valid_uid "$2"; d=$(jobdir "$1"); need_dir "$d"
+        getent passwd "$2" > /dev/null || die "no user with uid $2"
+        strip_specials "$d"
+        chown -R --no-dereference "$2:" "$d/in" "$d/work"
+        chmod 0700 "$d/in" "$d/work"
+        for f in job.sh job.json; do
+            [ -f "$d/$f" ] && [ ! -L "$d/$f" ] || die "$f missing"
+            chown --no-dereference "$2:" "$d/$f"
+        done
+        chmod 0700 "$d/job.sh"; chmod 0600 "$d/job.json"
+        rm -f -- "$d/out/log.txt" "$d/out/exit_code"
+        install -m 0600 -o "$2" -g "$(id -g "$2")" /dev/null "$d/out/log.txt"
+        install -m 0600 -o "$2" -g "$(id -g "$2")" /dev/null "$d/out/exit_code"
+        chown root:root "$d" "$d/out"
+        chmod 0711 "$d" "$d/out"
+        ;;
+    reclaim)
+        [ $# -eq 1 ] || die "usage: reclaim <job_id>"
+        valid_id "$1"; d=$(jobdir "$1"); need_dir "$d"
+        strip_specials "$d"
+        chown -R --no-dereference "$BROKER:$BROKER" "$d"
+        chmod -R u+rwX,go-rwx "$d"
+        ;;
+    delete)
+        [ $# -eq 1 ] || die "usage: delete <job_id>"
+        valid_id "$1"; d=$(jobdir "$1")
+        [ -e "$d" ] || exit 0
+        rm -rf --one-file-system -- "$d"
+        ;;
+    log)
+        [ $# -eq 3 ] || die "usage: log <job_id> <offset> <length>"
+        valid_id "$1"; valid_num "$2"; valid_num "$3"; d=$(jobdir "$1"); need_dir "$d"
+        f="$d/out/log.txt"
+        if [ ! -e "$f" ] && [ ! -L "$f" ]; then echo 0; exit 0; fi
+        [ -L "$f" ] && die "log is a symlink"
+        [ -f "$f" ] || die "log is not a file"
+        stat -c %s -- "$f"
+        [ "$3" -gt 0 ] || exit 0
+        dd if="$f" iflag=nofollow,skip_bytes,count_bytes skip="$2" count="$3" status=none
+        ;;
+    du)
+        [ $# -eq 2 ] || die "usage: du <job_id> in|work|out"
+        valid_id "$1"; d=$(jobdir "$1"); need_dir "$d"
+        case "$2" in in|work|out) ;; *) die "bad area" ;; esac
+        du -s -P -B1 --apparent-size -x -- "$d/$2" | cut -f1
+        ;;
+    check)
+        [ $# -eq 1 ] || die "usage: check <uid>"
+        valid_uid "$1"
+        user=$(getent passwd "$1" | cut -d: -f1) || die "no user with uid $1"
+        pkill -KILL -u "$1" 2> /dev/null || true
+        sleep 1
+        if left=$(pgrep -u "$1"); then
+            echo "process left: $(echo "$left" | head -3 | tr '\n' ' ')"; exit 1
+        fi
+        if command -v squeue > /dev/null && [ -n "$(squeue -h -u "$user" -o %i 2> /dev/null)" ]; then
+            echo "SLURM job left for $user"; exit 1
+        fi
+        stray=$(find /tmp /var/tmp /dev/shm "$ROOT" -xdev -user "$1" -print -quit 2> /dev/null || true)
+        if [ -n "$stray" ]; then
+            echo "file left: $stray"; exit 1
+        fi
+        ;;
+    *)
+        die "usage: munin-jobdir {create|lease|reclaim|delete|log|du|check} ..."
+        ;;
+esac

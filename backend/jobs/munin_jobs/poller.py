@@ -1,0 +1,226 @@
+"""The poller (section 2.6): one ``tick()`` polls SLURM, dispatches queued
+jobs within the ceiling, and cleans up. The service calls it every
+``poll_seconds`` (and right after a submit); tests call it directly after
+FakeClock.advance()."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import timedelta
+from typing import Any, Optional
+
+from . import states
+from .db import Conflict
+from .jobscript import job_json, job_sh
+from .models import ENDED_STATES, iso
+from .paths import open_dir
+from .service import Broker, parse_iso
+from .slurm import BackendError, SubmitError, SubmitSpec
+
+log = logging.getLogger("munin-jobs")
+
+
+class Poller:
+    def __init__(self, broker: Broker):
+        self.b = broker
+        self._wake: Optional[asyncio.Event] = None
+        self._lock: Optional[asyncio.Lock] = None
+
+    # ── loop ────────────────────────────────────────────────────────────
+
+    def wake(self) -> None:
+        if self._wake is not None:
+            self._wake.set()
+
+    async def run_forever(self) -> None:
+        self._wake = asyncio.Event()
+        while True:
+            try:
+                await self.tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("poller tick failed")
+            try:
+                await asyncio.wait_for(self._wake.wait(), timeout=self.b.cfg.poll_seconds)
+            except asyncio.TimeoutError:
+                pass
+            self._wake.clear()
+
+    async def tick(self) -> None:
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            await self.poll()
+            await self.dispatch()
+            await self.cleanup()
+
+    # ── 1. poll ─────────────────────────────────────────────────────────
+
+    async def poll(self) -> None:
+        b = self.b
+        jobs = b.store.jobs("state IN ('queued','running') AND slurm_job_id IS NOT NULL")
+        if not jobs:
+            return
+        try:
+            statuses = await b.backend.poll([j["slurm_job_id"] for j in jobs])
+        except BackendError as e:
+            log.warning("poll skipped: %s", e)
+            return
+        node_draining: Optional[bool] = None
+        for job in jobs:
+            st = statuses.get(job["slurm_job_id"])
+            if st is None:
+                continue
+            if st.state in states.PENDING and node_draining is None:
+                try:
+                    node = await b.backend.node_info()
+                except Exception:  # noqa: BLE001
+                    node = None
+                node_draining = bool(node and node.state.split("+")[0] in ("DRAIN", "DRAINING", "DRAINED", "DOWN"))
+            mapped = states.from_slurm(st.state, exit_code=st.exit_code, pending_reason=st.reason,
+                                       cancel_requested_by=job["cancel_requested_by"],
+                                       node_draining=bool(node_draining))
+            try:
+                if mapped.state in ("queued", "running") and job["cancel_requested_by"]:
+                    # scancel did not take (yet): ask again, it is idempotent.
+                    await b.backend.cancel(job["slurm_job_id"], job["pool_user"])
+                if mapped.state == "queued":
+                    if job["state"] == "queued" and job["wait_reason"] != mapped.wait_reason:
+                        with b.store.tx() as c:
+                            b.store.update(c, job["id"], wait_reason=mapped.wait_reason, guard="state='queued'")
+                elif mapped.state == "running":
+                    if job["state"] == "queued":
+                        with b.store.tx() as c:
+                            b.store.transition(c, job["id"], "running", b.now(), expect={"queued"},
+                                               started_at=iso(st.start or b.now()), wait_reason=None)
+                else:
+                    await b.finish(job, mapped, st)
+            except Conflict:
+                continue
+            except Exception:  # noqa: BLE001  (one job must not stop the others)
+                log.exception("poll handling failed for job %s", job["id"])
+
+    # ── 2. dispatch ─────────────────────────────────────────────────────
+
+    async def dispatch(self) -> None:
+        b = self.b
+        queued = b.store.jobs("state='queued' AND slurm_job_id IS NULL AND pool_user IS NULL",
+                              order="submit_seq, submitted_at, rowid")
+        if not queued:
+            return
+        cap = b.capacity()
+        used = {"cpus": cap.cpus_used, "mem_gb": cap.mem_gb_used, "gpus": cap.gpus_used}
+        accepting = b.store.accepting()
+        now = b.now()
+        for job in queued:
+            if job["cancel_requested_by"]:
+                continue
+            if not accepting:
+                reason = "paused"
+            elif not b.fits(job, used):
+                reason = "capacity"
+            elif b.cfg.drain.crosses(now, job["time_min"]):
+                reason = "maintenance"
+            else:
+                reason = None
+            if reason is None:
+                lease = b.pool.lease(job["id"])
+                if lease is None:
+                    reason = "pool"
+                else:
+                    if await self._dispatch_one(job, *lease):
+                        for k in used:
+                            used[k] += job[k]
+                    continue
+            if job["wait_reason"] != reason:
+                try:
+                    with b.store.tx() as c:
+                        b.store.update(c, job["id"], wait_reason=reason, guard="state='queued'")
+                except Conflict:
+                    pass
+
+    async def _dispatch_one(self, job: dict[str, Any], pool_user: str, uid: int) -> bool:
+        """Write job.sh and job.json (while the directory is still the
+        broker's), hand the directory to the uid, sbatch. True when submitted."""
+        b = self.b
+        jid = job["id"]
+        job_dir = b.jobdirs.path(jid)
+        try:
+            sh = job_sh(job_dir=str(job_dir), images_dir=b.cfg.images_path(), image=job["image"],
+                        entry=job["entry"], args=job["args"], gpus=job["gpus"])
+            await asyncio.to_thread(self._write_scripts, job_dir, sh, job_json(job))
+            await b.jobdirs.lease(jid, uid)
+        except Exception as e:  # noqa: BLE001
+            log.exception("dispatch of job %s failed before sbatch", jid)
+            try:
+                await b.jobdirs.reclaim(jid)
+            except Exception:  # noqa: BLE001
+                pass
+            b.pool.unlease_unused(pool_user, jid)
+            b.fail_submit(job, f"{type(e).__name__}")
+            return False
+        spec = SubmitSpec(job_id=jid, pool_user=pool_user, job_dir=str(job_dir), cpus=job["cpus"],
+                          mem_gb=job["mem_gb"], gpus=job["gpus"], time_min=job["time_min"], entry=job["entry"],
+                          image=job["image"])
+        try:
+            sid = await b.backend.submit(spec)
+        except SubmitError as e:
+            log.warning("sbatch refused job %s: %s", jid, e)
+            await b.jobdirs.reclaim(jid)
+            b.fail_submit(job, str(e))
+            await b.pool.release(pool_user)
+            return False
+        with b.store.tx() as c:
+            b.store.update(c, jid, slurm_job_id=sid, wait_reason="slurm")
+            cur = b.store.get(jid, c)
+        if cur and cur["cancel_requested_by"]:
+            await b.backend.cancel(sid, pool_user)
+        return True
+
+    @staticmethod
+    def _write_scripts(job_dir, sh: str, js: str) -> None:
+        with open_dir(job_dir, []) as dfd:
+            for name, text, mode in (("job.sh", sh, 0o700), ("job.json", js, 0o600)):
+                try:
+                    os.unlink(name, dir_fd=dfd)
+                except FileNotFoundError:
+                    pass
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=dfd)
+                try:
+                    os.write(fd, text.encode())
+                finally:
+                    os.close(fd)
+
+    # ── 3. cleanup ──────────────────────────────────────────────────────
+
+    async def cleanup(self) -> None:
+        b = self.b
+        now = b.now()
+        marks = ",".join("?" * len(ENDED_STATES))
+        for job in b.store.jobs(f"state IN ({marks}) AND expires_at IS NOT NULL AND expires_at <= ?",
+                                (*sorted(ENDED_STATES), iso(now))):
+            try:
+                await b.jobdirs.delete(job["id"])
+                with b.store.tx() as c:
+                    b.store.transition(c, job["id"], "expired", now, expect=ENDED_STATES, reason="retention",
+                                       expires_at=None)
+            except Conflict:
+                continue
+            except Exception:  # noqa: BLE001
+                log.exception("cleanup of job %s failed", job["id"])
+        cutoff = iso(now - timedelta(hours=b.cfg.draft_ttl_hours))
+        for job in b.store.jobs("state='draft' AND created_at <= ?", (cutoff,)):
+            try:
+                with b.store.tx() as c:
+                    cur = b.store.get(job["id"], c)
+                    if not cur or cur["state"] != "draft":
+                        continue
+                    b.store.delete_job(c, job["id"])
+                await b.jobdirs.delete(job["id"])
+            except Exception:  # noqa: BLE001
+                log.exception("draft cleanup of job %s failed", job["id"])
+
+
+__all__ = ["Poller", "parse_iso"]
