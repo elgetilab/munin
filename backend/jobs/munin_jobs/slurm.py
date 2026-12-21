@@ -200,9 +200,12 @@ class SudoSlurm:
                    sacct_bin=cfg.sacct_bin, scontrol=cfg.scontrol)
 
     def submit_argv(self, spec: SubmitSpec) -> list[str]:
+        # The fixed prefix up to --account is what the sudo rule allows. Pool
+        # users have no home: without --chdir slurmd falls back to /tmp and
+        # writes a warning into the job's log.
         argv = ["sudo", "-n", "-u", spec.pool_user, self.bin["sbatch"], "--parsable",
                 f"--partition={self.partition}", f"--account={self.account}",
-                f"--job-name=munin-{spec.job_id}", f"--cpus-per-task={spec.cpus}", f"--mem={spec.mem_gb}G",
+                f"--chdir={spec.job_dir}/work", f"--job-name=munin-{spec.job_id}", f"--cpus-per-task={spec.cpus}", f"--mem={spec.mem_gb}G",
                 f"--time={spec.time_min}"]
         if spec.gpus:
             argv.append(f"--gres={self.gres_gpu}")

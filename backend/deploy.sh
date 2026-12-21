@@ -52,11 +52,16 @@
 #   sudo ./deploy.sh review         - weekly chat review (report + e-mail), Mondays 00:15
 #                                     (not in `all`; needs a `retrieval` deploy
 #                                     first so the image ships tests/run_suite.py)
-#   sudo ./deploy.sh jobs           - Munin jobs broker (docs/MUNIN-JOBS-PLAN.md): system
-#                                     user munin-jobs, package + venv in services/jobs,
-#                                     config/munin-jobs.yml, the munin-jobdir root helper,
-#                                     munin-jobs.service. Not in `all`; follow with
-#                                     `sudoers` for its sudo rules.
+#   sudo ./deploy.sh jobs           - Munin jobs broker (docs/MUNIN-JOBS-PLAN.md): user
+#                                     munin-jobs (uid/gid 61000), package + venv in
+#                                     services/jobs, config/munin-jobs.yml, the
+#                                     munin-jobs.service, a reference copy of munin-jobdir,
+#                                     and (transport ssh, the default) the broker's key for
+#                                     munin-jobdir on sleipnir plus sleipnir's pinned host
+#                                     key; prints the MUNIN_JOBS_BROKER_PUBKEY line for
+#                                     sleipnir's cluster.env. Not in `all`; follow with
+#                                     `sudoers` for its sudo rules. Cluster order: Hugin
+#                                     docs/MUNIN-JOBS-BUILD.md section 6.
 #   sudo ./deploy.sh munin-code     - Munin Code version gate + daily 10:30 timer: tests
 #                                     the newest Qwen Code release against the Munin API,
 #                                     writes data/munin-code/approved.json on a pass
@@ -989,18 +994,143 @@ deploy_review() {
 # A host service, not a container: it needs sudo for the pool accounts. The
 # socket directory is persistent (not a RuntimeDirectory) because retrieval
 # bind-mounts it; a directory recreated under a mount would go stale.
+#
+# The cluster side (partition, accounting, pool users, /srv/munin-jobs,
+# Apptainer, the helper on sleipnir) is the Hugin repo's: docs/MUNIN-JOBS-BUILD.md
+# there, section 6, is the deploy order this mode is part of.
 JOBS_USER=munin-jobs
+JOBS_UID=61000                      # same uid/gid on hugin and sleipnir (files cross over NFS)
+JOBS_SSH_HOST=10.77.77.2            # sleipnir on the cluster link; matches jobdir_ssh_target in munin-jobs.yml
+JOBS_SSH_DIR=$MUNIN_DATA/jobs/ssh
+JOBS_SSH_KEY=$JOBS_SSH_DIR/id_munin_jobdir
+JOBS_SSH_COMMENT=munin-jobs-broker@hugin
+
+# ssh (default): munin-jobdir runs on sleipnir behind a forced-command key;
+# sudo: on this host (single-host admin trial). The broker reads the same
+# variable from cluster.env (its unit's EnvironmentFile).
+jobs_transport() {
+    local t
+    t=$(clusterenv_get MUNIN_JOBS_JOBDIR_TRANSPORT | tr -d "\"'")
+    echo "${t:-ssh}"
+}
+
+# The broker user and group with uid = gid = 61000 (Hugin's reserved range
+# 61000-61032; munin-jobdir on sleipnir chowns to munin-jobs there, so the
+# numbers must agree). An older deploy made a --system user with another
+# uid: renumber it and its files.
+jobs_user() {
+    local cur_uid cur_gid owner
+    owner=$(getent passwd "$JOBS_UID" | cut -d: -f1 || true)
+    if [ -n "$owner" ] && [ "$owner" != "$JOBS_USER" ]; then
+        echo "[ERROR] uid $JOBS_UID belongs to '$owner', not $JOBS_USER; nothing changed"; exit 1
+    fi
+    owner=$(getent group "$JOBS_UID" | cut -d: -f1 || true)
+    if [ -n "$owner" ] && [ "$owner" != "$JOBS_USER" ]; then
+        echo "[ERROR] gid $JOBS_UID belongs to group '$owner', not $JOBS_USER; nothing changed"; exit 1
+    fi
+    if ! id "$JOBS_USER" > /dev/null 2>&1; then
+        cur_gid=$(getent group "$JOBS_USER" | cut -d: -f3 || true)
+        if [ -z "$cur_gid" ]; then
+            run "groupadd -g $JOBS_UID $JOBS_USER"
+        elif [ "$cur_gid" != "$JOBS_UID" ]; then
+            run "groupmod -g $JOBS_UID $JOBS_USER"
+        fi
+        run "useradd --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin -u $JOBS_UID -g $JOBS_USER $JOBS_USER"
+        return 0
+    fi
+    cur_uid=$(id -u "$JOBS_USER")
+    cur_gid=$(getent group "$JOBS_USER" | cut -d: -f3)
+    if [ "$cur_uid" = "$JOBS_UID" ] && [ "$cur_gid" = "$JOBS_UID" ]; then
+        return 0
+    fi
+    echo "[jobs] $JOBS_USER is uid $cur_uid / gid $cur_gid: renumbering to $JOBS_UID/$JOBS_UID (stops the broker)"
+    run "systemctl stop munin-jobs.service 2>/dev/null || true"
+    [ "$cur_gid" = "$JOBS_UID" ] || run "groupmod -g $JOBS_UID $JOBS_USER"
+    run "usermod -u $JOBS_UID -g $JOBS_UID $JOBS_USER"
+    local d
+    for d in "$MUNIN_DATA/jobs" "$MUNIN_ROOT/run/jobs"; do
+        [ -e "$d" ] && run "chown -R --no-dereference $JOBS_USER:$JOBS_USER $d"
+    done
+    echo "[jobs] renumbered $JOBS_USER to $JOBS_UID (and chowned whichever of $MUNIN_DATA/jobs, $MUNIN_ROOT/run/jobs exist)"
+}
+
+# The broker's key for munin-jobdir on sleipnir (generated once, never
+# replaced) and sleipnir's host key, pinned. The key reaches only the forced
+# command /usr/local/sbin/munin-jobs-node and only from 10.77.77.1 (the
+# authorized_keys line Hugin's deploy.sh munin-jobs-node writes on sleipnir).
+jobs_ssh() {
+    run "install -d -m 0700 -o $JOBS_USER -g $JOBS_USER $JOBS_SSH_DIR"
+    if [ ! -f "$JOBS_SSH_KEY" ]; then
+        echo "[jobs] generating the broker key $JOBS_SSH_KEY"
+        run "ssh-keygen -q -t ed25519 -N '' -C $JOBS_SSH_COMMENT -f $JOBS_SSH_KEY"
+    fi
+    run "chown $JOBS_USER:$JOBS_USER $JOBS_SSH_KEY $JOBS_SSH_KEY.pub"
+    run "chmod 0600 $JOBS_SSH_KEY"
+    run "chmod 0644 $JOBS_SSH_KEY.pub"
+
+    local kh=$JOBS_SSH_DIR/known_hosts line tmp
+    if [ -f "$kh" ] && grep -q "^$JOBS_SSH_HOST " "$kh"; then
+        echo "[jobs] sleipnir's host key stays pinned in $kh (delete the file to pin again)"
+    else
+        # root's known_hosts has sleipnir since cluster-user first connected.
+        line=$(jobs_known_host_line)
+        if [ -z "$line" ] && [ "$DRY_RUN" = "1" ]; then
+            echo "  [dry-run] no host key for sleipnir in /root/.ssh/known_hosts: would ssh-keyscan $JOBS_SSH_HOST and pin it"
+            return 0
+        elif [ -z "$line" ]; then
+            echo "[WARN] no host key for sleipnir in /root/.ssh/known_hosts: asking $JOBS_SSH_HOST itself (ssh-keyscan)"
+            line=$(ssh-keyscan -T 10 -t ed25519 "$JOBS_SSH_HOST" 2> /dev/null | grep -v '^#' | head -n1 || true)
+            if [ -z "$line" ]; then
+                echo "[ERROR] could not get sleipnir's host key from $JOBS_SSH_HOST; nothing pinned"; exit 1
+            fi
+            echo "[WARN] compare this fingerprint with 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' on sleipnir:"
+            echo "$line" | ssh-keygen -lf - | sed 's/^/       /'
+        fi
+        if [ "$DRY_RUN" = "1" ]; then
+            echo "  [dry-run] would pin '$line' in $kh"
+        else
+            tmp=$(mktemp)
+            echo "$line" > "$tmp"
+            install -m 0644 -o root -g root "$tmp" "$kh"
+            rm -f "$tmp"
+        fi
+        echo "[jobs] pinned sleipnir's host key in $kh"
+    fi
+    if [ -f "$kh" ]; then
+        run "chown root:root $kh"
+        run "chmod 0644 $kh"
+    fi
+}
+
+# "10.77.77.2 <type> <key>" from root's known_hosts entry for 10.77.77.2 or
+# sleipnir (hashed or not), ed25519 preferred; empty when there is none.
+jobs_known_host_line() {
+    local f=${JOBS_ROOT_KNOWN_HOSTS:-/root/.ssh/known_hosts} name entries pick
+    [ -r "$f" ] || return 0
+    for name in "$JOBS_SSH_HOST" sleipnir; do
+        entries=$(ssh-keygen -F "$name" -f "$f" 2> /dev/null | grep -v '^[#@]' | awk 'NF >= 3 {print $2, $3}' || true)
+        [ -n "$entries" ] || continue
+        pick=$(printf '%s\n' "$entries" | grep '^ssh-ed25519 ' | head -n1 || true)
+        [ -n "$pick" ] || pick=$(printf '%s\n' "$entries" | head -n1)
+        echo "$JOBS_SSH_HOST $pick"
+        return 0
+    done
+}
+
 deploy_jobs() {
     echo "[jobs] Installing the Munin jobs broker..."
-    local dst=$MUNIN_ROOT/services/jobs
+    local dst=$MUNIN_ROOT/services/jobs transport
+    transport=$(jobs_transport)
+    case "$transport" in
+        ssh|sudo) ;;
+        *) echo "[ERROR] MUNIN_JOBS_JOBDIR_TRANSPORT in $HUGIN_ENV must be ssh or sudo, not '$transport'"; exit 1 ;;
+    esac
     need_file "$REPO_DIR/jobs/munin_jobs/__main__.py"
     need_file "$REPO_DIR/jobs/requirements.txt"
     need_file "$REPO_DIR/config/munin-jobs.service"
     need_file "$REPO_DIR/config/munin-jobs.yml"
     need_file "$REPO_DIR/scripts/munin-jobdir"
-    if ! id "$JOBS_USER" > /dev/null 2>&1; then
-        run "useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin $JOBS_USER"
-    fi
+    jobs_user
     run "install -d -m 0755 $dst"
     run "rsync -a --delete --exclude '__pycache__' $REPO_DIR/jobs/munin_jobs/ $dst/munin_jobs/"
     if [ ! -x "$dst/venv/bin/python" ]; then
@@ -1011,7 +1141,19 @@ deploy_jobs() {
     run "install -d -m 0755 $MUNIN_ROOT/run"
     run "install -d -m 0750 -o $JOBS_USER -g $JOBS_USER $MUNIN_ROOT/run/jobs"
     run "install -m 0644 $REPO_DIR/config/munin-jobs.yml $MUNIN_CONFIG/munin-jobs.yml"
-    run "install -m 0755 -o root -g root $REPO_DIR/scripts/munin-jobdir /usr/local/sbin/munin-jobdir"
+    # Reference copy: the preflight compares its sha256 with the helper=
+    # line munin-jobdir prints on sleipnir, where Hugin's deploy installs it.
+    run "install -m 0644 -o root -g root $REPO_DIR/scripts/munin-jobdir $dst/munin-jobdir"
+    if [ "$transport" = "ssh" ]; then
+        if [ -e /usr/local/sbin/munin-jobdir ]; then
+            echo "[jobs] transport ssh: removing the old /usr/local/sbin/munin-jobdir on this host (it runs on sleipnir now)"
+            run "rm -f /usr/local/sbin/munin-jobdir"
+        fi
+        jobs_ssh
+    else
+        echo "[jobs] transport sudo: munin-jobdir on this host (single-host trial; not for the cluster)"
+        run "install -m 0755 -o root -g root $REPO_DIR/scripts/munin-jobdir /usr/local/sbin/munin-jobdir"
+    fi
     run "install -m 0644 $REPO_DIR/config/munin-jobs.service $SYSTEMD_DIR/munin-jobs.service"
     # Preview switch: JOBS_BACKEND=fake in cluster.env runs the broker against
     # FakeSlurm (no user code runs: job.sh calls a stub apptainer, results are
@@ -1040,27 +1182,35 @@ deploy_jobs() {
     run "systemctl daemon-reload"
     run "systemctl enable munin-jobs.service"
     run "systemctl restart munin-jobs.service"
-    echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend: ${jobs_backend:-slurm}; set JOBS_BACKEND=fake in cluster.env for the preview)"
+    echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend: ${jobs_backend:-slurm}, munin-jobdir over $transport; set JOBS_BACKEND=fake in cluster.env for the preview)"
+    if [ "$transport" = "ssh" ] && [ -f "$JOBS_SSH_KEY.pub" ]; then
+        echo "     For sleipnir's cluster.env (then Hugin: sudo ./deploy.sh munin-jobs-node on sleipnir):"
+        echo "       MUNIN_JOBS_BROKER_PUBKEY=\"$(cut -d' ' -f1-3 "$JOBS_SSH_KEY.pub")\""
+        echo "       MUNIN_JOBDIR_SRC=<munin checkout on sleipnir, same commit>/backend/scripts/munin-jobdir"
+        echo "     Helper sha256 the broker expects: $(sha256sum "$REPO_DIR/scripts/munin-jobdir" | cut -d' ' -f1)"
+    fi
     echo "     Sudo rules: sudo ./deploy.sh sudoers (renders /etc/sudoers.d/munin-jobs)"
-    echo "     Before the first real job: the isolation tests in the Hugin repo's MUNIN-JOBS-CLUSTER.md"
-    echo "     Log: journalctl -u munin-jobs -n 50"
+    echo "     Deploy order and the isolation test: the Hugin repo's docs/MUNIN-JOBS-BUILD.md, section 6"
+    echo "     Log: journalctl -u munin-jobs -n 50 (exit 2 = the startup checks refused; the log says which)"
     echo "     Health: curl --unix-socket $MUNIN_ROOT/run/jobs/broker.sock http://broker/health"
 }
 
 # The broker's sudo rules (config/sudoers.d/munin-jobs.template), rendered for
 # the munin-jobs user and the 32 pool accounts, checked with visudo first.
+# With the ssh transport (default) the munin-jobdir rule is dropped: the
+# helper runs on sleipnir and the broker needs no root on this host.
 deploy_sudoers_jobs() {
     if ! id "$JOBS_USER" > /dev/null 2>&1; then
         echo "[sudoers] no $JOBS_USER user yet: skipping /etc/sudoers.d/munin-jobs (run deploy.sh jobs first)"
         return 0
     fi
     need_file "$REPO_DIR/config/sudoers.d/munin-jobs.template"
-    local tmp pool
+    local tmp pool transport
+    transport=$(jobs_transport)
     pool=$(seq -f 'munin-job-%03g' 1 32 | paste -sd, -)
     tmp=$(mktemp)
-    sed -e "s#@BROKER@#$JOBS_USER#g" -e "s#@POOL_USERS@#$pool#g" \
-        "$REPO_DIR/config/sudoers.d/munin-jobs.template" > "$tmp"
-    echo "[sudoers] Rendered for the jobs broker '$JOBS_USER':"
+    jobs_render_sudoers "$transport" "$pool" < "$REPO_DIR/config/sudoers.d/munin-jobs.template" > "$tmp"
+    echo "[sudoers] Rendered for the jobs broker '$JOBS_USER' (munin-jobdir over $transport):"
     grep -v '^#' "$tmp" | sed 's/^/    /'
     if ! visudo -cf "$tmp" > /dev/null; then
         echo "[ERROR] rendered munin-jobs sudoers file does not validate; nothing installed"; rm -f "$tmp"; exit 1
@@ -1068,6 +1218,17 @@ deploy_sudoers_jobs() {
     run "install -m 0440 -o root -g root $tmp /etc/sudoers.d/munin-jobs"
     rm -f "$tmp"
     echo "[OK] sudoers -> /etc/sudoers.d/munin-jobs (remove with: sudo rm /etc/sudoers.d/munin-jobs)"
+}
+
+# stdin: the template; $1 transport (ssh drops the lines tagged @SUDO_ONLY@),
+# $2 the pool users. Pure text, so the tests render it without root.
+jobs_render_sudoers() {
+    local transport=$1 pool=$2
+    if [ "$transport" = "ssh" ]; then
+        sed -e '/@SUDO_ONLY@/d'
+    else
+        sed -e 's/ *# *@SUDO_ONLY@$//'
+    fi | sed -e "s#@BROKER@#$JOBS_USER#g" -e "s#@POOL_USERS@#$pool#g"
 }
 
 # munin-code: daily Qwen Code version gate (docs/agent-track/MUNIN-CODE-PLAN.md)

@@ -102,11 +102,17 @@ backend/config/munin-jobs.service   systemd unit
 backend/config/sudoers.d/munin-jobs.template
 ```
 
-`deploy.sh jobs` installs the package to `/opt/munin/services/jobs`
+`deploy.sh jobs` creates the broker user `munin-jobs` (uid = gid = 61000,
+the same on sleipnir), installs the package to `/opt/munin/services/jobs`
 (venv there), the unit, the config to `/opt/munin/config/munin-jobs.yml`
-and the helper to `/usr/local/sbin/munin-jobdir`; `deploy.sh sudoers`
-also renders and validates the munin-jobs sudoers file. Written in this
-build, never run.
+and a reference copy of the helper to
+`/opt/munin/services/jobs/munin-jobdir` (0644; the preflight hashes it).
+With the ssh transport (default) it also makes the broker's key and pins
+sleipnir's host key under `/opt/munin/data/jobs/ssh` and prints the
+`MUNIN_JOBS_BROKER_PUBKEY` line for sleipnir's cluster.env; with the sudo
+transport (single-host trial) it installs the helper to
+`/usr/local/sbin/munin-jobdir` instead. `deploy.sh sudoers` also renders and
+validates the munin-jobs sudoers file (no munin-jobdir rule with ssh).
 
 ### 1.2 Configuration
 
@@ -124,6 +130,16 @@ Environment (the unit sets these; `--fake` and flags override for dev):
 | `JOBS_SMTP_HOST` etc. | falls back to `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SENDER` | mail; unset host means no mail, logged |
 | `MUNIN_JOBS_FAKE_START_S` | `5` | fake: seconds from submit to start |
 | `MUNIN_JOBS_FAKE_RUN_S` | `20` | fake: run length of a normal job |
+| `MUNIN_JOBS_JOBDIR_TRANSPORT` | `ssh` | `ssh`: munin-jobdir on sleipnir through the forced-command key; `sudo`: on this host (single-host trial) |
+| `MUNIN_JOBS_SSH_TARGET` | `root@10.77.77.2` | where the forced command lives |
+| `MUNIN_JOBS_SSH_KEY` | `/opt/munin/data/jobs/ssh/id_munin_jobdir` | the broker's private key (0600, owned by `munin-jobs`) |
+| `MUNIN_JOBS_SSH_KNOWN_HOSTS` | `/opt/munin/data/jobs/ssh/known_hosts` | sleipnir's pinned host key |
+| `MUNIN_JOBS_REQUIRE_JOB_NODE`, `_QUOTA`, `_HELPER_MATCH`, `_ENFORCE` | `1` | startup checks (3.4); `0` turns one into a warning, admin-only trial |
+
+YAML only: `jobdir_ssh_control_dir` (`/opt/munin/data/jobs/ssh`, the
+ControlMaster socket), `jobdir_ssh_parallel` (`4` ssh calls in flight),
+`jobdir_helper_copy` (`/opt/munin/services/jobs/munin-jobdir`),
+`jobdir_helper` (`/usr/local/sbin/munin-jobdir`, sudo transport only).
 
 The socket directory `/opt/munin/run/jobs/` is persistent (created by
 deploy), not a systemd `RuntimeDirectory`: retrieval mounts the directory,
@@ -425,7 +441,7 @@ stdout, stderr)`; tests stub it and assert the exact argv:
 
 ```
 sudo -n -u munin-job-007 /usr/bin/sbatch --parsable --partition=munin-jobs --account=munin-jobs \
-    --job-name=munin-<job_id> --cpus-per-task=N --mem=<M>G --time=<min> [--gres=gpu:batch:1] \
+    --chdir=<root>/<job_id>/work --job-name=munin-<job_id> --cpus-per-task=N --mem=<M>G --time=<min> [--gres=gpu:batch:1] \
     --output=<root>/<job_id>/out/log.txt <root>/<job_id>/job.sh
 sudo -n -u munin-job-007 /usr/bin/scancel <slurm_id>
 /usr/bin/squeue --noheader --jobs=<id,id> --format=%i|%T|%r|%S          (no sudo)
@@ -433,7 +449,11 @@ sudo -n -u munin-job-007 /usr/bin/scancel <slurm_id>
 /usr/bin/scontrol show node sleipnir --oneliner
 /usr/bin/squeue --noheader --name=munin-<job_id> --format=%i                                    (find)
 /usr/bin/sacct --noheader --parsable2 --allusers --name=munin-<job_id> --starttime=now-7days --format=JobID
+/usr/bin/scontrol show config                                         (preflight: AccountingStorageEnforce)
 ```
+
+`--chdir` because pool users have no home: without it slurmd falls back to
+`/tmp` and writes a warning into the job's log.
 
 With `sacct` off, an id missing from squeue is ended; the exit code comes
 from `out/exit_code` (written by `job.sh`), `TIMEOUT`/`OUT_OF_MEMORY`
@@ -516,29 +536,78 @@ class JobDirs(Protocol):
     async def whereami(self) -> dict[str, str]: ...                  # {"node": ..., "quota": "xfs"|"ext4"|"none"}
 ```
 
-At startup with `MUNIN_JOBS_BACKEND=slurm` the broker runs `whereami`
-(`preflight.py`) and refuses to start (exit 2, no restart) unless the
-helper runs on the job node (`node`) and the job directories have project
-quotas. `MUNIN_JOBS_REQUIRE_JOB_NODE=0` / `MUNIN_JOBS_REQUIRE_QUOTA=0`
-turn a check into a logged warning, for an admin-only trial only.
+At startup with `MUNIN_JOBS_BACKEND=slurm` the broker runs its preflight
+(`preflight.py`) and refuses to start (exit 2, no restart) unless:
+
+- `whereami` says the helper runs on the job node (`node`) and the job
+  directories have project quotas (`quota`);
+- `whereami`'s `helper=` (the sha256 of the helper file itself) equals the
+  sha256 of `jobdir_helper_copy`, the copy `deploy.sh jobs` installed with
+  this broker: the helper on sleipnir comes from a munin checkout there, so
+  the two can drift; the message names the fix (pull that checkout, Hugin
+  `deploy.sh munin-jobs-node` on sleipnir);
+- `scontrol show config` shows `AccountingStorageEnforce` with
+  `associations`, `limits` and `qos` (the sbatch sudo rule and the ceiling
+  rely on it);
+- the 32 pool users resolve on this host with uids 61001-61032 (no opt-out);
+- with the ssh transport, the key file exists.
+
+`MUNIN_JOBS_REQUIRE_JOB_NODE=0`, `MUNIN_JOBS_REQUIRE_QUOTA=0`,
+`MUNIN_JOBS_REQUIRE_HELPER_MATCH=0`, `MUNIN_JOBS_REQUIRE_ENFORCE=0` turn a
+check into a logged warning, for an admin-only trial only.
 
 - `LocalJobDirs(root)`: plain filesystem; `lease`/`reclaim` only record the
   uid (no chown); `uid_clean` returns `(True, "")` unless a test set it
   otherwise. Used by tests and `--fake`.
-- `SudoJobDirs(root, runner)`: `sudo -n /usr/local/sbin/munin-jobdir
+- `SshJobDirs(root, runner, target=, key=, known_hosts=, control_dir=)`
+  (the cluster, `jobdir_transport: ssh`): munin-jobdir runs on sleipnir as
+  root behind the forced command `/usr/local/sbin/munin-jobs-node`, reached
+  with
+
+  ```
+  ssh -F none -i /opt/munin/data/jobs/ssh/id_munin_jobdir \
+      -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+      -o UserKnownHostsFile=/opt/munin/data/jobs/ssh/known_hosts \
+      -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=10 \
+      -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o LogLevel=ERROR \
+      -o ControlMaster=auto -o ControlPersist=60 \
+      -o ControlPath=/opt/munin/data/jobs/ssh/cm-%C \
+      -T root@10.77.77.2 -- <verb> [args...]
+  ```
+
+  (argv, no shell). sleipnir's `authorized_keys` line is
+  `from="10.77.77.1",restrict,command="/usr/local/sbin/munin-jobs-node"`;
+  the wrapper (Hugin `scripts/munin-jobs/munin-jobs-node.sh`) allows only
+  the verbs below with their argument counts and runs each under `timeout`
+  a little shorter than the broker's own (create 60 s, lease/check/kill
+  120 s, log/whereami 30 s, du 300 s, reclaim/delete 600 s). Output and exit
+  codes are munin-jobdir's (2 refused, 3 helper missing); 255 is ssh's own
+  failure: an `OSError` for the plain verbs (the poller retries next tick)
+  and `(False, "ssh: ...")` for `check`/`kill` (the uid stays out of the
+  pool). A semaphore (`jobdir_ssh_parallel`, 4) bounds the calls in flight
+  so log polling cannot exhaust sshd's `MaxStartups`. The ControlMaster
+  socket lives in the broker's private `/opt/munin/data/jobs/ssh`, not in
+  `/opt/munin/run/jobs`, which the retrieval container mounts.
+- `SudoJobDirs(root, runner)` (single-host trial, `jobdir_transport: sudo`):
+  `sudo -n /usr/local/sbin/munin-jobdir
   {create|lease|reclaim|delete|log|du|check|kill|whereami} <job_id> [uid|offset length]`.
-  The helper validates the job id (`^j[0-9a-f]{12}$`), the uid
+  `SshJobDirs` subclasses it and changes only how a call reaches the helper
+  (`_argv`), so the parsing is shared.
+- Either way the helper validates the job id (`^j[0-9a-f]{12}$`), the uid
   (61001-61032) and refuses symlinks; `log` reads `out/log.txt` while the
-  job owns it.
+  job owns it; `whereami` prints `node=`, `quota=` and `helper=<sha256>`.
 - Uploads (draft) and downloads (ended) are plain file access by the broker
   user: the directory is the broker's in those states. While a job is
   `queued` with a SLURM id or `running`, only the log is readable (through
   `read_log`); the file listing falls back to the `job_inputs` manifest.
 
-Open for J0 (cluster side): `/srv/munin-jobs` is NFS with `root_squash`
-from sleipnir, so root on hugin cannot chown there. The helper's interface
-stays as above whichever way that is solved (for example the helper runs
-on sleipnir through a forced-command key). Not a blocker for J1-J4.
+J0 (resolved 2026-12-21): `/srv/munin-jobs` is NFS with `root_squash`
+from sleipnir, so root on hugin cannot chown there, and `check`/`kill` only
+mean something where the jobs run. So munin-jobdir runs on sleipnir behind
+the forced-command key above (`SshJobDirs`), installed there by the Hugin
+repo's `deploy.sh munin-jobs-node` from a munin checkout; the helper hash
+in the preflight catches drift. Cluster side: Hugin
+`docs/MUNIN-JOBS-BUILD.md`.
 
 ### 3.5 `job.sh` and `job.json` (`jobscript.py`)
 

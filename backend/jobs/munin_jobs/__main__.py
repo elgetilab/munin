@@ -14,7 +14,7 @@ def build(args: argparse.Namespace):
     from .app import create_app
     from .clock import RealClock
     from .fake_slurm import FakeSlurm
-    from .jobdir import LocalJobDirs, SudoJobDirs
+    from .jobdir import LocalJobDirs, make_jobdirs
     from .mail import RecordingMailer, SmtpMailer
     from .slurm import SubprocessRunner, SudoSlurm
 
@@ -28,13 +28,15 @@ def build(args: argparse.Namespace):
         mailer = RecordingMailer()
     else:
         runner = SubprocessRunner()
-        jobdirs = SudoJobDirs(cfg.root, runner, cfg.jobdir_helper)
+        # ssh: munin-jobdir on sleipnir through the forced-command key;
+        # sudo: on this host (single-host admin trial).
+        jobdirs = make_jobdirs(cfg, runner)
         backend = SudoSlurm.from_config(cfg, runner)
         mailer = SmtpMailer(cfg)
         import asyncio
 
         from .preflight import preflight
-        asyncio.run(preflight(cfg, jobdirs))
+        asyncio.run(preflight(cfg, jobdirs, runner))
     return cfg, create_app(cfg, backend, jobdirs, mailer, clock, run_poller=True)
 
 
