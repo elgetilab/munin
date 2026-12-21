@@ -179,8 +179,14 @@ job node (forced-command verb `gpus`, no arguments, wrapper timeout 10 s,
 yet, or a failing nvidia-smi, gives `gpus: null` for that node and
 nothing else changes). `load.py` caches the answer for 15 s with one
 refresh in flight, and waits at most 8 s for the job node's GPUs (a slower
-answer is used by the next refresh). scontrol or squeue failing: 503
-`cluster_unavailable`. Shape in shared/docs/BACKEND-API.md 4.27.
+answer is used by the next refresh, if it is at most two cache lifetimes
+old). `gpus_alloc` counts `gres/gpu` plus the GPUs that allocated
+`gres/shard` fill (shards per GPU from CfgTRES, rounded up, capped at the
+node's GPUs), a lower bound when shard jobs spread over several GPUs.
+Rollout: the Hugin wrapper with the `gpus` verb goes first. Broker first
+also works, but the older wrapper then logs a refusal ("unknown verb gpus")
+on the job node about every 15 s while Compute pages are open. scontrol or
+squeue failing: 503 `cluster_unavailable`. Shape in shared/docs/BACKEND-API.md 4.27.
 
 Socket access is the trust boundary: only root and group `munin-jobs` can
 connect. The retrieval container runs as root and mounts the directory.

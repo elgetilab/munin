@@ -257,6 +257,7 @@ def parse_mem_mb(v: str) -> Optional[int]:
 
 _KV = re.compile(r"(\w+)=(\S*)")
 _GRES_GPU = re.compile(r"(?:^|,)gres/gpu=([0-9]+)(?:,|$)")
+_GRES_SHARD = re.compile(r"(?:^|,)gres/shard=([0-9]+)(?:,|$)")
 
 
 def _kv(line: str) -> dict[str, str]:
@@ -268,9 +269,24 @@ def _kv(line: str) -> dict[str, str]:
     return kv
 
 
-def _tres_gpus(v: str) -> int:
-    m = _GRES_GPU.search(v or "")
+def _tres_count(rx: re.Pattern, v: str) -> int:
+    m = rx.search(v or "")
     return int(m.group(1)) if m else 0
+
+
+def _gpus_alloc(alloc_tres: str, cfg_tres: str) -> int:
+    """GPUs in use: whole ``gres/gpu`` plus the GPUs that allocated
+    ``gres/shard`` take up (shards per GPU from CfgTRES, rounded up), capped
+    at the node's GPUs. Shard jobs spread over several GPUs count as the
+    fewest GPUs they could fill, so this is a lower bound."""
+    gpus = _tres_count(_GRES_GPU, alloc_tres)
+    total = _tres_count(_GRES_GPU, cfg_tres)
+    shards = _tres_count(_GRES_SHARD, alloc_tres)
+    shards_total = _tres_count(_GRES_SHARD, cfg_tres)
+    if shards and total and shards_total:
+        per_gpu = max(1, shards_total // total)
+        gpus = min(gpus + -(-shards // per_gpu), total)
+    return gpus
 
 
 def parse_nodes(text: str) -> list[NodeLoad]:
@@ -289,7 +305,8 @@ def parse_nodes(text: str) -> list[NodeLoad]:
                 cpus_alloc=int(kv.get("CPUAlloc") or 0),
                 cpus_total=int(kv.get("CPUEfctv") or kv.get("CPUTot") or 0),
                 mem_alloc_mb=int(kv.get("AllocMem") or 0), mem_total_mb=int(kv.get("RealMemory") or 0),
-                gpus_alloc=_tres_gpus(kv.get("AllocTRES", "")), gpus_total=_tres_gpus(kv.get("CfgTRES", ""))))
+                gpus_alloc=_gpus_alloc(kv.get("AllocTRES", ""), kv.get("CfgTRES", "")),
+                gpus_total=_tres_count(_GRES_GPU, kv.get("CfgTRES", ""))))
         except ValueError:
             log.warning("cannot parse scontrol node line for %s", name)
     return out

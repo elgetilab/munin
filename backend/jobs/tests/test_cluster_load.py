@@ -75,6 +75,24 @@ def test_parse_nodes_fallbacks():
     assert parse_nodes("NodeName=bad CPUAlloc=x") == []
 
 
+def test_parse_nodes_counts_shard_jobs_as_gpus_in_use():
+    cfg = "CfgTRES=cpu=16,mem=125000M,gres/gpu=2,gres/shard=16"
+
+    def alloc(tres):
+        (n,) = parse_nodes(f"NodeName=s CPUAlloc=1 CPUEfctv=16 RealMemory=1 State=MIXED {cfg} AllocTRES={tres}")
+        return n.gpus_alloc
+
+    assert alloc("cpu=1,gres/shard=1") == 1
+    assert alloc("cpu=1,gres/shard=8") == 1
+    assert alloc("cpu=1,gres/shard=9") == 2
+    assert alloc("cpu=1,gres/gpu=1,gres/shard=3") == 2
+    assert alloc("cpu=1,gres/gpu=2,gres/shard=3") == 2      # capped at the node's GPUs
+    assert alloc("cpu=1,gres/shard=16") == 2
+    assert alloc("") == 0
+    (n,) = parse_nodes("NodeName=s CPUAlloc=1 CPUEfctv=4 State=MIXED CfgTRES=cpu=4,gres/shard=4 AllocTRES=gres/shard=2")
+    assert (n.gpus_alloc, n.gpus_total) == (0, 0)             # shards without gres/gpu: no GPUs to count
+
+
 def test_parse_job_counts():
     assert parse_job_counts("RUNNING\nPENDING\nRUNNING\nCOMPLETING\n\npending\n") == (2, 2)
     assert parse_job_counts("") == (0, 0)
@@ -241,6 +259,24 @@ def test_slow_remote_gpus_do_not_hold_the_snapshot():
         cache.remote_wait_s = 1
         await cache.get()
         assert jd.calls == 2
+    run(scenario())
+
+
+def test_late_remote_gpus_expire():
+    """A late answer is used by the next refresh only while it is fresh; an
+    hour later the GPUs are asked again instead of showing old memory."""
+    async def scenario():
+        b, mono = CountingBackend(delay=0), Mono()
+        jd = GpuJobDirs(parse_gpus("0, RTX, 500, 1000, 7\n"), delay=0.2)
+        cache = ClusterLoadCache(b, jd, FakeClock(T0), compute_node="sleipnir", remote_wait_s=0.02,
+                                 monotonic=mono)
+        assert (await cache.get()).nodes[0].gpus is None
+        await asyncio.sleep(0.3)              # the answer arrives late, unused
+        jd.result = parse_gpus("0, RTX, 900, 1000, 7\n")
+        mono.t += 3600
+        cache.remote_wait_s = 1
+        snap = await cache.get()
+        assert jd.calls == 2 and snap.nodes[0].gpus[0].mem_used_mb == 900
     run(scenario())
 
 

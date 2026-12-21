@@ -22,6 +22,10 @@ CACHE_S = 15.0
 # on in the background (bounded by SshJobDirs' own timeout) and its answer
 # is used by the next refresh; meanwhile that node's gpus is null.
 REMOTE_GPU_WAIT_S = 8.0
+# A late answer is used by the next refresh only while it is this many
+# cache lifetimes old; an older one (nobody opened the page for a while)
+# is dropped and the GPUs are asked again.
+LATE_GPU_MAX_AGE_TTLS = 2.0
 
 
 def _node_model(n: NodeLoad, compute: bool) -> ClusterNode:
@@ -58,6 +62,7 @@ class ClusterLoadCache:
         self._task_loop: Optional[asyncio.AbstractEventLoop] = None
         self._gpu_task: Optional[asyncio.Task] = None
         self._gpu_used = False
+        self._gpu_done_at: Optional[float] = None
         self.refreshes = 0              # for tests
 
     async def get(self) -> ClusterLoad:
@@ -72,12 +77,14 @@ class ClusterLoadCache:
     async def _remote_gpus(self) -> Optional[tuple[GpuLoad, ...]]:
         """The job node's GPUs through jobdirs (ssh). A call still running
         from an earlier refresh is awaited again rather than doubled, and an
-        answer that came in after its refresh stopped waiting is used now."""
+        answer that came in after its refresh stopped waiting is used now,
+        if it is not older than LATE_GPU_MAX_AGE_TTLS cache lifetimes."""
         loop = asyncio.get_running_loop()
         t = self._gpu_task
-        if t is None or t.get_loop() is not loop or (t.done() and self._gpu_used):
+        if t is None or t.get_loop() is not loop or (t.done() and (self._gpu_used or self._gpu_stale())):
             t = self._gpu_task = loop.create_task(self.jobdirs.gpus())
-            self._gpu_used = False
+            self._gpu_used, self._gpu_done_at = False, None
+            t.add_done_callback(self._gpu_finished)
         done, _ = await asyncio.wait({t}, timeout=self.remote_wait_s)
         if not done:
             return None
@@ -87,6 +94,14 @@ class ClusterLoadCache:
         except Exception as e:  # noqa: BLE001
             log.debug("job node gpus: %s", e)
             return None
+
+    def _gpu_finished(self, t: asyncio.Task) -> None:
+        if t is self._gpu_task:
+            self._gpu_done_at = self._monotonic()
+
+    def _gpu_stale(self) -> bool:
+        return (self._gpu_done_at is None
+                or self._monotonic() - self._gpu_done_at > LATE_GPU_MAX_AGE_TTLS * self.ttl_s)
 
     async def _refresh(self) -> ClusterLoad:
         self.refreshes += 1

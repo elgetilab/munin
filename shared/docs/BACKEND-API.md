@@ -2423,7 +2423,8 @@ names, user names or pool accounts). The broker caches it for 15 s.
 `compute: true` marks the node Compute jobs run on; it comes first, the
 others by name. CPUs and memory are SLURM's allocation (memory in MB as
 SLURM reports it), not measured use. `gpus_alloc`/`gpus_total` are whole
-GPUs from SLURM; `gpus` is per-GPU memory and utilisation from nvidia-smi,
+GPUs from SLURM (GPUs taken by `gres/shard` jobs count as in use, rounded
+up per GPU); `gpus` is per-GPU memory and utilisation from nvidia-smi,
 `null` when not known for that node; `cpu_load` and `util_pct` may be
 `null`. `jobs_running`/`jobs_pending` count every job in SLURM, all
 partitions. 503 `cluster_unavailable` when SLURM cannot be asked, 503

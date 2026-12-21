@@ -164,8 +164,10 @@ TIMEOUTS = {"create": 60, "lease": 120, "reclaim": 600, "delete": 600, "log": 30
 # these with the wrapper when a Hugin checkout is beside this one.
 REMOTE_TIMEOUTS = {"create": 55, "lease": 110, "reclaim": 590, "delete": 590, "log": 25, "du": 290,
                    "check": 110, "kill": 110, "whereami": 25, "gpus": 10}
-# Verbs the broker uses before every job node's wrapper knows them (the
-# rollout order is broker first): the caller copes with "unknown verb".
+# Verbs a job node's wrapper may not know yet: the caller copes with
+# "unknown verb". Roll out the wrapper (Hugin) first; broker first works too,
+# but the older wrapper then logs a refusal on the job node about every 15 s
+# (each cache refresh) while Compute pages are open.
 OPTIONAL_REMOTE_VERBS = frozenset({"gpus"})
 REMOTE_KILL_GRACE = 2
 SSH_MARGIN = 3
