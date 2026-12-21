@@ -307,11 +307,25 @@ bigger than the user's limits.
 `async def tick() -> None` does one pass; the service loop calls it every
 `poll_seconds`, tests call it directly after `FakeClock.advance()`.
 
+0. **Reconcile**: a queued job with a uid but no SLURM id whose lease is
+   older than 120 s (the broker died between sbatch and storing the id, or
+   sbatch raised without saying whether it ran): `backend.find(job_id)`
+   looks for the SLURM job named `munin-<id>` (squeue, then sacct); found
+   -> adopted (its id stored, polled as usual); not found -> `failed`/
+   `submit_error` (`cancelled` when a cancel came in), directory
+   reclaimed, uid released through the checks; SLURM unreachable -> next
+   tick.
 1. **Poll**: `backend.poll(ids)` for every job with a SLURM id in
    `queued`/`running`; apply the mapping in 2.2. On an end state:
-   `JobDirs.reclaim` (chown back), measure `output_bytes` (`work/` + `out/`);
-   over `max_output_bytes` -> state `failed`/`output_too_large` and `work/`
-   is emptied (the log stays); fetch `backend.accounting()` into
+   `JobDirs.kill_uid` first (SIGKILL every process of the uid and wait; while
+   any is left the job stays as it is and the next poll tries again, so
+   nothing can write on after the size check), then `JobDirs.reclaim`
+   (chown back); on COMPLETED or FAILED the program's status from
+   `out/exit_code` wins over SLURM's; the log is cut to its last
+   `log_keep_bytes`; measure `output_bytes` (`work/` + `out/`);
+   over `max_output_bytes` -> state `failed`/`output_too_large`, `work/`
+   is emptied and the log cut to its last 1 MiB (at most half the
+   limit); fetch `backend.accounting()` into
    `cpu_seconds`, `max_rss_mb`, `elapsed_s`; set `ended_at`, `expires_at =
    ended_at + retention_days`; release the uid (2.5); send mail (2.7).
 2. **Dispatch**: queued jobs without a SLURM id, oldest `submitted_at`
@@ -321,7 +335,8 @@ bigger than the user's limits.
    the next drain (else `wait_reason: maintenance`, retried next tick), and
    a uid can be leased. Dispatch = `JobDirs.lease` (chown to the uid),
    write `job.sh` and `job.json`, `backend.submit()`. A refused sbatch ->
-   `failed`/`submit_error`, uid released.
+   `failed`/`submit_error`, uid released. Any other exception from
+   `submit()`: `backend.find()` decides (adopt, or end as above).
 3. **Cleanup**: ended jobs past `expires_at` -> `JobDirs.delete`, state
    `expired`/`retention`; drafts older than `draft_ttl_hours` -> row and
    directory removed.
@@ -401,6 +416,7 @@ class SlurmBackend(Protocol):
     async def poll(self, slurm_ids: list[str]) -> dict[str, SlurmStatus]: ...  # every id present; unknown -> state "GONE"
     async def accounting(self, slurm_id: str) -> Accounting | None: ...
     async def node_info(self) -> NodeInfo | None: ...
+    async def find(self, job_id: str) -> str | None: ...        # SLURM id of munin-<job_id>; BackendError if SLURM cannot say
 ```
 
 `SudoSlurm(runner: CommandRunner, *, sacct: bool)` is the real one.
@@ -415,6 +431,8 @@ sudo -n -u munin-job-007 /usr/bin/scancel <slurm_id>
 /usr/bin/squeue --noheader --jobs=<id,id> --format=%i|%T|%r|%S          (no sudo)
 /usr/bin/sacct --noheader --parsable2 --jobs=<id,id> --format=JobID,State,ExitCode,Start,End,ElapsedRaw,TotalCPU,MaxRSS
 /usr/bin/scontrol show node sleipnir --oneliner
+/usr/bin/squeue --noheader --name=munin-<job_id> --format=%i                                    (find)
+/usr/bin/sacct --noheader --parsable2 --allusers --name=munin-<job_id> --starttime=now-7days --format=JobID
 ```
 
 With `sacct` off, an id missing from squeue is ended; the exit code comes
@@ -452,6 +470,11 @@ fake.jobs                          # dict slurm_id -> FakeJob, for assertions
   each poll appends one line per elapsed whole second to `out/log.txt`
   (`[fake] t=<n>s`, at most 600 lines per poll); `done` also writes
   `work/result.txt` (`ok <job_id>\n`) and `work/table.csv` (`x,y\n1,2\n`).
+- When a `done` or `fail` job ends and its `job.sh` exists, FakeSlurm runs
+  that `job.sh` with a stub `apptainer` that exits with the program's code,
+  and reports COMPLETED or FAILED by the script's own status (as SLURM
+  does). A `job.sh` that swallowed the status would show up as COMPLETED.
+- `find(job_id)`: the fake job submitted for that id, unless forgotten.
 - `cancel()`: PENDING or RUNNING -> CANCELLED at the next poll.
 - `accounting()`: `elapsed_s` = run length, `cpu_seconds = elapsed_s *
   cpus // 2`, `max_rss_mb = mem_gb * 1024 // 4` (`oom`: `mem_gb * 1024`).
@@ -489,13 +512,21 @@ class JobDirs(Protocol):
     async def read_log(self, job_id: str, offset: int, length: int) -> tuple[bytes, int]: ...  # (data, file size)
     async def usage_bytes(self, job_id: str, area: str) -> int: ...  # "in" | "work" | "out"
     async def uid_clean(self, uid: int) -> tuple[bool, str]: ...     # (clean, note)
+    async def kill_uid(self, uid: int) -> tuple[bool, str]: ...      # (no process left, note)
+    async def whereami(self) -> dict[str, str]: ...                  # {"node": ..., "quota": "xfs"|"ext4"|"none"}
 ```
+
+At startup with `MUNIN_JOBS_BACKEND=slurm` the broker runs `whereami`
+(`preflight.py`) and refuses to start (exit 2, no restart) unless the
+helper runs on the job node (`node`) and the job directories have project
+quotas. `MUNIN_JOBS_REQUIRE_JOB_NODE=0` / `MUNIN_JOBS_REQUIRE_QUOTA=0`
+turn a check into a logged warning, for an admin-only trial only.
 
 - `LocalJobDirs(root)`: plain filesystem; `lease`/`reclaim` only record the
   uid (no chown); `uid_clean` returns `(True, "")` unless a test set it
   otherwise. Used by tests and `--fake`.
 - `SudoJobDirs(root, runner)`: `sudo -n /usr/local/sbin/munin-jobdir
-  {create|lease|reclaim|delete|log|du|check} <job_id> [uid|offset length]`.
+  {create|lease|reclaim|delete|log|du|check|kill|whereami} <job_id> [uid|offset length]`.
   The helper validates the job id (`^j[0-9a-f]{12}$`), the uid
   (61001-61032) and refuses symlinks; `log` reads `out/log.txt` while the
   job owns it.
