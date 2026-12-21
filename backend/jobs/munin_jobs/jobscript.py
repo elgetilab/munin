@@ -33,8 +33,13 @@ def job_sh(*, job_dir: str, images_dir: str, image: str, entry: str, args: list[
         "apptainer exec --containall --cleanenv --no-home --no-mount tmp \\\n"
         f"    --net --network none{nv} \\\n"
         "    --env PYTHONUNBUFFERED=1,MPLBACKEND=Agg \\\n"
-        f"    --bind {q(d + '/in')}:/in:ro,{q(d + '/work')}:/work \\\n"
-        f"    --pwd /work {q(images_dir.rstrip('/') + '/' + image + '.sif')} {command(entry, args)}\n"
+        f"    --bind {q(d + '/in')}:/in:ro,{q(d + '/work')}:/work,{q(d + '/tmp')}:/tmp \\\n"
+        f"    --pwd /work {q(images_dir.rstrip('/') + '/' + image + '.sif')} \\\n"
+        # The job's scratch (tmp/, fresh at every lease, deleted at reclaim) is
+        # /tmp and $HOME, so Jupyter, matplotlib and tempfile do not fall back
+        # to /work and fill the results. HOME through env: apptainer does not
+        # let --env override it.
+        f"    env HOME=/tmp TMPDIR=/tmp MPLCONFIGDIR=/tmp/matplotlib {command(entry, args)}\n"
         "rc=$?\n"
         f"echo \"$rc\" > {q(d + '/out/exit_code')}\n"
         # SLURM records the script's own status: without this every failed

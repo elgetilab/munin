@@ -15,8 +15,8 @@
 # /usr/local/sbin on the broker's host and runs it through sudo.)
 #
 #   munin-jobdir create  <job_id>                 <root>/<id>/{in,work,out}, broker-owned
-#   munin-jobdir lease   <job_id> <uid>           hand the directory to a pool uid
-#   munin-jobdir reclaim <job_id>                 take it back after the job ended
+#   munin-jobdir lease   <job_id> <uid>           hand the directory to a pool uid, fresh tmp/
+#   munin-jobdir reclaim <job_id>                 take it back after the job ended, tmp/ deleted
 #   munin-jobdir delete  <job_id>
 #   munin-jobdir log     <job_id> <offset> <len>  "<size>\n" then up to <len> bytes of out/log.txt
 #   munin-jobdir du      <job_id> in|work|out     bytes used
@@ -26,8 +26,11 @@
 #                                                 "helper=<sha256 of this file>"
 #
 # While a job runs, its directory is a project (project id = the pool uid,
-# one job per uid at a time) with a hard limit of 12 GiB over in/, work/ and
-# out/ (the log included), so a running job cannot fill $ROOT for everyone.
+# one job per uid at a time) with a hard limit of 12 GiB over in/, work/,
+# out/ (the log included) and tmp/, so a running job cannot fill $ROOT for
+# everyone. tmp/ is the job's scratch, mounted as /tmp and $HOME in the
+# container (job.sh): every lease makes a fresh empty one, reclaim deletes it,
+# so scratch never reaches the results and nothing carries over to a requeue.
 # The broker's preflight refuses to start without a quota (whereami).
 # reclaim moves the files back to project 0, so what an ended job keeps does
 # not count against the next job of that uid, and refuses while processes
@@ -36,7 +39,7 @@
 # Every argument is validated here: job ids ^j[0-9a-f]{12}$, uids 61001-61032,
 # no symlinks anywhere it touches. While a job runs, the directory itself and
 # out/ belong to root (0711), so the job cannot swap out/ or log.txt for a
-# symlink; in/ and work/ belong to the uid (0700).
+# symlink; in/, work/ and tmp/ belong to the uid (0700).
 #
 # Why on sleipnir: the processes and /tmp checks in `check` only mean
 # something on the node that runs the jobs, and /srv/munin-jobs is NFS with
@@ -71,7 +74,7 @@ need_dir() {
     local d=$1
     [ -d "$d" ] && [ ! -L "$d" ] || die "no such job directory"
     local a
-    for a in in work out; do
+    for a in in work out tmp; do
         [ -L "$d/$a" ] && die "$a is a symlink"
     done
     return 0
@@ -146,6 +149,8 @@ case "$cmd" in
         strip_specials "$d"
         chown -R --no-dereference "$2:" "$d/in" "$d/work"
         chmod 0700 "$d/in" "$d/work"
+        rm -rf --one-file-system -- "$d/tmp"
+        install -d -m 0700 -o "$2" -g "$(id -g "$2")" "$d/tmp"
         for f in job.sh job.json; do
             [ -f "$d/$f" ] && [ ! -L "$d/$f" ] || die "$f missing"
             chown --no-dereference "$2:" "$d/$f"
@@ -165,6 +170,7 @@ case "$cmd" in
         if (( owner >= UID_MIN && owner <= UID_MAX )) && pgrep -u "$owner" > /dev/null; then
             die "processes of uid $owner remain; run kill first"
         fi
+        rm -rf --one-file-system -- "$d/tmp"
         strip_specials "$d"
         project "$d" 0
         chown -R --no-dereference "$BROKER:$BROKER" "$d"

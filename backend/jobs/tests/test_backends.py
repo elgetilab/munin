@@ -175,13 +175,15 @@ def test_job_sh_text():
         "apptainer exec --containall --cleanenv --no-home --no-mount tmp \\\n"
         "    --net --network none \\\n"
         "    --env PYTHONUNBUFFERED=1,MPLBACKEND=Agg \\\n"
-        "    --bind /srv/munin-jobs/j3f9a0c1b2d4e/in:/in:ro,/srv/munin-jobs/j3f9a0c1b2d4e/work:/work \\\n"
-        "    --pwd /work /srv/munin-jobs/images/sci-python.sif python /in/fit.py --n 100\n"
+        "    --bind /srv/munin-jobs/j3f9a0c1b2d4e/in:/in:ro,/srv/munin-jobs/j3f9a0c1b2d4e/work:/work,"
+        "/srv/munin-jobs/j3f9a0c1b2d4e/tmp:/tmp \\\n"
+        "    --pwd /work /srv/munin-jobs/images/sci-python.sif \\\n"
+        "    env HOME=/tmp TMPDIR=/tmp MPLCONFIGDIR=/tmp/matplotlib python /in/fit.py --n 100\n"
         "rc=$?\n"
         "echo \"$rc\" > /srv/munin-jobs/j3f9a0c1b2d4e/out/exit_code\n"
         "exit \"$rc\"\n")
     gpu = job_sh(job_dir="/d/j3f9a0c1b2d4e", images_dir="/i", image="pytorch-cuda", entry="a.sh", args=[], gpus=1)
-    assert "--net --network none --nv \\\n" in gpu and "/i/pytorch-cuda.sif bash /in/a.sh\n" in gpu
+    assert "--net --network none --nv \\\n" in gpu and "/i/pytorch-cuda.sif \\\n    env HOME=/tmp TMPDIR=/tmp MPLCONFIGDIR=/tmp/matplotlib bash /in/a.sh\n" in gpu
 
 
 def test_command_quoting_and_notebook():

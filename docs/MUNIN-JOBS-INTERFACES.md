@@ -534,8 +534,8 @@ class JobDirs(Protocol):
     root: Path
     def path(self, job_id: str) -> Path: ...
     async def create(self, job_id: str) -> None: ...            # <root>/<id>/{in,work,out}, owned by the broker user
-    async def lease(self, job_id: str, uid: int) -> None: ...   # chown -R to uid, mode 0700
-    async def reclaim(self, job_id: str) -> None: ...           # chown -R back to the broker user
+    async def lease(self, job_id: str, uid: int) -> None: ...   # chown -R to uid, mode 0700; fresh tmp/
+    async def reclaim(self, job_id: str) -> None: ...           # delete tmp/, chown -R back to the broker user
     async def delete(self, job_id: str) -> None: ...
     async def read_log(self, job_id: str, offset: int, length: int) -> tuple[bytes, int]: ...  # (data, file size)
     async def usage_bytes(self, job_id: str, area: str) -> int: ...  # "in" | "work" | "out"
@@ -601,6 +601,13 @@ check into a logged warning, for an admin-only trial only.
   {create|lease|reclaim|delete|log|du|check|kill|whereami} <job_id> [uid|offset length]`.
   `SshJobDirs` subclasses it and changes only how a call reaches the helper
   (`_argv`), so the parsing is shared.
+- `tmp/` is the job's scratch: `lease` makes a fresh empty one (the uid's,
+  0700), `reclaim` deletes it. job.sh mounts it as `/tmp` and sets `HOME`,
+  `TMPDIR` and `MPLCONFIGDIR` into it, so Jupyter, matplotlib and `tempfile`
+  do not fall back to `/work` (found on sleipnir 2026-12-21: without it a
+  notebook left three `tmp*` dirs and a matplotlib cache in the results).
+  It counts against the job's 12 GiB project quota, never against the 10 GB
+  of results, and never appears in a download.
 - Either way the helper validates the job id (`^j[0-9a-f]{12}$`), the uid
   (61001-61032) and refuses symlinks; `log` reads `out/log.txt` while the
   job owns it; `whereami` prints `node=`, `quota=` and `helper=<sha256>`.
@@ -627,14 +634,16 @@ for reference. `job.sh` (generated, never user-written):
 apptainer exec --containall --cleanenv --no-home --no-mount tmp \
     --net --network none [--nv] \
     --env PYTHONUNBUFFERED=1,MPLBACKEND=Agg \
-    --bind <dir>/in:/in:ro,<dir>/work:/work \
-    --pwd /work <root>/images/<image>.sif <command>
+    --bind <dir>/in:/in:ro,<dir>/work:/work,<dir>/tmp:/tmp \
+    --pwd /work <root>/images/<image>.sif \
+    env HOME=/tmp TMPDIR=/tmp MPLCONFIGDIR=/tmp/matplotlib <command>
 rc=$?
 echo "$rc" > <dir>/out/exit_code
 exit "$rc"
 ```
 
-The last line matters: SLURM records the script's own status, so without
+`HOME` goes through `env` inside the image because apptainer does not let
+`--env` override it. The last line matters: SLURM records the script's own status, so without
 it every failed program would end COMPLETED 0:0. The broker also reads
 `out/exit_code` whenever SLURM reports COMPLETED or FAILED and prefers it
 (squeue reports no exit code at all).
