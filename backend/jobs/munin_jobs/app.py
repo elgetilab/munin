@@ -21,6 +21,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__, limits
 from .clock import Clock
@@ -184,6 +185,12 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
         loc = [str(x) for x in (errs[0].get("loc", ()) if errs else ()) if x not in ("body", "query", "path")]
         field = ".".join(loc) or "body"
         return JSONResponse(invalid(field, f"The field {field} is not valid.").body(), status_code=400)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(_: Request, e: StarletteHTTPException) -> JSONResponse:
+        # Unknown routes and methods: keep the error shape of section 4.1.
+        return JSONResponse({"error": {"code": "invalid_request", "message": "There is no such route."}},
+                            status_code=e.status_code)
 
     @app.exception_handler(Exception)
     async def _internal(request: Request, e: Exception) -> JSONResponse:
