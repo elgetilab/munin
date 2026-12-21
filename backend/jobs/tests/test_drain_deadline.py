@@ -130,3 +130,58 @@ def test_running_job_reported_deadline_still_fails(make_harness):
     fj.state, fj.end = "DEADLINE", h.clock.now()
     h.tick(5)
     assert h.job(j["id"], BOB)["state"] == "failed"
+
+
+def _deadline_drop_with_cancel_during_reclaim(make_harness, by):
+    """SLURM drops the job on its deadline; while the poller takes the
+    directory back, the user (or an admin) cancels it."""
+    h = make_harness(start=datetime(2026, 12, 27, 21, 0, tzinfo=timezone.utc))
+    j = h.submitted(resources={"time_min": 240})
+    h.slurm.hold(True)
+    h.tick()
+    sid = h.row(j["id"])["slurm_job_id"]
+    user = h.row(j["id"])["pool_user"]
+    h.slurm.jobs[sid].state = "DEADLINE"
+    real = h.jobdirs.reclaim
+    seen = []
+
+    async def reclaim(job_id):
+        if job_id == j["id"] and not seen:
+            seen.append(job_id)
+            await h.broker.cancel(h.row(job_id), by, "admin@example.org" if by == "admin" else None)
+        await real(job_id)
+    h.jobdirs.reclaim = reclaim
+    h.tick(60)
+    assert seen
+    return h, j, user
+
+
+def test_cancel_during_the_deadline_reclaim_ends_cancelled(make_harness):
+    h, j, user = _deadline_drop_with_cancel_during_reclaim(make_harness, "user")
+    r = h.job(j["id"])
+    assert r["state"] == "cancelled"
+    row = h.row(j["id"])
+    assert row["reason"] == "user" and row["ended_at"] and row["expires_at"]
+    assert _pool(h, user)["state"] == "free"
+    # Nothing is left for later ticks to find.
+    h.tick(6 * 3600)
+    assert h.job(j["id"])["state"] == "cancelled"
+
+
+def test_admin_cancel_during_the_deadline_reclaim_mails_like_a_direct_cancel(make_harness):
+    h, j, _ = _deadline_drop_with_cancel_during_reclaim(make_harness, "admin")
+    row = h.row(j["id"])
+    assert row["state"] == "cancelled" and row["reason"] == "admin"
+    assert row["cancelled_by_admin"] == "admin@example.org"
+    assert len(h.mailer.sent) == 1
+
+
+def test_dispatch_ends_a_queued_job_with_a_cancel_request_and_no_lease(h):
+    """However a queued row ends up with a cancel request and neither a SLURM
+    id nor a uid, the next dispatch ends it."""
+    j = h.submitted()
+    with h.store.tx() as c:
+        h.store.update(c, j["id"], cancel_requested_by="user")
+    h.tick()
+    assert h.job(j["id"])["state"] == "cancelled"
+    assert h.row(j["id"])["slurm_job_id"] is None

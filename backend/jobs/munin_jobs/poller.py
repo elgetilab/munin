@@ -127,7 +127,13 @@ class Poller:
         with b.store.tx() as c:
             b.store.update(c, job["id"], slurm_job_id=None, pool_user=None, wait_reason="maintenance",
                            guard="state='queued' AND slurm_job_id=?", guard_args=(job["slurm_job_id"],))
-        log.info("job %s: dropped by SLURM on the drain deadline; back in the queue", job["id"])
+        # A cancel that came in while the directory was taken back found a
+        # SLURM id and a uid, so it only left a request: end the job now (as
+        # a direct cancel would), it is no longer anyone else's to end.
+        if b.end_cancel_requested(job["id"]) is not None:
+            log.info("job %s: dropped by SLURM on the drain deadline and cancelled meanwhile", job["id"])
+        else:
+            log.info("job %s: dropped by SLURM on the drain deadline; back in the queue", job["id"])
         if user:
             await b.pool.release(user)
 
@@ -145,6 +151,12 @@ class Poller:
         now = b.now()
         for job in queued:
             if job["cancel_requested_by"]:
+                # Neither SLURM nor a uid has it: a cancel request that came
+                # in while another step held the job. Nothing else ends it.
+                try:
+                    b.end_cancel_requested(job["id"])
+                except Conflict:
+                    pass
                 continue
             if not accepting:
                 reason = "paused"
