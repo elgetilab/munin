@@ -240,3 +240,21 @@ def test_global_close_holds_dispatch(h):
 def test_input_limit_constant():
     assert Limits().max_input_bytes == 2 * GIB == 2147483648
     assert Limits().max_output_bytes == 10737418240
+
+
+def test_cancel_is_resent_until_slurm_reports_it(h):
+    j = h.submitted(entry="hang.py")
+    h.tick()
+    h.tick(5)
+    real_cancel = h.slurm.cancel
+
+    async def lost_cancel(sid, user):
+        h.slurm.cancels.append((sid, user))  # scancel "ran" but SLURM did not act
+    h.slurm.cancel = lost_cancel
+    h.req("POST", f"/jobs/{j['id']}/cancel")
+    h.tick(1)
+    assert h.job(j["id"])["state"] == "running" and len(h.slurm.cancels) == 2
+    h.slurm.cancel = real_cancel
+    h.tick(1)
+    h.tick(1)
+    assert (h.job(j["id"])["state"], h.job(j["id"])["reason"]) == ("cancelled", "user")

@@ -83,6 +83,9 @@ class Poller:
                                        cancel_requested_by=job["cancel_requested_by"],
                                        node_draining=bool(node_draining))
             try:
+                if mapped.state in ("queued", "running") and job["cancel_requested_by"]:
+                    # scancel did not take (yet): ask again, it is idempotent.
+                    await b.backend.cancel(job["slurm_job_id"], job["pool_user"])
                 if mapped.state == "queued":
                     if job["state"] == "queued" and job["wait_reason"] != mapped.wait_reason:
                         with b.store.tx() as c:
