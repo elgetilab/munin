@@ -327,7 +327,7 @@ test.describe('contrast', () => {
     const broker = await installJobsMocks(page);
     seedJobs(broker);
     broker.notice = 'Jobs close on Friday for a cluster upgrade.';
-    await page.goto('/jobs/new');
+    await page.goto('/compute/new');
     await expectProjectTheme(page, info);
     await expect(page.getByRole('heading', { name: 'New job' })).toBeVisible();
     await expect(page.getByRole('table')).toContainText('queued sweep');
@@ -341,7 +341,7 @@ test.describe('contrast', () => {
     await installMocks(page);
     const broker = await installJobsMocks(page);
     const done = seedJobs(broker);
-    await page.goto(`/jobs/${done.id}`);
+    await page.goto(`/compute/${done.id}`);
     await expectProjectTheme(page, info);
     await expect(page.getByRole('heading', { name: 'finished fit' })).toBeVisible();
     await page.getByRole('list', { name: 'Results' }).getByRole('button', { name: 'Show table.csv' }).click();
@@ -360,7 +360,7 @@ test.describe('contrast', () => {
     await expect(page.getByRole('heading', { name: 'Admin Dashboard' })).toBeVisible();
     await expect(page.getByText('CPUs in use')).toBeVisible();
     await page.getByLabel('State').selectOption('all');
-    await expect(page.getByRole('table', { name: 'Munin jobs' })).toContainText('finished fit');
+    await expect(page.getByRole('table', { name: 'Compute jobs' })).toContainText('finished fit');
     await page.getByRole('button', { name: 'Edit limits of person@example.org' }).click();
     await expect(page.getByLabel('Memory per job (GB)')).toHaveValue('16');
     await expectReadable(page);

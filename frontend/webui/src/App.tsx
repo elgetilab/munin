@@ -300,13 +300,18 @@ export default function App() {
       setShowKnowledgePage(knowledgeMatch[1] || true);
       return;
     }
-    // The Jobs page: /jobs, /jobs/new, /jobs/<id>, and the plan's /#jobs.
+    // The Compute page: /compute, /compute/new, /compute/<id>. The old
+    // /jobs/* paths and the plan's /#jobs are rewritten to /compute.
     if ((path === '/' || path === '') && window.location.hash === '#jobs') {
-      window.history.replaceState(window.history.state, '', '/jobs');
+      window.history.replaceState(window.history.state, '', '/compute');
       setShowJobsPage(true);
       return;
     }
-    const jobsMatch = path.match(/^\/jobs(?:\/(.+))?$/);
+    const legacyJobs = path.match(/^\/jobs(\/.*)?$/);
+    if (legacyJobs) {
+      window.history.replaceState(window.history.state, '', `/compute${legacyJobs[1] || ''}`);
+    }
+    const jobsMatch = path.match(/^\/(?:compute|jobs)(?:\/(.+))?$/);
     if (jobsMatch) {
       setShowJobsPage(jobsMatch[1] || true);
       return;
@@ -340,7 +345,7 @@ export default function App() {
     if (showDemo) return;
     const currentPath = window.location.pathname;
     // Not a chat URL, and whoever leaves it pushes the right path themselves.
-    if (/^\/(knowledge|jobs)(\/|$)/.test(currentPath) || initialChatLoading.current) return;
+    if (/^\/(knowledge|compute|jobs)(\/|$)/.test(currentPath) || initialChatLoading.current) return;
     const expectedPath = conversationId ? conversationPath(conversationId) : '/';
     if (currentPath !== expectedPath) {
       syncChatPath(expectedPath);
@@ -622,10 +627,10 @@ export default function App() {
     setShowSettings(false);
     setShowAdmin(false);
     setEditingProject(null);
-    pushAppPath('/jobs');
+    pushAppPath('/compute');
   }, [setEditingProject, setShowAdmin, setShowJobsPage, setShowKnowledgePage, setShowSettings]);
 
-  // Back to the chat still loaded behind the Jobs page.
+  // Back to the chat still loaded behind the Compute page.
   const leaveJobsPage = useCallback(() => {
     setShowJobsPage(false);
     pushAppPath(conversationId ? conversationPath(conversationId) : '/');
@@ -812,7 +817,7 @@ export default function App() {
       }
       setShowDemo(false);
       const knowledgeMatch = path.match(/^\/knowledge(?:\/(.+))?$/);
-      const jobsMatch = path.match(/^\/jobs(?:\/(.+))?$/);
+      const jobsMatch = path.match(/^\/(?:compute|jobs)(?:\/(.+))?$/);
       setShowJobsPage(jobsMatch ? jobsMatch[1] || true : false);
       if (jobsMatch) {
         setShowKnowledgePage(false);
@@ -956,8 +961,9 @@ export default function App() {
   if (showJobsPage) {
     return (
       <div className="flex flex-col h-dvh">
-        {/* The Knowledge page's header, with Jobs as the current page. */}
-        <header className="flex items-center gap-3 px-3 py-2 border-b border-border bg-bg-secondary">
+        {/* The Knowledge page's header, with Compute as the current page.
+            gap-2 below md: "Compute" is wider than "Jobs" was and must still fit at 390px. */}
+        <header className="flex items-center gap-2 md:gap-3 px-3 py-2 border-b border-border bg-bg-secondary">
           <a href={SITE_HOME} className="flex-shrink-0 flex items-center gap-2 px-1 no-underline whitespace-nowrap">
             <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
             <span className="text-text-primary font-semibold text-[15px]">Munin</span>
@@ -977,7 +983,7 @@ export default function App() {
               }}
               className={`max-lg:hidden ${NAV_ITEM} ${NAV_IDLE}`}
             >Knowledge</a>
-            <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Jobs</span>
+            <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Compute</span>
             <a
               href="/"
               onClick={(e) => {
@@ -1023,14 +1029,14 @@ export default function App() {
                 a plain hidden. */}
             {jobsAvailable && (
               <a
-                href="/jobs"
+                href="/compute"
                 onClick={(e) => {
                   if (isModifiedClick(e)) return;
                   e.preventDefault();
                   handleOpenJobsPage();
                 }}
                 className={`max-lg:hidden ${NAV_ITEM} ${NAV_IDLE}`}
-              >Jobs</a>
+              >Compute</a>
             )}
             <a
               href="/"

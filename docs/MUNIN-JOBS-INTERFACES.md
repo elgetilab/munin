@@ -120,7 +120,7 @@ Environment (the unit sets these; `--fake` and flags override for dev):
 | `MUNIN_JOBS_CONFIG` | `/opt/munin/config/munin-jobs.yml` | YAML (section 0 values) |
 | `MUNIN_JOBS_BACKEND` | `slurm` | `slurm` or `fake` |
 | `MUNIN_JOBS_SACCT` | `1` | `0` when accounting is off: end state from `out/exit_code` |
-| `MUNIN_JOBS_CHAT_URL` | `https://chat.${MUNIN_DOMAIN}` | base for links in mail: `<url>/jobs/<id>` |
+| `MUNIN_JOBS_CHAT_URL` | `https://chat.${MUNIN_DOMAIN}` | base for links in mail: `<url>/compute/<id>` |
 | `JOBS_SMTP_HOST` etc. | falls back to `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SENDER` | mail; unset host means no mail, logged |
 | `MUNIN_JOBS_FAKE_START_S` | `5` | fake: seconds from submit to start |
 | `MUNIN_JOBS_FAKE_RUN_S` | `20` | fake: run length of a normal job |
@@ -364,7 +364,7 @@ for `expired`.
 - Subject: `Your Munin job "<name>" finished` (done), `... failed`
   (failed, timeout, oom), `... was cancelled by an admin`.
 - Body: state in words, the reason in words, runtime, the link
-  `<MUNIN_JOBS_CHAT_URL>/jobs/<id>`, and when the files expire. No output,
+  `<MUNIN_JOBS_CHAT_URL>/compute/<id>`, and when the files expire. No output,
   no log lines.
 
 ## 3. Backends
@@ -973,11 +973,13 @@ there.
 The Jobs page follows the Knowledge page pattern (full page with its own
 header, a path, popstate handling), not an overlay:
 
-- `/jobs` the list with the New job form; `/jobs/new` the form open;
-  `/jobs/<id>` a job's detail. `/#jobs` (the plan's name) is accepted on
-  load and replaced with `/jobs`.
+- The page is called Compute (renamed from Jobs 2026-12-21). `/compute` the
+  list with the New job form; `/compute/new` the form open; `/compute/<id>`
+  a job's detail. The old `/jobs/*` paths and `/#jobs` (the plan's name) are
+  accepted on load and replaced with their `/compute` form. The API stays
+  `/api/jobs`.
 - `uiStore`: `showJobsPage: string | true | false` (string = the sub-route
-  after `/jobs/`), `setShowJobsPage`, mirroring `showKnowledgePage`.
+  after `/compute/`), `setShowJobsPage`, mirroring `showKnowledgePage`.
 - Nav: a "Jobs" link in the Sidebar under Knowledge, and in the page
   header nav of both the Knowledge and Jobs pages. Shown only when
   `GET /api/jobs/options` answers 200 (403 `jobs_disabled` hides it,

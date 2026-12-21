@@ -40,29 +40,35 @@ afterEach(() => {
 });
 
 describe('Jobs in the shell', () => {
-  it('opens /jobs/<id> directly and keeps the address', async () => {
-    openAt('/jobs/j00000000000d');
+  it('opens /compute/<id> directly and keeps the address', async () => {
+    openAt('/compute/j00000000000d');
     await waitFor(() => expect(useUiStore.getState().showJobsPage).toBe('j00000000000d'));
     expect(await screen.findByRole('heading', { name: 'finished fit' })).toBeInTheDocument();
-    expect(screen.getByText('Jobs', { selector: '[aria-current="page"]' })).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/jobs/j00000000000d');
+    expect(screen.getByText('Compute', { selector: '[aria-current="page"]' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/compute/j00000000000d');
   });
 
-  it('turns the plan\'s /#jobs into /jobs', async () => {
+  it('turns the plan\'s /#jobs into /compute', async () => {
     openAt('/#jobs');
     await waitFor(() => expect(useUiStore.getState().showJobsPage).toBe(true));
-    expect(window.location.pathname).toBe('/jobs');
+    expect(window.location.pathname).toBe('/compute');
     expect(window.location.hash).toBe('');
   });
 
-  it('has a Jobs entry in the sidebar that opens the page, and Chat goes back', async () => {
+  it('rewrites an old /jobs/<id> link to /compute/<id>', async () => {
+    openAt('/jobs/j00000000000d');
+    await waitFor(() => expect(useUiStore.getState().showJobsPage).toBe('j00000000000d'));
+    expect(window.location.pathname).toBe('/compute/j00000000000d');
+  });
+
+  it('has a Compute entry in the sidebar that opens the page, and Chat goes back', async () => {
     const user = userEvent.setup();
     openAt('/');
-    const entry = await screen.findByRole('link', { name: 'Jobs' });
-    expect(entry).toHaveAttribute('href', '/jobs');
+    const entry = await screen.findByRole('link', { name: 'Compute' });
+    expect(entry).toHaveAttribute('href', '/compute');
     await user.click(entry);
-    expect(window.location.pathname).toBe('/jobs');
-    expect(await screen.findByRole('heading', { name: 'Jobs' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/compute');
+    expect(await screen.findByRole('heading', { name: 'Compute' })).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'Chat' }));
     expect(useUiStore.getState().showJobsPage).toBe(false);
     expect(window.location.pathname).toBe('/');
@@ -75,16 +81,16 @@ describe('Jobs in the shell', () => {
     openAt('/');
     await screen.findByRole('link', { name: 'New chat' });
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
-    expect(screen.queryByRole('link', { name: 'Jobs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Compute' })).not.toBeInTheDocument();
   });
 
   it('follows Back from a job to the list', async () => {
-    openAt('/jobs');
-    await screen.findByRole('heading', { name: 'Jobs' });
-    window.history.pushState(null, '', '/jobs/j00000000000c');
+    openAt('/compute');
+    await screen.findByRole('heading', { name: 'Compute' });
+    window.history.pushState(null, '', '/compute/j00000000000c');
     act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
     await waitFor(() => expect(useUiStore.getState().showJobsPage).toBe('j00000000000c'));
-    window.history.replaceState(null, '', '/jobs');
+    window.history.replaceState(null, '', '/compute');
     act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
     await waitFor(() => expect(useUiStore.getState().showJobsPage).toBe(true));
     window.history.replaceState(null, '', '/');
@@ -94,16 +100,16 @@ describe('Jobs in the shell', () => {
 });
 
 describe('Admin dashboard', () => {
-  it('has a Jobs tab after Review', async () => {
+  it('has a Compute tab after Review', async () => {
     const user = userEvent.setup();
     render(<AdminPanel />);
     const tabs = screen.getAllByRole('button').map(b => b.textContent);
-    expect(tabs.indexOf('Jobs')).toBe(tabs.indexOf('Review') + 1);
-    await user.click(screen.getByRole('button', { name: 'Jobs' }));
+    expect(tabs.indexOf('Compute')).toBe(tabs.indexOf('Review') + 1);
+    await user.click(screen.getByRole('button', { name: 'Compute' }));
     expect(await screen.findByText('CPUs in use')).toBeInTheDocument();
   });
 
-  it('opens on the Jobs tab from ?admin=jobs', async () => {
+  it('opens on the Compute tab from ?admin=jobs', async () => {
     useUiStore.getState().setAdminLink({ tab: 'jobs', week: null });
     render(<AdminPanel />);
     expect(await screen.findByText('Limits per user')).toBeInTheDocument();

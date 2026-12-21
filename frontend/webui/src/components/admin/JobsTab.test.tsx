@@ -38,10 +38,10 @@ describe('JobsTab', () => {
     }));
     const user = userEvent.setup();
     render(<JobsTab />);
-    const accept = await screen.findByRole('checkbox', { name: 'Accept new Munin jobs' });
+    const accept = await screen.findByRole('checkbox', { name: 'Accept new compute jobs' });
     expect(accept).toBeChecked();
     await user.click(accept);
-    await user.type(screen.getByLabelText(/Notice on the Jobs page/), 'Closed until Tuesday.');
+    await user.type(screen.getByLabelText(/Notice on the Compute page/), 'Closed until Tuesday.');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(body).toEqual({ accepting: false, notice: 'Closed until Tuesday.' }));
   });
@@ -55,7 +55,7 @@ describe('JobsTab', () => {
     }));
     const user = userEvent.setup();
     render(<JobsTab />);
-    const table = await screen.findByRole('table', { name: 'Munin jobs' });
+    const table = await screen.findByRole('table', { name: 'Compute jobs' });
     const row = await within(table).findByRole('row', { name: /running fit/ });
     expect(within(row).getAllByText('person@example.org').length).toBeGreaterThan(0);
     expect(within(row).getByText('2 CPU, 8 GB, 1 h')).toBeInTheDocument();

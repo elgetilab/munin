@@ -30,12 +30,12 @@ test.describe('jobs', () => {
     const broker = await installJobsMocks(page);
     await page.goto('/');
 
-    await page.getByRole('link', { name: 'Jobs', exact: true }).click();
-    await expect(page).toHaveURL(/\/jobs$/);
+    await page.getByRole('link', { name: 'Compute', exact: true }).click();
+    await expect(page).toHaveURL(/\/compute$/);
     await expect(page.getByText('No jobs yet. Start one with New job.')).toBeVisible();
 
     await page.getByRole('button', { name: 'New job' }).click();
-    await expect(page).toHaveURL(/\/jobs\/new$/);
+    await expect(page).toHaveURL(/\/compute\/new$/);
     await expect(page.getByText(/It has no network/)).toBeVisible();
     await page.getByLabel('Name').fill('sum check');
     await page.getByLabel('Choose input files').setInputFiles([
@@ -54,10 +54,10 @@ test.describe('jobs', () => {
     expect(job.resources.cpus).toBe(4);
     expect(job.entry).toBe('sum.py');
 
-    await expect(page).toHaveURL(new RegExp(`/jobs/${job.id}$`));
+    await expect(page).toHaveURL(new RegExp(`/compute/${job.id}$`));
     await expect(page.getByRole('heading', { name: 'sum check' })).toBeVisible();
     await expect(page.getByText('Queued', { exact: true })).toBeVisible();
-    await expect(page.getByText('Number 1 in the queue of Munin jobs.')).toBeVisible();
+    await expect(page.getByText('Number 1 in the Compute queue.')).toBeVisible();
 
     broker.advance();
     await expect(page.getByText('Running', { exact: true })).toBeVisible(POLL);
@@ -96,18 +96,18 @@ test.describe('jobs', () => {
     const broker = await installJobsMocks(page);
     broker.seed({ name: 'one', state: 'running', started_at: '2026-12-21T10:01:00Z' });
     broker.seed({ name: 'two', state: 'queued', queue_position: 1, wait_reason: 'capacity' });
-    await page.goto('/jobs/new');
+    await page.goto('/compute/new');
     await expect(page.getByText(/You already have 2 jobs queued or running/).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Submit job' })).toBeVisible();
   });
 
   for (const width of [390, 768, 1024, 1280]) {
-    test(`the Jobs page header fits at ${width}px`, async ({ page }) => {
+    test(`the Compute page header fits at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await installMocks(page);
       await installJobsMocks(page);
-      await page.goto('/jobs');
-      await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+      await page.goto('/compute');
+      await expect(page.getByRole('heading', { name: 'Compute', exact: true })).toBeVisible();
       expect(await horizontalOverflow(page)).toBe(0);
       expect(await headerOverflow(page)).toBe(0);
       const header = page.locator('header').first();
@@ -117,21 +117,21 @@ test.describe('jobs', () => {
         const link = header.getByRole('link', { name, exact: true });
         await expect(link).toBeInViewport();
       }
-      await expect(header.getByText('Jobs', { exact: true })).toBeInViewport();
+      await expect(header.getByText('Compute', { exact: true })).toBeInViewport();
     });
   }
 
-  test('the Knowledge page links to Jobs from lg up, and its header still fits at md', async ({ page }) => {
+  test('the Knowledge page links to Compute from lg up, and its header still fits at md', async ({ page }) => {
     await installMocks(page);
     await installJobsMocks(page);
     await page.setViewportSize({ width: 768, height: 900 });
     await page.goto('/knowledge');
     await expect(page.getByRole('heading', { name: 'Knowledge Base' })).toBeVisible();
-    await expect(page.locator('header').getByRole('link', { name: 'Jobs', exact: true })).toBeHidden();
+    await expect(page.locator('header').getByRole('link', { name: 'Compute', exact: true })).toBeHidden();
     expect(await headerOverflow(page)).toBe(0);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.locator('header').getByRole('link', { name: 'Jobs', exact: true }).click();
-    await expect(page).toHaveURL(/\/jobs$/);
+    await page.locator('header').getByRole('link', { name: 'Compute', exact: true }).click();
+    await expect(page).toHaveURL(/\/compute$/);
   });
 
   test('without the jobs service answering options, the entry stays hidden', async ({ page }) => {
@@ -144,6 +144,6 @@ test.describe('jobs', () => {
     await page.goto('/');
     await asked;
     await expect(page.getByRole('link', { name: 'New chat' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Jobs', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Compute', exact: true })).toHaveCount(0);
   });
 });

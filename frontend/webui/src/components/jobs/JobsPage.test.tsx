@@ -16,26 +16,26 @@ describe('JobsPage', () => {
   beforeEach(() => {
     _resetUiStoreForTests();
     useUiStore.getState().setShowJobsPage(true);
-    window.history.replaceState(null, '', '/jobs');
+    window.history.replaceState(null, '', '/compute');
   });
 
-  it('lists the jobs, opens the form under /jobs/new, and a job under its id', async () => {
+  it('lists the jobs, opens the form under /compute/new, and a job under its id', async () => {
     const user = userEvent.setup();
     render(<Routed />);
-    expect(screen.getByRole('heading', { name: 'Jobs' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Compute' })).toBeInTheDocument();
     expect(await screen.findByText('finished fit')).toBeInTheDocument();
     expect(screen.getByText(/weekly maintenance on Monday mornings/)).toBeInTheDocument();
 
     await user.click(await screen.findByRole('button', { name: 'New job' }));
-    expect(window.location.pathname).toBe('/jobs/new');
+    expect(window.location.pathname).toBe('/compute/new');
     expect(screen.getByRole('heading', { name: 'New job' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'finished fit' }));
-    expect(window.location.pathname).toBe('/jobs/j00000000000d');
+    expect(window.location.pathname).toBe('/compute/j00000000000d');
     expect(await screen.findByRole('heading', { name: 'finished fit' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: /All jobs/ }));
-    expect(window.location.pathname).toBe('/jobs');
+    expect(window.location.pathname).toBe('/compute');
   });
 
   it('shows the admin notice and the closed state', async () => {

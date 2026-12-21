@@ -1,5 +1,5 @@
-// The Jobs page (/jobs): the list with the New job form (/jobs/new), and one
-// job (/jobs/<id>). Follows the Knowledge page: a full page with its own path,
+// The Compute page (/compute): the list with the New job form (/compute/new),
+// and one job (/compute/<id>). Follows the Knowledge page: a full page with its own path,
 // kept in step with the address bar by App, Back and Forward included.
 
 import { useEffect, useState } from 'react';
@@ -40,7 +40,7 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
   }, [optionsKey]);
 
   const navigate = (route: string | null) => {
-    window.history.pushState(null, '', route ? `/jobs/${route}` : '/jobs');
+    window.history.pushState(null, '', route ? `/compute/${route}` : '/compute');
     setShowJobsPage(route ?? true);
   };
   const changed = () => {
@@ -56,14 +56,14 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
         <div className="max-w-4xl mx-auto px-6 pt-8 pb-6 md:pt-10 md:pb-7">
           {view.type !== 'list' || view.form ? (
             <a
-              href="/jobs"
+              href="/compute"
               onClick={e => { e.preventDefault(); navigate(null); }}
               className="inline-block mb-3 text-text-secondary hover:text-text-primary text-sm no-underline"
             >&larr; All jobs</a>
           ) : null}
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="text-[28px] md:text-[34px] leading-tight font-semibold tracking-[-0.03em] text-text-primary">Jobs</h2>
+              <h2 className="text-[28px] md:text-[34px] leading-tight font-semibold tracking-[-0.03em] text-text-primary">Compute</h2>
               <p className="mt-2 text-[15px] text-text-secondary">Run a script or notebook on the cluster, watch its log, and download what it made.</p>
             </div>
             {view.type === 'list' && !view.form && options && (
@@ -119,7 +119,7 @@ function Notices({ options }: { options: JobOptions }) {
         <p role="status" className={NOTE_WARN}>An admin has paused your jobs. Jobs you have running carry on; new ones cannot be submitted for now.</p>
       )}
       {!options.accepting ? (
-        <p role="status" className={NOTE_WARN}>{options.notice || 'Munin jobs are closed for now. Queued jobs wait and start when they open again.'}</p>
+        <p role="status" className={NOTE_WARN}>{options.notice || 'Compute is closed for now. Queued jobs wait and start when it opens again.'}</p>
       ) : options.notice && (
         <p role="status" className={NOTE_INFO}>{options.notice}</p>
       )}

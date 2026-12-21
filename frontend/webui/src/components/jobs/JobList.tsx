@@ -122,7 +122,7 @@ export function JobList({ onOpen, refreshKey = 0 }: { onOpen: (id: string) => vo
                 <tr key={job.id}>
                   <td className="px-4 py-2.5 max-w-[16rem]">
                     <a
-                      href={`/jobs/${job.id}`}
+                      href={`/compute/${job.id}`}
                       onClick={e => {
                         if (isModifiedClick(e)) return;
                         e.preventDefault();

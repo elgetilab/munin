@@ -26,7 +26,7 @@ describe('JobList', () => {
     const user = userEvent.setup();
     render(<JobList onOpen={onOpen} />);
     const link = await screen.findByRole('link', { name: 'running fit' });
-    expect(link).toHaveAttribute('href', '/jobs/j00000000000c');
+    expect(link).toHaveAttribute('href', '/compute/j00000000000c');
     await user.click(link);
     expect(onOpen).toHaveBeenCalledWith('j00000000000c');
   });

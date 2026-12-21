@@ -153,7 +153,7 @@ export function AdminPanel() {
             <TabButton current={tab} value="usage" onClick={selectTab}>Usage</TabButton>
             <TabButton current={tab} value="metrics" onClick={selectTab}>Metrics</TabButton>
             <TabButton current={tab} value="review" onClick={selectTab}>Review</TabButton>
-            <TabButton current={tab} value="jobs" onClick={selectTab}>Jobs</TabButton>
+            <TabButton current={tab} value="jobs" onClick={selectTab}>Compute</TabButton>
             <TabButton current={tab} value="users" onClick={selectTab}>Users</TabButton>
             <TabButton current={tab} value="groups" onClick={selectTab}>Groups</TabButton>
             <TabButton current={tab} value="announcement" onClick={selectTab}>Announcement</TabButton>

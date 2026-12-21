@@ -21,7 +21,7 @@ describe('JobDetail', () => {
   it('shows a queued job with its place in the queue and why it waits', async () => {
     setup(byName('queued sweep').id);
     expect(await screen.findByRole('heading', { name: 'queued sweep' })).toBeInTheDocument();
-    expect(screen.getByText('Number 1 in the queue of Munin jobs.')).toBeInTheDocument();
+    expect(screen.getByText('Number 1 in the Compute queue.')).toBeInTheDocument();
     expect(screen.getByText(/People's own jobs go first/)).toBeInTheDocument();
     expect(screen.getByText('You get an email when it ends.')).toBeInTheDocument();
     expect(screen.getByText('2 CPUs, 8 GB memory, 1 h')).toBeInTheDocument();

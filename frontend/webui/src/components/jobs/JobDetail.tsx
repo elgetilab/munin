@@ -159,7 +159,7 @@ export function JobDetail({ jobId, options, onNavigate, onChanged }: {
         <div role="status" className="mt-3 space-y-1 text-sm">
           {job.state === 'queued' && (
             <p className="text-text-primary">
-              {job.queue_position ? `Number ${job.queue_position} in the queue of Munin jobs.` : 'Waiting to start.'}
+              {job.queue_position ? `Number ${job.queue_position} in the Compute queue.` : 'Waiting to start.'}
               {wait && <span className="text-text-secondary"> {wait}</span>}
             </p>
           )}
@@ -196,7 +196,7 @@ export function JobDetail({ jobId, options, onNavigate, onChanged }: {
         {job.rerun_of && (
           <Item term="Copy of">
             <a
-              href={`/jobs/${job.rerun_of}`}
+              href={`/compute/${job.rerun_of}`}
               onClick={e => { e.preventDefault(); onNavigate(job.rerun_of); }}
               className="text-accent hover:underline font-mono text-xs"
             >{job.rerun_of}</a>

@@ -159,7 +159,7 @@ class JobsConfig:
         return self.images_dir or str(Path(self.root) / "images")
 
     def job_url(self, job_id: str) -> str:
-        return f"{self.chat_url.rstrip('/')}/jobs/{job_id}"
+        return f"{self.chat_url.rstrip('/')}/compute/{job_id}"
 
 
 def _bool(v: Any) -> bool:

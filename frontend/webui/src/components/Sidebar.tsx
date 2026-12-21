@@ -831,7 +831,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
         {/* Jobs: run a script on the cluster (Munin jobs, 2026-12). */}
         {jobsAvailable && onOpenJobs && (
           <a
-            href="/jobs"
+            href="/compute"
             onClick={(e) => {
               if (isModifiedClick(e)) return;
               e.preventDefault();
@@ -840,7 +840,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
             className={`${SIDEBAR_ROW} ${ROW_IDLE}`}
           >
             <JobsIcon size={16} className="flex-shrink-0" />
-            <span>Jobs</span>
+            <span>Compute</span>
           </a>
         )}
       </div>

@@ -64,11 +64,11 @@ export function reasonText(job: Pick<Job, 'reason' | 'exit_code'>): string | nul
 }
 
 const WAITS: Record<WaitReason, string> = {
-  capacity: 'Munin jobs together are using all the room they get. It starts when another job ends.',
+  capacity: 'Compute jobs together are using all the room they get. It starts when another job ends.',
   pool: 'Waiting for a free job account on the cluster.',
   slurm: 'Waiting for the cluster. People\'s own jobs go first.',
   maintenance: 'Its time limit would run into the weekly maintenance, so it starts after it.',
-  paused: 'Munin jobs are closed for now. It starts when they open again.',
+  paused: 'Compute is closed for now. It starts when it opens again.',
 };
 
 export function waitText(reason: WaitReason | null): string | null {

@@ -267,7 +267,7 @@ def test_config_yaml_env_overrides(tmp_path):
     assert cfg.pool() == [(f"munin-job-00{i}", 61000 + i) for i in range(1, 5)]
     assert (cfg.root, cfg.sacct, cfg.smtp_host, cfg.smtp_port, cfg.db, cfg.backend, cfg.poll_seconds) == \
         ("/tmp/r", False, "smtp.example.org", 2525, "/tmp/x.db", "fake", 5)
-    assert cfg.job_url("j1") == "https://chat.example.org/jobs/j1"
+    assert cfg.job_url("j1") == "https://chat.example.org/compute/j1"
     y.write_text("bogus: 1\n")
     with pytest.raises(ValueError):
         config_mod.load(str(y), env={})

@@ -166,11 +166,11 @@ function AcceptingForm({ accepting, notice, onSaved }: { accepting: boolean; not
     <div className={`${CARD} p-4 space-y-3`}>
       <label className="flex items-center gap-2 text-sm text-text-primary cursor-pointer">
         <input type="checkbox" checked={open} onChange={e => setOpen(e.target.checked)} className="accent-[var(--color-accent)]" />
-        Accept new Munin jobs
+        Accept new compute jobs
       </label>
       <p className={HINT}>Closing does not stop running jobs. Queued jobs wait until jobs open again.</p>
       <div>
-        <label htmlFor={`${id}-notice`} className={LABEL}>Notice on the Jobs page (optional)</label>
+        <label htmlFor={`${id}-notice`} className={LABEL}>Notice on the Compute page (optional)</label>
         <textarea
           id={`${id}-notice`}
           value={text}
@@ -245,7 +245,7 @@ function JobsSection() {
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
-        <h3 id={`${id}-title`} className="text-sm font-semibold text-text-primary flex-1">Jobs</h3>
+        <h3 id={`${id}-title`} className="text-sm font-semibold text-text-primary flex-1">Compute jobs</h3>
         <div>
           <label htmlFor={`${id}-state`} className="block text-xs text-text-secondary mb-1">State</label>
           <select id={`${id}-state`} value={state} onChange={e => setState(e.target.value)} className={`${INPUT} w-auto cursor-pointer`}>
@@ -270,7 +270,7 @@ function JobsSection() {
       {error && <ErrorNotice message={error} onRetry={() => setAttempt(a => a + 1)} />}
       {actionError && <ErrorNotice message={actionError} onDismiss={() => setActionError(null)} />}
       <div className={`${CARD} overflow-x-auto`}>
-        <table className="w-full text-sm" aria-label="Munin jobs">
+        <table className="w-full text-sm" aria-label="Compute jobs">
           <thead>
             <tr className="border-b border-border text-left text-text-secondary text-xs">
               <th className="px-3 py-2 font-medium">Job</th>

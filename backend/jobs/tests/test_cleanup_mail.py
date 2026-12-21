@@ -110,7 +110,7 @@ def test_mail_once_per_job(h):
     m = h.mailer.sent[0]
     assert m.to == "person@example.org"
     assert m.subject == 'Your Munin job "fit spectra" finished'
-    assert f"https://chat.example.org/jobs/{j['id']}" in m.body
+    assert f"https://chat.example.org/compute/{j['id']}" in m.body
     assert "2026-12-24 10:00:25 UTC" in m.body
     assert "[fake]" not in m.body and "ok " not in m.body  # no log, no output
     # Expiry sends nothing.

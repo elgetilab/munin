@@ -122,7 +122,7 @@ export function NewJobForm({ options, draft, onSubmitted, onClose }: NewJobFormP
   const blocked = options.paused
     ? 'An admin has paused your jobs. You can prepare a job but not submit it.'
     : !options.accepting
-      ? (options.notice || 'Munin jobs are closed for now.')
+      ? (options.notice || 'Compute is closed for now.')
       : atActiveLimit
         ? `You already have ${options.usage.active} jobs queued or running, the most you can have (${limits.max_active}). Wait for one to end or cancel one.`
         : atGpuLimit
