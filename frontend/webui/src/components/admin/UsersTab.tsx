@@ -8,8 +8,12 @@ import {
   addAdminUserEmail,
   removeAdminUserEmail,
   setAdminUserPrimaryEmail,
+  fetchApiAccessSummary,
+  userKeyOf,
 } from '../../lib/api';
-import type { AdminUser, AdminGroup, AdminRole } from '../../lib/api';
+import type { AdminUser, AdminGroup, AdminRole, ApiAccessSummary } from '../../lib/api';
+import { ApiAccessSection } from './ApiAccessSection';
+import { formatTokens } from './tokenAmounts';
 import { Dialog } from '../ui/Dialog';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { ROW_HOVER } from '../ui/themeClasses';
@@ -44,7 +48,7 @@ function groupsOf(u: AdminUser): string[] {
 const ALL_GROUPS = '';
 const NO_GROUP = '__none__';
 
-type SortKey = 'first_name' | 'last_name' | 'primary_email' | 'role' | 'group' | 'emails';
+type SortKey = 'first_name' | 'last_name' | 'primary_email' | 'role' | 'group' | 'emails' | 'api';
 
 // Rank roles by privilege so the Role column sorts user -> group_leader ->
 // admin rather than alphabetically.
@@ -52,8 +56,13 @@ const ROLE_RANK: Record<AdminRole, number> = { user: 0, group_leader: 1, admin: 
 
 // Comparable value for a user under a given column. Numbers sort numerically
 // (role rank, email count); everything else case-insensitively as strings.
-function sortValue(u: AdminUser, key: SortKey): string | number {
+function sortValue(u: AdminUser, key: SortKey, api: Record<string, ApiAccessSummary>): string | number {
   switch (key) {
+    // API tokens this month; a paused user sorts below everyone with none.
+    case 'api': {
+      const a = api[userKeyOf(u.id)];
+      return a ? (a.disabled ? -1 : a.used) : 0;
+    }
     case 'first_name': return u.first_name.toLowerCase();
     case 'last_name': return u.last_name.toLowerCase();
     case 'primary_email': return u.primary_email.toLowerCase();
@@ -103,6 +112,9 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
   const [groupFilter, setGroupFilter] = useState(initialGroup);
   const [sortKey, setSortKey] = useState<SortKey>('first_name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  // API tokens this month per user key, for the "API" column. Optional: if
+  // the gateway cannot answer, the column just shows dashes.
+  const [apiUse, setApiUse] = useState<Record<string, ApiAccessSummary> | null>(null);
 
   // Click a header to sort by it; click the active header again to flip
   // direction. Switching columns always starts ascending.
@@ -143,6 +155,16 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
     return () => { cancelled = true; };
   }, [reloadKey]);
 
+  const [apiReloadKey, setApiReloadKey] = useState(0);
+  const reloadApi = useCallback(() => setApiReloadKey(k => k + 1), []);
+  useEffect(() => {
+    let cancelled = false;
+    fetchApiAccessSummary()
+      .then(r => { if (!cancelled) setApiUse(r.users); })
+      .catch(() => { /* the column shows dashes */ });
+    return () => { cancelled = true; };
+  }, [reloadKey, apiReloadKey]);
+
   const groupNames = new Map(groups.map(g => [g.slug, g.display_name]));
   const groupName = (slug: string) => groupNames.get(slug) ?? slug;
 
@@ -163,8 +185,8 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
   });
 
   const displayed = [...filtered].sort((a, b) => {
-    const av = sortValue(a, sortKey);
-    const bv = sortValue(b, sortKey);
+    const av = sortValue(a, sortKey, apiUse ?? {});
+    const bv = sortValue(b, sortKey, apiUse ?? {});
     const cmp =
       typeof av === 'number' && typeof bv === 'number'
         ? av - bv
@@ -222,6 +244,7 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
               <SortHeader label="Role" col="role" active={sortKey === 'role'} dir={sortDir} onSort={toggleSort} />
               <SortHeader label="Groups" col="group" active={sortKey === 'group'} dir={sortDir} onSort={toggleSort} />
               <SortHeader label="Emails" col="emails" active={sortKey === 'emails'} dir={sortDir} onSort={toggleSort} align="right" />
+              <SortHeader label="API this month" col="api" active={sortKey === 'api'} dir={sortDir} onSort={toggleSort} align="right" />
               <th className="px-3 py-2 font-medium w-px sticky right-0 bg-bg-secondary"></th>
             </tr>
           </thead>
@@ -238,6 +261,7 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
                   <GroupChips groups={groupsOf(u)} primary={u.group} name={groupName} onPick={setGroupFilter} />
                 </td>
                 <td className="px-3 py-2 text-right text-text-secondary text-xs">{u.emails.length}</td>
+                <td className="px-3 py-2 text-right text-xs whitespace-nowrap"><ApiCell loaded={apiUse !== null} use={apiUse?.[userKeyOf(u.id)]} /></td>
                 <td className="px-3 py-2 whitespace-nowrap sticky right-0 bg-bg-secondary">
                   <button
                     onClick={() => setEditing(u)}
@@ -247,7 +271,7 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
               </tr>
             ))}
             {displayed.length === 0 && (
-              <tr><td colSpan={7} className="px-3 py-6 text-center text-text-secondary text-sm">
+              <tr><td colSpan={8} className="px-3 py-6 text-center text-text-secondary text-sm">
                 {users.length === 0
                   ? 'No users yet.'
                   : groupFilter === NO_GROUP && !filter
@@ -267,6 +291,7 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
           groups={groups}
           onClose={() => setEditing(null)}
           onReload={load}
+          onApiChanged={reloadApi}
           onSaved={() => { setEditing(null); load(); }}
         />
       )}
@@ -313,6 +338,27 @@ function GroupChips({ groups, primary, name, onPick }: {
         );
       })}
     </div>
+  );
+}
+
+
+// "1.2M / 2M", "300K" (no limit), "Paused", or "0" for no API use this
+// month. A dash when the gateway did not answer.
+function ApiCell({ loaded, use }: { loaded: boolean; use?: ApiAccessSummary }) {
+  if (!loaded) return <span className="text-text-secondary/50">–</span>;
+  if (!use) return <span className="text-text-secondary">0</span>;
+  if (use.disabled) {
+    return (
+      <span className="inline-block text-[10px] font-medium uppercase tracking-wide px-1.5 py-0.5 rounded border border-error/50 text-error">
+        Paused
+      </span>
+    );
+  }
+  const near = use.limit !== null && use.used >= use.limit * 0.9;
+  return (
+    <span className={near ? 'text-error' : 'text-text-secondary'}>
+      {formatTokens(use.used)}{use.limit !== null ? ` / ${formatTokens(use.limit)}` : ''}
+    </span>
   );
 }
 
@@ -428,10 +474,12 @@ function UserCreateModal({ groups, onClose, onSaved }: {
 }
 
 
-function UserEditModal({ user, groups, onClose, onReload, onSaved }: {
+function UserEditModal({ user, groups, onClose, onReload, onApiChanged, onSaved }: {
   user: AdminUser;
   groups: AdminGroup[];
   onClose: () => void;
+  // API access changes apply at once; the table's API column re-reads.
+  onApiChanged?: () => void;
   // Email changes apply immediately and leave the dialog open, so the table
   // behind it has to be re-read each time.
   onReload: () => void;
@@ -621,6 +669,8 @@ function UserEditModal({ user, groups, onClose, onReload, onSaved }: {
         </Field>
 
         {err && <div className="text-xs text-error">{err}</div>}
+
+        <ApiAccessSection userKey={userKeyOf(current.id)} onChanged={onApiChanged} />
       </div>
     </Dialog>
   );

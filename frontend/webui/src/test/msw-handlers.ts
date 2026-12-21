@@ -146,6 +146,26 @@ export const MOCK_ADMIN_USAGE = {
 };
 
 
+// ── Admin: per-user API access (gateway) ───────────────────────────────────
+
+export function mockApiAccess(over: Partial<Record<string, unknown>> = {}) {
+  return {
+    user_key: 'u1', month: '2026-12', disabled: false, limit_mode: 'default', unlimited: false,
+    base_limit: 2000000, default_limit: 2000000, granted: 0, limit: 2000000, used: 500000,
+    remaining: 1500000, since: '2026-12-01T00:00:00+00:00', reset_at: null, note: '',
+    updated_by: null, updated_at: null, active_keys: 2, ledger: [],
+    ...over,
+  };
+}
+
+export const MOCK_API_ACCESS_SUMMARY = {
+  month: '2026-12',
+  users: {
+    u1: { disabled: false, limit_mode: 'default', unlimited: false, limit: 2000000, used: 500000, granted: 0 },
+    u2: { disabled: true, limit_mode: 'default', unlimited: false, limit: 2000000, used: 0, granted: 0 },
+  },
+};
+
 export const handlers = [
   http.get('/api/personas', () => HttpResponse.json(MOCK_PERSONAS)),
   http.get('/api/chats', () => HttpResponse.json(MOCK_CHATS)),
@@ -207,6 +227,8 @@ export const handlers = [
 
   http.get('/api/usage/admin/activity', () => HttpResponse.json(MOCK_ADMIN_ACTIVITY)),
   http.get('/api/usage/admin', () => HttpResponse.json(MOCK_ADMIN_USAGE)),
+  http.get('/api/admin/api-access', () => HttpResponse.json(MOCK_API_ACCESS_SUMMARY)),
+  http.get('/api/admin/api-access/:key', ({ params }) => HttpResponse.json(mockApiAccess({ user_key: params.key }))),
 
   http.get(`${ADMIN}/users`, () => HttpResponse.json({ users: MOCK_ADMIN_USERS })),
   http.post(`${ADMIN}/users`, async ({ request }) => {

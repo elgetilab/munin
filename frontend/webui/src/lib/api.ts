@@ -214,9 +214,14 @@ export interface CreateKeyResponse {
 
 export interface UsageStats {
   current_month: {
+    /** API-key tokens counted against the limit: this month, or since an admin reset. */
     tokens_used: number;
-    tokens_limit: number;
-    tokens_remaining: number;
+    /** The monthly limit including free tokens granted this month; null when unlimited. */
+    tokens_limit: number | null;
+    tokens_remaining: number | null;
+    tokens_granted?: number;
+    unlimited?: boolean;
+    reset_at?: string | null;
     requests: number;
     /** API-key requests only; `requests` also counts browser chat. */
     api_requests?: number;
@@ -230,6 +235,22 @@ export interface UsageStats {
     last_used: string | null;
   }[];
   is_admin?: boolean;
+  /** An admin paused this user's API access; their keys are kept but refused. */
+  disabled?: boolean;
+}
+
+/** Thrown when the gateway refuses because an admin paused the user's API access. */
+export class ApiPausedError extends Error {
+  constructor(message = 'API access paused by an admin.') {
+    super(message);
+    this.name = 'ApiPausedError';
+  }
+}
+
+async function throwIfPaused(res: Response): Promise<void> {
+  if (res.status !== 403) return;
+  const body = await res.json().catch(() => null);
+  if (body?.error?.code === 'api_disabled') throw new ApiPausedError(body.error.message || undefined);
 }
 
 export async function fetchApiKeys(): Promise<{ keys: ApiKeyInfo[] }> {
@@ -244,6 +265,7 @@ export async function createApiKey(name: string): Promise<CreateKeyResponse> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
   });
+  await throwIfPaused(res);
   if (!res.ok) throw new Error('Failed to create API key');
   return res.json();
 }
@@ -274,6 +296,7 @@ export async function fetchSystemFacts(): Promise<SystemFacts> {
 
 export async function createMuninCodeConnect(): Promise<MuninCodeConnect> {
   const res = await apiFetch(`${API}/munin-code/connect`, { method: 'POST' });
+  await throwIfPaused(res);
   if (!res.ok) throw new Error('Failed to create an install command');
   return res.json();
 }
@@ -384,6 +407,97 @@ export async function fetchAdminUsage(): Promise<AdminUsage> {
   const res = await apiFetch(`${API}/usage/admin`);
   if (!res.ok) throw new Error('Failed to fetch admin usage');
   return res.json();
+}
+
+// ── Admin: per-user API access (gateway /api/admin/api-access) ──────────────
+//
+// Keyed by the gateway user key, "u" + the auth user id. Changes apply at once.
+
+export type ApiLimitMode = 'default' | 'custom' | 'unlimited';
+
+export interface ApiAccessLedgerEntry {
+  kind: 'grant' | 'reset' | 'disable' | 'enable' | 'limit';
+  tokens: number | null;
+  month: string;
+  reason: string | null;
+  by: string | null;
+  at: string;
+}
+
+export interface ApiAccess {
+  user_key: string;
+  month: string;
+  disabled: boolean;
+  limit_mode: ApiLimitMode;
+  unlimited: boolean;
+  /** The limit before grants; null when unlimited. */
+  base_limit: number | null;
+  /** The quotas.yml limit the default mode uses; null when that is unlimited. */
+  default_limit: number | null;
+  granted: number;
+  /** base_limit + granted; null when unlimited. */
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+  reset_at: string | null;
+  note: string;
+  active_keys: number;
+  ledger: ApiAccessLedgerEntry[];
+}
+
+export interface ApiAccessSummary {
+  disabled: boolean;
+  limit_mode: ApiLimitMode;
+  unlimited: boolean;
+  limit: number | null;
+  used: number;
+  granted: number;
+}
+
+export function userKeyOf(id: number): string {
+  return `u${id}`;
+}
+
+async function apiAccessJSON<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await apiFetch(`${API}/admin/api-access${path}`, {
+    ...init,
+    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error?.message ?? `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchApiAccessSummary(): Promise<{ month: string; users: Record<string, ApiAccessSummary> }> {
+  return apiAccessJSON('');
+}
+
+export async function fetchApiAccess(userKey: string): Promise<ApiAccess> {
+  return apiAccessJSON(`/${encodeURIComponent(userKey)}`);
+}
+
+export async function updateApiAccess(userKey: string, patch: {
+  disabled?: boolean;
+  limit_mode?: ApiLimitMode;
+  limit?: number;
+  note?: string;
+  reason?: string;
+}): Promise<ApiAccess> {
+  return apiAccessJSON(`/${encodeURIComponent(userKey)}`, { method: 'PUT', body: JSON.stringify(patch) });
+}
+
+export async function grantApiTokens(userKey: string, tokens: number, reason?: string): Promise<ApiAccess> {
+  return apiAccessJSON(`/${encodeURIComponent(userKey)}/grant`, {
+    method: 'POST', body: JSON.stringify({ tokens, reason: reason || undefined }),
+  });
+}
+
+export async function resetApiUsage(userKey: string, reason?: string): Promise<ApiAccess> {
+  return apiAccessJSON(`/${encodeURIComponent(userKey)}/reset`, {
+    method: 'POST', body: JSON.stringify({ reason: reason || undefined }),
+  });
 }
 
 // ── Admin: weekly chat review (REVIEW-LOOP-PLAN.md) ─────────────────────────

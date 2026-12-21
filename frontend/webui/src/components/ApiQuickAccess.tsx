@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
-import { createApiKey, fetchSystemFacts } from '../lib/api';
+import { ApiPausedError, createApiKey, fetchSystemFacts } from '../lib/api';
 import { API_PUBLIC_URL } from '../lib/urls';
 import { CopyButton } from './ui/CopyButton';
 import { CopyField } from './ui/CopyField';
@@ -101,8 +101,8 @@ export function ApiQuickAccess({ onKeyCreated }: ApiQuickAccessProps = {}) {
       setKeyName(chosen);
       setName('');
       onKeyCreated?.();
-    } catch {
-      setError('Could not create a key. Please try again.');
+    } catch (err) {
+      setError(err instanceof ApiPausedError ? err.message : 'Could not create a key. Please try again.');
     }
     setCreating(false);
   };

@@ -95,6 +95,12 @@ export function SettingsApi() {
           the monthly tokens; browser chat is not counted.
         </p>
 
+        {usage?.disabled && (
+          <p role="status" className="mb-4 text-sm text-text-primary border border-warning/40 bg-warning/10 rounded-lg px-3 py-2">
+            API access paused by an admin. Your keys are kept but refused until it is turned back on.
+          </p>
+        )}
+
         {usage && <UsageLine usage={usage} />}
 
         {keyError && <ErrorNotice message={keyError} className="mb-4" />}
@@ -173,14 +179,18 @@ export function SettingsApi() {
 // "230K of 1.0M tokens this month · 42 requests · no rate limit", with a bar.
 // Each part keeps its words together, so a phone breaks between parts only.
 function UsageLine({ usage }: { usage: UsageStats }) {
-  const { tokens_used, tokens_limit } = usage.current_month;
+  const { tokens_used, reset_at } = usage.current_month;
+  // null when unlimited; it already includes free tokens granted this month.
+  const tokens_limit = usage.current_month.tokens_limit ?? 0;
+  const granted = usage.current_month.tokens_granted ?? 0;
   // The gateway counts only API-key traffic against the limit. `requests`
   // also counts browser chat, so the API-only figure is used when present.
   const requests = usage.current_month.api_requests ?? usage.current_month.requests;
   const percent = tokens_limit > 0 ? Math.min(100, (tokens_used / tokens_limit) * 100) : 0;
+  const period = reset_at ? `since ${formatDate(reset_at)}` : 'this month';
   const tokens = tokens_limit > 0
-    ? `${formatTokens(tokens_used)} of ${formatTokens(tokens_limit)} tokens this month`
-    : `${formatTokens(tokens_used)} tokens this month`;
+    ? `${formatTokens(tokens_used)} of ${formatTokens(tokens_limit)} tokens ${period}`
+    : `${formatTokens(tokens_used)} tokens ${period}`;
 
   return (
     <div className="mb-4">
@@ -188,6 +198,8 @@ function UsageLine({ usage }: { usage: UsageStats }) {
         <span className="whitespace-nowrap text-text-primary">{tokens}</span>{' '}
         <span className="whitespace-nowrap">· {requests} request{requests === 1 ? '' : 's'}</span>{' '}
         <span className="whitespace-nowrap">· no rate limit</span>
+        {granted > 0 && <>{' '}<span className="whitespace-nowrap">· includes {formatTokens(granted)} free tokens</span></>}
+        {usage.current_month.unlimited && <>{' '}<span className="whitespace-nowrap">· no monthly limit</span></>}
       </p>
       {tokens_limit > 0 && (
         <div

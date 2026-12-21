@@ -2022,6 +2022,8 @@ Code: 8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, single use,
 valid 15 min, stored hashed (`munin_code_codes`). At most 5 open codes
 per user: a new one retires the oldest.
 
+- **403** `api_disabled`: an admin paused this user's API access (§4.26).
+
 #### G2 `POST /munin-code/redeem` (gateway, api host, public)
 
 On `https://api.<domain>`. Body
@@ -2039,6 +2041,8 @@ The hostname is sanitized and cut to 40 characters. `Cache-Control: no-store`.
 
 - **400** `invalid_code`: unknown, used or expired code.
 - **400** `invalid_request`: body not JSON, or unknown `platform`.
+- **403** `api_disabled`: the code's user is paused (§4.26). The code
+  stays unused, so it works if access is turned back on before it expires.
 - **429** `rate_limited`.
 
 #### G3 `GET /munin-code/latest.json` (gateway, public)
@@ -2080,6 +2084,106 @@ or name. Cached as immutable.
 Routing (Caddy): `<domain>/munin-code/latest.json`, `settings.json` and
 `files/*` go to the gateway; `install.sh` and `install.ps1` are static
 files from `frontend/static/landing/munin-code/`; G2 is on the api host.
+
+### 4.26 API quota and per-user API access (gateway)
+
+VPS gateway only (`frontend/gateway/api_access.py`); the cluster has no
+part in it. Only API-key traffic counts toward the monthly token quota;
+browser chat is free.
+
+**Effective quota.** `frontend/config/quotas.yml` is the global default
+(`default.tokens_per_month`, per-address `overrides` with
+`tokens_per_month` or `unlimited`). An admin's per-user setting in the
+gateway DB wins over it and applies on the next request, no restart:
+
+- limit = (unlimited ? none : custom limit ?? quotas.yml) + free tokens
+  granted this calendar month (UTC)
+- used = `usage_log.tokens_total` with `source = 'api_key'` since the
+  month start, or since an admin reset if that was later this month
+
+Admins (role `admin` or `ADMIN_EMAILS`) are never limited. Over the
+limit: **429** `rate_limited` with `Retry-After`. The quota applies to
+API keys on `/v1/*` and on every `/api/*` route that does work, including
+`/api/chat/completions` (api.<domain> routes every path to the gateway,
+so an API key can reach it there). Read-only GETs (`chats`, `status`,
+`personas`, ...) are exempt.
+
+**Paused.** A paused user's API keys are kept but refused with **403**
+`{"error": {"code": "api_disabled", "message": "API access paused by an admin."}}`
+on `/v1/*` (including `/v1/models`) and on any API-key request to `/api/*`.
+`POST /api/keys`, `POST /api/munin-code/connect` and
+`POST /munin-code/redeem` refuse the same way. Browser use of the app is
+unaffected. Turning access back on makes the existing keys work again.
+
+Tables (gateway SQLite, keyed by the user key `u<id>`):
+`api_access` (`user_key` PK, `disabled`, `limit_override`, `unlimited`,
+`reset_at`, `note`, `updated_by`, `updated_at`) and the append-only ledger
+`api_grants` (`id`, `user_key`, `kind` grant/reset/disable/enable/limit,
+`tokens`, `month` `YYYY-MM`, `reason`, `by`, `at`). A reset only sets
+`reset_at`; `usage_log` rows are never changed or deleted (Credit Munin
+and the publication summaries read them).
+
+#### `GET /api/usage/me` (browser session)
+
+The caller's usage this month. Quota fields in `current_month`:
+
+```json
+{"current_month": {"tokens_used": 120000, "tokens_limit": 2500000, "tokens_remaining": 2380000,
+  "tokens_granted": 500000, "unlimited": false, "reset_at": null, "api_tokens_month": 340000,
+  "requests": 51, "api_requests": 40, "chat_tokens": 90000, "tools_used": {"paper_search": 3}},
+ "api_keys": [{"key_prefix": "sk-munin-ab12", "name": "laptop", "tokens_this_month": 340000, "last_used": "..."}],
+ "is_admin": false, "disabled": false}
+```
+
+`tokens_used` is the quota view (reset-aware); `api_tokens_month` is all
+API-key tokens this calendar month. `tokens_limit` and
+`tokens_remaining` are `null` when the user has no limit.
+
+#### `GET /api/admin/api-access` (admin)
+
+API use this month for every user with API-key usage this month or a
+setting: `{"month": "2026-12", "users": {"u7": {"disabled": false,
+"limit_mode": "default", "unlimited": false, "limit": 2000000, "used": 250000,
+"granted": 0}}}`. Users not listed have used nothing.
+
+#### `GET /api/admin/api-access/{user_key}` (admin)
+
+```json
+{"user_key": "u7", "month": "2026-12", "disabled": false, "limit_mode": "custom",
+ "unlimited": false, "base_limit": 5000000, "default_limit": 2000000, "granted": 500000,
+ "limit": 5500000, "used": 1200000, "remaining": 4300000,
+ "since": "2026-12-01T00:00:00+00:00", "reset_at": null, "note": "", "updated_by": "admin@example.org",
+ "updated_at": "...", "active_keys": 2,
+ "ledger": [{"kind": "grant", "tokens": 500000, "month": "2026-12", "reason": "deadline",
+             "by": "admin@example.org", "at": "..."}]}
+```
+
+`limit_mode` is `default` (quotas.yml), `custom` or `unlimited`. `ledger`
+is the last 10 changes, newest first. The quotas.yml lookup needs the
+user's address: the gateway asks munin-auth for it (falling back to the
+last address seen, then an optional `?email=` hint).
+
+#### `PUT /api/admin/api-access/{user_key}` (admin)
+
+Partial update, any of: `{"disabled": true, "limit_mode": "default|custom|unlimited",
+"limit": 5000000, "note": "...", "reason": "..."}`. `limit` is required
+(whole number above 0) with `custom`. A change of `disabled` writes a
+`disable`/`enable` ledger entry, a change of limit a `limit` entry, with
+`reason`. Returns the GET object.
+
+#### `POST /api/admin/api-access/{user_key}/grant` (admin)
+
+`{"tokens": 500000, "reason": "..."}`: free tokens on top of the limit
+for the current month only. Returns the GET object.
+
+#### `POST /api/admin/api-access/{user_key}/reset` (admin)
+
+`{"reason": "..."}` (optional): sets `reset_at` to now, so `used` starts
+again from 0. Returns the GET object.
+
+Errors on all four: **403** `forbidden` for a non-admin (the role comes
+from forward-auth headers, which Caddy strips on the api host, so an API
+key never passes), **400** `invalid_request` for a bad body.
 
 ---
 
@@ -2297,7 +2401,7 @@ match-by-id rendering keeps working unchanged.
    `persona=Chat` won't find conversations created with `persona: "chat"`.
 8. **FTS search is not fuzzy.** `polymer` matches; `polym` doesn't. Use
    FTS5 prefix syntax (`polym*`) if you want prefix matching.
-9. **Rate limits / quotas are on the VPS gateway**, not this service.
+9. **Rate limits / quotas are on the VPS gateway** (§4.26), not this service.
    `/api/chat/completions` will happily stream until vLLM runs out of
    capacity or the tunnel drops.
 10. **The model emits bare URLs sometimes, your renderer must auto-link
