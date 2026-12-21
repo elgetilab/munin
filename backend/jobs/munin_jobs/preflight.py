@@ -1,5 +1,7 @@
 """Startup checks for the real SLURM backend. The broker refuses to start
-(exit 2, no restart) unless:
+(exit 2, no restart) unless the checks below pass. A job node that cannot
+be reached at all (ssh fails or times out) is not a refusal: the broker
+exits 75 and systemd starts it again (PreflightUnreachable). The checks:
 
 - the root helper runs on the node that runs the jobs (its process kill and
   /tmp checks mean nothing anywhere else);
@@ -30,7 +32,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .config import JobsConfig
-from .jobdir import JobDirs
+from .jobdir import JobDirs, JobNodeUnreachable
 from .slurm import ENFORCE_NEEDED, CommandRunner, enforce_problem, enforce_values  # noqa: F401  (re-exported)
 
 log = logging.getLogger("munin-jobs")
@@ -40,7 +42,11 @@ SLEIPNIR_FIX = ("on sleipnir: git pull the munin checkout named by MUNIN_JOBDIR_
 
 
 class PreflightError(RuntimeError):
-    pass
+    """A check refused: restarting will not fix it (exit 2)."""
+
+
+class PreflightUnreachable(PreflightError):
+    """The job node did not answer: worth another try (exit 75)."""
 
 
 def _gate(ok: bool, required: bool, msg: str, flag: str) -> None:
@@ -66,6 +72,9 @@ async def preflight(cfg: JobsConfig, jobdirs: JobDirs, runner: CommandRunner,
                              "line in sleipnir's cluster.env (Hugin deploy.sh munin-jobs-node)")
     try:
         info = await jobdirs.whereami()
+    except JobNodeUnreachable as e:
+        raise PreflightUnreachable(f"munin-jobdir whereami failed: {e} (is {cfg.node} up? if it is: "
+                                   f"{SLEIPNIR_FIX})") from e
     except Exception as e:  # noqa: BLE001
         hint = f" ({SLEIPNIR_FIX})" if cfg.jobdir_transport == "ssh" else ""
         raise PreflightError(f"munin-jobdir whereami failed: {e}{hint}") from e
@@ -88,7 +97,12 @@ async def preflight(cfg: JobsConfig, jobdirs: JobDirs, runner: CommandRunner,
                f"with ({want[:12]}); {SLEIPNIR_FIX}")
     _gate(want is not None and have == want, cfg.require_helper_match, msg, "MUNIN_JOBS_REQUIRE_HELPER_MATCH")
 
-    problem = enforce_problem(await runner.run([cfg.scontrol, "show", "config"], 30))
+    try:
+        r = await runner.run([cfg.scontrol, "show", "config"], 30)
+    except OSError as e:  # scontrol missing or not executable
+        raise PreflightError(f"cannot run {cfg.scontrol} show config: {e} (scontrol: in munin-jobs.yml, "
+                             "or install the SLURM client on this host)") from e
+    problem = enforce_problem(r)
     _gate(problem is None, cfg.require_enforce, problem or "", "MUNIN_JOBS_REQUIRE_ENFORCE")
 
     wrong = []

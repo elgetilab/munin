@@ -22,6 +22,11 @@ from .slurm import CommandRunner, RunResult
 _JOB_ID = re.compile(JOB_ID_RE)
 
 
+class JobNodeUnreachable(OSError):
+    """The call never reached the helper on the job node (ssh failed or
+    timed out): a temporary condition, unlike an error from the helper."""
+
+
 def check_job_id(job_id: str) -> str:
     if not isinstance(job_id, str) or not _JOB_ID.fullmatch(job_id):
         raise ValueError(f"bad job id {job_id!r}")
@@ -180,7 +185,7 @@ class SudoJobDirs:
     async def _run(self, *args: str) -> bytes:
         r = await self._exec(args)
         if self._unreachable(r):
-            raise OSError(f"munin-jobdir {args[0]}: cannot reach the job node: {self._ssh_note(r, 200)}")
+            raise JobNodeUnreachable(f"munin-jobdir {args[0]}: cannot reach the job node: {self._ssh_note(r, 200)}")
         if r.returncode != 0:
             raise OSError(f"munin-jobdir {args[0]} exited {r.returncode}: {r.err.strip()[:200]}")
         return r.stdout
@@ -298,7 +303,9 @@ class SshJobDirs(SudoJobDirs):
                 self.in_flight -= 1
 
     def _unreachable(self, r: RunResult) -> bool:
-        return r.returncode == self.UNREACHABLE
+        # 255: ssh's own failure; -9 "timeout after": the runner killed ssh
+        # (sleipnir not answering, or the call outlived the broker's limit).
+        return r.returncode == self.UNREACHABLE or (r.returncode == -9 and r.err.startswith("timeout after"))
 
 
 def make_jobdirs(cfg, runner: CommandRunner) -> SudoJobDirs:

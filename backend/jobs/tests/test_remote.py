@@ -18,7 +18,7 @@ import pytest
 from munin_jobs import config as config_mod
 from munin_jobs.config import JobsConfig
 from munin_jobs.jobdir import TIMEOUTS, SshJobDirs, SudoJobDirs, make_jobdirs
-from munin_jobs.preflight import PreflightError, enforce_values, preflight
+from munin_jobs.preflight import PreflightError, PreflightUnreachable, enforce_values, preflight
 from munin_jobs.slurm import RunResult
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -366,6 +366,59 @@ def test_preflight_unreachable_sleipnir_names_the_fix(env):
     env.whereami = UNREACHABLE
     with pytest.raises(PreflightError, match="whereami failed.*cannot reach the job node.*deploy.sh munin-jobs-node"):
         env.check()
+
+
+TIMED_OUT = RunResult(-9, b"", b"timeout after 40s")
+
+
+@pytest.mark.parametrize("reply", [UNREACHABLE, TIMED_OUT], ids=["ssh-255", "timeout"])
+def test_preflight_unreachable_sleipnir_is_temporary(env, reply):
+    """sleipnir down or not answering at broker start: the unit must retry
+    (not exit 2, which RestartPreventExitStatus keeps down for good)."""
+    env.whereami = reply
+    with pytest.raises(PreflightUnreachable, match="cannot reach the job node"):
+        env.check()
+
+
+@pytest.mark.parametrize("whereami", [
+    "node=sleipnir\nquota=xfs\nhelper=" + "0" * 64 + "\n",   # another helper
+    None,                                                       # wrong node (set below)
+    "node=sleipnir\nquota=none\n",                            # no quota
+])
+def test_preflight_wrong_but_reachable_is_permanent(env, whereami):
+    env.whereami = whereami if whereami is not None else f"node=hugin\nquota=xfs\nhelper={env.sha}\n"
+    with pytest.raises(PreflightError) as e:
+        env.check()
+    assert not isinstance(e.value, PreflightUnreachable)
+
+
+def test_preflight_scontrol_missing_is_a_clean_refusal(env):
+    class Missing(Runner):
+        async def run(self, argv, timeout):
+            if Runner.verb(argv) == "scontrol":
+                raise FileNotFoundError(2, "No such file or directory", argv[0])
+            return await super().run(argv, timeout)
+    cfg = env.cfg
+    r = Missing({"whereami": env.whereami})
+    with pytest.raises(PreflightError, match="scontrol.*/usr/bin/scontrol"):
+        run(preflight(cfg, make_jobdirs(cfg, r), r, lookup_user=env.lookup))
+
+
+@pytest.mark.parametrize("exc,code", [("unreachable", 75), ("refused", 2)])
+def test_main_exit_code_lets_systemd_retry_only_when_unreachable(monkeypatch, caplog, exc, code):
+    from munin_jobs import __main__ as entry
+
+    def build(args):
+        raise (PreflightUnreachable("cannot reach the job node") if exc == "unreachable"
+               else PreflightError("helper mismatch"))
+    monkeypatch.setattr(entry, "build", build)
+    assert entry.main(["serve"]) == code
+    assert ("will retry" in caplog.text) == (exc == "unreachable")
+
+
+def test_unit_retries_every_exit_but_2():
+    unit = (BACKEND / "config" / "munin-jobs.service").read_text()
+    assert "Restart=on-failure" in unit and "RestartPreventExitStatus=2\n" in unit
 
 
 # ── shell: deploy.sh, sudoers, the helper ───────────────────────────────────

@@ -35,7 +35,8 @@ Restart=on-failure
 RestartSec=5
 # Exit 2: the startup checks refused (helper not on the job node or not the
 # deployed one, no project quota, no SLURM enforcement, pool users missing);
-# restarting will not fix that.
+# restarting will not fix that. sleipnir not answering at start is exit 75,
+# which is retried like any other failure.
 RestartPreventExitStatus=2
 # The socket is 0660 (group munin-jobs); retrieval runs as root in its
 # container and mounts /opt/munin/run/jobs (the directory, not the socket).
