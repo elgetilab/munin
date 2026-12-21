@@ -149,6 +149,10 @@ app.include_router(voice_router)
 from munin_code_routes import router as munin_code_router  # noqa: E402
 app.include_router(munin_code_router)
 
+# Munin jobs (docs/MUNIN-JOBS-INTERFACES.md): forwarded to the job broker's socket.
+from jobs_routes import router as jobs_router  # noqa: E402
+app.include_router(jobs_router)
+
 # Expose Prometheus /metrics on the same FastAPI app (P1 #12). Caddy
 # only proxies /api/* and /paper/* externally, so /metrics is naturally
 # cluster-internal — no auth, scraped by a Prometheus running inside
@@ -4745,6 +4749,10 @@ async def _require_admin_email(request: Request) -> str:
 from review_routes import router as review_router  # noqa: E402
 from fastapi import Depends as _Depends  # noqa: E402
 app.include_router(review_router, dependencies=[_Depends(_require_admin_email)])
+
+# Munin jobs admin (all users' jobs, limits, pause); the same admin check.
+from jobs_admin_routes import router as jobs_admin_router  # noqa: E402
+app.include_router(jobs_admin_router, dependencies=[_Depends(_require_admin_email)])
 
 
 @app.post("/api/admin/metrics/query")
