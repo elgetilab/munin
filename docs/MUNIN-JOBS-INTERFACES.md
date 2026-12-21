@@ -1065,3 +1065,38 @@ against msw and Playwright route mocks, retrieval against
 `httpx.MockTransport`, the broker against FakeSlurm. End-to-end through
 all three (`python -m munin_jobs serve --fake` behind a local retrieval)
 is the coordinator's integration step after the merge.
+
+## 9. Integration notes (branch `varghele/munin-jobs`)
+
+The three builder branches merged without conflicts. The end-to-end test
+`backend/jobs/tests/test_e2e_retrieval.py` runs retrieval's `/api/jobs/*`
+and `/api/admin/jobs*` routes in front of the real broker app (FakeSlurm,
+FakeClock) on a temporary unix socket and checks every body against
+`models.py`. It needed no change to either side. Deviations from this
+document that were accepted as built:
+
+- Broker: two extra columns (`wait_reason`, `submit_seq`), not on the wire.
+  `job.sh` and `job.json` are written before `JobDirs.lease`, because the
+  broker cannot write into a directory the pool uid owns. The helper's lease
+  keeps the job directory and `out/` root-owned (0711) and pre-creates
+  `out/log.txt` and `out/exit_code` for the uid. Rerun of a queued or running
+  job answers 409 `wrong_state`. Unknown routes answer `invalid_request`
+  with their 404 or 405. Admin list `limit` goes to 500 (default 100). Users
+  filter only by `all`, `active`, `ended`, `draft`.
+- Retrieval: JSON bodies capped at 1 MiB (400 `invalid_request`, `field`
+  `body`). Path parameters are checked before forwarding (bad job id 404
+  `job_not_found`, bad path 400 `invalid_path`).
+- Gateway: `.` and `..` path segments refused with 400 `invalid_path`; its
+  413 `input_too_large` carries `limit` only (it cannot know `used`).
+  Uploads go through the gateway as chunked PUTs, not tusd (BACKEND-API.md
+  4.27).
+- Webui: the Sidebar "Jobs" row sits under "Search chats" (the Knowledge
+  entry is in the account menu and hidden on large screens). A 200 from
+  `/jobs/options` without an `images` array hides the entry.
+  `e2e/fixtures/mock.ts` answers `/api/jobs/options` with 403 by default.
+  Previews open in place under the file list, not in the artifact viewer.
+
+Checked end to end: a broker refusing an upload before reading its body
+(409 `offset_mismatch`, 409 `wrong_state`) reaches the client as that answer,
+not as 503, for bodies up to 40 MiB (httpx reads the response when the write
+breaks).
