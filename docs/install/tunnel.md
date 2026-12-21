@@ -38,6 +38,12 @@ The options limit the key to exactly one thing: forwarding that one listen
 address. No shell, no command, no other port. If sshd restricts logins with
 `AllowUsers`, add `tunnel` there and restart sshd.
 
+Optional SSH jump forward (`deploy.sh jump-tunnel`, only where `JUMP_FORWARD`
+is set in cluster.env): it is a second unit on the same key, so add its listen
+address to the same key, for example
+`permitlisten="127.0.0.1:18080",permitlisten="127.0.0.1:2222"`. Without that
+only the jump unit fails; Munin's own forward is unaffected.
+
 ## On the backend: the container (any host)
 
 `scripts/configure.sh --mode backend ... --vps-host vps.lab.example.edu` sets it

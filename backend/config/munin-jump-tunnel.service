@@ -1,0 +1,32 @@
+[Unit]
+Description=SSH jump forward: VPS 127.0.0.1:__JUMP_LISTEN__ -> __JUMP_FORWARD__ (people's SSH to a login node)
+After=network-online.target
+Wants=network-online.target
+
+# Optional and deployment-specific: installed by `deploy.sh jump-tunnel` only
+# when JUMP_FORWARD (host:port of the login node's jump sshd, e.g.
+# 10.77.77.2:2222) is set in /opt/hugin/config/cluster.env. Kept out of
+# munin-tunnel.service on purpose: with ExitOnForwardFailure=yes a refused
+# 2222 listen (a tunnel key restricted with permitlisten="127.0.0.1:18080",
+# as bootstrap.sh writes it, or something else holding the port) would take
+# Munin's API forward down with it, and bulk scp/rsync would share one TCP
+# connection with chat streams. Same key and VPS user as munin-tunnel; if the
+# key carries permitlisten=, add 127.0.0.1:__JUMP_LISTEN__ to it.
+[Service]
+Type=simple
+User=root
+Environment=AUTOSSH_GATETIME=0
+Environment=AUTOSSH_POLL=30
+ExecStart=/usr/bin/autossh -M 0 -N \
+    -o "ServerAliveInterval=15" \
+    -o "ServerAliveCountMax=3" \
+    -o "ExitOnForwardFailure=yes" \
+    -o "StrictHostKeyChecking=accept-new" \
+    -i /root/.ssh/munin_tunnel \
+    -R 127.0.0.1:__JUMP_LISTEN__:__JUMP_FORWARD__ \
+    tunnel@__MUNIN_VPS_HOST__
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

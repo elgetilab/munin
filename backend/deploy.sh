@@ -44,6 +44,7 @@
 #   sudo ./deploy.sh maintenance    - maintenance-mode toggle → munin-maintenance
 #   sudo ./deploy.sh guard          - guard service (safety classifier, CPU)
 #   sudo ./deploy.sh tunnel         - munin-tunnel.service (+ daemon-reload + restart)
+#   sudo ./deploy.sh jump-tunnel    - optional munin-jump-tunnel.service (JUMP_FORWARD in cluster.env)
 #   sudo ./deploy.sh knowledge      - §15 embedding-map script + nightly timer
 #   sudo ./deploy.sh nightly-tests  - nightly retrieval test runner + 02:30 timer
 #   sudo ./deploy.sh review         - weekly chat review (report + e-mail), Mondays 00:15
@@ -93,7 +94,7 @@ fi
 MODE=${1:-}
 if [ -z "$MODE" ]; then
     echo "Usage: sudo $0 [--dry-run] <mode>"
-    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
+    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel jump-tunnel knowledge nightly-tests review munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
     exit 1
 fi
 shift
@@ -1042,6 +1043,57 @@ deploy_nightly_tests() {
 
 
 # ------------------------------------------------------------------------------
+# jump-tunnel: optional second autossh unit that forwards VPS
+# 127.0.0.1:JUMP_LISTEN (default 2222) to JUMP_FORWARD (the login node's jump
+# sshd, e.g. 10.77.77.2:2222). Separate from munin-tunnel so it can never
+# take Munin's API forward down, and deploying it does not restart chat's
+# tunnel. Without JUMP_FORWARD the unit is stopped and removed.
+deploy_jump_tunnel() {
+    echo "[jump-tunnel] munin-jump-tunnel.service"
+    need_file "$REPO_DIR/config/munin-jump-tunnel.service"
+    local vps_host fwd listen
+    vps_host=$(clusterenv_get MUNIN_VPS_HOST)
+    fwd=$(clusterenv_get JUMP_FORWARD)
+    listen=$(clusterenv_get JUMP_LISTEN)
+    listen=${listen:-2222}
+    if [ "$DRY_RUN" = "1" ] && [ ! -r "$HUGIN_ENV" ]; then
+        echo "  [warn] cannot read $HUGIN_ENV (not root?); values unchecked"
+        vps_host=${vps_host:-<MUNIN_VPS_HOST>}; fwd=${fwd:-<JUMP_FORWARD>}
+    fi
+    if [ -z "$fwd" ]; then
+        echo "[jump-tunnel] JUMP_FORWARD not set in $HUGIN_ENV: removing the unit if present"
+        if [ -f "$SYSTEMD_DIR/munin-jump-tunnel.service" ]; then
+            run "systemctl disable --now munin-jump-tunnel.service"
+            run "rm -f $SYSTEMD_DIR/munin-jump-tunnel.service"
+            run "systemctl daemon-reload"
+        fi
+        echo "        To enable: echo 'JUMP_FORWARD=10.77.77.2:2222' >> $HUGIN_ENV"
+        return 0
+    fi
+    if [ -z "$vps_host" ]; then
+        echo "[ERROR] MUNIN_VPS_HOST is not set in $HUGIN_ENV."; exit 1
+    fi
+    if [ "$fwd" != "<JUMP_FORWARD>" ] && { ! [[ "$fwd" =~ ^[A-Za-z0-9.-]+:[0-9]{1,5}$ ]] || ! [[ "$listen" =~ ^[0-9]{1,5}$ ]]; }; then
+        echo "[ERROR] JUMP_FORWARD must be host:port and JUMP_LISTEN a port (got '$fwd', '$listen')"; exit 1
+    fi
+    echo "[jump-tunnel] VPS 127.0.0.1:$listen -> $fwd via $vps_host"
+    if [ "$DRY_RUN" = "1" ]; then
+        echo "  [dry-run] would render and install the unit"
+    else
+        local rendered
+        rendered=$(mktemp)
+        sed -e "s#__MUNIN_VPS_HOST__#${vps_host}#g" -e "s#__JUMP_FORWARD__#${fwd}#g" \
+            -e "s#__JUMP_LISTEN__#${listen}#g" \
+            "$REPO_DIR/config/munin-jump-tunnel.service" > "$rendered"
+        install -m 0644 "$rendered" "$SYSTEMD_DIR/munin-jump-tunnel.service"
+        rm -f "$rendered"
+    fi
+    run "systemctl daemon-reload"
+    run "systemctl enable munin-jump-tunnel.service"
+    run "systemctl restart munin-jump-tunnel.service"
+    echo "[OK] jump-tunnel - enabled + restarted (munin-tunnel untouched)"
+}
+
 # tunnel: install cleaned munin-tunnel.service and restart it
 # ------------------------------------------------------------------------------
 deploy_tunnel() {
@@ -2648,6 +2700,7 @@ case "$MODE" in
     vllm)         deploy_vllm ;;
     maintenance)  deploy_maintenance ;;
     tunnel)       deploy_tunnel ;;
+    jump-tunnel)  deploy_jump_tunnel ;;
     knowledge)    deploy_knowledge ;;
     nightly-tests) deploy_nightly_tests ;;
     review)       deploy_review ;;

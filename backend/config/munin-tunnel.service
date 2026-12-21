@@ -18,7 +18,6 @@ ExecStart=/usr/bin/autossh -M 0 -N \
     -o "StrictHostKeyChecking=accept-new" \
     -i /root/.ssh/munin_tunnel \
     -R 127.0.0.1:18080:localhost:8080 \
-    -R 127.0.0.1:2222:10.77.77.2:2222 \
     tunnel@__MUNIN_VPS_HOST__
 Restart=always
 RestartSec=10
