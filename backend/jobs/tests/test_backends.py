@@ -161,7 +161,9 @@ def test_job_sh_text():
         "    --env PYTHONUNBUFFERED=1,MPLBACKEND=Agg \\\n"
         "    --bind /srv/munin-jobs/j3f9a0c1b2d4e/in:/in:ro,/srv/munin-jobs/j3f9a0c1b2d4e/work:/work \\\n"
         "    --pwd /work /srv/munin-jobs/images/sci-python.sif python /in/fit.py --n 100\n"
-        "echo $? > /srv/munin-jobs/j3f9a0c1b2d4e/out/exit_code\n")
+        "rc=$?\n"
+        "echo \"$rc\" > /srv/munin-jobs/j3f9a0c1b2d4e/out/exit_code\n"
+        "exit \"$rc\"\n")
     gpu = job_sh(job_dir="/d/j3f9a0c1b2d4e", images_dir="/i", image="pytorch-cuda", entry="a.sh", args=[], gpus=1)
     assert "--net --network none --nv \\\n" in gpu and "/i/pytorch-cuda.sif bash /in/a.sh\n" in gpu
 

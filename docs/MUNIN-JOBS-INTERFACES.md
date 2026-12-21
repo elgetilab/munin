@@ -513,13 +513,22 @@ apptainer exec --containall --cleanenv --no-home --no-mount tmp \
     --env PYTHONUNBUFFERED=1,MPLBACKEND=Agg \
     --bind <dir>/in:/in:ro,<dir>/work:/work \
     --pwd /work <root>/images/<image>.sif <command>
-echo $? > <dir>/out/exit_code
+rc=$?
+echo "$rc" > <dir>/out/exit_code
+exit "$rc"
 ```
+
+The last line matters: SLURM records the script's own status, so without
+it every failed program would end COMPLETED 0:0. The broker also reads
+`out/exit_code` whenever SLURM reports COMPLETED or FAILED and prefers it
+(squeue reports no exit code at all).
 
 `<command>` by entry extension, arguments shell-quoted (`shlex.quote`):
 `.py` -> `python /in/<entry> <args>`; `.sh` -> `bash /in/<entry> <args>`;
 `.ipynb` -> `papermill /in/<entry> /work/<stem>.out.ipynb` (args ignored).
-Tested as text; never executed in this build.
+Tested as text, and executed with a stub `apptainer` (tests/test_exit_status.py);
+FakeSlurm runs the real `job.sh` the same way, so the state it reports is
+the one the script would give the real SLURM.
 
 ## 4. Public API (`/api/jobs/*`, `/api/admin/jobs*`)
 

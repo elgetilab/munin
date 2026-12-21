@@ -35,7 +35,11 @@ def job_sh(*, job_dir: str, images_dir: str, image: str, entry: str, args: list[
         "    --env PYTHONUNBUFFERED=1,MPLBACKEND=Agg \\\n"
         f"    --bind {q(d + '/in')}:/in:ro,{q(d + '/work')}:/work \\\n"
         f"    --pwd /work {q(images_dir.rstrip('/') + '/' + image + '.sif')} {command(entry, args)}\n"
-        f"echo $? > {q(d + '/out/exit_code')}\n"
+        "rc=$?\n"
+        f"echo \"$rc\" > {q(d + '/out/exit_code')}\n"
+        # SLURM records the script's own status: without this every failed
+        # program would end COMPLETED 0:0.
+        "exit \"$rc\"\n"
     )
 
 

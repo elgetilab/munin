@@ -165,7 +165,8 @@ class Broker:
         when the job changed under us (another path ended it)."""
         jid = job["id"]
         await self.jobdirs.reclaim(jid)
-        if status is not None and status.state == "GONE" and not self.cfg.sacct:
+        slurm_state = (status.state.split()[0].upper().rstrip("+") if status and status.state else "")
+        if slurm_state == "GONE" and not self.cfg.sacct:
             code = await read_exit_code(self.jobdirs, jid)
             if code is None:
                 mapped = states.Mapped("failed", "lost")
@@ -173,6 +174,15 @@ class Broker:
                 mapped = states.Mapped("done", exit_code=0)
             else:
                 mapped = states.Mapped("failed", "exit_nonzero", exit_code=code)
+        elif slurm_state in ("COMPLETED", "FAILED"):
+            # The program's own status, as job.sh wrote it, wins over what
+            # SLURM saw: squeue has no exit code at all, and a job.sh that
+            # did not pass the status on would make every failure COMPLETED.
+            code = await read_exit_code(self.jobdirs, jid)
+            if code is not None and code != 0:
+                mapped = states.Mapped("failed", "exit_nonzero", exit_code=code)
+            elif code == 0 and slurm_state == "COMPLETED":
+                mapped = states.Mapped("done", exit_code=0)
         out_bytes = await self.jobdirs.usage_bytes(jid, "work") + await self.jobdirs.usage_bytes(jid, "out")
         if out_bytes > self.cfg.limits.max_output_bytes:
             mapped = states.Mapped("failed", "output_too_large", exit_code=mapped.exit_code)

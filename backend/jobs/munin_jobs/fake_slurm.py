@@ -3,7 +3,11 @@ the whole stack on a laptop. No randomness, time only from the injected
 clock, and state changes only inside poll()."""
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Optional
@@ -70,6 +74,7 @@ class FakeSlurm:
         self._held = False
         self._next_id = 1001
         self.cancels: list[tuple[str, str]] = []
+        self._stub: Optional[str] = None
 
     # ── test controls ───────────────────────────────────────────────────
 
@@ -169,13 +174,46 @@ class FakeSlurm:
         if d.is_dir() and j.exit_code is not None:
             (d / "exit_code").write_text(f"{j.exit_code}\n")
 
+    def _stub_dir(self) -> str:
+        """A directory with a stub ``apptainer`` that exits with $FAKE_EXIT."""
+        if self._stub is None:
+            d = tempfile.mkdtemp(prefix="munin-fake-slurm-")
+            atexit.register(shutil.rmtree, d, True)
+            p = os.path.join(d, "apptainer")
+            with open(p, "w") as f:
+                f.write('#!/bin/sh\nexit "${FAKE_EXIT:-0}"\n')
+            os.chmod(p, 0o755)
+            self._stub = d
+        return self._stub
+
+    def _run_job_sh(self, j: FakeJob, program_code: int) -> Optional[int]:
+        """Run the job's real job.sh with a stub apptainer that exits with the
+        program's code, and return the script's own status: that is what the
+        real SLURM records. None when there is no job.sh (direct backend use)."""
+        sh = self.jobdirs.path(j.spec.job_id) / "job.sh"
+        if sh.is_symlink() or not sh.is_file():
+            return None
+        env = {"PATH": f"{self._stub_dir()}:/usr/bin:/bin", "FAKE_EXIT": str(program_code)}
+        r = subprocess.run(["bash", str(sh)], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=30)
+        return r.returncode
+
     def _finish(self, j: FakeJob, end: datetime, state: str, code: Optional[int]) -> None:
         self._write_log(j, end)
+        ran = None
+        if state in ("COMPLETED", "FAILED") and code is not None:
+            ran = self._run_job_sh(j, code)
+        if ran is not None:
+            # The program's results exist whatever the script reports.
+            if code == 0:
+                self._write_results(j)
+            state, code = ("COMPLETED" if ran == 0 else "FAILED"), ran
         j.state, j.end, j.exit_code, j.reason = state, end, code, None
-        if state == "COMPLETED":
-            self._write_results(j)
-        if state in ("COMPLETED", "FAILED"):
-            self._write_exit_code(j)
+        if ran is None:
+            if state == "COMPLETED":
+                self._write_results(j)
+            if state in ("COMPLETED", "FAILED"):
+                self._write_exit_code(j)
 
     def _advance(self) -> None:
         now = self.clock.now()
