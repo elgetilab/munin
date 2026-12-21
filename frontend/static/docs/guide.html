@@ -74,6 +74,7 @@
 {{- $s := dig "serving" dict $f -}}{{- if not (kindIs "map" $s) }}{{ $s = dict }}{{ end -}}
 {{- $qt := dig "quota" dict $f -}}{{- if not (kindIs "map" $qt) }}{{ $qt = dict }}{{ end -}}
 {{- $quota := dig "tokens_per_month" 0.0 $qt -}}
+{{- $iw := dig "input_weight" -1.0 $qt -}}
 {{- $fb := dig "fallback" dict $f -}}{{- if not (kindIs "map" $fb) }}{{ $fb = dict }}{{ end -}}
 {{- $profile := printf "%v" $s.profile }}
             <p class="crumbs"><a href=".">Docs</a><span aria-hidden="true">/</span><span>User Guide</span></p>
@@ -261,7 +262,8 @@
 
             <h3>Quota</h3>
             <ul>
-                <li>{{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million</strong> tokens per month{{ else }}A monthly token quota{{ end }} (API usage only; browser chat does not count)</li>
+                <li>{{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million</strong> weighted tokens per month{{ else }}A monthly token quota{{ end }} (API usage only; browser chat does not count)</li>
+                <li>Output tokens count fully; input tokens count {{ if ge $iw 0.0 }}at {{ printf "%g" $iw }} each{{ else }}at a reduced rate{{ end }}, because the context an agent resends on every step is cached on the server.{{ if ge $iw 0.0 }} A step that sends 50,000 tokens of context and gets 1,000 back counts as {{ printf "%.0f" (addf 1000 (mulf 50000 $iw)) }} tokens.{{ end }}</li>
             </ul>
             <p>There is no requests-per-minute limit and no cap on concurrent requests: send as many as you like and the server queues them{{ with $s.max_num_seqs }} (it works on up to {{ printf "%.0f" . }} requests at once, shared by all users){{ end }}. The monthly token quota is the only limit. When it is exhausted you'll receive a <code>429</code> response. Check your current usage in chat Settings.</p>
 
@@ -361,7 +363,7 @@ munin-code</pre>
                 Describe what you want in plain words ("add a test for the parser", "why does this script crash?"). Munin Code shows each file edit and command as it goes. It either asks before an action or approves safe ones by itself; <kbd>Shift</kbd>+<kbd>Tab</kbd> switches between these modes. Type <code>/help</code> for commands and <code>/quit</code> to leave.
             </p>
             <p>
-                Munin Code talks to Munin through the API in raw mode, so it counts against your {{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million tokens per month</strong>{{ else }}monthly token quota{{ end }}. Usage shows in Settings.
+                Munin Code talks to Munin through the API in raw mode, so it counts against your {{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million weighted tokens per month</strong>{{ else }}monthly token quota{{ end }} ({{ if ge $iw 0.0 }}input counts at {{ printf "%g" $iw }}{{ else }}input counts at a reduced rate{{ end }}, output fully). Usage shows in Settings.
             </p>
 
             <h3>Updates</h3>

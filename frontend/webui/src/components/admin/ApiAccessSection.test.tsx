@@ -22,11 +22,14 @@ describe('API access in the user dialog', () => {
     const user = userEvent.setup();
     const section = await openAda(user);
     expect(await within(section).findByRole('switch', { name: 'API keys work' })).toHaveAttribute('aria-checked', 'true');
-    expect(within(section).getByText('500K of 2M tokens')).toBeInTheDocument();
+    expect(within(section).getByText('500K of 2M weighted tokens')).toBeInTheDocument();
     expect(within(section).getByRole('progressbar', { name: /API tokens used/ })).toHaveAttribute('aria-valuenow', '25');
-    // the table column: Ada's use, Grace paused, Alan none
+    // the raw split under the bar, and how it is weighted
+    expect(within(section).getByText(/Input 3M \(counted at 0\.1\) \+ output 200K/)).toHaveTextContent(
+      'input tokens count at a tenth, because repeated context is cached');
+    // the table column: Ada's weighted use, Grace paused, Alan none
     const table = screen.getByRole('table');
-    expect(within(table).getByText('500K / 2M')).toBeInTheDocument();
+    expect(within(table).getByText('500K / 2M')).toHaveAttribute('title', 'Weighted tokens. Input 3M + output 200K');
     expect(within(table).getByText('Paused')).toBeInTheDocument();
   });
 
@@ -62,7 +65,7 @@ describe('API access in the user dialog', () => {
     expect(within(section).getByRole('button', { name: 'Grant' })).toBeDisabled();
     await user.type(input, '1.5M');
     await user.click(within(section).getByRole('button', { name: 'Grant 1.5M' }));
-    await waitFor(() => expect(within(section).getByText('500K of 3.5M tokens')).toBeInTheDocument());
+    await waitFor(() => expect(within(section).getByText('500K of 3.5M weighted tokens')).toBeInTheDocument());
     expect(sent).toEqual({ tokens: 1500000 });
     expect(within(section).getByText('· includes 1.5M free')).toBeInTheDocument();
     expect(input).toHaveValue('');
@@ -72,11 +75,12 @@ describe('API access in the user dialog', () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     server.use(http.post('/api/admin/api-access/:key/reset', () =>
-      HttpResponse.json(mockApiAccess({ used: 0, remaining: 2000000, reset_at: '2026-12-21T10:00:00+00:00' }))));
+      HttpResponse.json(mockApiAccess({ used: 0, tokens_input: 0, tokens_output: 0, remaining: 2000000, reset_at: '2026-12-21T10:00:00+00:00' }))));
     const section = await openAda(user);
     await user.click(await within(section).findByRole('button', { name: 'Reset usage to 0' }));
     expect(confirm).toHaveBeenCalled();
-    await waitFor(() => expect(within(section).getByText('0 of 2M tokens')).toBeInTheDocument());
+    await waitFor(() => expect(within(section).getByText('0 of 2M weighted tokens')).toBeInTheDocument());
+    expect(within(section).getByText(/Input 0 \(counted at 0\.1\) \+ output 0/)).toBeInTheDocument();
     expect(within(section).getByText(/since the reset on/)).toBeInTheDocument();
     confirm.mockRestore();
   });
@@ -98,7 +102,7 @@ describe('API access in the user dialog', () => {
     expect(save).toBeDisabled(); // no number yet
     await user.type(within(section).getByLabelText('Tokens per month'), '5M');
     await user.click(save);
-    await waitFor(() => expect(within(section).getByText('500K of 5M tokens')).toBeInTheDocument());
+    await waitFor(() => expect(within(section).getByText('500K of 5M weighted tokens')).toBeInTheDocument());
     expect(bodies[0]).toEqual({ limit_mode: 'custom', limit: 5000000, note: '' });
 
     await user.selectOptions(within(section).getByLabelText('Monthly limit'), 'unlimited');
@@ -116,7 +120,7 @@ describe('API access in the user dialog', () => {
     await user.type(await within(section).findByLabelText(/Free tokens/), '1000');
     await user.click(within(section).getByRole('button', { name: 'Grant 1K' }));
     expect(await within(section).findByRole('alert')).toHaveTextContent('Admin access required.');
-    expect(within(section).getByText('500K of 2M tokens')).toBeInTheDocument();
+    expect(within(section).getByText('500K of 2M weighted tokens')).toBeInTheDocument();
   });
 
   it('offers a retry when it cannot load', async () => {
@@ -129,7 +133,7 @@ describe('API access in the user dialog', () => {
     expect(await screen.findByText(/Could not load API access/)).toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole('button', { name: /retry|try again/i }));
-    expect(await screen.findByText('500K of 2M tokens')).toBeInTheDocument();
+    expect(await screen.findByText('500K of 2M weighted tokens')).toBeInTheDocument();
   });
 });
 

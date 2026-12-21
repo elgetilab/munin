@@ -200,6 +200,9 @@ async def backend_probe_loop() -> None:
 
 DEFAULT_QUOTAS = {
     "tokens_per_month": 2_000_000,
+    # Quota tokens are weighted: output counts fully, input at this share.
+    # Global only (read from default:, never from a per-user override).
+    "input_weight": 0.1,
 }
 
 quotas_config: dict = {"default": DEFAULT_QUOTAS, "overrides": {}}
@@ -214,7 +217,22 @@ def load_quotas():
             "default": {**DEFAULT_QUOTAS, **(loaded.get("default") or {})},
             "overrides": loaded.get("overrides") or {},
         }
+    w = quotas_config["default"].get("input_weight")
+    if not _valid_weight(w):
+        log.warning(f"quotas.yml default.input_weight={w!r} is not a number from 0 to 1; using "
+                    f"{DEFAULT_QUOTAS['input_weight']}")
+        quotas_config["default"]["input_weight"] = DEFAULT_QUOTAS["input_weight"]
     log.info(f"Quotas loaded: default={quotas_config['default']}, overrides={len(quotas_config['overrides'])}")
+
+
+def _valid_weight(w) -> bool:
+    return isinstance(w, (int, float)) and not isinstance(w, bool) and 0 <= w <= 1
+
+
+def input_weight() -> float:
+    """How much one input token counts toward the monthly quota (0..1)."""
+    w = quotas_config.get("default", {}).get("input_weight")
+    return float(w) if _valid_weight(w) else DEFAULT_QUOTAS["input_weight"]
 
 
 def get_user_quotas(email: str) -> dict:
@@ -716,10 +734,15 @@ async def usage_me(request: Request):
     api_tokens = api_row["tokens"]
     return {
         "current_month": {
-            # The quota view: API-key tokens since the month start, or since
-            # an admin reset; the limit includes free tokens granted this
-            # month. tokens_limit / tokens_remaining are null when unlimited.
+            # The quota view: WEIGHTED API-key tokens (output + input x
+            # input_weight) since the month start, or since an admin reset;
+            # the limit includes free tokens granted this month.
+            # tokens_input / tokens_output are the raw counts in the same
+            # window. tokens_limit / tokens_remaining are null when unlimited.
             "tokens_used": q["used"],
+            "tokens_input": q["tokens_input"],
+            "tokens_output": q["tokens_output"],
+            "input_weight": q["input_weight"],
             "tokens_limit": q["limit"],
             "tokens_remaining": q["remaining"],
             "tokens_granted": q["granted"],
@@ -876,9 +899,10 @@ def public_quota() -> dict:
     """The default monthly API token quota, as the gateway enforces it. Added
     to every /api/system answer (cluster up or not) so the docs can state it."""
     try:
-        return {"tokens_per_month": int(quotas_config["default"]["tokens_per_month"])}
+        return {"tokens_per_month": int(quotas_config["default"]["tokens_per_month"]),
+                "input_weight": input_weight()}
     except (KeyError, TypeError, ValueError):
-        return {"tokens_per_month": DEFAULT_QUOTAS["tokens_per_month"]}
+        return {"tokens_per_month": DEFAULT_QUOTAS["tokens_per_month"], "input_weight": input_weight()}
 
 
 @app.get("/api/system")
@@ -1691,13 +1715,16 @@ async def proxy_v1(request: Request, path: str):
                                 headers={k: v for k, v in upstream_resp.headers.items() if k.lower() != "transfer-encoding"})
         else:
             upstream_resp = await client.send(upstream_req)
-            tokens_total = 0
+            scan = SseUsageScanner()
             try:
-                u = upstream_resp.json().get("usage", {})
-                tokens_total = u.get("total_tokens", 0) or (u.get("prompt_tokens", 0) + u.get("completion_tokens", 0))
+                resp_json = upstream_resp.json()
+                if isinstance(resp_json, dict):
+                    scan.take(resp_json)
             except Exception:
                 pass
-            log_usage(caller.key, source, api_key_id, f"/v1/{path}", tokens_total=tokens_total,
+            log_usage(caller.key, source, api_key_id, f"/v1/{path}",
+                      tokens_input=scan.tokens_input, tokens_output=scan.tokens_output,
+                      tokens_total=scan.tokens_total,
                       duration_ms=int((time.time() - start_time) * 1000), status_code=upstream_resp.status_code)
             return Response(content=upstream_resp.content, status_code=upstream_resp.status_code, headers=dict(upstream_resp.headers))
     except Exception as e:

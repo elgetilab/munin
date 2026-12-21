@@ -6,7 +6,12 @@ request, so a change applies at once, without a restart.
 
 quotas.yml stays the global default. A row in api_access wins over it:
   limit        = (unlimited ? none : limit_override ?? quotas.yml) + this month's grants
-  used         = API-key tokens since max(month start, reset_at if this month)
+  used         = weighted API-key tokens since max(month start, reset_at if this month)
+
+Tokens are WEIGHTED: output counts fully, input counts at input_weight
+(quotas.yml default.input_weight, 0.1 when absent). Agentic clients resend the
+whole context every step and vLLM's prefix cache makes that resent input cheap,
+so output is the real GPU cost. Limits and grants are in the same unit.
 
 Two tables:
   api_access   one row per user with settings (disabled, limit_override,
@@ -104,6 +109,30 @@ def limit_mode(row) -> str:
     return "default"
 
 
+def raw_tokens(conn: sqlite3.Connection, user_key: str, since: str) -> tuple[int, int]:
+    """Raw (input, output) API-key tokens since `since`.
+
+    A row with no input/output split (both 0 or NULL) but a tokens_total, from
+    older logging or a response whose usage carried only total_tokens, counts
+    its total as input. That is the cheap side, so such rows are not punished
+    at full weight, while they still count for something.
+    """
+    row = conn.execute(
+        "SELECT "
+        "COALESCE(SUM(CASE WHEN COALESCE(tokens_input, 0) = 0 AND COALESCE(tokens_output, 0) = 0 "
+        "THEN COALESCE(tokens_total, 0) ELSE COALESCE(tokens_input, 0) END), 0) AS i, "
+        "COALESCE(SUM(COALESCE(tokens_output, 0)), 0) AS o "
+        "FROM usage_log WHERE user_email = ? AND timestamp >= ? AND source = 'api_key'",
+        (user_key, since),
+    ).fetchone()
+    return int(row["i"]), int(row["o"])
+
+
+def weighted(tokens_in: int, tokens_out: int, weight: float) -> int:
+    """Quota tokens: output in full plus input at `weight`, rounded."""
+    return int(round(tokens_out + tokens_in * weight))
+
+
 def quota(conn: sqlite3.Connection, user_key: str, email: str, now: datetime | None = None) -> dict:
     """The effective API quota for one user this month.
 
@@ -137,11 +166,9 @@ def quota(conn: sqlite3.Connection, user_key: str, email: str, now: datetime | N
         since = reset_at
     else:
         reset_at = None  # a reset from an earlier month no longer matters
-    used = conn.execute(
-        "SELECT COALESCE(SUM(tokens_total), 0) AS t FROM usage_log "
-        "WHERE user_email = ? AND timestamp >= ? AND source = 'api_key'",
-        (user_key, since),
-    ).fetchone()["t"]
+    tokens_in, tokens_out = raw_tokens(conn, user_key, since)
+    weight = _gw.input_weight()
+    used = weighted(tokens_in, tokens_out, weight)
 
     limit = None if base is None else base + granted
     return {
@@ -154,6 +181,9 @@ def quota(conn: sqlite3.Connection, user_key: str, email: str, now: datetime | N
         "granted": granted,
         "limit": limit,
         "used": used,
+        "tokens_input": tokens_in,
+        "tokens_output": tokens_out,
+        "input_weight": weight,
         "remaining": None if limit is None else max(0, limit - used),
         "since": since,
         "reset_at": reset_at,
@@ -258,10 +288,11 @@ def register(app: FastAPI, gw) -> None:
             users = {}
             for key in sorted(keys):
                 q = quota(conn, key, addresses.get(key, key))
-                users[key] = {k: q[k] for k in ("disabled", "limit_mode", "unlimited", "limit", "used", "granted")}
+                users[key] = {k: q[k] for k in ("disabled", "limit_mode", "unlimited", "limit", "used", "granted",
+                                                "tokens_input", "tokens_output")}
         finally:
             conn.close()
-        return {"month": month_label(), "users": users}
+        return {"month": month_label(), "input_weight": _gw.input_weight(), "users": users}
 
     @app.get("/api/admin/api-access/{user_key}")
     async def get_access(request: Request, user_key: str):

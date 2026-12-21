@@ -124,7 +124,8 @@ def test_system_facts_survive_backend_down(gw_env, client, monkeypatch, tmp_path
     r = client.get("/api/system")
     assert r.status_code == 200
     assert r.json() == {"available": False, "stale": True,
-                        "quota": {"tokens_per_month": gw_env.DEFAULT_QUOTAS["tokens_per_month"]}}
+                        "quota": {"tokens_per_month": gw_env.DEFAULT_QUOTAS["tokens_per_month"],
+                                  "input_weight": 0.1}}
 
     class Up:
         async def get(self, *a, **k):
@@ -138,7 +139,7 @@ def test_system_facts_survive_backend_down(gw_env, client, monkeypatch, tmp_path
     monkeypatch.setattr(gw_env, "backend_client", lambda: Down())
     j = client.get("/api/system").json()
     assert j["stale"] is True and j["backbone"]["display"] == "Sage-A1.5"
-    assert j["quota"] == {"tokens_per_month": gw_env.DEFAULT_QUOTAS["tokens_per_month"]}
+    assert j["quota"] == {"tokens_per_month": gw_env.DEFAULT_QUOTAS["tokens_per_month"], "input_weight": 0.1}
     # the quota is not persisted with the cluster facts; it is always the live config
     assert "quota" not in json.loads(gw_env.SYSTEM_FACTS_PATH.read_text())
 
@@ -149,7 +150,7 @@ def test_system_quota_follows_quotas_yml(gw_env, client, monkeypatch, tmp_path):
     gw_env.load_quotas()
     gw_env._system_cache.update(facts=FACTS, at=1e18)
     j = client.get("/api/system").json()
-    assert j["quota"] == {"tokens_per_month": 100000000}
+    assert j["quota"] == {"tokens_per_month": 100000000, "input_weight": 0.1}
     assert j["backbone"]["display"] == "Sage-A1.5"
     assert "quota" not in FACTS  # the cached facts object is not mutated
 

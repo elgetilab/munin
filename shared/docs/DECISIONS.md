@@ -10,6 +10,22 @@ self-document (renames, refactors, bug fixes).
 
 ---
 
+## 2026-12: the API quota counts weighted tokens (input at 0.1)
+
+The monthly API quota used to count `tokens_total`, input plus output. Agentic
+clients (Munin Code, Qwen Code) resend the whole context on every step, so
+heavy users were almost all input (one month: about 288M input against 3.5M
+output) and hit 100M in days. vLLM runs with prefix caching, so that resent
+input costs little; output is the real GPU time. The quota now counts
+output + input x `input_weight` (quotas.yml `default.input_weight`, 0.1, the
+usual ratio for cached input in commercial pricing). Limits and grants are in
+the same weighted unit, so the 100M default stayed.
+
+Counting cache hits exactly (vLLM's cached-token figure per request) would be
+fairer to the rare uncached long prompt, and is the next step if the flat
+weight turns out to be wrong. Rows logged without an input/output split count
+their total as input.
+
 ## 2026-11: the standalone Deep Research path is removed
 
 This is the final retirement decision that the 2026-07 entry below left open.
