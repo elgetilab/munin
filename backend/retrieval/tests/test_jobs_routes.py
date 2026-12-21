@@ -232,6 +232,7 @@ def test_malformed_job_id_is_404_and_not_forwarded(client, broker, path):
 @pytest.mark.parametrize("method,path", [
     ("PUT", f"/api/jobs/{JID}/files/in/..%2F..%2F..%2Fadmin%2Fjobs%2Fsettings"),
     ("PUT", f"/api/jobs/{JID}/files/in/.hidden"),
+    ("PUT", f"/api/jobs/{JID}/files/in/a%3Fb"),
     ("PUT", f"/api/jobs/{JID}/files/in/-rf"),
     ("PUT", f"/api/jobs/{JID}/files/in/" + "/".join(["d"] * 9)),
     ("PUT", f"/api/jobs/{JID}/files/in/" + "a" * 129),

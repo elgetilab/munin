@@ -185,7 +185,9 @@ def pool_user(value: str) -> str:
 
 
 def _url(path: str, request: Request) -> str:
-    query = request.url.query
+    # From the scope: request.url re-parses the decoded path, so a "%3F" in
+    # a path parameter would show up as a query string there.
+    query = request.scope.get("query_string", b"").decode("latin-1")
     return f"{path}?{query}" if query else path
 
 
