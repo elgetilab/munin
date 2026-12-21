@@ -172,3 +172,87 @@ def test_fake_backend_never_checks(h, monkeypatch):
     j = h.submitted()
     h.tick()
     assert h.row(j["id"])["slurm_job_id"] is not None
+
+
+def _pool_states(h):
+    return {r["user"]: r["state"] for r in h.store.query("SELECT user, state FROM pool")}
+
+
+def test_dispatch_checks_enforcement_once_before_leasing_anything(h, monkeypatch):
+    """Enforcement off: no uid is leased, no directory chowned and taken back
+    on every tick; the jobs just wait (wait_reason slurm)."""
+    asked = []
+
+    async def ensure_enforced():
+        asked.append(1)
+        raise EnforcementError("SLURM does not enforce associations,limits,qos")
+    monkeypatch.setattr(h.slurm, "ensure_enforced", ensure_enforced, raising=False)
+    jobs = [h.submitted(), h.submitted()]
+    before = len(asked)
+    for _ in range(3):
+        h.tick(30)
+    assert len(asked) - before == 3          # once per tick, not per job
+    assert not [c for c in h.jobdirs.calls if c[0] in ("lease", "reclaim")]
+    assert set(_pool_states(h).values()) == {"free"}
+    for j in jobs:
+        row = h.row(j["id"])
+        assert (row["state"], row["pool_user"], row["wait_reason"]) == ("queued", None, "slurm")
+    monkeypatch.setattr(h.slurm, "ensure_enforced", lambda: asyncio.sleep(0), raising=False)
+    h.tick(30)
+    assert all(h.row(j["id"])["slurm_job_id"] for j in jobs)
+
+
+def _refused_with_a_stuck_reclaim(h, monkeypatch):
+    real_submit, real_reclaim = h.slurm.submit, h.jobdirs.reclaim
+    state = {"refuse": True, "reclaim_fails": True}
+
+    async def submit(spec):
+        if state["refuse"]:
+            raise EnforcementError("SLURM does not enforce associations,limits,qos")
+        return await real_submit(spec)
+
+    async def reclaim(job_id):
+        if state["reclaim_fails"]:
+            raise OSError("munin-jobdir reclaim: cannot reach the job node: ssh: timeout")
+        await real_reclaim(job_id)
+    monkeypatch.setattr(h.slurm, "submit", submit)
+    monkeypatch.setattr(h.jobdirs, "reclaim", reclaim)
+    j = h.submitted()
+    h.tick()
+    return j, state
+
+
+def test_reclaim_failure_after_a_refused_submit_keeps_the_job_and_quarantines_the_uid(h, monkeypatch):
+    j, state = _refused_with_a_stuck_reclaim(h, monkeypatch)
+    row = h.row(j["id"])
+    user = row["pool_user"]
+    assert row["state"] == "queued" and row["slurm_job_id"] is None and user
+    assert _pool_states(h)[user] == "quarantined"
+    assert h.mailer.sent == []
+    # While sleipnir stays away the job waits (reconcile tries again).
+    h.tick(300)
+    assert h.row(j["id"])["state"] == "queued"
+    assert _pool_states(h)[user] == "quarantined"
+    # Back: the directory comes home, the uid is checked and freed, the job runs.
+    state["reclaim_fails"] = False
+    state["refuse"] = False
+    h.tick(300)
+    assert _pool_states(h)[user] in ("free", "leased")
+    h.tick(30)
+    row = h.row(j["id"])
+    assert row["slurm_job_id"] is not None
+    h.tick(10)
+    h.tick(60)
+    assert h.job(j["id"])["state"] == "done"
+
+
+def test_cancel_while_the_reclaim_is_stuck_ends_cancelled_once_it_works(h, monkeypatch):
+    j, state = _refused_with_a_stuck_reclaim(h, monkeypatch)
+    user = h.row(j["id"])["pool_user"]
+    r = h.req("POST", f"/jobs/{j['id']}/cancel")
+    assert r.status_code == 200, r.text
+    assert h.row(j["id"])["state"] == "queued"
+    state["reclaim_fails"] = False
+    h.tick(300)
+    assert h.job(j["id"])["state"] == "cancelled"
+    assert _pool_states(h)[user] == "free"

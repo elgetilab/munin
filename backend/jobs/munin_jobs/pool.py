@@ -86,6 +86,10 @@ class Pool:
                       (iso(self.clock.now()), user))
         return "free"
 
+    def quarantine(self, user: str, note: str) -> str:
+        """Out of the pool until a check passes (keeps the row's job_id)."""
+        return self._quarantine(user, note)
+
     def _quarantine(self, user: str, note: str) -> str:
         log.warning("pool user %s quarantined: %s", user, note)
         with self.store.tx() as c:
