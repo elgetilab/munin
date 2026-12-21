@@ -77,7 +77,7 @@ async def list_files(request: Request, job_id: str) -> Response:
 @router.get("/{job_id}/files/{path:path}")
 async def download_file(request: Request, job_id: str, path: str) -> Response:
     headers = await _user(request)
-    target = f"/jobs/{jc.job_id(job_id)}/files/{jc.file_path(path)}"
+    target = f"/jobs/{jc.job_id(job_id)}/files/{jc.file_path(path, read=True)}"
     return await jc.forward_download(request, target, headers)
 
 

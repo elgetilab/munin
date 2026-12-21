@@ -51,6 +51,37 @@ def split_wire(path: str) -> tuple[str, list[str]]:
     return area, segs
 
 
+# Reading an ended job's files: a job may write any name, so the upload rule
+# would hide ordinary outputs ("plot(1).png", "Ergebnis_\u00e4.csv", ".hidden").
+# Any segment without "/" or NUL that is not "." or "..", valid UTF-8, at
+# most 255 bytes (a file system name); access stays descriptor-relative with
+# O_NOFOLLOW, so the name cannot lead anywhere else.
+MAX_READ_SEGMENTS = 64
+MAX_READ_CHARS = 4096
+
+
+def read_segment_ok(s: str) -> bool:
+    if not s or s in (".", "..") or "/" in s or "\x00" in s:
+        return False
+    try:
+        return len(s.encode("utf-8")) <= 255
+    except UnicodeEncodeError:  # a surrogate: the name on disk is not UTF-8
+        return False
+
+
+def split_wire_read(path: str) -> tuple[str, list[str]]:
+    """A wire path to read (``work/sub dir/plot(1).png``): (area, segments)."""
+    if not isinstance(path, str) or len(path) > MAX_READ_CHARS:
+        raise bad_path()
+    area, sep, rest = path.partition("/")
+    if area not in AREAS or not sep:
+        raise bad_path()
+    segs = rest.split("/")
+    if len(segs) > MAX_READ_SEGMENTS or not all(read_segment_ok(s) for s in segs):
+        raise bad_path()
+    return area, segs
+
+
 def check_entry(entry: str) -> str:
     """An entry is a path under in/ with a .py, .sh or .ipynb name."""
     segs = split_rel(entry)
@@ -123,15 +154,15 @@ def file_size(base: Path, segs: list[str]) -> Optional[int]:
 
 def walk_files(top: Path, prefix: str) -> Iterator[tuple[str, int, float]]:
     """(wire path, size, mtime) of every regular file below ``top``, sorted,
-    symlinks and special files skipped, never followed."""
+    symlinks, special files and names that are not UTF-8 skipped, never followed."""
     def rec(dir_path: Path, rel: str) -> Iterator[tuple[str, int, float]]:
         try:
             entries = sorted(os.scandir(dir_path), key=lambda d: d.name)
         except (FileNotFoundError, NotADirectoryError, PermissionError):
             return
         for d in entries:
-            if d.is_symlink():
-                continue
+            if d.is_symlink() or not read_segment_ok(d.name):
+                continue  # a name that is not UTF-8 could be neither listed nor fetched
             child = f"{rel}/{d.name}"
             if d.is_dir(follow_symlinks=False):
                 yield from rec(Path(d.path), child)

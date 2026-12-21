@@ -36,7 +36,7 @@ from .models import (
     JobUsageCounts, JobUserList, LimitOverrides, LogChunk, NodeStatus, PoolReleaseResult, PoolStatus, Resources,
     UpdateJobRequest, UpdateUserJobSettings, UploadResult, UserJobSettings, iso,
 )
-from .paths import file_size, open_dir, open_file_read, split_rel, split_wire, walk_files, check_entry
+from .paths import file_size, open_dir, open_file_read, split_rel, split_wire_read, walk_files, check_entry
 from .poller import Poller
 from .service import Broker
 from .slurm import SlurmBackend
@@ -567,7 +567,7 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
             raise files_expired()
         if st != "draft" and st not in ENDED_STATES:
             raise wrong_state(st, "Files can be downloaded once the job has ended.")
-        area, segs = split_wire(path)
+        area, segs = split_wire_read(path)
         try:
             fd = open_file_read(jobdirs.path(job_id) / area, segs)
         except FileNotFoundError:
@@ -607,10 +607,12 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
                     a, segs = p.split("/", 1)[0], p.split("/")[1:]
                     try:
                         fd = open_file_read(d / a, segs)
-                    except (FileNotFoundError, JobError):
+                    except (OSError, JobError):
                         continue
                     t = _ts(mtime).timetuple()[:6]
-                    zi = zipfile.ZipInfo(p, date_time=t if t[0] >= 1980 else (1980, 1, 1, 0, 0, 0))
+                    # Some unzip tools take a backslash for a separator.
+                    zi = zipfile.ZipInfo(p.replace("\\", "_"),
+                                         date_time=t if t[0] >= 1980 else (1980, 1, 1, 0, 0, 0))
                     zi.compress_type = zipfile.ZIP_STORED
                     with zf.open(zi, "w", force_zip64=True) as w:
                         for chunk in _iter_fd(fd):

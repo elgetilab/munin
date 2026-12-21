@@ -559,3 +559,27 @@ def test_user_route_paths_cover_the_contract():
         ("POST", "/api/jobs/{job_id}/rerun"),
     ]:
         assert (method, path) in paths, (method, path)
+
+
+@pytest.mark.parametrize("name,quoted", [
+    ("plot(1).png", "plot%281%29.png"),
+    ("Ergebnis_\u00e4.csv", "Ergebnis_%C3%A4.csv"),
+    (".hidden", ".hidden"),
+    ("a?b #1.txt", "a%3Fb%20%231.txt"),
+    ("50%.txt", "50%25.txt"),
+    ("-rf", "-rf"),
+])
+def test_download_accepts_any_output_name_and_quotes_it(client, broker, name, quoted):
+    """A job may write any name; downloads take any segment except '.',
+    '..' and NUL (the broker checks again), quoted on the way."""
+    from urllib.parse import quote
+    resp = client.get(f"/api/jobs/{JID}/files/work/{quote(name, safe='')}", headers=USER)
+    assert resp.status_code == 200, resp.text
+    assert broker.calls[-1]["path"] == f"/jobs/{JID}/files/work/{quoted}"
+
+
+@pytest.mark.parametrize("path", ["work/..%2Fin", "work/%2E%2E", "work/a%00b", "work/.", "in/" + "a" * 300])
+def test_download_still_refuses_dot_segments_and_nul(client, broker, path):
+    resp = client.get(f"/api/jobs/{JID}/files/{path}", headers=USER)
+    assert resp.status_code == 400 and err(resp)["code"] == "invalid_path"
+    assert broker.calls == []

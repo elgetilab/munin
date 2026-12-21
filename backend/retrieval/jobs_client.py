@@ -63,6 +63,8 @@ SEGMENT_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}$")
 AREAS = ("in", "work", "out")
 MAX_PATH_SEGMENTS = 8          # after the area, as the contract counts them
 MAX_PATH_CHARS = 512
+MAX_READ_SEGMENTS = 64         # downloads: names a job wrote (munin_jobs.paths)
+MAX_READ_CHARS = 4096
 # u<id> keys, plus the address form callers from before user keys still send.
 USER_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+-]{0,253}$")
 POOL_USER_RE = re.compile(r"^munin-job-[0-9]{3}$")
@@ -155,18 +157,33 @@ def job_id(value: str) -> str:
     return value
 
 
-def file_path(value: str, *, area: Optional[str] = None) -> str:
+def _read_segment_ok(s: str) -> bool:
+    if not s or s in (".", "..") or "\x00" in s:
+        return False
+    try:
+        return len(s.encode("utf-8")) <= 255
+    except UnicodeEncodeError:
+        return False
+
+
+def file_path(value: str, *, area: Optional[str] = None, read: bool = False) -> str:
     """A wire file path (`in/data/a.csv`), URL-quoted segment by segment.
-    `area` set: the path is relative to that area (the upload routes)."""
+    `area` set: the path is relative to that area (the upload routes).
+    `read`: a download, where any name a job wrote is fine except "." and
+    ".." and NUL (the broker opens it without following anything)."""
     full = f"{area}/{value}" if area else (value or "")
     segments = full.split("/")
-    ok = (
-        len(full) <= MAX_PATH_CHARS
-        and len(segments) >= 2
-        and segments[0] in AREAS
-        and len(segments) - 1 <= MAX_PATH_SEGMENTS
-        and all(SEGMENT_RE.match(s) for s in segments[1:])
-    )
+    if read:
+        ok = (len(full) <= MAX_READ_CHARS and len(segments) >= 2 and segments[0] in AREAS
+              and len(segments) - 1 <= MAX_READ_SEGMENTS and all(_read_segment_ok(s) for s in segments[1:]))
+    else:
+        ok = (
+            len(full) <= MAX_PATH_CHARS
+            and len(segments) >= 2
+            and segments[0] in AREAS
+            and len(segments) - 1 <= MAX_PATH_SEGMENTS
+            and all(SEGMENT_RE.match(s) for s in segments[1:])
+        )
     if not ok:
         raise error(400, "invalid_path", "That file path is not allowed.")
     return "/".join(quote(s, safe="") for s in segments)

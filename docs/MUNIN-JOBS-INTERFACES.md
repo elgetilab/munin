@@ -740,7 +740,12 @@ its working directory: the results), `out/log.txt` (the log) and
 `out/exit_code`. Path rules: segments match
 `^[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}$` (so no `..`, no leading dot or
 dash), at most 8 segments, at most 512 characters; symlinks are never
-followed.
+followed. That rule is for what a user names (uploads, the entry). A job
+may write any name, so reading a file (`GET .../files/{path}`, the zip)
+takes any segment that is not `.` or `..` and has no `/` or NUL, at most
+255 bytes of UTF-8, at most 64 segments and 4096 characters (retrieval
+URL-quotes each segment). Names that are not valid UTF-8 are left out of
+the listing and the zip; a backslash in a zip entry name becomes `_`.
 
 `GET /api/jobs/{id}/files`
 

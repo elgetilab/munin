@@ -2457,8 +2457,12 @@ area: `in/...` (inputs), `work/...` (what the job wrote under `/work`, its
 working directory: the results), `out/log.txt` (the log) and
 `out/exit_code`. Segments match `^[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}$`
 (so no `..`, no leading dot or dash), at most 8 segments after the area,
-at most 512 characters; symlinks are never followed. In URLs each segment
-is percent-encoded, the slashes kept.
+at most 512 characters; symlinks are never followed. That rule is for
+uploads and the entry. Downloads (`GET .../files/{path}`, the zip) take
+any name a job wrote: any segment that is not `.` or `..` and has no `/`
+or NUL, at most 255 bytes of UTF-8, at most 64 segments and 4096
+characters. Names that are not valid UTF-8 are left out of the listing and
+the zip. In URLs each segment is percent-encoded, the slashes kept.
 
 #### `GET /api/jobs/{id}/files`
 
