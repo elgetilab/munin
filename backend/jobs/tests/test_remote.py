@@ -545,10 +545,10 @@ def _stub(bindir: Path, name: str, body: str) -> None:
     p.chmod(0o755)
 
 
-@pytest.mark.parametrize("case", ["fresh", "renumber", "clash", "sudo"])
-def test_deploy_jobs_dry_run(tmp_path, case):
-    """deploy_jobs with DRY_RUN=1 against scratch paths and stubbed id/getent:
-    what it would run, never anything real."""
+def _deploy_jobs_script(tmp_path, case, backend, fail_on=None):
+    """deploy_jobs with DRY_RUN=1 against scratch paths and stubbed id/getent
+    (and, with ``fail_on``, a ``run`` that fails on the step containing that
+    text, to play a step that breaks)."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
     passwd = {"fresh": "", "renumber": "munin-jobs:x:998:997::/nonexistent:/usr/sbin/nologin",
@@ -572,19 +572,31 @@ line=$(getent passwd "$1") || exit 1
 exit 0
 ''')
     ce = tmp_path / "cluster.env"
-    ce.write_text("JOBS_BACKEND=fake\n" + ("MUNIN_JOBS_JOBDIR_TRANSPORT=sudo\n" if case == "sudo" else ""))
+    ce.write_text(("JOBS_BACKEND=fake\n" if backend == "fake" else "")
+                  + ("MUNIN_JOBS_JOBDIR_TRANSPORT=sudo\n" if case == "sudo" else ""))
     opt = tmp_path / "opt"
+    fail = ""
+    if fail_on:
+        fail = (f'\nrun() {{ echo "  [dry-run] $*"; case "$*" in *"{fail_on}"*) return 1 ;; esac; }}\n')
     script = (
         f"set -e\nDRY_RUN=1\nREPO_DIR={BACKEND}\nMUNIN_ROOT={opt}\nMUNIN_DATA={opt}/data\nMUNIN_CONFIG={opt}/config\n"
         f"SYSTEMD_DIR={tmp_path}/systemd\nHUGIN_ENV={ce}\nJOBS_ROOT_KNOWN_HOSTS={tmp_path}/none\n"
         + "\n".join(ln for ln in DEPLOY.read_text().splitlines() if ln.startswith(("JOBS_USER=", "JOBS_UID=",
                     "JOBS_SSH_HOST=", "JOBS_SSH_DIR=", "JOBS_SSH_KEY=", "JOBS_SSH_COMMENT=")))
-        + "\n" + _funcs("run", "need_file", "clusterenv_get", "jobs_transport", "jobs_user", "jobs_ssh",
-                        "jobs_known_host_line", "deploy_jobs")
-        + "\ndeploy_jobs\n")
+        + "\n" + _funcs("run", "need_file", "clusterenv_get", "jobs_transport", "jobs_user", "jobs_restart_if_stopped",
+                        "jobs_ssh", "jobs_known_host_line", "deploy_jobs")
+        + fail + "\ndeploy_jobs\n")
     r = _bash(script, PATH=f"{bindir}:/usr/bin:/bin")
-    out = r.stdout
     assert not opt.exists(), "a dry run must not create anything"
+    return r, opt
+
+
+@pytest.mark.parametrize("backend", ["fake", "slurm"])
+@pytest.mark.parametrize("case", ["fresh", "renumber", "clash", "sudo"])
+def test_deploy_jobs_dry_run(tmp_path, case, backend):
+    """What deploy_jobs would run, never anything real."""
+    r, opt = _deploy_jobs_script(tmp_path, case, backend)
+    out = r.stdout
     if case == "clash":
         assert r.returncode == 1 and "uid 61000 belongs to 'someone'" in out
         return
@@ -596,8 +608,18 @@ exit 0
         i = out.index("systemctl stop munin-jobs.service")
         assert i < out.index("groupmod -g 61000 munin-jobs") < out.index("usermod -u 61000 -g 61000 munin-jobs")
         assert f"chown -R --no-dereference munin-jobs:munin-jobs {opt}/data/jobs" not in out  # does not exist yet
+        # It got to its own restart: no second start from the failure trap.
+        assert "systemctl start munin-jobs.service" not in out
     assert f"install -m 0644 -o root -g root {BACKEND}/scripts/munin-jobdir {opt}/services/jobs/munin-jobdir" in out
-    assert "JOBS_BACKEND=fake: preview mode" in out
+    if backend == "fake":
+        # The preview needs nothing of sleipnir: no key, no host key pin, and
+        # whatever munin-jobdir this host has stays.
+        assert "JOBS_BACKEND=fake: preview mode" in out
+        assert "ssh-keygen" not in out and "ssh-keyscan" not in out and "known_hosts" not in out
+        assert "/usr/local/sbin/munin-jobdir" not in out
+        assert "MUNIN_JOBS_BROKER_PUBKEY" not in out
+        return
+    assert "JOBS_BACKEND=fake: preview mode" not in out
     if case == "sudo":
         assert f"install -m 0755 -o root -g root {BACKEND}/scripts/munin-jobdir /usr/local/sbin/munin-jobdir" in out
         assert "ssh-keygen" not in out
@@ -610,3 +632,19 @@ exit 0
         assert f"ssh-keygen -q -t ed25519 -N '' -C munin-jobs-broker@hugin -f {opt}/data/jobs/ssh/id_munin_jobdir" in out
         assert "would ssh-keyscan 10.77.77.2" in out
         assert f"install -d -m 0700 -o munin-jobs -g munin-jobs {opt}/data/jobs/ssh" in out
+
+
+@pytest.mark.parametrize("step", ["pip install", "rsync -a", "systemctl daemon-reload"])
+def test_deploy_jobs_restarts_the_broker_it_stopped_when_a_later_step_fails(tmp_path, step):
+    r, _ = _deploy_jobs_script(tmp_path, "renumber", "slurm", fail_on=step)
+    out = r.stdout
+    assert r.returncode != 0
+    i = out.index("systemctl stop munin-jobs.service")
+    assert i < out.index(step) < out.index("[dry-run] systemctl start munin-jobs.service")
+    assert "starting the broker again" in out
+
+
+def test_deploy_jobs_failure_before_any_stop_starts_nothing(tmp_path):
+    r, _ = _deploy_jobs_script(tmp_path, "sudo", "slurm", fail_on="pip install")
+    assert r.returncode != 0
+    assert "systemctl start" not in r.stdout and "systemctl stop" not in r.stdout

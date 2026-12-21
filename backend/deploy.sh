@@ -1049,6 +1049,10 @@ jobs_user() {
         return 0
     fi
     echo "[jobs] $JOBS_USER is uid $cur_uid / gid $cur_gid: renumbering to $JOBS_UID/$JOBS_UID (stops the broker)"
+    # Whatever fails from here on (set -e), the broker does not stay down:
+    # the EXIT trap starts it again; deploy_jobs clears it after its restart.
+    JOBS_STOPPED=1
+    trap jobs_restart_if_stopped EXIT
     run "systemctl stop munin-jobs.service 2>/dev/null || true"
     [ "$cur_gid" = "$JOBS_UID" ] || run "groupmod -g $JOBS_UID $JOBS_USER"
     run "usermod -u $JOBS_UID -g $JOBS_UID $JOBS_USER"
@@ -1057,6 +1061,19 @@ jobs_user() {
         [ -e "$d" ] && run "chown -R --no-dereference $JOBS_USER:$JOBS_USER $d"
     done
     echo "[jobs] renumbered $JOBS_USER to $JOBS_UID (and chowned whichever of $MUNIN_DATA/jobs, $MUNIN_ROOT/run/jobs exist)"
+}
+
+# EXIT trap while jobs_user has the broker stopped for a renumbering: a
+# deploy that fails after the stop starts it again (as it is: with the new
+# uid if usermod got that far), so a broken step never leaves it down.
+jobs_restart_if_stopped() {
+    local rc=$?
+    if [ "${JOBS_STOPPED:-0}" = "1" ] && [ "$rc" -ne 0 ]; then
+        JOBS_STOPPED=0
+        echo "[WARN] deploy jobs failed (exit $rc) after stopping munin-jobs.service: starting the broker again"
+        run "systemctl start munin-jobs.service || true"
+    fi
+    return "$rc"
 }
 
 # The broker's key for munin-jobdir on sleipnir (generated once, never
@@ -1124,7 +1141,9 @@ jobs_known_host_line() {
 
 deploy_jobs() {
     echo "[jobs] Installing the Munin jobs broker..."
-    local dst=$MUNIN_ROOT/services/jobs transport
+    local dst=$MUNIN_ROOT/services/jobs transport jobs_backend dropin=$SYSTEMD_DIR/munin-jobs.service.d
+    # JOBS_BACKEND=fake (the preview, below) touches nothing of sleipnir's.
+    jobs_backend=$(clusterenv_get JOBS_BACKEND | tr -d "\"'")
     transport=$(jobs_transport)
     case "$transport" in
         ssh|sudo) ;;
@@ -1149,7 +1168,10 @@ deploy_jobs() {
     # Reference copy: the preflight compares its sha256 with the helper=
     # line munin-jobdir prints on sleipnir, where Hugin's deploy installs it.
     run "install -m 0644 -o root -g root $REPO_DIR/scripts/munin-jobdir $dst/munin-jobdir"
-    if [ "$transport" = "ssh" ]; then
+    if [ "$jobs_backend" = "fake" ]; then
+        # No broker key, no host key pin, and a munin-jobdir on this host stays.
+        echo "[jobs] JOBS_BACKEND=fake: munin-jobdir over $transport is not set up (the preview uses local folders)"
+    elif [ "$transport" = "ssh" ]; then
         if [ -e /usr/local/sbin/munin-jobdir ]; then
             echo "[jobs] transport ssh: removing the old /usr/local/sbin/munin-jobdir on this host (it runs on sleipnir now)"
             run "rm -f /usr/local/sbin/munin-jobdir"
@@ -1165,8 +1187,6 @@ deploy_jobs() {
     # made up, mail is only logged) with its job folders under $MUNIN_DATA/jobs,
     # so the Jobs page can be tried before the cluster side exists. Anything
     # else (or unset) removes the drop-in: the real slurm backend.
-    local jobs_backend dropin=$SYSTEMD_DIR/munin-jobs.service.d
-    jobs_backend=$(clusterenv_get JOBS_BACKEND)
     if [ "$jobs_backend" = "fake" ]; then
         echo "[jobs] JOBS_BACKEND=fake: preview mode (FakeSlurm, local folders, nothing real runs)"
         run "install -d -m 0750 -o $JOBS_USER -g $JOBS_USER $MUNIN_DATA/jobs/files"
@@ -1187,8 +1207,10 @@ deploy_jobs() {
     run "systemctl daemon-reload"
     run "systemctl enable munin-jobs.service"
     run "systemctl restart munin-jobs.service"
+    JOBS_STOPPED=0
+    trap - EXIT
     echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend: ${jobs_backend:-slurm}, munin-jobdir over $transport; set JOBS_BACKEND=fake in cluster.env for the preview)"
-    if [ "$transport" = "ssh" ] && [ -f "$JOBS_SSH_KEY.pub" ]; then
+    if [ "$jobs_backend" != "fake" ] && [ "$transport" = "ssh" ] && [ -f "$JOBS_SSH_KEY.pub" ]; then
         echo "     For sleipnir's cluster.env (then Hugin: sudo ./deploy.sh munin-jobs-node on sleipnir):"
         echo "       MUNIN_JOBS_BROKER_PUBKEY=\"$(cut -d' ' -f1-3 "$JOBS_SSH_KEY.pub")\""
         echo "       MUNIN_JOBDIR_SRC=<munin checkout on sleipnir, same commit>/backend/scripts/munin-jobdir"
