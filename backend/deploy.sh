@@ -1017,7 +1017,12 @@ jobs_transport() {
 # The broker user and group with uid = gid = 61000 (Hugin's reserved range
 # 61000-61032; munin-jobdir on sleipnir chowns to munin-jobs there, so the
 # numbers must agree). An older deploy made a --system user with another
-# uid: renumber it and its files.
+# uid: renumber it and its files. On hugin this deploy owns the user: a new
+# one gets home /nonexistent and nologin (the broker's key and known_hosts
+# live in $MUNIN_DATA/jobs/ssh and ssh is given them explicitly, so no home
+# is needed), a renumbered one keeps its home, shell and groups. Hugin's
+# `deploy.sh munin-jobs-node` on hugin checks only uid and gid; on sleipnir
+# it creates and fully checks its own munin-jobs (/nonexistent, nologin).
 jobs_user() {
     local cur_uid cur_gid owner
     owner=$(getent passwd "$JOBS_UID" | cut -d: -f1 || true)
