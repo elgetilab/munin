@@ -50,8 +50,8 @@ Retrieval does not import `models.py` (its container is built from
 | Images | `sci-python`, `pytorch-cuda` | config `images` |
 | Poll interval | 15 s | config `poll_seconds` |
 
-The plan's "Decided later" line names a 16 CPU / 64 GB ceiling; the cluster
-doc and the decision for this build are 8 CPUs / 48 GiB / 1 GPU. Use 8/48/1.
+The ceiling is 8 CPUs / 48 GiB / 1 GPU (the plan's first 16/64 proposal is
+superseded).
 
 GiB everywhere: `mem_gb: 32` means SLURM `--mem=32G`, which SLURM reads as
 GiB. Byte counts are integers. Times on the wire are ISO 8601 UTC with a

@@ -6,7 +6,8 @@ curated Apptainer image. Design: `docs/MUNIN-JOBS-PLAN.md` (app side),
 `docs/MUNIN-JOBS-INTERFACES.md` (the contract this package follows) and the
 Hugin repo's `docs/MUNIN-JOBS-CLUSTER.md` (cluster side).
 
-A FastAPI service on the hugin host, listening only on a unix socket.
+Live for every user since 2026-12-22 (the "Compute" page). A FastAPI
+service on the hugin host, listening only on a unix socket.
 Retrieval forwards `/api/jobs/*` and `/api/admin/jobs*` to it with the
 `/api` prefix removed and sets `X-Munin-User` / `X-Munin-Email` /
 `X-Munin-Admin-Email`; the broker trusts the socket.
@@ -113,5 +114,14 @@ jobs share the machine; an admin trial only). After a change to
 commit, Hugin `deploy.sh munin-jobs-node` on sleipnir, or the broker
 refuses to start (helper hash).
 
+Job mail: `JOBS_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_SENDER` in
+cluster.env (falling back to `SMTP_*`; unset means no mail, logged as
+`mail skipped`), then `sudo systemctl restart munin-jobs`.
+
+Smoke test without a browser (the seven admin trials of Hugin's runbook
+step 11, through the socket): `sudo python3
+backend/scripts/munin-jobs-trial.py [--email <address>]`; 7/7 and a clean
+pool at go-live.
+
 Rollback to the preview: `JOBS_BACKEND=fake` in cluster.env and
-`sudo ./deploy.sh jobs`.
+`sudo ./deploy.sh jobs`. Pause without a rollback: the admin Compute tab.

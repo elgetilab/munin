@@ -1,12 +1,17 @@
 # Munin jobs: app side
 
-Status (2026-12-21): J1-J4 built and merged (broker, API, Jobs page, admin
-tab); live in preview mode only (`JOBS_BACKEND=fake`: FakeSlurm, nothing
-real runs). The remote transport for real use is built (branch
-`varghele/jobs-remote`, not deployed): the broker runs the `munin-jobdir`
-helper on sleipnir through a forced-command root key (`SshJobDirs`), and its
-preflight also checks the helper's hash, SLURM enforcement and the pool
-users. The cluster side (slurmdbd and accounts, partition and QOS, pool
+Status (2026-12-22): **live for every Munin user** (`JOBS_ENABLED=all`),
+as the "Compute" page (`/compute`; the API stays `/api/jobs`). J1-J4 built
+and merged (broker, API, page, admin tab). The broker runs on the real SLURM
+backend and reaches the `munin-jobdir` helper on sleipnir through a
+forced-command root key (`SshJobDirs`); its preflight checks the helper's
+hash, SLURM enforcement, the quota and the pool users. Go-live on
+2026-12-21/22 followed the Hugin runbook steps 1 to 12: isolation test 9/9,
+the seven admin trials 7/7 (`backend/scripts/munin-jobs-trial.py`), job
+mail through the VPS's SMTP account (`JOBS_SMTP_*` in hugin's
+cluster.env). Each job gets a private scratch (`tmp/` in its directory,
+mounted as `/tmp` and `$HOME`, deleted at reclaim), so Jupyter and
+matplotlib do not fill the results. The cluster side (slurmdbd and accounts, partition and QOS, pool
 uids, storage with project quotas, ufw rule, Apptainer and images, the
 helper's install on sleipnir) is in the Hugin repo:
 `docs/MUNIN-JOBS-CLUSTER.md` (design), `docs/MUNIN-JOBS-BUILD.md` (build
@@ -164,10 +169,15 @@ first real job waits for the isolation tests.
 - No monthly CPU/GPU-hours budget at first; admins can pause; revisit with
   real usage.
 - Queue information: position only.
-- Ceiling for all Munin jobs together 16 CPUs, 64 GB, 1 GPU; at most 8 CPUs
-  per job.
+- Ceiling for all Munin jobs together 8 CPUs, 48 GB, 1 GPU (first proposed
+  as 16/64 on a wrong premise: sleipnir has 16 job CPUs and about 108 GB);
+  at most 8 CPUs per job.
 
 ## Open items (review of `varghele/jobs-remote-fix`, 2026-12-21)
+
+- The SMTP password is now in two places (the VPS frontend `.env` for login
+  mail, hugin's cluster.env as `JOBS_SMTP_*` for job mail): a change there
+  must be copied here (Hugin runbook step 11 has the one-liner).
 
 - Host key pin (review LOW 4): closed 2026-12-21. The pin is checked
   against `JOBS_SSH_HOSTKEY_FP` (sleipnir's ED25519 fingerprint) in hugin's
