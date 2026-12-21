@@ -72,6 +72,8 @@ export async function installMocks(page: Page, init: Partial<MockState> = {}): P
     if (p === '/api/status') return json(route, S.STATUS);
     // Voice is off unless a test turns it on (voice mode, 2026-12).
     if (p === '/api/voice/status') return json(route, { enabled: false, call_mode: false });
+    // Jobs are off unless a test turns them on (e2e/fixtures/jobs.ts, Munin jobs 2026-12).
+    if (p === '/api/jobs/options') return json(route, { detail: { error: { code: 'jobs_disabled', message: 'Jobs are not enabled for you.' } } }, 403);
     if (p === '/api/personas') return json(route, S.PERSONAS);
     if (p === '/api/tags') return json(route, S.TAGS);
     // A Knowledge browse page: an empty list, in the shape the page expects.
