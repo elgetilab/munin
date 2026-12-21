@@ -9,6 +9,11 @@
 # requests_per_minute and concurrent_requests were REMOVED 2026-08-25: vLLM now
 # serves --max-num-seqs 8 under the TP=2 profile, so per-user gating is no longer
 # the right place to shed load. The gateway ignores those keys if present.
+#
+# This file is the DEFAULT. Admins can pause a user's API keys, set a custom
+# limit or no limit, grant free tokens for the month and reset the count from
+# Admin > Users > Edit > API access; those settings live in the gateway DB,
+# win over this file and apply at once (shared/docs/BACKEND-API.md 4.26).
 default:
   tokens_per_month: 100000000   # 100M tokens/month per user (api_key usage; browser chat is free)
 

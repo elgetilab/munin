@@ -302,6 +302,58 @@ describe('Settings', () => {
       expect(fill).toHaveClass(colour);
       expect(fill.style.width).toBe(`${percent}%`);
     });
+
+    it('says so when an admin paused API access', async () => {
+      const user = userEvent.setup();
+      server.use(http.get('/api/usage/me', () => HttpResponse.json({
+        current_month: { tokens_used: 0, tokens_limit: 1000000, tokens_remaining: 1000000, requests: 0, tools_used: {} },
+        api_keys: [], disabled: true,
+      })));
+      renderSettings();
+      await openTab(user, 'API & tools');
+      expect(await screen.findByText(/API access paused by an admin/)).toBeInTheDocument();
+    });
+
+    it('has no paused note for an active user', async () => {
+      const user = userEvent.setup();
+      withUsage({ tokens_used: 1000, tokens_limit: 1000000, tokens_remaining: 999000, requests: 1, tools_used: {} });
+      renderSettings();
+      await openTab(user, 'API & tools');
+      await screen.findByText(/tokens this month/);
+      expect(screen.queryByText(/API access paused/)).not.toBeInTheDocument();
+    });
+
+    it('shows free tokens and a reset in the line and bar', async () => {
+      const user = userEvent.setup();
+      withUsage({ tokens_used: 300000, tokens_limit: 1500000, tokens_remaining: 1200000, tokens_granted: 500000,
+        reset_at: '2026-12-10T09:00:00+00:00', requests: 2, api_requests: 2, tools_used: {} });
+      renderSettings();
+      await openTab(user, 'API & tools');
+      const line = (await screen.findByText(/300K of 1\.5M tokens since/)).closest('p') as HTMLElement;
+      expect(line).toHaveTextContent('includes 500K free tokens');
+      expect(screen.getByRole('progressbar', { name: 'Monthly token usage' })).toHaveAttribute('aria-valuenow', '20');
+    });
+
+    it('has no bar when the limit is lifted', async () => {
+      const user = userEvent.setup();
+      withUsage({ tokens_used: 3000000, tokens_limit: null, tokens_remaining: null, unlimited: true, requests: 2, tools_used: {} });
+      renderSettings();
+      await openTab(user, 'API & tools');
+      const line = (await screen.findByText('3.0M tokens this month')).closest('p') as HTMLElement;
+      expect(line).toHaveTextContent('no monthly limit');
+      expect(screen.queryByRole('progressbar', { name: 'Monthly token usage' })).not.toBeInTheDocument();
+    });
+
+    it('says why a new key is refused while paused', async () => {
+      const user = userEvent.setup();
+      server.use(http.post('/api/keys', () => HttpResponse.json(
+        { error: { code: 'api_disabled', message: 'API access paused by an admin.' } }, { status: 403 })));
+      renderSettings();
+      await openTab(user, 'API & tools');
+      const create = await screen.findAllByRole('button', { name: /create|generate/i });
+      await user.click(create[0]);
+      expect(await screen.findByText('API access paused by an admin.')).toBeInTheDocument();
+    });
   });
 
   describe('key list', () => {

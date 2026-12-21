@@ -399,6 +399,8 @@ def register(app: FastAPI, gw) -> None:
         caller = _gw.browser_caller(request)
         if not caller:
             return _err(401, "unauthorized", "Authentication required.")
+        if _gw.api_access.is_disabled(caller.key):
+            return _gw.api_access.disabled_response()
         now = _now()
         code = new_code()
         conn = _gw.get_db()
@@ -461,6 +463,12 @@ def register(app: FastAPI, gw) -> None:
             if not row:
                 conn.rollback()
                 return invalid
+            # Paused by an admin: refuse, and leave the code unused.
+            disabled = conn.execute("SELECT disabled FROM api_access WHERE user_key = ?",
+                                    (row["user_key"],)).fetchone()
+            if disabled and disabled["disabled"]:
+                conn.rollback()
+                return _gw.api_access.disabled_response()
             conn.execute(
                 "INSERT INTO api_keys (id, key_hash, key_prefix, user_email, name, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",

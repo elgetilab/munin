@@ -29,6 +29,7 @@ import yaml
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
+import api_access
 import backend_failover
 import munin_code
 from backend_failover import NORMAL, REDUCED
@@ -293,6 +294,7 @@ def init_db():
             conn.execute(f"ALTER TABLE usage_log ADD COLUMN {col} TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_group_time ON usage_log(group_id, timestamp)")
     munin_code.init_schema(conn)
+    api_access.init_schema(conn)
     conn.commit()
     conn.close()
 
@@ -434,39 +436,27 @@ async def resolve_auth(request: Request) -> tuple[Caller | None, str, str | None
 
 # ── Rate Limiting ────────────────────────────────────────────────────────────
 
-def is_admin_email(email: str) -> bool:
-    """Check if an email is an admin (for rate-limit bypass on API keys)."""
-    if email in ADMIN_EMAILS:
-        return True
-    overrides = quotas_config.get("overrides", {}).get(email, {})
-    return overrides.get("unlimited", False)
-
-
 def check_rate_limits(caller: Caller) -> dict | None:
     """Check the monthly token quota. Returns an error dict if exceeded, else None.
 
-    Admin users (and anyone with `unlimited: true`) bypass it. Requests/minute
-    and concurrent-request limits were removed 2026-08-25; this is now the only
-    quota, and it is a COST control rather than a load-shedding one. Keeping the
-    function name means every call site and the 429 envelope are unchanged.
+    Admin users bypass it. The limit is the effective one (api_access.quota):
+    an admin's per-user setting wins over quotas.yml, free tokens granted this
+    month are added, and a reset moves the start of the counted window.
+    Requests/minute and concurrent-request limits were removed 2026-08-25;
+    this is now the only quota, and it is a COST control rather than a
+    load-shedding one. Keeping the function name means every call site and
+    the 429 envelope are unchanged.
     """
-    if caller.role == "admin" or is_admin_email(caller.email):
+    if caller.role == "admin" or caller.email in ADMIN_EMAILS:
         return None
 
-    limits = get_user_quotas(caller.email)
-
-    # Monthly token limit — only API key usage counts against quota (browser chat is free)
-    token_limit = limits["tokens_per_month"]
-    month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
     conn = get_db()
-    row = conn.execute(
-        "SELECT COALESCE(SUM(tokens_total), 0) as total FROM usage_log WHERE user_email = ? AND timestamp >= ? AND source = 'api_key'",
-        (caller.key, month_start),
-    ).fetchone()
-    conn.close()
-    tokens_used = row["total"] if row else 0
+    try:
+        q = api_access.quota(conn, caller.key, caller.email)
+    finally:
+        conn.close()
 
-    if tokens_used >= token_limit:
+    if q["limit"] is not None and q["used"] >= q["limit"]:
         return {
             "code": "rate_limited",
             "message": "Monthly token limit exceeded.",
@@ -619,6 +609,8 @@ async def create_key(request: Request, body: CreateKeyRequest):
     caller = browser_caller(request)
     if not caller:
         return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Authentication required."}})
+    if api_access.is_disabled(caller.key):
+        return api_access.disabled_response()
 
     raw_key = f"sk-munin-{secrets.token_hex(16)}"
     key_id = f"key_{uuid.uuid4().hex[:12]}"
@@ -686,10 +678,10 @@ async def usage_me(request: Request):
     if not caller:
         return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Authentication required."}})
 
-    limits = get_user_quotas(caller.email)
     month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
 
     conn = get_db()
+    q = api_access.quota(conn, caller.key, caller.email)
 
     # Monthly totals — split by source
     row = conn.execute(
@@ -724,9 +716,16 @@ async def usage_me(request: Request):
     api_tokens = api_row["tokens"]
     return {
         "current_month": {
-            "tokens_used": api_tokens,
-            "tokens_limit": limits["tokens_per_month"],
-            "tokens_remaining": max(0, limits["tokens_per_month"] - api_tokens),
+            # The quota view: API-key tokens since the month start, or since
+            # an admin reset; the limit includes free tokens granted this
+            # month. tokens_limit / tokens_remaining are null when unlimited.
+            "tokens_used": q["used"],
+            "tokens_limit": q["limit"],
+            "tokens_remaining": q["remaining"],
+            "tokens_granted": q["granted"],
+            "unlimited": q["unlimited"],
+            "reset_at": q["reset_at"],
+            "api_tokens_month": api_tokens,
             "requests": row["requests"],
             "api_requests": api_row["requests"],
             "chat_tokens": row["tokens"] - api_tokens,
@@ -742,6 +741,7 @@ async def usage_me(request: Request):
             for kr in key_rows
         ],
         "is_admin": is_admin(request),
+        "disabled": q["disabled"],
     }
 
 
@@ -1372,6 +1372,8 @@ async def stream_download(client: httpx.AsyncClient, upstream_req: httpx.Request
 
 # Munin Code (connect codes, settings, build mirror); before the catch-all.
 munin_code.register(app, sys.modules[__name__])
+# Admin API access controls (pause, limit, free tokens, reset); before the catch-all.
+api_access.register(app, sys.modules[__name__])
 
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
@@ -1399,13 +1401,20 @@ async def proxy_api(request: Request, path: str):
 
     track_activity(caller, source)
 
+    # A paused user's API keys stop working everywhere, /api included:
+    # api.<domain> routes every path here, not only /v1.
+    if source == "api_key" and api_access.is_disabled(caller.key):
+        return api_access.disabled_response()
+
     # Endpoints that bypass the quota check entirely:
     # - Lightweight read-only GET endpoints
-    # - Chat completions (forward-auth protected, not the public API)
+    # - Chat completions from the browser (browser chat is free). An API key
+    #   can reach /api/chat/completions too (api.<domain> proxies every path),
+    #   and that is metered API use, so the quota applies to it.
     EXEMPT_PREFIXES = ("status", "personas", "sources", "deepresearch/queue", "announcement", "chats", "profile", "artifacts", "bundles", "projects")
     is_exempt = (
         (request.method == "GET" and any(path.startswith(p) for p in EXEMPT_PREFIXES))
-        or path.startswith("chat/completions")
+        or (path.startswith("chat/completions") and source != "api_key")
     )
     # chat/completions skips rate limiting but should still be logged
     should_log = not is_exempt or path.startswith("chat/completions")
@@ -1572,6 +1581,9 @@ async def proxy_v1(request: Request, path: str):
         return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Invalid API key."}})
 
     track_activity(caller, source)
+
+    if api_access.is_disabled(caller.key):
+        return api_access.disabled_response()
 
     # GET /v1/models — OpenAI-compatible model list. Clients (Positron,
     # Cursor, the OpenAI SDK) probe this on connect to validate the

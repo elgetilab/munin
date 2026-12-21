@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { createMuninCodeConnect } from '../lib/api';
+import { ApiPausedError, createMuninCodeConnect } from '../lib/api';
 import type { MuninCodeConnect } from '../lib/api';
 import { DOCS_URL } from '../lib/urls';
 import { CopyButton } from './ui/CopyButton';
@@ -51,9 +51,9 @@ export function MuninCodeSetup({ variant = 'settings' }: MuninCodeSetupProps = {
     setCopyFailed(false);
     try {
       setConnect(await createMuninCodeConnect());
-    } catch {
+    } catch (err) {
       setConnect(null);
-      setError('Could not create an install command. Please try again.');
+      setError(err instanceof ApiPausedError ? err.message : 'Could not create an install command. Please try again.');
     } finally {
       setLoading(false);
     }
