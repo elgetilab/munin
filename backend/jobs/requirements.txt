@@ -1,0 +1,9 @@
+# The jobs broker (munin_jobs): a FastAPI service on a unix socket.
+fastapi>=0.110,<1
+uvicorn>=0.29,<1
+# serialize_by_alias in models.py needs 2.11 or newer.
+pydantic>=2.11,<3
+pyyaml>=6,<7
+# Tests: FastAPI's TestClient needs httpx.
+httpx>=0.27,<1
+pytest>=8,<10
