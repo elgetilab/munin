@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installMocks } from './fixtures/mock';
-import { installJobsMocks } from './fixtures/jobs';
+import { CLUSTER_DRAINED, installJobsMocks } from './fixtures/jobs';
 
 // The Jobs page against a fake broker (e2e/fixtures/jobs.ts): a job from the
 // form to its results, and the page's header at each width. The contrast of
@@ -120,6 +120,54 @@ test.describe('jobs', () => {
       await expect(header.getByText('Compute', { exact: true })).toBeInViewport();
     });
   }
+
+  for (const width of [390, 1280]) {
+    test(`the cluster load sits above the list and fits at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installMocks(page);
+      await installJobsMocks(page);
+      await page.goto('/compute');
+      const load = page.getByRole('region', { name: 'Cluster load' });
+      await expect(load).toBeVisible();
+      await expect(load.getByText('3 running, 1 waiting on the cluster')).toBeVisible();
+      await expect(load.getByText('Compute jobs run here')).toBeVisible();
+      await expect(page.getByRole('meter', { name: 'Memory on sleipnir', exact: true })).toHaveAttribute('aria-valuenow', '79');
+      await expect(load.getByText('1 of 2 GPUs in use')).toBeVisible();
+      await expect(load.getByText('2 of 2 in use')).toBeVisible();
+      const loadBox = await load.boundingBox();
+      const listBox = await page.getByRole('heading', { name: 'Your jobs' }).boundingBox();
+      expect((loadBox?.y ?? 0) + (loadBox?.height ?? 0)).toBeLessThanOrEqual(listBox?.y ?? 0);
+      expect(await horizontalOverflow(page)).toBe(0);
+      expect(await load.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    });
+  }
+
+  test('a drained node says it takes no jobs', async ({ page }) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    broker.cluster = CLUSTER_DRAINED;
+    await page.goto('/compute');
+    const load = page.getByRole('region', { name: 'Cluster load' });
+    await expect(load.getByText('draining, not taking jobs')).toBeVisible();
+    await expect(page.getByRole('meter', { name: 'CPUs on sleipnir', exact: true })).toHaveAttribute('aria-valuenow', '0');
+    await expect(load.getByText('1 running, 2 waiting on the cluster')).toBeVisible();
+  });
+
+  test('the cluster load stays off the form, and out of sight when the backend has no endpoint', async ({ page }) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    await page.goto('/compute/new');
+    await expect(page.getByRole('heading', { name: 'New job' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Cluster load' })).toHaveCount(0);
+
+    broker.cluster = null;
+    const asked = page.waitForResponse('**/api/jobs/cluster');
+    await page.getByRole('link', { name: /All jobs/ }).click();
+    expect((await asked).status()).toBe(404);
+    await expect(page.getByText('No jobs yet. Start one with New job.')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Cluster load' })).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
 
   test('the Knowledge page links to Compute from lg up, and its header still fits at md', async ({ page }) => {
     await installMocks(page);

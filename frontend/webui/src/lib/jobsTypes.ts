@@ -84,6 +84,43 @@ export interface Capacity {
   running: number;
 }
 
+// ── Cluster load (GET /api/jobs/cluster) ────────────────────────────────────
+//
+// Aggregates only: what SLURM has allocated per node and what each GPU holds.
+// Memory is MB (1 GB = 1024 MB). Memory is allocated, not used.
+
+export interface ClusterGpu {
+  index: number;
+  name: string;
+  mem_used_mb: number;
+  mem_total_mb: number;
+  /** null when nvidia-smi prints [N/A]. */
+  util_pct: number | null;
+}
+
+export interface ClusterNode {
+  name: string;
+  /** The node Compute jobs run on. */
+  compute: boolean;
+  state: string;
+  cpus_alloc: number;
+  cpus_total: number;
+  cpu_load: number | null;
+  mem_alloc_mb: number;
+  mem_total_mb: number;
+  gpus_alloc: number;
+  gpus_total: number;
+  /** Per-GPU memory, null when it could not be read. */
+  gpus: ClusterGpu[] | null;
+}
+
+export interface ClusterLoad {
+  nodes: ClusterNode[];
+  jobs_running: number;
+  jobs_pending: number;
+  updated_at: string;
+}
+
 // ── Jobs ─────────────────────────────────────────────────────────────────────
 
 export interface Job {

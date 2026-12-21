@@ -5,7 +5,7 @@
 
 import { http, HttpResponse } from 'msw';
 import type {
-  AdminJob, AdminJobsStatus, Job, JobFileList, JobLimits, JobOptions, JobUserList, UserJobSettings,
+  AdminJob, AdminJobsStatus, ClusterLoad, Job, JobFileList, JobLimits, JobOptions, JobUserList, UserJobSettings,
 } from '../lib/jobsTypes';
 
 const JOBS = '/api/jobs';
@@ -162,6 +162,26 @@ export const MOCK_JOB_USERS: JobUserList = {
   ],
 };
 
+export const MOCK_CLUSTER_LOAD: ClusterLoad = {
+  nodes: [
+    {
+      name: 'sleipnir', compute: true, state: 'MIXED', cpus_alloc: 4, cpus_total: 16, cpu_load: 3.2,
+      mem_alloc_mb: 16384, mem_total_mb: 125000, gpus_alloc: 1, gpus_total: 2,
+      gpus: [
+        { index: 0, name: 'NVIDIA GeForce RTX 5090', mem_used_mb: 12288, mem_total_mb: 32607, util_pct: 40 },
+        { index: 1, name: 'NVIDIA GeForce RTX 5090', mem_used_mb: 0, mem_total_mb: 32607, util_pct: 0 },
+      ],
+    },
+    {
+      name: 'hugin', compute: false, state: 'MIXED', cpus_alloc: 12, cpus_total: 20, cpu_load: 0.35,
+      mem_alloc_mb: 65536, mem_total_mb: 122000, gpus_alloc: 2, gpus_total: 2, gpus: null,
+    },
+  ],
+  jobs_running: 3,
+  jobs_pending: 1,
+  updated_at: '2026-12-22T01:00:00Z',
+};
+
 const findJob = (id: string) => MOCK_JOBS.find(j => j.id === id);
 const notFound = () => HttpResponse.json(
   { error: { code: 'job_not_found', message: 'This job was not found.' } }, { status: 404 },
@@ -169,6 +189,7 @@ const notFound = () => HttpResponse.json(
 
 export const jobsHandlers = [
   http.get(`${JOBS}/options`, () => HttpResponse.json(MOCK_JOB_OPTIONS)),
+  http.get(`${JOBS}/cluster`, () => HttpResponse.json(MOCK_CLUSTER_LOAD)),
   http.get(JOBS, () => HttpResponse.json({ jobs: MOCK_JOBS, next_before: null })),
   http.post(JOBS, async ({ request }) => {
     const body = await request.json() as Record<string, unknown>;

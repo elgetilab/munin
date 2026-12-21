@@ -128,6 +128,7 @@ def err(resp: httpx.Response) -> dict:
 
 USER_ROUTES = [
     ("GET", "/api/jobs/options", "/jobs/options"),
+    ("GET", "/api/jobs/cluster", "/jobs/cluster"),
     ("GET", "/api/jobs", "/jobs"),
     ("POST", "/api/jobs", "/jobs"),
     ("GET", f"/api/jobs/{JID}", f"/jobs/{JID}"),
@@ -367,7 +368,8 @@ def test_download_error_is_relayed_whole(broker, monkeypatch):
 
 def test_broker_down_is_503_jobs_unavailable(client, broker):
     broker.down = True
-    for method, path in (("GET", "/api/jobs/options"), ("PUT", f"/api/jobs/{JID}/files/in/a.py"),
+    for method, path in (("GET", "/api/jobs/options"), ("GET", "/api/jobs/cluster"),
+                         ("PUT", f"/api/jobs/{JID}/files/in/a.py"),
                          ("GET", f"/api/jobs/{JID}/zip")):
         resp = client.request(method, path, headers=USER, content=b"x" if method == "PUT" else None)
         assert resp.status_code == 503, (method, path)
@@ -549,7 +551,7 @@ def test_user_route_paths_cover_the_contract():
     """Every /api/jobs route of contract section 4 is on the router."""
     paths = {(m, r.path) for r in jobs_routes.router.routes for m in r.methods}
     for method, path in [
-        ("GET", "/api/jobs/options"), ("POST", "/api/jobs"), ("GET", "/api/jobs"),
+        ("GET", "/api/jobs/options"), ("GET", "/api/jobs/cluster"), ("POST", "/api/jobs"), ("GET", "/api/jobs"),
         ("GET", "/api/jobs/{job_id}"), ("PATCH", "/api/jobs/{job_id}"),
         ("DELETE", "/api/jobs/{job_id}"), ("PUT", "/api/jobs/{job_id}/files/in/{path:path}"),
         ("DELETE", "/api/jobs/{job_id}/files/in/{path:path}"),

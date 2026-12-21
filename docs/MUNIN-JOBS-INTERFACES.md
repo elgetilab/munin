@@ -166,6 +166,28 @@ Headers retrieval sets (it never copies client headers through):
 
 Extra broker-only route: `GET /health` -> `{"ok": true, "backend": "fake"|"slurm", "version": "<pkg version>"}`.
 
+`GET /jobs/cluster` (public `GET /api/jobs/cluster`, the Compute page's
+"Cluster load" card): every node's allocated CPUs, allocated memory and
+GPUs, per-GPU memory where known, and the cluster's running and pending
+job counts. Aggregates only, never job, user or pool names; the same answer
+for every signed-in user (`X-Munin-User` required, as `/jobs/options`).
+Sources: `scontrol show node --oneliner` (all nodes; memory is SLURM's
+AllocMem, not in use), `squeue -a -h -o %T`, and `nvidia-smi` locally for
+the broker's own host (hugin) and over the jobdir ssh transport for the
+job node (forced-command verb `gpus`, no arguments, wrapper timeout 10 s,
+`OPTIONAL_REMOTE_VERBS` in `jobdir.py`: a wrapper that does not know it
+yet, or a failing nvidia-smi, gives `gpus: null` for that node and
+nothing else changes). `load.py` caches the answer for 15 s with one
+refresh in flight, and waits at most 8 s for the job node's GPUs (a slower
+answer is used by the next refresh, if it is at most two cache lifetimes
+old). `gpus_alloc` counts `gres/gpu` plus the GPUs that allocated
+`gres/shard` fill (shards per GPU from CfgTRES, rounded up, capped at the
+node's GPUs), a lower bound when shard jobs spread over several GPUs.
+Rollout: the Hugin wrapper with the `gpus` verb goes first. Broker first
+also works, but the older wrapper then logs a refusal ("unknown verb gpus")
+on the job node about every 15 s while Compute pages are open. scontrol or
+squeue failing: 503 `cluster_unavailable`. Shape in shared/docs/BACKEND-API.md 4.27.
+
 Socket access is the trust boundary: only root and group `munin-jobs` can
 connect. The retrieval container runs as root and mounts the directory.
 

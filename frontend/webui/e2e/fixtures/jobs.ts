@@ -45,6 +45,8 @@ export interface FakeBroker {
   logs: Record<string, string>;
   accepting: boolean;
   notice: string | null;
+  /** What GET /api/jobs/cluster answers; null answers 404, as an older backend does. */
+  cluster: Record<string, unknown> | null;
   /** Moves every queued job to running and every running job to done. */
   advance: () => void;
   /** A job in a given state with its files, for pages that start there. */
@@ -70,6 +72,40 @@ const IMAGES = [
 // Fixed times, so screenshots and text do not depend on the clock.
 const T0 = Date.parse('2026-12-21T10:00:00Z');
 const iso = (offsetS: number) => new Date(T0 + offsetS * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+// The cluster load: sleipnir with a warning-level memory meter, hugin with an
+// error-level CPU meter and its GPU memory unknown.
+export const CLUSTER = {
+  nodes: [
+    {
+      name: 'sleipnir', compute: true, state: 'MIXED', cpus_alloc: 6, cpus_total: 16, cpu_load: 4.1,
+      mem_alloc_mb: 98304, mem_total_mb: 125000, gpus_alloc: 1, gpus_total: 2,
+      gpus: [
+        { index: 0, name: 'NVIDIA GeForce RTX 5090', mem_used_mb: 31000, mem_total_mb: 32607, util_pct: 97 },
+        { index: 1, name: 'NVIDIA GeForce RTX 5090', mem_used_mb: 512, mem_total_mb: 32607, util_pct: 0 },
+      ],
+    },
+    {
+      name: 'hugin', compute: false, state: 'MIXED', cpus_alloc: 18, cpus_total: 20, cpu_load: 0.35,
+      mem_alloc_mb: 65536, mem_total_mb: 122000, gpus_alloc: 2, gpus_total: 2, gpus: null,
+    },
+  ],
+  jobs_running: 3,
+  jobs_pending: 1,
+  updated_at: '2026-12-21T10:00:00Z',
+};
+
+// sleipnir drained (as during the Monday maintenance): nothing allocated, and
+// the card must not read that as free.
+export const CLUSTER_DRAINED = {
+  ...CLUSTER,
+  nodes: [
+    { ...CLUSTER.nodes[0], state: 'IDLE+DRAIN', cpus_alloc: 0, mem_alloc_mb: 0, gpus_alloc: 0 },
+    CLUSTER.nodes[1],
+  ],
+  jobs_running: 1,
+  jobs_pending: 2,
+};
+
 // A drain far ahead, so no warning shows unless a test wants one.
 const NEXT_DRAIN = '2099-01-05T03:00:00Z';
 
@@ -89,6 +125,7 @@ export async function installJobsMocks(page: Page): Promise<FakeBroker> {
     logs: {},
     accepting: true,
     notice: null,
+    cluster: CLUSTER,
     advance: () => {
       for (const job of broker.jobs) {
         if (job.state === 'running') {
@@ -215,6 +252,9 @@ export async function installJobsMocks(page: Page): Promise<FakeBroker> {
 
     // ── user ──
     if (p === '/api/jobs/options') return json(route, options());
+    if (p === '/api/jobs/cluster') {
+      return broker.cluster ? json(route, broker.cluster) : json(route, { detail: 'Not Found' }, 404);
+    }
     if (p === '/api/jobs' && m === 'GET') {
       return json(route, { jobs: broker.jobs.filter(listFilter(q.get('state'))).map(publicJob), next_before: null });
     }

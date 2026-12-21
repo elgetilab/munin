@@ -26,6 +26,12 @@ async def job_options(request: Request) -> Response:
     return await jc.forward_json(request, "GET", "/jobs/options", await _user(request), kind="options")
 
 
+@router.get("/cluster")
+async def cluster_load(request: Request) -> Response:
+    # The Compute page's cluster load card: aggregates only. Before /{job_id}.
+    return await jc.forward_json(request, "GET", "/jobs/cluster", await _user(request), kind="cluster")
+
+
 @router.get("")
 async def list_jobs(request: Request) -> Response:
     return await jc.forward_json(request, "GET", "/jobs", await _user(request), kind="list")

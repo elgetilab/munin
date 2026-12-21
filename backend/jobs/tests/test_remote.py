@@ -17,7 +17,9 @@ import pytest
 
 from munin_jobs import config as config_mod
 from munin_jobs.config import JobsConfig
-from munin_jobs.jobdir import REMOTE_KILL_GRACE, REMOTE_TIMEOUTS, TIMEOUTS, SshJobDirs, SudoJobDirs, make_jobdirs
+from munin_jobs.jobdir import (
+    OPTIONAL_REMOTE_VERBS, REMOTE_KILL_GRACE, REMOTE_TIMEOUTS, TIMEOUTS, SshJobDirs, SudoJobDirs, make_jobdirs,
+)
 from munin_jobs.preflight import PreflightError, PreflightUnreachable, enforce_values, preflight
 from munin_jobs.slurm import RunResult
 
@@ -125,7 +127,7 @@ def _check_remote_timeouts(remote: dict[str, int], kill_grace: int) -> None:
 def test_remote_timeouts_stay_under_the_broker_timeouts():
     # The values the broker was built against (Hugin munin-jobs-node.sh).
     assert REMOTE_TIMEOUTS == {"log": 25, "whereami": 25, "create": 55, "lease": 110, "check": 110, "kill": 110,
-                               "du": 290, "reclaim": 590, "delete": 590}
+                               "du": 290, "reclaim": 590, "delete": 590, "gpus": 10}
     assert REMOTE_KILL_GRACE == 2
     _check_remote_timeouts(REMOTE_TIMEOUTS, REMOTE_KILL_GRACE)
 
@@ -133,6 +135,10 @@ def test_remote_timeouts_stay_under_the_broker_timeouts():
 @pytest.mark.skipif(not HUGIN_WRAPPER.is_file(), reason="no Hugin checkout beside this one")
 def test_remote_timeouts_match_the_hugin_wrapper():
     remote, grace = _wrapper_timeouts(HUGIN_WRAPPER.read_text())
+    # A wrapper from before an optional verb (rollout: broker first) may lack
+    # it; one that has it must agree on its timeout.
+    for v in OPTIONAL_REMOTE_VERBS - set(remote):
+        remote[v] = REMOTE_TIMEOUTS[v]
     assert (remote, grace) == (REMOTE_TIMEOUTS, REMOTE_KILL_GRACE), "munin-jobs-node.sh changed: update jobdir.py"
     _check_remote_timeouts(remote, grace)
 

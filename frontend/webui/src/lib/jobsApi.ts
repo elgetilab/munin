@@ -13,7 +13,7 @@ import { apiFetch, errorMessage } from './api';
 import { classifyApiFailure, reportApiFailure } from './session';
 import { UPLOAD_CHUNK_BYTES } from './jobsTypes';
 import type {
-  AdminJob, AdminJobList, AdminJobsStatus, CreateJobRequest, DeleteFileResult, Job, JobFileList,
+  AdminJob, AdminJobList, AdminJobsStatus, ClusterLoad, CreateJobRequest, DeleteFileResult, Job, JobFileList,
   JobList, JobListFilter, JobOptions, JobsErrorCode, JobsErrorDetail, JobsSettings, JobState, JobUserList,
   LogChunk, PoolReleaseResult, UpdateJobRequest, UpdateUserJobSettings, UploadResult, UserJobSettings, ZipArea,
 } from './jobsTypes';
@@ -120,6 +120,11 @@ const jobUrl = (id: string) => `${JOBS}/${encodeURIComponent(id)}`;
 
 export function fetchJobOptions(): Promise<JobOptions> {
   return jobsJSON<JobOptions>(`${JOBS}/options`);
+}
+
+/** How busy the cluster is: per node allocation and GPU memory, job counts. */
+export function fetchClusterLoad(): Promise<ClusterLoad> {
+  return jobsJSON<ClusterLoad>(`${JOBS}/cluster`);
 }
 
 export function fetchJobs(params: { state?: JobListFilter; limit?: number; before?: string } = {}): Promise<JobList> {

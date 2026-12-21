@@ -19,7 +19,7 @@ from typing import Optional, Protocol
 
 from .models import JOB_ID_RE
 from .paths import open_file_read
-from .slurm import CommandRunner, RunResult
+from .slurm import CommandRunner, GpuLoad, RunResult, parse_gpus
 
 log = logging.getLogger("munin-jobs")
 
@@ -50,6 +50,10 @@ class JobDirs(Protocol):
     async def uid_clean(self, uid: int) -> tuple[bool, str]: ...
     async def kill_uid(self, uid: int) -> tuple[bool, str]: ...
     async def whereami(self) -> dict[str, str]: ...
+    async def gpus(self) -> Optional[tuple[GpuLoad, ...]]:
+        """The job node's GPUs for the cluster load card; None when not
+        known (no remote job node, or the call failed)."""
+        ...
 
 
 def _tree_bytes(top: Path) -> int:
@@ -143,11 +147,14 @@ class LocalJobDirs:
     async def whereami(self) -> dict[str, str]:
         return {"node": "local", "quota": "none"}
 
+    async def gpus(self) -> Optional[tuple[GpuLoad, ...]]:
+        return None
+
 
 # Seconds the broker waits per verb with the sudo transport (the helper on
 # this host, no ssh in between).
 TIMEOUTS = {"create": 60, "lease": 120, "reclaim": 600, "delete": 600, "log": 30, "du": 300,
-            "check": 120, "kill": 120, "whereami": 30}
+            "check": 120, "kill": 120, "whereami": 30, "gpus": 15}
 
 # The forced command on sleipnir (Hugin scripts/munin-jobs/munin-jobs-node.sh)
 # runs each verb under `timeout -k REMOTE_KILL_GRACE <T>` with these T. Over
@@ -156,7 +163,12 @@ TIMEOUTS = {"create": 60, "lease": 120, "reclaim": 600, "delete": 600, "log": 30
 # ConnectTimeout (Hugin docs/MUNIN-JOBS-BUILD.md 1.3). The tests compare
 # these with the wrapper when a Hugin checkout is beside this one.
 REMOTE_TIMEOUTS = {"create": 55, "lease": 110, "reclaim": 590, "delete": 590, "log": 25, "du": 290,
-                   "check": 110, "kill": 110, "whereami": 25}
+                   "check": 110, "kill": 110, "whereami": 25, "gpus": 10}
+# Verbs a job node's wrapper may not know yet: the caller copes with
+# "unknown verb". Roll out the wrapper (Hugin) first; broker first works too,
+# but the older wrapper then logs a refusal on the job node about every 15 s
+# (each cache refresh) while Compute pages are open.
+OPTIONAL_REMOTE_VERBS = frozenset({"gpus"})
 REMOTE_KILL_GRACE = 2
 SSH_MARGIN = 3
 # Verbs that can run for minutes (a large tree to chown, delete or measure).
@@ -258,6 +270,11 @@ class SudoJobDirs:
                 info[k.strip()] = v.strip()
         return info
 
+    async def gpus(self) -> Optional[tuple[GpuLoad, ...]]:
+        """With sudo the job node is this host: the backend's own nvidia-smi
+        covers it, so nothing here."""
+        return None
+
 
 class SshJobDirs(SudoJobDirs):
     """munin-jobdir on the job node (sleipnir), through a root key on that
@@ -341,6 +358,20 @@ class SshJobDirs(SudoJobDirs):
             if took > SLOW_CALL_S:
                 log.warning("munin-jobdir %s took %.0f s (%d of %d ssh slots busy)",
                             args[0], took, self.in_flight + 1, self.parallel)
+
+    async def gpus(self) -> Optional[tuple[GpuLoad, ...]]:
+        """``gpus`` on the job node (the wrapper runs nvidia-smi there). None
+        on any failure: ssh, a wrapper that does not know the verb yet (exit
+        2), nvidia-smi failing or printing something else."""
+        try:
+            r = await self._exec(("gpus",))
+        except Exception as e:  # noqa: BLE001
+            log.debug("gpus on the job node: %s", e)
+            return None
+        if r.returncode != 0:
+            log.debug("gpus on the job node exited %d: %s", r.returncode, r.err.strip()[:200])
+            return None
+        return parse_gpus(r.out)
 
     def _unreachable(self, r: RunResult) -> bool:
         # 255: ssh's own failure; -9 "timeout after": the runner killed ssh
