@@ -166,3 +166,20 @@ first real job waits for the isolation tests.
 - Queue information: position only.
 - Ceiling for all Munin jobs together 16 CPUs, 64 GB, 1 GPU; at most 8 CPUs
   per job.
+
+## Open items (review of `varghele/jobs-remote-fix`, 2026-12-21)
+
+- Host key pin is trust on first use (review LOW 4): `deploy.sh jobs` pins
+  sleipnir's key from root's known_hosts, or with `ssh-keyscan` when root
+  has none, and only prints the fingerprint to compare. Pinning from a
+  value read on sleipnir itself (Hugin's `deploy.sh munin-jobs-node` could
+  print it) would close the first-connection window.
+- One semaphore for every ssh verb (review LOW 7): `SshJobDirs` bounds the
+  calls in flight (4 by default) across all verbs, so slow `reclaim` or
+  `delete` calls (up to about 10 minutes each) can hold every slot and delay
+  log reads and the poller's short calls. Separate budgets for short and
+  long verbs are left for when real load shows it matters.
+- Hugin's `tests/test-munin-jobs-node.sh` compares the wrapper with
+  `jobdir.py` `TIMEOUTS` (the sudo values); the ssh path now waits
+  `REMOTE_TIMEOUTS` + kill grace + ConnectTimeout + margin
+  (`SshJobDirs.timeout`), which that test could check instead.
