@@ -36,6 +36,7 @@ GROUP="ssh-jump"
 MATCH_CONF="/etc/ssh/sshd_config.d/50-munin-jump.conf"
 HARDENING="/etc/ssh/sshd_config.d/99-munin-hardening.conf"
 OPTS="restrict,port-forwarding,permitopen=\"$TARGET\""
+KEY_RE='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}( [^[:cntrl:]]*)?$'
 
 run() { if [[ $DRY -eq 1 ]]; then echo "  would: $*"; else "$@"; fi; }
 
@@ -44,10 +45,19 @@ declare -A WANT=()
 shopt -s nullglob
 for f in "$KEYS_DIR"/*.pub; do
     name="$(basename "$f" .pub)"
-    if [[ ! "$name" =~ ^[a-z][a-z0-9-]{0,20}$ ]]; then
-        echo "skip $f: name must be lowercase letters, digits, '-' (max 21)" >&2; continue
+    # Same rules as the Hugin repo's scripts/access/jump-port.sh (sleipnir's
+    # end), so both ends accept exactly the same files. 27 characters at most,
+    # because the VPS account adds "jump-" and Linux names stop at 32.
+    if [[ ! "$name" =~ ^[a-z_][a-z0-9_-]{0,26}$ ]]; then
+        echo "skip $f: '$name' is not a valid username (max 27 characters)" >&2; continue
     fi
-    keys="$(grep -E '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh.com) [A-Za-z0-9+/=]+' "$f" || true)"
+    keys=""; bad=0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+        if [[ "$line" =~ $KEY_RE ]]; then keys+="$line"$'\n'; else bad=1; fi
+    done < "$f"
+    if [[ $bad -eq 1 ]]; then echo "skip $f: a line is not a plain public key (no options allowed)" >&2; continue; fi
+    keys="${keys%$'\n'}"
     if [[ -z "$keys" ]]; then echo "skip $f: no public key found" >&2; continue; fi
     WANT["jump-$name"]="$keys"
 done
