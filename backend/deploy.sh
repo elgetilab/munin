@@ -1105,9 +1105,14 @@ jobs_ssh() {
             if [ -z "$line" ]; then
                 echo "[ERROR] could not get sleipnir's host key from $JOBS_SSH_HOST; nothing pinned"; exit 1
             fi
-            echo "[WARN] compare this fingerprint with 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' on sleipnir:"
-            echo "$line" | ssh-keygen -lf - | sed 's/^/       /'
+            if [ -z "$(clusterenv_get JOBS_SSH_HOSTKEY_FP)" ]; then
+                echo "[ERROR] a scanned host key is pinned only against JOBS_SSH_HOSTKEY_FP in cluster.env"
+                echo "        (sleipnir's ED25519 fingerprint, SHA256:..., from 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' there):"
+                echo "$line" | ssh-keygen -lf - | sed 's/^/        scanned: /'
+                exit 1
+            fi
         fi
+        jobs_check_host_fp "$line"
         if [ "$DRY_RUN" = "1" ]; then
             echo "  [dry-run] would pin '$line' in $kh"
         else
@@ -1126,6 +1131,21 @@ jobs_ssh() {
 
 # "10.77.77.2 <type> <key>" from root's known_hosts entry for 10.77.77.2 or
 # sleipnir (hashed or not), ed25519 preferred; empty when there is none.
+# With JOBS_SSH_HOSTKEY_FP in cluster.env, the key about to be pinned must have
+# that fingerprint (SHA256:...); a mismatch stops the deploy before anything is
+# pinned. Without it, a key taken from root's known_hosts is pinned as is.
+jobs_check_host_fp() {
+    local want got
+    want=$(clusterenv_get JOBS_SSH_HOSTKEY_FP)
+    [ -n "$want" ] || return 0
+    got=$(echo "$1" | ssh-keygen -lf - 2> /dev/null | awk '{print $2}')
+    if [ "$got" != "$want" ]; then
+        echo "[ERROR] sleipnir's host key has fingerprint ${got:-?}, JOBS_SSH_HOSTKEY_FP says $want: nothing pinned"
+        exit 1
+    fi
+    echo "[jobs] sleipnir's host key matches JOBS_SSH_HOSTKEY_FP ($want)"
+}
+
 jobs_known_host_line() {
     local f=${JOBS_ROOT_KNOWN_HOSTS:-/root/.ssh/known_hosts} name entries pick
     [ -r "$f" ] || return 0
@@ -1209,7 +1229,11 @@ deploy_jobs() {
     run "systemctl restart munin-jobs.service"
     JOBS_STOPPED=0
     trap - EXIT
-    echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend: ${jobs_backend:-slurm}, munin-jobdir over $transport; set JOBS_BACKEND=fake in cluster.env for the preview)"
+    if [ "$jobs_backend" = "fake" ]; then
+        echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend: fake preview, local folders; remove JOBS_BACKEND=fake from cluster.env for the real backend)"
+    else
+        echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend: slurm, munin-jobdir over $transport)"
+    fi
     if [ "$jobs_backend" != "fake" ] && [ "$transport" = "ssh" ] && [ -f "$JOBS_SSH_KEY.pub" ]; then
         echo "     For sleipnir's cluster.env (then Hugin: sudo ./deploy.sh munin-jobs-node on sleipnir):"
         echo "       MUNIN_JOBS_BROKER_PUBKEY=\"$(cut -d' ' -f1-3 "$JOBS_SSH_KEY.pub")\""

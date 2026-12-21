@@ -544,6 +544,24 @@ def test_deploy_pins_sleipnir_from_roots_known_hosts(tmp_path, hashed):
     assert r.returncode == 0 and r.stdout == ""
 
 
+@pytest.mark.skipif(not shutil.which("ssh-keygen"), reason="ssh-keygen not installed")
+def test_deploy_checks_the_pinned_key_against_the_expected_fingerprint(tmp_path):
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / "k")], check=True)
+    pub = " ".join((tmp_path / "k.pub").read_text().split()[:2])
+    fp = subprocess.run(["ssh-keygen", "-lf", str(tmp_path / "k.pub")], capture_output=True, text=True).stdout.split()[1]
+    ce = tmp_path / "cluster.env"
+    funcs = _funcs('clusterenv_get', 'jobs_check_host_fp')
+    ce.write_text(f"JOBS_SSH_HOSTKEY_FP={fp}\n")
+    r = _bash(f"{funcs}\njobs_check_host_fp '10.77.77.2 {pub}'", HUGIN_ENV=str(ce))
+    assert r.returncode == 0 and "matches" in r.stdout, r.stdout + r.stderr
+    ce.write_text("JOBS_SSH_HOSTKEY_FP=SHA256:notthisone\n")
+    r = _bash(f"{funcs}\njobs_check_host_fp '10.77.77.2 {pub}'", HUGIN_ENV=str(ce))
+    assert r.returncode == 1 and "nothing pinned" in r.stdout
+    ce.write_text("")
+    r = _bash(f"{funcs}\njobs_check_host_fp '10.77.77.2 {pub}'", HUGIN_ENV=str(ce))
+    assert r.returncode == 0 and r.stdout == ""
+
+
 def test_helper_parses():
     r = _bash(f"bash -n {HELPER}")
     assert r.returncode == 0, r.stderr
