@@ -964,10 +964,10 @@ export default function App() {
           </a>
           <div className="flex-1" />
           <nav className="flex-shrink-0 flex gap-0.5">
-            <a href={SITE_HOME} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
-            <a href={SEARCH_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
-            <a href={DOCS_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
-            <button type="button" onClick={() => setShowMuninCode(true)} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
+            <a href={SITE_HOME} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
+            <a href={SEARCH_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
+            <a href={DOCS_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
             <a
               href="/knowledge"
               onClick={(e) => {
@@ -975,7 +975,7 @@ export default function App() {
                 e.preventDefault();
                 handleOpenKnowledgePage();
               }}
-              className={`hidden lg:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}
+              className={`max-lg:hidden ${NAV_ITEM} ${NAV_IDLE}`}
             >Knowledge</a>
             <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Jobs</span>
             <a
@@ -1013,12 +1013,14 @@ export default function App() {
           </a>
           <div className="flex-1" />
           <nav className="flex-shrink-0 flex gap-0.5">
-            <a href={SITE_HOME} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
-            <a href={SEARCH_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
-            <a href={DOCS_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
-            <button type="button" onClick={() => setShowMuninCode(true)} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
+            <a href={SITE_HOME} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
+            <a href={SEARCH_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
+            <a href={DOCS_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
             <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Knowledge</span>
-            {/* lg up only, so the header still fits at md. */}
+            {/* lg up only, so the header still fits at md. max-*:hidden rather than
+                hidden lg:inline-flex: NAV_ITEM's own inline-flex would win over
+                a plain hidden. */}
             {jobsAvailable && (
               <a
                 href="/jobs"
@@ -1027,7 +1029,7 @@ export default function App() {
                   e.preventDefault();
                   handleOpenJobsPage();
                 }}
-                className={`hidden lg:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}
+                className={`max-lg:hidden ${NAV_ITEM} ${NAV_IDLE}`}
               >Jobs</a>
             )}
             <a
