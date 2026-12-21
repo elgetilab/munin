@@ -14,6 +14,7 @@ import {
 import type { Job, JobOptions, Resources } from '../../lib/jobsTypes';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { EXAMPLE_NAME, EXAMPLE_SCRIPT } from './exampleScript';
 import {
   CARD, DANGER, FIELD_ERROR, HINT, INPUT, INPUT_INVALID, LABEL, NOTE_INFO, NOTE_WARN, PRIMARY, SECONDARY,
 } from './jobsUi';
@@ -235,6 +236,11 @@ export function NewJobForm({ options, draft, onSubmitted, onClose }: NewJobFormP
     accepted.forEach(item => runUpload(item));
   };
 
+  const addExample = () => {
+    addFiles([new File([EXAMPLE_SCRIPT], EXAMPLE_NAME, { type: 'text/x-python' })]);
+    if (!name.trim()) setName('example');
+  };
+
   const retryUpload = (item: UploadItem) => {
     if (!item.file) return;
     runUpload(item, item.sent < item.size ? item.sent : 0);
@@ -427,6 +433,19 @@ export function NewJobForm({ options, draft, onSubmitted, onClose }: NewJobFormP
               choose files
             </button>.
           </p>
+          {!files.some(f => f.path === `in/${EXAMPLE_NAME}`) && (
+            <p className="mt-1 text-sm text-text-secondary">
+              First time?{' '}
+              <button type="button" onClick={addExample} className="text-accent hover:underline cursor-pointer">
+                Add an example script
+              </button>{' '}
+              that prints to the log and saves a CSV and a plot.
+            </p>
+          )}
+          <details className="mt-2 text-left">
+            <summary className="text-center text-xs text-text-secondary hover:text-text-primary cursor-pointer">Show the example</summary>
+            <pre className="mt-2 max-h-72 overflow-auto rounded-lg border border-border bg-bg-primary p-3 text-xs font-mono text-text-primary whitespace-pre">{EXAMPLE_SCRIPT}</pre>
+          </details>
           <p className={HINT}>{formatBytes(inputBytes)} of {formatBytes(limits.max_input_bytes)} used. Files go to /in, read only; the job writes its results to /work.</p>
           <input
             ref={fileInput}

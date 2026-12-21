@@ -118,6 +118,22 @@ describe('NewJobForm', () => {
     expect(onSubmitted.mock.calls[0][0].state).toBe('queued');
   });
 
+  it('adds the example script as an upload, picks it to run, and names the job', async () => {
+    const calls = recordCalls();
+    const { user, onSubmitted } = setup();
+    expect(screen.getByText(/damped oscillation/i, { selector: 'pre' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add an example script' }));
+    const files = await screen.findByRole('list', { name: 'Input files' });
+    await within(files).findByText('Uploaded');
+    expect(within(files).getByText('example.py')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add an example script' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('File to run')).toHaveValue('example.py');
+    expect(screen.getByLabelText('Name')).toHaveValue('example');
+    await user.click(screen.getByRole('button', { name: 'Submit job' }));
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled());
+    expect(calls.map(c => `${c.method} ${c.path}`)).toContain('PUT /api/jobs/j0000000000a1/files/in/example.py');
+  });
+
   it('takes files dropped on the drop zone', async () => {
     recordCalls();
     setup();
