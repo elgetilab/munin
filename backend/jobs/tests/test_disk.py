@@ -10,7 +10,6 @@ from dataclasses import replace
 import httpx
 
 from munin_jobs.config import GIB, JobsConfig, Limits
-from munin_jobs.fake_slurm import Outcome
 
 from conftest import ALICE
 
