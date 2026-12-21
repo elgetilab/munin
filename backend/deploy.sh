@@ -1013,10 +1013,34 @@ deploy_jobs() {
     run "install -m 0644 $REPO_DIR/config/munin-jobs.yml $MUNIN_CONFIG/munin-jobs.yml"
     run "install -m 0755 -o root -g root $REPO_DIR/scripts/munin-jobdir /usr/local/sbin/munin-jobdir"
     run "install -m 0644 $REPO_DIR/config/munin-jobs.service $SYSTEMD_DIR/munin-jobs.service"
+    # Preview switch: JOBS_BACKEND=fake in cluster.env runs the broker against
+    # FakeSlurm (no user code runs: job.sh calls a stub apptainer, results are
+    # made up, mail is only logged) with its job folders under $MUNIN_DATA/jobs,
+    # so the Jobs page can be tried before the cluster side exists. Anything
+    # else (or unset) removes the drop-in: the real slurm backend.
+    local jobs_backend dropin=$SYSTEMD_DIR/munin-jobs.service.d
+    jobs_backend=$(clusterenv_get JOBS_BACKEND)
+    if [ "$jobs_backend" = "fake" ]; then
+        echo "[jobs] JOBS_BACKEND=fake: preview mode (FakeSlurm, local folders, nothing real runs)"
+        run "install -d -m 0750 -o $JOBS_USER -g $JOBS_USER $MUNIN_DATA/jobs/files"
+        run "install -d -m 0755 $dropin"
+        if [ "$DRY_RUN" = "1" ]; then
+            echo "  [dry-run] would write $dropin/backend.conf (fake backend, root $MUNIN_DATA/jobs/files)"
+        else
+            printf '%s\n' "# Written by deploy.sh jobs because JOBS_BACKEND=fake in cluster.env." \
+                "[Service]" \
+                "Environment=\"MUNIN_JOBS_BACKEND=fake\"" \
+                "Environment=\"MUNIN_JOBS_ROOT=$MUNIN_DATA/jobs/files\"" \
+                "Environment=\"MUNIN_JOBS_SACCT=0\"" > "$dropin/backend.conf"
+        fi
+    elif [ -f "$dropin/backend.conf" ]; then
+        echo "[jobs] JOBS_BACKEND is not fake: removing the preview drop-in (real slurm backend)"
+        run "rm -f $dropin/backend.conf"
+    fi
     run "systemctl daemon-reload"
     run "systemctl enable munin-jobs.service"
     run "systemctl restart munin-jobs.service"
-    echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend from MUNIN_JOBS_BACKEND in the unit)"
+    echo "[OK] jobs - broker on $MUNIN_ROOT/run/jobs/broker.sock (backend: ${jobs_backend:-slurm}; set JOBS_BACKEND=fake in cluster.env for the preview)"
     echo "     Sudo rules: sudo ./deploy.sh sudoers (renders /etc/sudoers.d/munin-jobs)"
     echo "     Before the first real job: the isolation tests in the Hugin repo's MUNIN-JOBS-CLUSTER.md"
     echo "     Log: journalctl -u munin-jobs -n 50"
