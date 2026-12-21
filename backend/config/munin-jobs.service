@@ -40,7 +40,8 @@ SyslogIdentifier=munin-jobs
 # runs in this unit's namespace and checks the real /tmp for a uid's files.
 ProtectSystem=full
 ProtectHome=yes
-ReadWritePaths=/opt/munin/data/jobs /opt/munin/run/jobs /srv/munin-jobs
+# "-": a missing path is skipped (the preview has no /srv/munin-jobs).
+ReadWritePaths=/opt/munin/data/jobs /opt/munin/run/jobs -/srv/munin-jobs
 
 [Install]
 WantedBy=multi-user.target
