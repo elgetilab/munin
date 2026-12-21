@@ -62,6 +62,10 @@
 #                                     sleipnir's cluster.env. Not in `all`; follow with
 #                                     `sudoers` for its sudo rules. Cluster order: Hugin
 #                                     docs/MUNIN-JOBS-RUNBOOK.md.
+#   sudo ./deploy.sh jobs-key       - Only the broker's key and sleipnir's pinned host key
+#                                     (checked against JOBS_SSH_HOSTKEY_FP), plus the lines
+#                                     for sleipnir's cluster.env; the broker is not touched,
+#                                     so the preview stays on (runbook step 5a).
 #   sudo ./deploy.sh munin-code     - Munin Code version gate + daily 10:30 timer: tests
 #                                     the newest Qwen Code release against the Munin API,
 #                                     writes data/munin-code/approved.json on a pass
@@ -106,7 +110,7 @@ fi
 MODE=${1:-}
 if [ -z "$MODE" ]; then
     echo "Usage: sudo $0 [--dry-run] <mode>"
-    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel jump-tunnel knowledge nightly-tests review jobs munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
+    echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel jump-tunnel knowledge nightly-tests review jobs jobs-key munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
     exit 1
 fi
 shift
@@ -1244,6 +1248,26 @@ deploy_jobs() {
     echo "     Deploy order and the isolation test: the Hugin repo's docs/MUNIN-JOBS-RUNBOOK.md"
     echo "     Log: journalctl -u munin-jobs -n 50 (exit 2 = the startup checks refused; the log says which)"
     echo "     Health: curl --unix-socket $MUNIN_ROOT/run/jobs/broker.sock http://broker/health"
+}
+
+# The broker's key for munin-jobdir on sleipnir, without touching the running
+# broker: makes the key once, pins sleipnir's host key, prints the lines for
+# sleipnir's cluster.env. For runbook step 5a, while the preview
+# (JOBS_BACKEND=fake) stays on and deploy.sh jobs leaves sleipnir alone.
+deploy_jobs_key() {
+    echo "[jobs-key] The broker's key for munin-jobdir on sleipnir..."
+    need_file "$REPO_DIR/scripts/munin-jobdir"
+    if ! id "$JOBS_USER" > /dev/null 2>&1 || [ "$(id -u "$JOBS_USER")" != "$JOBS_UID" ]; then
+        echo "[ERROR] run 'sudo ./deploy.sh jobs' first (user $JOBS_USER with uid $JOBS_UID)"; exit 1
+    fi
+    run "install -d -m 0750 -o $JOBS_USER -g $JOBS_USER $MUNIN_DATA/jobs"
+    jobs_ssh
+    if [ -f "$JOBS_SSH_KEY.pub" ]; then
+        echo "[OK] jobs-key - for sleipnir's cluster.env (then Hugin: sudo ./deploy.sh munin-jobs-node on sleipnir):"
+        echo "       MUNIN_JOBS_BROKER_PUBKEY=\"$(cut -d' ' -f1-3 "$JOBS_SSH_KEY.pub")\""
+        echo "       MUNIN_JOBDIR_SRC=/opt/src/munin/backend/scripts/munin-jobdir"
+        echo "     Helper sha256 the broker expects: $(sha256sum "$REPO_DIR/scripts/munin-jobdir" | cut -d' ' -f1)"
+    fi
 }
 
 # The broker's sudo rules (config/sudoers.d/munin-jobs.template), rendered for
@@ -3010,6 +3034,7 @@ case "$MODE" in
     nightly-tests) deploy_nightly_tests ;;
     review)       deploy_review ;;
     jobs)         deploy_jobs ;;
+    jobs-key)     deploy_jobs_key ;;
     munin-code)   deploy_munin_code ;;
     measure)      deploy_measure ;;
     pipeline)     deploy_pipeline ;;
@@ -3043,7 +3068,7 @@ case "$MODE" in
         ;;
     *)
         echo "[ERROR] Unknown mode: $MODE"
-        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review jobs munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
+        echo "Modes: all dirs compose personas agents models vllm model instance measure sudoers maintenance tunnel knowledge nightly-tests review jobs jobs-key munin-code pipeline retrieval sandbox voice guard searxng monitoring fallback verify"
         exit 1
         ;;
 esac

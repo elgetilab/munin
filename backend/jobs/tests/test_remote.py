@@ -600,7 +600,7 @@ def _stub(bindir: Path, name: str, body: str) -> None:
     p.chmod(0o755)
 
 
-def _deploy_jobs_script(tmp_path, case, backend, fail_on=None):
+def _deploy_jobs_script(tmp_path, case, backend, fail_on=None, entry="deploy_jobs"):
     """deploy_jobs with DRY_RUN=1 against scratch paths and stubbed id/getent
     (and, with ``fail_on``, a ``run`` that fails on the step containing that
     text, to play a step that breaks)."""
@@ -639,11 +639,26 @@ exit 0
         + "\n".join(ln for ln in DEPLOY.read_text().splitlines() if ln.startswith(("JOBS_USER=", "JOBS_UID=",
                     "JOBS_SSH_HOST=", "JOBS_SSH_DIR=", "JOBS_SSH_KEY=", "JOBS_SSH_COMMENT=")))
         + "\n" + _funcs("run", "need_file", "clusterenv_get", "jobs_transport", "jobs_user", "jobs_restart_if_stopped",
-                        "jobs_ssh", "jobs_known_host_line", "deploy_jobs")
-        + fail + "\ndeploy_jobs\n")
+                        "jobs_ssh", "jobs_known_host_line", "jobs_check_host_fp", "deploy_jobs",
+                        "deploy_jobs_key")
+        + fail + f"\n{entry}\n")
     r = _bash(script, PATH=f"{bindir}:/usr/bin:/bin")
     assert not opt.exists(), "a dry run must not create anything"
     return r, opt
+
+
+@pytest.mark.parametrize("case", ["fresh", "sudo"])
+def test_deploy_jobs_key_makes_the_key_with_the_preview_on(tmp_path, case):
+    """jobs-key: the broker key and the host key pin while JOBS_BACKEND=fake
+    stays, the broker untouched; it needs the 61000 user from deploy.sh jobs."""
+    r, _ = _deploy_jobs_script(tmp_path, case, "fake", entry="deploy_jobs_key")
+    out = r.stdout
+    if case == "fresh":
+        assert r.returncode == 1 and "run 'sudo ./deploy.sh jobs' first" in out
+        return
+    assert r.returncode == 0, out + r.stderr
+    assert "ssh-keygen -q -t ed25519" in out and "would ssh-keyscan 10.77.77.2" in out
+    assert "systemctl" not in out and "usermod" not in out
 
 
 @pytest.mark.parametrize("backend", ["fake", "slurm"])

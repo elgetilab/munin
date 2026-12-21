@@ -169,11 +169,11 @@ first real job waits for the isolation tests.
 
 ## Open items (review of `varghele/jobs-remote-fix`, 2026-12-21)
 
-- Host key pin is trust on first use (review LOW 4): `deploy.sh jobs` pins
-  sleipnir's key from root's known_hosts, or with `ssh-keyscan` when root
-  has none, and only prints the fingerprint to compare. Pinning from a
-  value read on sleipnir itself (Hugin's `deploy.sh munin-jobs-node` could
-  print it) would close the first-connection window.
+- Host key pin (review LOW 4): closed 2026-12-21. The pin is checked
+  against `JOBS_SSH_HOSTKEY_FP` (sleipnir's ED25519 fingerprint) in hugin's
+  cluster.env; a mismatch stops the deploy, and a key from `ssh-keyscan` is
+  pinned only with it. `deploy.sh jobs-key` makes the broker key and the pin
+  without touching the running broker (runbook step 5a).
 - One semaphore for every ssh verb (review LOW 7): `SshJobDirs` bounds the
   calls in flight (4 by default) across all verbs, so slow `reclaim` or
   `delete` calls (up to about 10 minutes each) can hold every slot and delay
