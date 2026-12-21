@@ -260,6 +260,11 @@ services:
       - ${MUNIN_ROOT:-/opt/munin}/knowledge:/knowledge:ro
       # §28 paper pipeline (invoked as subprocess by /api/admin/ingest)
       - ${MUNIN_PIPELINE_SRC:-/opt/cluster/scripts/pipeline}:/app/pipeline:ro
+      # Munin jobs: the job broker's unix socket (docs/MUNIN-JOBS-INTERFACES.md
+      # §1.2, §5). The DIRECTORY is mounted, not the socket file, so a broker
+      # restart that recreates the socket is seen here (the same trap as a
+      # single-file Caddy mount). Missing broker: /api/jobs answers 503.
+      - ${MUNIN_ROOT:-/opt/munin}/run/jobs:/run/munin-jobs
     environment:
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
@@ -395,6 +400,12 @@ services:
       # service, and who may use it: admin (default), all or off.
       - VOICE_URL=${VOICE_URL:-http://voice:8095}
       - VOICE_ENABLED=${VOICE_ENABLED:-admin}
+      # Munin jobs: the broker socket inside the container (a literal on
+      # purpose: a host-side MUNIN_JOBS_SOCKET, the broker unit's host path,
+      # must not leak in here), and who may use /api/jobs: admin (default),
+      # all or off.
+      - MUNIN_JOBS_SOCKET=/run/munin-jobs/broker.sock
+      - JOBS_ENABLED=${JOBS_ENABLED:-admin}
       # Safeguards (docs/agent-track/SAFEGUARDS-PLAN.md): the guard service is
       # stage 1, the backbone is stage 2, the policy lives in retrieval.
       # SAFEGUARD_MODE=log runs every check and blocks nothing; `enforce` is

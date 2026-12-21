@@ -1369,7 +1369,9 @@ ROOT_FALLBACK_PREFIXES = ("search/", "retrieve", "author/", "sources")
 # runs into the client timeout before the first byte reaches the browser.
 DOWNLOAD_PREFIXES = ("artifacts/", "bundles/")
 _DOWNLOAD_HEADERS = ("content-type", "content-length", "content-encoding", "content-disposition",
-                     "cache-control", "etag", "x-munin-sha256")
+                     "cache-control", "etag", "x-munin-sha256",
+                     # Munin job results (/api/jobs/{id}/files/..., /zip)
+                     "x-content-type-options", "content-security-policy")
 
 
 def is_download_path(path: str) -> bool:
@@ -1392,6 +1394,101 @@ async def stream_download(client: httpx.AsyncClient, upstream_req: httpx.Request
 
     headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() in _DOWNLOAD_HEADERS}
     return StreamingResponse(body(), status_code=upstream_resp.status_code, headers=headers)
+
+
+# ── Munin jobs pass-through (docs/MUNIN-JOBS-INTERFACES.md §6) ─────────────
+# /api/jobs* and /api/admin/jobs* go to the cluster (never the standby: jobs
+# exist only there), for browser sessions only, outside the token quota and
+# usage_log. Input files are uploaded here, not through tusd: the webui sends
+# 32 MiB chunks with an offset (resumable per chunk), each PUT streamed to
+# retrieval and on to the job broker without being held in memory or on the
+# VPS disk. tusd would first store the whole upload on the VPS and then need a
+# second hop to the cluster (the hook-service POSTs finished files to
+# /api/admin/ingest), which for 2 GiB costs disk and time for nothing.
+
+JOBS_MAX_INPUT_BYTES = 2 * 1024 ** 3
+JOBS_UPLOAD_TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=120.0, pool=10.0)
+JOBS_DOWNLOAD_TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=60.0, pool=10.0)
+_JOBS_UPLOAD_RE = re.compile(r"^jobs/[^/]+/files/in/.+")
+_JOBS_DOWNLOAD_RE = re.compile(r"^jobs/[^/]+/(files/.+|zip)$")
+_HOP_HEADERS = ("content-length", "content-encoding", "transfer-encoding", "connection")
+
+
+def _jobs_error(status: int, code: str, message: str, **extra) -> JSONResponse:
+    return JSONResponse(status_code=status,
+                        content={"error": {"code": code, "message": message, **extra}})
+
+
+def _jobs_unavailable() -> JSONResponse:
+    return _jobs_error(503, "jobs_unavailable", "The job service is not reachable right now.")
+
+
+@app.api_route("/api/jobs", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+@app.api_route("/api/jobs/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+@app.api_route("/api/admin/jobs", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+@app.api_route("/api/admin/jobs/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def jobs_passthrough(request: Request, path: str = ""):
+    caller, source, _ = await resolve_auth(request)
+    if not caller:
+        return _jobs_error(401, "unauthorized", "Valid authentication required.")
+    if source == "api_key":
+        return _jobs_error(403, "jobs_browser_only", "Jobs are available in the browser only for now.")
+    # A dot segment would be resolved by httpx on the way up and could land
+    # on any other /api route, past the quota and usage_log; never forward one.
+    if any(seg in (".", "..") for seg in request.scope.get("path", "").split("/")):
+        return _jobs_error(400, "invalid_path", "That file path is not allowed.")
+    track_activity(caller, source)
+
+    # The path as the browser encoded it, so a file name with "?", "#" or
+    # "%2F" in it reaches retrieval as one segment (retrieval checks it).
+    raw = request.scope.get("raw_path")
+    upstream_path = raw.decode("latin-1") if raw else request.url.path
+    rel = upstream_path[len("/api/"):]
+    rel_admin = rel[len("admin/"):] if rel.startswith("admin/") else None
+    # From the scope: request.url re-parses the decoded path, so a "%3F" in
+    # a file name would turn the rest of the name into a query string.
+    query = request.scope.get("query_string", b"").decode("latin-1")
+    url = upstream_path + (f"?{query}" if query else "")
+    headers = {
+        "X-Munin-User": header_safe(caller.key),
+        "X-Munin-Email": header_safe(caller.email),
+        "X-Munin-Name": header_safe(caller.name),
+    }
+    content_type = request.headers.get("Content-Type")
+    if content_type:
+        headers["Content-Type"] = content_type
+
+    is_upload = request.method == "PUT" and rel_admin is None and bool(_JOBS_UPLOAD_RE.match(rel))
+    is_download = request.method == "GET" and rel_admin is None and bool(_JOBS_DOWNLOAD_RE.match(rel))
+    client = http_client
+    try:
+        if is_upload:
+            length = request.headers.get("Content-Length")
+            if length and length.isdigit():
+                if int(length) > JOBS_MAX_INPUT_BYTES:
+                    return _jobs_error(413, "input_too_large",
+                                       "A job's input files can be at most 2 GiB together.",
+                                       limit=JOBS_MAX_INPUT_BYTES)
+                headers["Content-Length"] = length
+            upstream_req = client.build_request("PUT", url, headers=headers, content=request.stream(),
+                                                timeout=JOBS_UPLOAD_TIMEOUT)
+            upstream_resp = await client.send(upstream_req)
+        elif is_download:
+            upstream_req = client.build_request("GET", url, headers=headers, timeout=JOBS_DOWNLOAD_TIMEOUT)
+            return await stream_download(client, upstream_req)
+        else:
+            body = await request.body()
+            upstream_req = client.build_request(request.method, url, headers=headers,
+                                                content=body if body else None)
+            upstream_resp = await client.send(upstream_req)
+    except httpx.HTTPError as e:
+        log.warning("jobs pass-through: %s %s failed: %s", request.method,
+                    "admin" if rel_admin is not None else "jobs", type(e).__name__)
+        return _jobs_unavailable()
+    if upstream_resp.status_code == 204:
+        return Response(status_code=204)
+    out = {k: v for k, v in upstream_resp.headers.items() if k.lower() not in _HOP_HEADERS}
+    return Response(content=upstream_resp.content, status_code=upstream_resp.status_code, headers=out)
 
 
 # Munin Code (connect codes, settings, build mirror); before the catch-all.
