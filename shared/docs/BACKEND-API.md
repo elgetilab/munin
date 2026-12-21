@@ -2198,6 +2198,445 @@ Errors on all four: **403** `forbidden` for a non-admin (the role comes
 from forward-auth headers, which Caddy strips on the api host, so an API
 key never passes), **400** `invalid_request` for a bad body.
 
+### 4.27 Munin jobs: `/api/jobs/*`
+
+Batch jobs on the cluster's `munin-jobs` partition: a script or notebook
+plus input files, a curated image and a size; it runs under a throwaway
+pool account with no network, and its results are kept 3 days. Design:
+`docs/MUNIN-JOBS-PLAN.md`; the binding contract for this API is
+`docs/MUNIN-JOBS-INTERFACES.md` §4 (shapes) and §5-6 (forwarding).
+
+**Where it lives.** Retrieval (`retrieval/jobs_routes.py`, helper
+`retrieval/jobs_client.py`) forwards every route to the job broker
+(`backend/jobs`, a host service) over a unix socket
+(`MUNIN_JOBS_SOCKET`, `/run/munin-jobs/broker.sock` in the container),
+mapping `/api/jobs/...` to the broker's `/jobs/...`. Method, query string,
+status and body pass through unchanged. Retrieval never copies client
+headers to the broker: it sends `X-Munin-User` (the caller's key),
+`X-Munin-Email`, and `Content-Type` / `Content-Length` on uploads.
+File contents, log text and args are never logged.
+
+**Who may use it.** A signed-in user (`X-Munin-User`, else **401**
+`unauthorized`), allowed by `JOBS_ENABLED`: `admin` (default; the §4.22
+role lookup, any failure of it means no), `all`, or `off` (an unknown
+value is `off`). Excluded callers get **403** `jobs_disabled`; the web UI
+calls `GET /api/jobs/options` on load and hides the Jobs entry on that
+403. Browser sessions only: the gateway answers an API key with **403**
+`jobs_browser_only` (API keys and Munin Code come later). Every route is
+keyed by the caller's user key; another user's job answers **404**
+`job_not_found`, never 403, so ids do not leak.
+
+**Gateway.** `/api/jobs*` and `/api/admin/jobs*` always go to the
+cluster (never the reduced-mode standby; jobs exist only there), are not
+counted against the token quota and not written to `usage_log`.
+Uploads and downloads are streamed, never held in memory.
+
+**Upload path (decided in J2).** Input files go through the gateway as
+plain `PUT`s in chunks with an offset (below), not through tusd. tusd
+stores a whole upload on the VPS disk first and the hook service then
+POSTs it to the cluster, a second full transfer; for up to 2 GiB per job
+that costs VPS disk and time for nothing. A chunked PUT is resumable per
+chunk (a dropped connection costs one 32 MiB chunk; the client resumes
+from the file's size), and each chunk streams VPS -> tunnel -> retrieval
+-> broker. Caddy has no body-size limit on `/api/*`; the gateway refuses a
+single request whose `Content-Length` is above 2 GiB (**413**
+`input_too_large`) before forwarding, and the broker counts bytes for the
+whole job.
+
+**Path parameters.** Retrieval checks them before they go into a broker
+URL: a job id is `j` + 12 lowercase hex characters (anything else:
+**404** `job_not_found`); a file path follows the rules below (anything
+else: **400** `invalid_path`). The gateway refuses `.` / `..` path
+segments with **400** `invalid_path`.
+
+**Errors.** Broker errors arrive bare, `{"error": {"code", "message",
+...}}`; errors retrieval raises itself (401, 403 `jobs_disabled`, 503
+`jobs_unavailable`, 400 `invalid_path`) come through `HTTPException` as
+`{"detail": {"error": {...}}}` (§3). Clients read
+`body.error ?? body.detail.error`. `message` is always a plain sentence a
+user can read.
+
+| Status | `code` | Extra fields | When |
+|---|---|---|---|
+| 400 | `invalid_request` | `field` | a body or query field is malformed |
+| 400 | `invalid_path` | | a file path breaks the rules below |
+| 400 | `unknown_image` | | image id not offered |
+| 400 | `invalid_entry` | | entry extension not `.py`/`.sh`/`.ipynb` |
+| 400 | `entry_missing` | | submit with no entry, or entry not uploaded |
+| 400 | `resources_exceed_limit` | `field`, `limit` | CPUs, memory, time or GPUs over the user's limit |
+| 400 | `image_no_gpu` | | `gpus: 1` on an image without GPU support |
+| 401 | `unauthorized` | | no user key |
+| 403 | `jobs_disabled` | | `JOBS_ENABLED` excludes this user (retrieval) |
+| 403 | `jobs_browser_only` | | API key or Munin Code (gateway) |
+| 403 | `jobs_paused` | | an admin paused this user's jobs |
+| 404 | `job_not_found` | | unknown id or another user's job |
+| 404 | `file_not_found` | | |
+| 409 | `wrong_state` | `state` | action not allowed in the job's state |
+| 409 | `limit_active` | `limit` | third queued/running job |
+| 409 | `limit_gpu` | `limit` | second GPU job |
+| 409 | `limit_drafts` | `limit` | fourth draft |
+| 409 | `limit_storage` | `limit`, `used` | submit while the user's jobs keep more than 30 GiB of files |
+| 409 | `offset_mismatch` | `size` | chunk offset is not the file's current size |
+| 409 | `upload_busy` | | another upload to the same job is still running (one at a time per job) |
+| 409 | `files_expired` | | rerun or download of an expired job |
+| 413 | `input_too_large` | `limit`, `used` | inputs would pass 2 GiB (`used` only from the broker) |
+| 413 | `too_many_files` | `limit` | more than 1000 input files |
+| 503 | `jobs_closed` | | admin closed Munin jobs (`accepting: false`) |
+| 503 | `jobs_unavailable` | | the broker (retrieval) or the cluster (gateway) is not reachable |
+| 500 | `internal_error` | | anything else; logged with the job id |
+
+**Limits.** Per user: 2 jobs queued or running, 1 GPU job, 3 drafts. Per
+job: 1-8 CPUs, 1-32 GiB memory, 0 or 1 GPU, 1-240 min, inputs 2 GiB and at
+most 1000 files, results 10 GiB. All Munin jobs together: 8 CPUs, 48 GiB,
+1 GPU (a job over the free capacity waits, it is not refused). Results
+kept 3 days after the end, drafts 1 day. GiB everywhere (`mem_gb: 32` is
+SLURM `--mem=32G`); byte counts are integers; times are ISO 8601 UTC with
+`Z` and whole seconds; durations are integer seconds unless the name says
+`_min`.
+
+**States.** `draft` (inputs uploading, editable) -> `queued` ->
+`running` -> `done` | `failed` | `cancelled` | `timeout` | `oom` ->
+`expired` (files deleted, row kept). `reason` adds detail: `failed`:
+`exit_nonzero`, `submit_error`, `node_fail`, `output_too_large`, `lost`,
+`cancelled_externally`; `cancelled`: `user`, `admin`; `timeout`:
+`time_limit`; `oom`: `memory_limit`; `expired`: `retention`, `deleted`.
+While `queued`, `wait_reason` says why: `capacity` (Munin jobs at their
+ceiling), `pool` (no free pool account), `slurm` (waiting for the node;
+people's jobs go first), `maintenance` (would cross the Monday 04:00
+drain), `paused` (an admin closed Munin jobs).
+
+#### Objects
+
+**Resources**: `{"cpus": 2, "mem_gb": 8, "gpus": 0, "time_min": 60}`
+
+**Job**
+
+```json
+{
+  "id": "j3f9a0c1b2d4e",
+  "name": "fit spectra",
+  "image": "sci-python",
+  "entry": "fit.py",
+  "args": ["--n", "100"],
+  "resources": {"cpus": 2, "mem_gb": 8, "gpus": 0, "time_min": 60},
+  "notify": true,
+  "origin": "page",
+  "conversation_id": null,
+  "rerun_of": null,
+  "state": "queued",
+  "reason": null,
+  "wait_reason": "slurm",
+  "queue_position": 1,
+  "cancel_requested": false,
+  "exit_code": null,
+  "input_bytes": 1048576,
+  "output_bytes": null,
+  "usage": null,
+  "created_at": "2026-12-21T10:00:00Z",
+  "submitted_at": "2026-12-21T10:05:00Z",
+  "started_at": null,
+  "ended_at": null,
+  "expires_at": null
+}
+```
+
+- `usage`: `null` until the job ended and accounting answered, then
+  `{"elapsed_s": 754, "cpu_seconds": 1300, "max_rss_mb": 2048}`
+  (`max_rss_mb` may be null).
+- `expires_at`: for a draft, when it is removed (created + 24 h); for an
+  ended job, when its files are deleted; `null` otherwise.
+- `queue_position`: 1-based rank among all queued Munin jobs (all users)
+  by `submitted_at`; position only, no time estimate.
+- There is no `runtime` field: compute it from `started_at` and
+  `ended_at` (or now).
+
+**ImageInfo**
+
+```json
+{"id": "sci-python", "label": "Scientific Python",
+ "description": "Python 3.12 with the usual scientific stack.",
+ "packages": ["python 3.12", "numpy", "scipy", "pandas", "scikit-learn", "matplotlib", "h5py", "numba", "papermill"],
+ "gpu": false}
+```
+
+**JobLimits** (effective for this user)
+
+```json
+{"max_active": 2, "max_gpu_jobs": 1, "max_cpus": 8, "max_mem_gb": 32, "max_time_min": 240,
+ "max_input_bytes": 2147483648, "max_output_bytes": 10737418240, "max_files": 1000,
+ "max_drafts": 3, "retention_days": 3, "max_retained_bytes": 32212254720}
+```
+
+**Capacity** (all Munin jobs together; `*_used` counts jobs that hold a
+SLURM id)
+
+```json
+{"cpus_total": 8, "cpus_used": 4, "mem_gb_total": 48, "mem_gb_used": 16,
+ "gpus_total": 1, "gpus_used": 0, "queued": 3, "running": 2}
+```
+
+#### `GET /api/jobs/options`
+
+```json
+{
+  "images": [ImageInfo, ...],
+  "limits": JobLimits,
+  "defaults": {"cpus": 2, "mem_gb": 8, "gpus": 0, "time_min": 60},
+  "entry_extensions": [".py", ".sh", ".ipynb"],
+  "usage": {"active": 1, "gpu_active": 0, "drafts": 0},
+  "capacity": Capacity,
+  "paused": false,
+  "accepting": true,
+  "notice": null,
+  "next_drain": "2026-12-28T03:00:00Z"
+}
+```
+
+`paused`: an admin paused this user's jobs. `accepting: false`: all Munin
+jobs are closed; `notice` is the admin's message (may be set while
+accepting, too). `next_drain`: start of the next weekly drain, so the form
+can warn when the time limit would cross it.
+
+#### `POST /api/jobs`
+
+Creates a draft. Body:
+
+```json
+{"name": "fit spectra", "image": "sci-python", "entry": null, "args": [],
+ "resources": {"cpus": 2, "mem_gb": 8, "gpus": 0, "time_min": 60}, "notify": true}
+```
+
+All fields but `name` are optional (defaults from options; `image`
+defaults to the first image). `name`: 1-80 characters after trimming, no
+control characters. `args`: at most 32 strings of at most 256 characters,
+no NUL. `entry`: a path under `in/` (no `in/` prefix), may be set before
+the file is uploaded. -> **201** Job (`state: "draft"`). Checks: paused
+(**403** `jobs_paused`), closed (**503** `jobs_closed`), resources over
+the user's limit (**400** `resources_exceed_limit`), `image_no_gpu`,
+fourth draft (**409** `limit_drafts`).
+
+#### `PATCH /api/jobs/{id}`
+
+Edits a draft: any subset of the create fields (`resources` may be
+partial). -> 200 Job. Not a draft -> **409** `wrong_state`.
+
+#### `DELETE /api/jobs/{id}`
+
+A draft is removed with its files (**204**, no body); an ended job's files
+are deleted now (200 Job, `state: "expired"`, `reason: "deleted"`);
+queued/running -> **409** `wrong_state` (cancel first); expired -> 200 Job
+unchanged.
+
+#### `PUT /api/jobs/{id}/files/in/{path}`
+
+Uploads an input file, raw bytes as the body
+(`Content-Type: application/octet-stream`). Only `in/` is writable, only
+while the job is a draft.
+
+- `?offset=0` or no offset: create or replace the file with this body.
+- `?offset=N` (N > 0): append this body; N must equal the file's current
+  size, else **409** `offset_mismatch` with `size` (the client resumes
+  there).
+- Bytes are counted while streaming; passing `max_input_bytes` for the
+  whole job aborts with **413** `input_too_large` and the partial chunk is
+  discarded (the file keeps the size it had before this request).
+- -> 200 `{"path": "in/data/a.csv", "size": 33554432, "input_bytes": 104857600}`.
+
+The web UI uploads in 32 MiB chunks (offset = bytes sent so far), so a
+dropped connection costs one chunk and a page reload can resume from
+`GET /api/jobs/{id}/files`. One PUT may carry a whole small file.
+
+#### `DELETE /api/jobs/{id}/files/in/{path}`
+
+Draft only. -> 200 `{"path": "in/data/a.csv", "input_bytes": 71303168}`.
+
+#### Files and results
+
+Paths on the wire are relative to the job directory and start with an
+area: `in/...` (inputs), `work/...` (what the job wrote under `/work`, its
+working directory: the results), `out/log.txt` (the log) and
+`out/exit_code`. Segments match `^[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}$`
+(so no `..`, no leading dot or dash), at most 8 segments after the area,
+at most 512 characters; symlinks are never followed. That rule is for
+uploads and the entry. Downloads (`GET .../files/{path}`, the zip) take
+any name a job wrote: any segment that is not `.` or `..` and has no `/`
+or NUL, at most 255 bytes of UTF-8, at most 64 segments and 4096
+characters. Names that are not valid UTF-8 are left out of the listing and
+the zip. In URLs each segment is percent-encoded, the slashes kept.
+
+#### `GET /api/jobs/{id}/files`
+
+```json
+{"files": [{"path": "in/fit.py", "size": 2048, "mtime": "2026-12-21T10:01:00Z"},
+           {"path": "work/result.csv", "size": 9000, "mtime": "2026-12-21T10:20:00Z"},
+           {"path": "out/log.txt", "size": 5120, "mtime": "2026-12-21T10:20:00Z"}],
+ "input_bytes": 2048, "output_bytes": 14120, "truncated": false, "complete": true}
+```
+
+At most 5000 entries (`truncated: true` past that), sorted by path.
+`complete: false` while the job is queued with a SLURM id or running: then
+only the inputs from the manifest are listed (`mtime: null`). Expired ->
+`{"files": [], ...}`.
+
+#### `GET /api/jobs/{id}/files/{path}`
+
+The file, streamed. Draft or ended (not expired) only, else **409**
+`wrong_state` / `files_expired`. `Content-Disposition: attachment` unless
+`?inline=1`, which is honoured for `text/plain`, `text/csv`, `image/png`,
+`image/jpeg` and `image/svg+xml` only. Every file response carries
+`X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`
+(retrieval and the gateway pass both through).
+
+#### `GET /api/jobs/{id}/zip`
+
+`?area=results|inputs|all` (default `results` = `work/` + `out/`): a
+streamed ZIP (stored, ZIP64, no `Content-Length`),
+`Content-Disposition: attachment; filename="<name-slug>-<id>.zip"`. Ended
+jobs only (and drafts for `inputs`).
+
+#### `POST /api/jobs/{id}/submit`
+
+Body `{}` or empty. Runs all checks (paused, closed, resources, GPU image,
+entry present in `in/` (**400** `entry_missing`), **409** `limit_active`,
+**409** `limit_gpu`). -> 200 Job (`state: "queued"`). Not a draft ->
+**409** `wrong_state`.
+
+#### `GET /api/jobs`
+
+`?state=all|active|ended|draft&limit=50&before=<job id>` ->
+`{"jobs": [Job, ...], "next_before": "<job id>" | null}`, newest
+`created_at` first, `limit` 1..200. `before` is the last id of the
+previous page. `expired` jobs count as `ended` for the filter.
+
+#### `GET /api/jobs/{id}`
+
+-> Job.
+
+#### `GET /api/jobs/{id}/log`
+
+`?from=<byte offset>&max=<bytes>`
+
+```json
+{"from": 0, "next": 5120, "size": 5120, "text": "...", "eof": false}
+```
+
+- `max` 1..1048576, default 65536.
+- No `from`: the last `max` bytes (the tail); `from` is then where that
+  tail starts. The live view calls once without `from`, then with
+  `from = next` every 3 s.
+- `from` past `size` -> `from = size`, empty text.
+- `text` is UTF-8 decoded with replacement; a cut multi-byte character at
+  the end is held back (`next` stops before it).
+- `eof`: the job has ended and `next == size`; the live view stops
+  polling.
+- Draft -> `{"from": 0, "next": 0, "size": 0, "text": "", "eof": false}`.
+  Expired -> **409** `files_expired`.
+
+#### `POST /api/jobs/{id}/cancel`
+
+-> 200 Job. A queued job without a SLURM id is `cancelled` at once;
+otherwise the cancel is sent to SLURM and the job is returned still
+`queued`/`running` with `cancel_requested: true`, ending at the next poll.
+Draft -> **409** `wrong_state` (use DELETE), ended -> **409**
+`wrong_state`.
+
+#### `POST /api/jobs/{id}/rerun`
+
+-> **201** Job: a new draft with the same name, image, entry, args,
+resources and notify, `rerun_of` set, and a copy of the source's `in/`
+files ("Run again with changes"). Source expired -> **409**
+`files_expired`; the drafts limit applies.
+
+### 4.27a Munin jobs admin: `/api/admin/jobs*`
+
+All users' jobs, global open/close, per-user limits and pause, pool
+status. Retrieval (`retrieval/jobs_admin_routes.py`) mounts these behind
+the same admin check as §4.22 (`_require_admin_email`); `JOBS_ENABLED`
+does not apply. Forwarded to the broker's `/admin/jobs...` with
+`X-Munin-Admin-Email` (the admin who called, recorded as `updated_by` /
+`cancelled_by_admin`). Browser only at the gateway, as §4.27. A user key
+in the path is `u<id>` (or a legacy address); a pool user is
+`munin-job-NNN`; anything else is **400** `invalid_request`.
+
+**AdminJob** = Job plus:
+
+```json
+{"user_key": "u12", "user_email": "person@example.org", "pool_user": "munin-job-007",
+ "slurm_job_id": "f1001", "cancelled_by_admin": null}
+```
+
+#### `GET /api/admin/jobs`
+
+`?state=all|active|ended|draft|<state>&user=<user key>&limit=100&before=<job id>`
+-> `{"jobs": [AdminJob, ...], "next_before": ...}`.
+
+#### `GET /api/admin/jobs/status`
+
+```json
+{
+  "backend": "fake",
+  "accepting": true,
+  "notice": null,
+  "capacity": Capacity,
+  "pool": {"size": 32, "free": 30, "leased": 2,
+           "quarantined": [{"user": "munin-job-009", "uid": 61009, "job_id": "j...", "since": "...", "note": "process left"}]},
+  "node": {"name": "sleipnir", "state": "MIXED", "cpu_load": 3.2, "cpus_alloc": 4, "cpus_total": 16},
+  "next_drain": "2026-12-28T03:00:00Z"
+}
+```
+
+`node` is `null` when the backend cannot answer.
+
+#### `POST /api/admin/jobs/{id}/cancel`
+
+-> AdminJob (reason `admin`, mail sent to the owner).
+
+#### `GET /api/admin/jobs/settings`
+
+-> `{"accepting": true, "notice": null}`.
+
+#### `PUT /api/admin/jobs/settings`
+
+Body `{"accepting"?: bool, "notice"?: string | null}` (notice at most 500
+characters) -> the same shape. Closing does not touch running jobs; queued
+jobs without a SLURM id wait (`wait_reason: paused`).
+
+#### `GET /api/admin/jobs/users`
+
+-> `{"defaults": JobLimits, "users": [UserJobSettings, ...]}`: every user
+with a settings row or any job in the last 30 days.
+
+#### `GET /api/admin/jobs/users/{user_key}`
+
+-> UserJobSettings:
+
+```json
+{"user_key": "u12", "user_email": "person@example.org", "paused": false,
+ "overrides": {"max_active": null, "max_gpu_jobs": null, "max_cpus": null, "max_mem_gb": 16, "max_time_min": null},
+ "effective": JobLimits, "active": 1, "jobs_30d": 7, "note": null,
+ "updated_by": "admin@example.org", "updated_at": "2026-12-21T09:00:00Z"}
+```
+
+#### `PUT /api/admin/jobs/users/{user_key}`
+
+Body, any subset:
+
+```json
+{"paused": true, "overrides": {"max_mem_gb": 16, "max_cpus": null}, "note": "asked for less"}
+```
+
+`null` in `overrides` clears that override; a key left out is unchanged.
+Above the ceiling (CPUs 8, memory 48 GiB, time 240 min, `max_gpu_jobs` 0
+or 1, `max_active` 0..8) -> **400** `resources_exceed_limit`. Pausing
+refuses new drafts and submits for that user; it does not cancel anything.
+-> 200 UserJobSettings.
+
+#### `POST /api/admin/jobs/pool/{pool_user}/release`
+
+Re-runs the cleanup checks on a quarantined pool account -> 200
+`{"user": "munin-job-009", "state": "free"}` (`free`, or still
+`quarantined` with the new note).
+
 ---
 
 ## 5. SSE event catalogue for `/api/chat/completions`

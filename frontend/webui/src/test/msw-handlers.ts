@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw';
+import { jobsHandlers } from './jobsHandlers';
 
 export const MOCK_PERSONAS = {
   personas: [
@@ -169,6 +170,7 @@ export const MOCK_API_ACCESS_SUMMARY = {
 };
 
 export const handlers = [
+  ...jobsHandlers,
   http.get('/api/personas', () => HttpResponse.json(MOCK_PERSONAS)),
   http.get('/api/chats', () => HttpResponse.json(MOCK_CHATS)),
   http.get('/api/chats/:id', ({ params }) => {

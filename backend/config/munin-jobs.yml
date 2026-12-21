@@ -1,0 +1,68 @@
+# Munin jobs broker defaults (docs/MUNIN-JOBS-INTERFACES.md section 0).
+# Installed to /opt/munin/config/munin-jobs.yml by `sudo ./deploy.sh jobs`.
+# Per-user overrides and the pause switch live in the broker's database
+# (admin Jobs tab), not here.
+
+# Per Munin user. GiB, minutes, bytes.
+limits:
+  max_active: 2              # queued + running
+  max_gpu_jobs: 1
+  max_cpus: 8
+  max_mem_gb: 32
+  max_time_min: 240
+  max_input_bytes: 2147483648     # 2 GiB
+  max_output_bytes: 10737418240   # 10 GiB
+  max_files: 1000
+  max_drafts: 3
+  retention_days: 3
+  max_retained_bytes: 32212254720 # 30 GiB: ended jobs' files + active jobs' inputs, checked at submit
+
+# All Munin jobs together; matches the SLURM QOS munin-jobs GrpTRES.
+ceiling:
+  cpus: 8
+  mem_gb: 48
+  gpus: 1
+
+# What the New job form starts with (clamped to the user's limits).
+defaults:
+  cpus: 2
+  mem_gb: 8
+  gpus: 0
+  time_min: 60
+
+draft_ttl_hours: 24
+log_keep_bytes: 104857600    # 100 MiB: an ended job keeps the tail of its log
+poll_seconds: 15
+
+# sleipnir's weekly drain: jobs whose time limit would cross it wait.
+drain:
+  weekday: 0                 # Monday
+  at: "04:00"
+  duration_min: 120
+  tz: Europe/Berlin
+
+# munin-job-001 .. munin-job-032, UIDs 61001-61032 (Hugin repo, MUNIN-JOBS-CLUSTER.md).
+pool:
+  prefix: munin-job-
+  size: 32
+  uid_base: 61001
+
+partition: munin-jobs
+account: munin-jobs
+node: sleipnir
+gres_gpu: "gpu:batch:1"
+jobdir_helper: /usr/local/sbin/munin-jobdir
+
+# Curated images, /srv/munin-jobs/images/<id>.sif. Keep the package lists in
+# step with the definition files in the Hugin repo (config/munin-jobs/images/).
+images:
+  - id: sci-python
+    label: Scientific Python
+    description: Python 3.12 with the usual scientific stack.
+    packages: [python 3.12, numpy, scipy, pandas, scikit-learn, matplotlib, h5py, numba, papermill]
+    gpu: false
+  - id: pytorch-cuda
+    label: PyTorch with CUDA
+    description: The scientific stack plus PyTorch with CUDA for the GPU.
+    packages: [python 3.12, numpy, scipy, pandas, scikit-learn, matplotlib, h5py, numba, papermill, pytorch (CUDA)]
+    gpu: true

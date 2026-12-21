@@ -15,6 +15,8 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { DIALOG_BACKDROP, LOGO_FILTER } from './ui/themeClasses';
 import { BookIcon, ChatIcon, CodeIcon, FolderIcon, PageIcon, PlusIcon, SearchIcon, HomeIcon } from './ui/icons';
+import { JobsIcon } from './jobs/jobsUi';
+import { useJobsAvailable } from './jobs/jobsHooks';
 
 // P2 #26 commit 3: user identity slots (userEmail / userName /
 // userAvatar / isAdmin) and activeProjectId pulled from stores
@@ -33,6 +35,8 @@ interface SidebarProps {
   onOpenSettings: () => void;
   onOpenAdmin?: () => void;
   onOpenKnowledge?: () => void;
+  // The Jobs page; the entry shows only for someone who may use jobs.
+  onOpenJobs?: () => void;
   // Set when the sidebar is the phone drawer; shows its close button.
   onCloseDrawer?: () => void;
 }
@@ -241,7 +245,8 @@ function NewProjectInput({ value, onChange, onCreate, onCancel }: {
 
 // ── Sidebar ─────────────────────────────────────────────────────────────────
 
-export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, onOpenProjectSettings, refreshKey, onOpenSettings, onOpenAdmin, onOpenKnowledge, onCloseDrawer }: SidebarProps) {
+export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, onOpenProjectSettings, refreshKey, onOpenSettings, onOpenAdmin, onOpenKnowledge, onOpenJobs, onCloseDrawer }: SidebarProps) {
+  const jobsAvailable = useJobsAvailable();
   const userProfile = useUserStore(s => s.userProfile);
   const userEmail = userProfile?.email || '';
   const userName = userProfile?.name || '';
@@ -822,6 +827,22 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
           <SearchIcon size={16} className="flex-shrink-0" />
           <span>Search chats</span>
         </button>
+
+        {/* Jobs: run a script on the cluster (Munin jobs, 2026-12). */}
+        {jobsAvailable && onOpenJobs && (
+          <a
+            href="/jobs"
+            onClick={(e) => {
+              if (isModifiedClick(e)) return;
+              e.preventDefault();
+              onOpenJobs();
+            }}
+            className={`${SIDEBAR_ROW} ${ROW_IDLE}`}
+          >
+            <JobsIcon size={16} className="flex-shrink-0" />
+            <span>Jobs</span>
+          </a>
+        )}
       </div>
 
       {/* Projects + Conversation list */}
