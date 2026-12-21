@@ -25,7 +25,7 @@ export function stateTone(state: JobState): string {
     case 'done': return 'bg-success/15 text-success';
     case 'running': return 'bg-accent/15 text-accent';
     case 'queued': return 'bg-warning/15 text-warning';
-    case 'failed': case 'timeout': case 'oom': return 'bg-error/15 text-error';
+    case 'failed': case 'timeout': case 'oom': return 'bg-error/10 text-error';
     default: return 'bg-bg-tertiary text-text-secondary';
   }
 }

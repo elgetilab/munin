@@ -42,7 +42,6 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
   const navigate = (route: string | null) => {
     window.history.pushState(null, '', route ? `/jobs/${route}` : '/jobs');
     setShowJobsPage(route ?? true);
-    window.scrollTo?.(0, 0);
   };
   const changed = () => {
     setOptionsKey(k => k + 1);
