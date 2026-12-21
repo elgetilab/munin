@@ -155,6 +155,12 @@ def test_whole_flow_through_retrieval(stack: Stack):
     assert [i.id for i in opts.images] == ["sci-python", "pytorch-cuda"]
     assert opts.limits.max_active == 2 and opts.usage.active == 0
 
+    # The cluster load card.
+    r = s.req("GET", "/api/jobs/cluster", ALICE)
+    assert r.status_code == 200, r.text
+    load = models.ClusterLoad.model_validate(r.json())
+    assert load.nodes[0].name == "sleipnir" and load.nodes[0].compute
+
     # Draft.
     job = job_of(s.req("POST", "/api/jobs", ALICE, json={"name": "fit spectra", "entry": "fit.py",
                                                             "args": ["--n", "100"]}), 201)

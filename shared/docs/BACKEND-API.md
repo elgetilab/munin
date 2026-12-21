@@ -2397,6 +2397,38 @@ jobs are closed; `notice` is the admin's message (may be set while
 accepting, too). `next_drain`: start of the next weekly drain, so the form
 can warn when the time limit would cross it.
 
+#### `GET /api/jobs/cluster`
+
+How busy the cluster is, for the Compute page's "Cluster load" card. Any
+jobs user may call it; every caller gets the same aggregates (never job
+names, user names or pool accounts). The broker caches it for 15 s.
+
+```json
+{
+  "nodes": [
+    {"name": "sleipnir", "compute": true, "state": "IDLE", "cpus_alloc": 0, "cpus_total": 16,
+     "cpu_load": 0.07, "mem_alloc_mb": 0, "mem_total_mb": 125000, "gpus_alloc": 0, "gpus_total": 2,
+     "gpus": [{"index": 0, "name": "NVIDIA GeForce RTX 5090", "mem_used_mb": 1200,
+               "mem_total_mb": 32607, "util_pct": 3}]},
+    {"name": "hugin", "compute": false, "state": "MIXED", "cpus_alloc": 12, "cpus_total": 20,
+     "cpu_load": 0.35, "mem_alloc_mb": 65536, "mem_total_mb": 122000, "gpus_alloc": 2, "gpus_total": 2,
+     "gpus": null}
+  ],
+  "jobs_running": 3,
+  "jobs_pending": 1,
+  "updated_at": "2026-12-22T01:00:00Z"
+}
+```
+
+`compute: true` marks the node Compute jobs run on; it comes first, the
+others by name. CPUs and memory are SLURM's allocation (memory in MB as
+SLURM reports it), not measured use. `gpus_alloc`/`gpus_total` are whole
+GPUs from SLURM; `gpus` is per-GPU memory and utilisation from nvidia-smi,
+`null` when not known for that node; `cpu_load` and `util_pct` may be
+`null`. `jobs_running`/`jobs_pending` count every job in SLURM, all
+partitions. 503 `cluster_unavailable` when SLURM cannot be asked, 503
+`jobs_unavailable` when the broker is down.
+
 #### `POST /api/jobs`
 
 Creates a draft. Body:

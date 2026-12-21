@@ -6,8 +6,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import socket
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Callable, Optional, Protocol
 
@@ -55,6 +56,39 @@ class NodeInfo:
     cpu_load: Optional[float]
     cpus_alloc: int
     cpus_total: int
+
+
+@dataclass(frozen=True)
+class GpuLoad:
+    index: int
+    name: str
+    mem_used_mb: int
+    mem_total_mb: int
+    util_pct: Optional[int]
+
+
+@dataclass(frozen=True)
+class NodeLoad:
+    """One node of ``scontrol show node`` for the cluster load card. Memory
+    is what SLURM has allocated, not what is in use (FreeMem is MemFree,
+    which the page cache makes useless)."""
+    name: str
+    state: str
+    cpu_load: Optional[float]
+    cpus_alloc: int
+    cpus_total: int
+    mem_alloc_mb: int
+    mem_total_mb: int
+    gpus_alloc: int
+    gpus_total: int
+    gpus: Optional[tuple[GpuLoad, ...]] = None   # None: not known
+
+
+@dataclass(frozen=True)
+class ClusterNodes:
+    nodes: tuple[NodeLoad, ...]
+    jobs_running: int
+    jobs_pending: int
 
 
 class SubmitError(Exception):
@@ -113,6 +147,11 @@ class SlurmBackend(Protocol):
     async def poll(self, slurm_ids: list[str]) -> dict[str, SlurmStatus]: ...
     async def accounting(self, slurm_id: str) -> Optional[Accounting]: ...
     async def node_info(self) -> Optional[NodeInfo]: ...
+    async def cluster_nodes(self) -> ClusterNodes:
+        """Every node's allocation and the cluster's job counts (aggregates
+        only), with ``gpus`` filled in for the nodes whose GPUs the backend
+        can see itself; BackendError when SLURM cannot be asked."""
+        ...
     async def find(self, job_id: str) -> Optional[str]:
         """The SLURM id of the job named ``munin-<job_id>``, None when SLURM
         knows none; BackendError when SLURM cannot be asked."""
@@ -216,6 +255,74 @@ def parse_mem_mb(v: str) -> Optional[int]:
     return int(n * factor)
 
 
+_KV = re.compile(r"(\w+)=(\S*)")
+_GRES_GPU = re.compile(r"(?:^|,)gres/gpu=([0-9]+)(?:,|$)")
+
+
+def _kv(line: str) -> dict[str, str]:
+    """``Key=value`` pairs of one scontrol line; the first of a repeated key
+    wins (free text such as Reason= comes after the fields read here)."""
+    kv: dict[str, str] = {}
+    for m in _KV.finditer(line):
+        kv.setdefault(m.group(1), m.group(2))
+    return kv
+
+
+def _tres_gpus(v: str) -> int:
+    m = _GRES_GPU.search(v or "")
+    return int(m.group(1)) if m else 0
+
+
+def parse_nodes(text: str) -> list[NodeLoad]:
+    """``scontrol show node --oneliner`` (all nodes) -> NodeLoad per line;
+    a line that does not parse is skipped."""
+    out: list[NodeLoad] = []
+    for line in text.splitlines():
+        kv = _kv(line)
+        name = kv.get("NodeName")
+        if not name:
+            continue
+        try:
+            load = float(kv["CPULoad"]) if kv.get("CPULoad") not in (None, "", "N/A") else None
+            out.append(NodeLoad(
+                name=name, state=(kv.get("State") or "UNKNOWN").upper(), cpu_load=load,
+                cpus_alloc=int(kv.get("CPUAlloc") or 0),
+                cpus_total=int(kv.get("CPUEfctv") or kv.get("CPUTot") or 0),
+                mem_alloc_mb=int(kv.get("AllocMem") or 0), mem_total_mb=int(kv.get("RealMemory") or 0),
+                gpus_alloc=_tres_gpus(kv.get("AllocTRES", "")), gpus_total=_tres_gpus(kv.get("CfgTRES", ""))))
+        except ValueError:
+            log.warning("cannot parse scontrol node line for %s", name)
+    return out
+
+
+def parse_job_counts(text: str) -> tuple[int, int]:
+    """``squeue -a -h -o %T`` -> (running, pending)."""
+    states = [line.strip().upper() for line in text.splitlines()]
+    return states.count("RUNNING"), states.count("PENDING")
+
+
+NVIDIA_SMI_QUERY = ["--query-gpu=index,name,memory.used,memory.total,utilization.gpu",
+                    "--format=csv,noheader,nounits"]
+
+
+def parse_gpus(text: str) -> Optional[tuple[GpuLoad, ...]]:
+    """nvidia-smi's csv lines ("0, NVIDIA GeForce RTX 5090, 29355, 32607, 0")
+    -> GpuLoad per GPU; None when the output is not that (or empty)."""
+    out: list[GpuLoad] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) != 5:
+            return None
+        try:
+            util = int(float(parts[4])) if parts[4].replace(".", "", 1).isdigit() else None
+            out.append(GpuLoad(int(parts[0]), parts[1][:100], int(float(parts[2])), int(float(parts[3])), util))
+        except ValueError:
+            return None
+    return tuple(sorted(out, key=lambda g: g.index)) if out else None
+
+
 _SLURM_ID = re.compile(r"^[0-9]+$")
 _JOB_NAME_ID = re.compile(r"^j[0-9a-f]{12}$")
 
@@ -230,14 +337,18 @@ class SudoSlurm:
                  account: str = "munin-jobs", node: str = "sleipnir", gres_gpu: str = "gpu:batch:1",
                  sbatch: str = "/usr/bin/sbatch", scancel: str = "/usr/bin/scancel",
                  squeue: str = "/usr/bin/squeue", sacct_bin: str = "/usr/bin/sacct",
-                 scontrol: str = "/usr/bin/scontrol", check_enforce: bool = False,
+                 scontrol: str = "/usr/bin/scontrol", nvidia_smi: str = "/usr/bin/nvidia-smi",
+                 local_node: Optional[str] = None, check_enforce: bool = False,
                  require_enforce: bool = True, enforce_ttl_s: float = ENFORCE_TTL_S,
                  monotonic: Callable[[], float] = time.monotonic):
         self.runner = runner
         self.sacct = sacct
         self.partition, self.account, self.node, self.gres_gpu = partition, account, node, gres_gpu
         self.bin = {"sbatch": sbatch, "scancel": scancel, "squeue": squeue, "sacct": sacct_bin,
-                    "scontrol": scontrol}
+                    "scontrol": scontrol, "nvidia-smi": nvidia_smi}
+        # The SLURM node this broker runs on (hugin): its GPUs are read with
+        # a local nvidia-smi.
+        self.local_node = local_node or socket.gethostname().split(".")[0]
         # The enforcement check before each sbatch (on for the service, see
         # from_config): the last result and the monotonic time it expires.
         self.check_enforce, self.require_enforce = check_enforce, require_enforce
@@ -410,3 +521,28 @@ class SudoSlurm:
                             int(kv.get("CPUAlloc") or 0), total)
         except ValueError:
             return None
+
+    async def local_gpus(self) -> Optional[tuple[GpuLoad, ...]]:
+        """This host's GPUs; None when nvidia-smi is missing or fails."""
+        try:
+            r = await self.runner.run([self.bin["nvidia-smi"], *NVIDIA_SMI_QUERY], 10)
+        except Exception:  # noqa: BLE001  (no nvidia-smi here)
+            return None
+        return parse_gpus(r.out) if r.returncode == 0 else None
+
+    async def cluster_nodes(self) -> ClusterNodes:
+        nodes_r, queue_r, gpus = await asyncio.gather(
+            self.runner.run([self.bin["scontrol"], "show", "node", "--oneliner"], 10),
+            self.runner.run([self.bin["squeue"], "-a", "-h", "-o", "%T"], 10),
+            self.local_gpus())
+        if nodes_r.returncode != 0:
+            raise BackendError(f"scontrol show node exited {nodes_r.returncode}: {nodes_r.err.strip()[:200]}")
+        nodes = parse_nodes(nodes_r.out)
+        if not nodes:
+            raise BackendError("scontrol show node listed no nodes")
+        if queue_r.returncode == 0:
+            running, pending = parse_job_counts(queue_r.out)
+        else:
+            raise BackendError(f"squeue exited {queue_r.returncode}: {queue_r.err.strip()[:200]}")
+        nodes = [replace(n, gpus=gpus) if n.name == self.local_node and gpus is not None else n for n in nodes]
+        return ClusterNodes(tuple(nodes), running, pending)

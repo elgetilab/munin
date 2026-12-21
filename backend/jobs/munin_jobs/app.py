@@ -29,6 +29,7 @@ from .config import OVERRIDABLE, JobsConfig
 from .db import Conflict, Store
 from .errors import JobError, files_expired, invalid, not_found, wrong_state
 from .jobdir import JobDirs
+from .load import ClusterLoadCache
 from .mail import Mailer
 from .models import (
     ACTIVE_STATES, ENDED_STATES, ENTRY_EXTENSIONS, AdminJobList, AdminJobsStatus, CreateJobRequest,
@@ -39,7 +40,7 @@ from .models import (
 from .paths import file_size, open_dir, open_file_read, split_rel, split_wire_read, walk_files, check_entry
 from .poller import Poller
 from .service import Broker
-from .slurm import SlurmBackend
+from .slurm import BackendError, SlurmBackend
 
 log = logging.getLogger("munin-jobs")
 
@@ -157,6 +158,7 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
     store = store or Store(cfg.db)
     broker = Broker(cfg, store, backend, jobdirs, mailer, clock)
     poller = Poller(broker)
+    cluster_load = ClusterLoadCache(backend, jobdirs, clock, compute_node=cfg.node)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -174,6 +176,7 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
     app.state.broker = broker
     app.state.poller = poller
     app.state.store = store
+    app.state.cluster_load = cluster_load
 
     @app.exception_handler(JobError)
     async def _job_error(_: Request, e: JobError) -> JSONResponse:
@@ -260,6 +263,19 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
             defaults=Resources(**default_resources(lim)), entry_extensions=list(ENTRY_EXTENSIONS),
             usage=JobUsageCounts(**n), capacity=broker.capacity(), paused=limits.paused(store, key),
             accepting=store.accepting(), notice=store.notice(), next_drain=broker.next_drain())
+        return JSONResponse(body.model_dump(mode="json"))
+
+    # ── cluster load ────────────────────────────────────────────────────
+    # Before /jobs/{job_id}. Every signed-in user sees the same aggregates.
+
+    @app.get("/jobs/cluster")
+    async def cluster(request: Request) -> JSONResponse:
+        _user(request)
+        try:
+            body = await cluster_load.get()
+        except (BackendError, OSError) as e:
+            log.warning("cluster load: %s", e)
+            raise JobError(503, "cluster_unavailable", "The cluster's load cannot be read right now.")
         return JSONResponse(body.model_dump(mode="json"))
 
     # ── list, create, detail, patch, delete ─────────────────────────────

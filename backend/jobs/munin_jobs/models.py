@@ -256,6 +256,36 @@ class NodeStatus(_Model):
     cpus_total: int
 
 
+class ClusterGpu(_Model):
+    index: int
+    name: str
+    mem_used_mb: int
+    mem_total_mb: int
+    util_pct: Optional[int]
+
+
+class ClusterNode(_Model):
+    name: str
+    compute: bool                      # the node Compute jobs run on
+    state: str
+    cpus_alloc: int
+    cpus_total: int
+    cpu_load: Optional[float]
+    mem_alloc_mb: int                  # allocated by SLURM, not in use
+    mem_total_mb: int
+    gpus_alloc: int
+    gpus_total: int
+    gpus: Optional[list[ClusterGpu]]   # None: not known
+
+
+class ClusterLoad(_Model):
+    """GET /jobs/cluster: aggregates only, no job, user or pool names."""
+    nodes: list[ClusterNode]
+    jobs_running: int
+    jobs_pending: int
+    updated_at: str
+
+
 class AdminJobsStatus(_Model):
     backend: Literal["fake", "slurm"]
     accepting: bool

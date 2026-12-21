@@ -15,7 +15,7 @@ from typing import Optional
 from .clock import Clock
 from .config import Ceiling
 from .jobdir import JobDirs
-from .slurm import Accounting, NodeInfo, SlurmStatus, SubmitError, SubmitSpec
+from .slurm import Accounting, ClusterNodes, GpuLoad, NodeInfo, NodeLoad, SlurmStatus, SubmitError, SubmitSpec
 
 KINDS = ("done", "fail", "timeout", "oom", "hang")
 MAX_LOG_LINES_PER_POLL = 600
@@ -283,3 +283,20 @@ class FakeSlurm:
         running = [j for j in self.jobs.values() if j.state == "RUNNING"]
         state = "DRAIN" if self._held else ("MIXED" if running else "IDLE")
         return NodeInfo("sleipnir", state, None, sum(j.spec.cpus for j in running), 16)
+
+    async def cluster_nodes(self) -> ClusterNodes:
+        """A plausible two-node cluster: sleipnir carries the fake jobs, and
+        a hugin that always runs one job (the model server) on both GPUs."""
+        running = [j for j in self.jobs.values() if j.state == "RUNNING"]
+        pending = [j for j in self.jobs.values() if j.state == "PENDING" and not j.forgotten]
+        state = "DRAIN" if self._held else ("MIXED" if running else "IDLE")
+        gpu_jobs = sum(j.spec.gpus for j in running)
+        rtx = "NVIDIA GeForce RTX 5090"
+        sleipnir_gpus = tuple(GpuLoad(i, rtx, 1200 + (20000 if i < gpu_jobs else 0), 32607,
+                                      85 if i < gpu_jobs else 0) for i in range(2))
+        sleipnir = NodeLoad("sleipnir", state, round(0.07 + sum(j.spec.cpus for j in running) * 0.9, 2),
+                            sum(j.spec.cpus for j in running), 16,
+                            sum(j.spec.mem_gb for j in running) * 1024, 125000, gpu_jobs, 2, sleipnir_gpus)
+        hugin = NodeLoad("hugin", "MIXED", 0.35, 12, 20, 65536, 122000, 2, 2,
+                         tuple(GpuLoad(i, rtx, 29355, 32607, 4) for i in range(2)))
+        return ClusterNodes((sleipnir, hugin), len(running) + 1, len(pending))
