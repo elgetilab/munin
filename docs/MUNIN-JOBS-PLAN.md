@@ -1,9 +1,18 @@
 # Munin jobs: app side
 
-Status: design, 2026-12-21, nothing built. The cluster side (partition,
-accounting, pool uids, storage, Apptainer, images, no-network rules, the SSH
-jump host) is in the Hugin repo, `docs/MUNIN-JOBS-CLUSTER.md`; read that
-first. This doc covers what lives in this repo: the job broker, the API, the
+Status (2026-12-21): J1-J4 built and merged (broker, API, Jobs page, admin
+tab); live in preview mode only (`JOBS_BACKEND=fake`: FakeSlurm, nothing
+real runs). The remote transport for real use is built (branch
+`varghele/jobs-remote`, not deployed): the broker runs the `munin-jobdir`
+helper on sleipnir through a forced-command root key (`SshJobDirs`), and its
+preflight also checks the helper's hash, SLURM enforcement and the pool
+users. The cluster side (slurmdbd and accounts, partition and QOS, pool
+uids, storage with project quotas, ufw rule, Apptainer and images, the
+helper's install on sleipnir) is in the Hugin repo:
+`docs/MUNIN-JOBS-CLUSTER.md` (design), `docs/MUNIN-JOBS-BUILD.md` (build
+plan), `docs/MUNIN-JOBS-RUNBOOK.md` (the deploy order, step by step); read
+those first. J5 (chat) and J6
+(cluster monitoring) are not built. This doc covers what lives in this repo: the job broker, the API, the
 Jobs page, the admin view, chat tools and notifications.
 
 ## The idea
@@ -29,6 +38,7 @@ Munin plus an email when a job ends. Details and reasons in the cluster doc.
 browser ── gateway (VPS) ── tunnel ── retrieval /api/jobs/* ── broker (hugin host)
                                                                  ├─ sudo sbatch/scancel as munin-job-NNN
                                                                  ├─ /srv/munin-jobs/<id>/ (NFS from sleipnir)
+                                                                 ├─ ssh (forced command) -> munin-jobdir as root on sleipnir
                                                                  └─ squeue / sacct poller, cleanup, email
 ```
 
@@ -125,7 +135,7 @@ exporter once `slurmdbd` and `slurmrestd` run (cluster doc, later step).
 
 | Step | What | Depends on |
 |---|---|---|
-| J0 | Cluster prerequisites (Hugin repo) and isolation tests by hand | |
+| J0 | Cluster prerequisites (Hugin repo, MUNIN-JOBS-BUILD.md) and the isolation test; app side: `SshJobDirs` + preflight (built, branch `varghele/jobs-remote`) | |
 | J1 | Broker: job table, uid pool, sbatch, poller, cleanup, email; tests with a fake `sbatch` | J0 for live runs |
 | J2 | API in retrieval + gateway pass-through; upload path decided | J1 |
 | J3 | Jobs page | J2 |
@@ -156,3 +166,20 @@ first real job waits for the isolation tests.
 - Queue information: position only.
 - Ceiling for all Munin jobs together 16 CPUs, 64 GB, 1 GPU; at most 8 CPUs
   per job.
+
+## Open items (review of `varghele/jobs-remote-fix`, 2026-12-21)
+
+- Host key pin is trust on first use (review LOW 4): `deploy.sh jobs` pins
+  sleipnir's key from root's known_hosts, or with `ssh-keyscan` when root
+  has none, and only prints the fingerprint to compare. Pinning from a
+  value read on sleipnir itself (Hugin's `deploy.sh munin-jobs-node` could
+  print it) would close the first-connection window.
+- One semaphore for every ssh verb (review LOW 7): `SshJobDirs` bounds the
+  calls in flight (4 by default) across all verbs, so slow `reclaim` or
+  `delete` calls (up to about 10 minutes each) can hold every slot and delay
+  log reads and the poller's short calls. Separate budgets for short and
+  long verbs are left for when real load shows it matters.
+- Hugin's `tests/test-munin-jobs-node.sh` compares the wrapper with
+  `jobdir.py` `TIMEOUTS` (the sudo values); the ssh path now waits
+  `REMOTE_TIMEOUTS` + kill grace + ConnectTimeout + margin
+  (`SshJobDirs.timeout`), which that test could check instead.

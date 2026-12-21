@@ -138,7 +138,19 @@ class JobsConfig:
     squeue: str = "/usr/bin/squeue"
     sacct_bin: str = "/usr/bin/sacct"
     scontrol: str = "/usr/bin/scontrol"
-    jobdir_helper: str = "/usr/local/sbin/munin-jobdir"
+    jobdir_helper: str = "/usr/local/sbin/munin-jobdir"   # sudo transport only
+    # How the broker reaches munin-jobdir (Hugin docs/MUNIN-JOBS-BUILD.md 1):
+    # "ssh" (the cluster: the helper runs on sleipnir behind a forced-command
+    # root key) or "sudo" (the helper on this host; a single-host admin trial).
+    jobdir_transport: str = "ssh"
+    jobdir_ssh_target: str = "root@10.77.77.2"
+    jobdir_ssh_key: str = "/opt/munin/data/jobs/ssh/id_munin_jobdir"
+    jobdir_ssh_known_hosts: str = "/opt/munin/data/jobs/ssh/known_hosts"
+    jobdir_ssh_control_dir: str = "/opt/munin/data/jobs/ssh"
+    jobdir_ssh_parallel: int = 4           # ssh calls in flight at once
+    # The copy of munin-jobdir deploy.sh jobs installs next to the broker; the
+    # preflight compares its sha256 with the helper= line of `whereami`.
+    jobdir_helper_copy: str = "/opt/munin/services/jobs/munin-jobdir"
     # Startup checks for the real backend (munin_jobs/preflight.py). The
     # helper's process and /tmp checks only mean something on the job node,
     # and only a project quota stops a running job from filling the disk.
@@ -146,6 +158,16 @@ class JobsConfig:
     # only for an admin-only trial.
     require_job_node: bool = True
     require_quota: bool = True
+    # The helper on the job node must be the one this broker was deployed
+    # with (MUNIN_JOBS_REQUIRE_HELPER_MATCH=0), and SLURM must enforce
+    # associations, limits and QOS (MUNIN_JOBS_REQUIRE_ENFORCE=0): the sbatch
+    # sudo rule and the ceiling rely on it. Off only for an admin-only trial.
+    require_helper_match: bool = True
+    require_enforce: bool = True
+    # The real backend repeats the enforcement check before each sbatch; a
+    # pass is trusted this many seconds (a failure only briefly), so a
+    # rollback of the enforcement stops new submits within this time.
+    enforce_check_s: int = 120
 
     # ── Derived ──────────────────────────────────────────────────────────
 
@@ -206,11 +228,16 @@ def load(path: Optional[str] = None, env: Optional[Mapping[str, str]] = None, **
 
     upd: dict[str, Any] = {}
     for var, attr in (("MUNIN_JOBS_SOCKET", "socket"), ("MUNIN_JOBS_DB", "db"),
-                      ("MUNIN_JOBS_ROOT", "root"), ("MUNIN_JOBS_BACKEND", "backend")):
+                      ("MUNIN_JOBS_ROOT", "root"), ("MUNIN_JOBS_BACKEND", "backend"),
+                      ("MUNIN_JOBS_JOBDIR_TRANSPORT", "jobdir_transport"),
+                      ("MUNIN_JOBS_SSH_TARGET", "jobdir_ssh_target"), ("MUNIN_JOBS_SSH_KEY", "jobdir_ssh_key"),
+                      ("MUNIN_JOBS_SSH_KNOWN_HOSTS", "jobdir_ssh_known_hosts")):
         if env.get(var):
             upd[attr] = env[var]
     for var, attr in (("MUNIN_JOBS_SACCT", "sacct"), ("MUNIN_JOBS_REQUIRE_JOB_NODE", "require_job_node"),
-                      ("MUNIN_JOBS_REQUIRE_QUOTA", "require_quota")):
+                      ("MUNIN_JOBS_REQUIRE_QUOTA", "require_quota"),
+                      ("MUNIN_JOBS_REQUIRE_HELPER_MATCH", "require_helper_match"),
+                      ("MUNIN_JOBS_REQUIRE_ENFORCE", "require_enforce")):
         if env.get(var):
             upd[attr] = _bool(env[var])
     if env.get("MUNIN_JOBS_CHAT_URL"):
@@ -234,4 +261,6 @@ def load(path: Optional[str] = None, env: Optional[Mapping[str, str]] = None, **
         cfg = replace(cfg, **overrides)
     if cfg.backend not in ("slurm", "fake"):
         raise ValueError(f"MUNIN_JOBS_BACKEND must be slurm or fake, not {cfg.backend!r}")
+    if cfg.jobdir_transport not in ("ssh", "sudo"):
+        raise ValueError(f"MUNIN_JOBS_JOBDIR_TRANSPORT must be ssh or sudo, not {cfg.jobdir_transport!r}")
     return cfg

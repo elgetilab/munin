@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -55,8 +56,12 @@ class Runner:
 
 
 def _check(cfg, out, rc=0):
-    jd = SudoJobDirs("/srv/munin-jobs", Runner(out, rc), cfg.jobdir_helper)
-    return asyncio.run(preflight(cfg, jd))
+    """Only the node and quota checks; test_remote.py covers the others."""
+    cfg = replace(cfg, jobdir_transport="sudo", require_helper_match=False, require_enforce=False)
+    runner = Runner(out, rc)
+    jd = SudoJobDirs("/srv/munin-jobs", runner, cfg.jobdir_helper)
+    pool = {name: uid for name, uid in cfg.pool()}
+    return asyncio.run(preflight(cfg, jd, runner, lookup_user=lambda n: SimpleNamespace(pw_uid=pool[n])))
 
 
 def test_preflight_refuses_a_helper_off_the_job_node():

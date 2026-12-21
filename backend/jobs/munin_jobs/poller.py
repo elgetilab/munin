@@ -16,7 +16,7 @@ from .jobscript import job_json, job_sh
 from .models import ENDED_STATES, iso
 from .paths import open_dir
 from .service import Broker, parse_iso
-from .slurm import BackendError, SubmitError, SubmitSpec
+from .slurm import BackendError, EnforcementError, SubmitError, SubmitSpec
 
 log = logging.getLogger("munin-jobs")
 
@@ -84,6 +84,14 @@ class Poller:
                 except Exception:  # noqa: BLE001
                     node = None
                 node_draining = bool(node and node.state.split("+")[0] in ("DRAIN", "DRAINING", "DRAINED", "DOWN"))
+            if (st.state.split()[0].upper() == "DEADLINE" and job["state"] == "queued"
+                    and not job["cancel_requested_by"]):
+                # Dropped by SLURM on the drain deadline before it started.
+                try:
+                    await self._back_to_queue(job)
+                except Exception:  # noqa: BLE001
+                    log.exception("requeue of job %s after its deadline failed", job["id"])
+                continue
             mapped = states.from_slurm(st.state, exit_code=st.exit_code, pending_reason=st.reason,
                                        cancel_requested_by=job["cancel_requested_by"],
                                        node_draining=bool(node_draining))
@@ -107,6 +115,28 @@ class Poller:
             except Exception:  # noqa: BLE001  (one job must not stop the others)
                 log.exception("poll handling failed for job %s", job["id"])
 
+    async def _back_to_queue(self, job: dict[str, Any]) -> None:
+        """SLURM dropped a job that never started because it could not end
+        before the maintenance drain (sbatch --deadline). It stays queued for
+        the user: the directory comes back to the broker, the uid goes back
+        through the cleanup checks, and dispatch submits it again once it
+        fits before the next drain."""
+        b = self.b
+        user = job["pool_user"]
+        await b.jobdirs.reclaim(job["id"])
+        with b.store.tx() as c:
+            b.store.update(c, job["id"], slurm_job_id=None, pool_user=None, wait_reason="maintenance",
+                           guard="state='queued' AND slurm_job_id=?", guard_args=(job["slurm_job_id"],))
+        # A cancel that came in while the directory was taken back found a
+        # SLURM id and a uid, so it only left a request: end the job now (as
+        # a direct cancel would), it is no longer anyone else's to end.
+        if b.end_cancel_requested(job["id"]) is not None:
+            log.info("job %s: dropped by SLURM on the drain deadline and cancelled meanwhile", job["id"])
+        else:
+            log.info("job %s: dropped by SLURM on the drain deadline; back in the queue", job["id"])
+        if user:
+            await b.pool.release(user)
+
     # ── 2. dispatch ─────────────────────────────────────────────────────
 
     async def dispatch(self) -> None:
@@ -119,8 +149,15 @@ class Poller:
         used = {"cpus": cap.cpus_used, "mem_gb": cap.mem_gb_used, "gpus": cap.gpus_used}
         accepting = b.store.accepting()
         now = b.now()
+        enforced: Optional[bool] = None  # asked once, before the first lease
         for job in queued:
             if job["cancel_requested_by"]:
+                # Neither SLURM nor a uid has it: a cancel request that came
+                # in while another step held the job. Nothing else ends it.
+                try:
+                    b.end_cancel_requested(job["id"])
+                except Conflict:
+                    pass
                 continue
             if not accepting:
                 reason = "paused"
@@ -131,11 +168,21 @@ class Poller:
             else:
                 reason = None
             if reason is None:
+                if enforced is None:
+                    enforced = await self._enforced()
+                if not enforced:
+                    reason = "slurm"
+            if reason is None:
                 lease = b.pool.lease(job["id"])
                 if lease is None:
                     reason = "pool"
                 else:
-                    if await self._dispatch_one(job, *lease):
+                    done = await self._dispatch_one(job, *lease)
+                    if done is None:
+                        # SLURM refused to be used (no enforcement): the
+                        # rest wait for the next tick too.
+                        break
+                    if done:
                         for k in used:
                             used[k] += job[k]
                     continue
@@ -146,9 +193,29 @@ class Poller:
                 except Conflict:
                     pass
 
-    async def _dispatch_one(self, job: dict[str, Any], pool_user: str, uid: int) -> bool:
+    async def _enforced(self) -> bool:
+        """The backend's enforcement check (SudoSlurm.ensure_enforced,
+        cached there), once per dispatch and before any uid is leased: with
+        enforcement off no job could be submitted anyway, and leasing,
+        chowning and reclaiming for every queued job on every tick would
+        only load sleipnir. Backends without the check (FakeSlurm) pass."""
+        check = getattr(self.b.backend, "ensure_enforced", None)
+        if check is None or not getattr(self.b.backend, "check_enforce", True):
+            return True
+        try:
+            await check()
+        except EnforcementError:
+            return False  # logged by the backend
+        except Exception:  # noqa: BLE001
+            log.exception("SLURM enforcement check failed; not dispatching this tick")
+            return False
+        return True
+
+    async def _dispatch_one(self, job: dict[str, Any], pool_user: str, uid: int) -> Optional[bool]:
         """Write job.sh and job.json (while the directory is still the
-        broker's), hand the directory to the uid, sbatch. True when submitted."""
+        broker's), hand the directory to the uid, sbatch. True when submitted,
+        None when the backend refused before sbatch and the job went back to
+        the queue."""
         b = self.b
         jid = job["id"]
         job_dir = b.jobdirs.path(jid)
@@ -166,11 +233,21 @@ class Poller:
             b.pool.unlease_unused(pool_user, jid)
             b.fail_submit(job, f"{type(e).__name__}")
             return False
+        if b.cfg.drain.crosses(b.now(), job["time_min"]):
+            # Preparing took long enough that the job no longer ends before
+            # the drain: no sbatch, it waits like any other such job.
+            log.info("job %s: crosses the drain after preparing; not submitted", jid)
+            await self._unlease(job, pool_user, reason="maintenance")
+            return False
+        drain = b.cfg.drain.window(b.now())
         spec = SubmitSpec(job_id=jid, pool_user=pool_user, job_dir=str(job_dir), cpus=job["cpus"],
                           mem_gb=job["mem_gb"], gpus=job["gpus"], time_min=job["time_min"], entry=job["entry"],
-                          image=job["image"])
+                          image=job["image"], deadline=drain[0] if drain else None)
         try:
             sid = await b.backend.submit(spec)
+        except EnforcementError:
+            # Logged by the backend; sbatch did not run, so nothing is lost.
+            return await self._unlease(job, pool_user)
         except SubmitError as e:
             log.warning("sbatch refused job %s: %s", jid, e)
             await self._end_unsubmitted(job, pool_user, str(e))
@@ -196,6 +273,31 @@ class Poller:
             cur = b.store.get(jid, c)
         if cur and cur["cancel_requested_by"]:
             await b.backend.cancel(sid, pool_user)
+
+    async def _unlease(self, job: dict[str, Any], pool_user: str, reason: str = "slurm") -> Optional[bool]:
+        """sbatch did not run and the job is to wait (``reason``): the
+        directory comes back to the broker, the unused uid is freed and the
+        job stays queued for the next tick. When the directory cannot be
+        taken back, the uid is quarantined and stays on the job, which stays
+        queued for reconcile(). Returns None."""
+        b = self.b
+        try:
+            await b.jobdirs.reclaim(job["id"])
+        except Exception as e:  # noqa: BLE001
+            # The directory may still belong to the uid: the uid stays out of
+            # the pool and on the job (dispatch skips it), the job stays
+            # queued, and reconcile() takes the directory back later.
+            log.exception("reclaim of job %s failed after a refused submit; job kept, uid quarantined", job["id"])
+            b.pool.quarantine(pool_user, f"reclaim of never-submitted job {job['id']} failed: {type(e).__name__}")
+            reason = "slurm"
+        else:
+            b.pool.unlease_unused(pool_user, job["id"])
+        try:
+            with b.store.tx() as c:
+                b.store.update(c, job["id"], wait_reason=reason, guard="state='queued'")
+        except Conflict:
+            pass
+        return None
 
     async def _end_unsubmitted(self, job: dict[str, Any], pool_user: str, detail: str) -> None:
         """No SLURM job exists: take the directory back, end the job, and
@@ -232,11 +334,38 @@ class Poller:
                 if sid is not None:
                     log.warning("job %s: adopting SLURM job %s found by name", job["id"], sid)
                     await self._adopt(job["id"], sid, job["pool_user"])
+                elif self._stuck_reclaim(job):
+                    await self._retry_reclaim(job)
                 else:
                     log.warning("job %s: leased but never submitted; ending it", job["id"])
                     await self._end_unsubmitted(job, job["pool_user"], "not submitted (broker restarted)")
             except Exception:  # noqa: BLE001
                 log.exception("reconcile of job %s failed", job["id"])
+
+    def _stuck_reclaim(self, job: dict[str, Any]) -> bool:
+        """_unlease could not take the directory back: the uid is quarantined
+        for this very job (no other path quarantines a uid while its own job
+        is still queued)."""
+        rows = self.b.store.query("SELECT state FROM pool WHERE user=? AND job_id=?", (job["pool_user"], job["id"]))
+        return bool(rows) and rows[0]["state"] == "quarantined"
+
+    async def _retry_reclaim(self, job: dict[str, Any]) -> None:
+        """sbatch never ran for this job: once its directory is back, the
+        job waits in the queue again (or ends, if it was cancelled
+        meanwhile) and the uid goes through the cleanup checks."""
+        b, user = self.b, job["pool_user"]
+        try:
+            await b.jobdirs.reclaim(job["id"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("job %s: reclaim still failing (%s); trying again later", job["id"], type(e).__name__)
+            b.pool.quarantine(user, f"reclaim of never-submitted job {job['id']} failed: {type(e).__name__}")
+            return
+        with b.store.tx() as c:
+            b.store.update(c, job["id"], pool_user=None,
+                           guard="state='queued' AND slurm_job_id IS NULL AND pool_user=?", guard_args=(user,))
+        if b.end_cancel_requested(job["id"]) is None:
+            log.info("job %s: directory taken back; back in the queue", job["id"])
+        await b.pool.release(user)
 
     @staticmethod
     def _write_scripts(job_dir, sh: str, js: str) -> None:

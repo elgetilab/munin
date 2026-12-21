@@ -5,9 +5,17 @@ After=network.target
 
 [Service]
 Type=simple
-# A system user, not root: it reaches the pool accounts only through the
-# narrow rules in /etc/sudoers.d/munin-jobs (sbatch/scancel as munin-job-NNN,
-# the munin-jobdir helper as root). Installed by `sudo ./deploy.sh jobs`.
+# Not root (uid/gid 61000, the same on sleipnir): it reaches the pool accounts
+# only through the narrow rules in /etc/sudoers.d/munin-jobs (sbatch/scancel
+# as munin-job-NNN), and the root helper munin-jobdir on sleipnir only through
+# a forced-command ssh key. Installed by `sudo ./deploy.sh jobs`.
+#
+# That key (/opt/munin/data/jobs/ssh/id_munin_jobdir, 0600, owned by this
+# user; ProtectHome hides /root, so it cannot live there), sleipnir's pinned
+# host key (known_hosts beside it) and the ssh ControlMaster socket (cm-*)
+# all live in /opt/munin/data/jobs/ssh, a 0700 directory of this user, which
+# ReadWritePaths below already covers. The socket is deliberately not under
+# /opt/munin/run/jobs: the retrieval container mounts that directory.
 User=munin-jobs
 Group=munin-jobs
 WorkingDirectory=/opt/munin/services/jobs
@@ -25,8 +33,10 @@ Environment="MUNIN_JOBS_SACCT=1"
 
 Restart=on-failure
 RestartSec=5
-# Exit 2: the startup checks refused (helper not on the job node, no project
-# quota); restarting will not fix that.
+# Exit 2: the startup checks refused (helper not on the job node or not the
+# deployed one, no project quota, no SLURM enforcement, pool users missing);
+# restarting will not fix that. sleipnir not answering at start is exit 75,
+# which is retried like any other failure.
 RestartPreventExitStatus=2
 # The socket is 0660 (group munin-jobs); retrieval runs as root in its
 # container and mounts /opt/munin/run/jobs (the directory, not the socket).
@@ -36,8 +46,9 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=munin-jobs
 
-# sudo needs setuid, so no NoNewPrivileges. No PrivateTmp either: the helper
-# runs in this unit's namespace and checks the real /tmp for a uid's files.
+# sudo needs setuid, so no NoNewPrivileges. No PrivateTmp either: with the
+# single-host sudo transport the helper runs in this unit's namespace and
+# checks the real /tmp for a uid's files.
 ProtectSystem=full
 ProtectHome=yes
 # "-": a missing path is skipped (the preview has no /srv/munin-jobs).

@@ -9,12 +9,18 @@ import sys
 from pathlib import Path
 
 
+# The unit's RestartPreventExitStatus=2 keeps a refused broker down; any
+# other failure (75, EX_TEMPFAIL: the job node did not answer) is retried.
+EXIT_REFUSED = 2
+EXIT_RETRY = 75
+
+
 def build(args: argparse.Namespace):
     from . import config as config_mod
     from .app import create_app
     from .clock import RealClock
     from .fake_slurm import FakeSlurm
-    from .jobdir import LocalJobDirs, SudoJobDirs
+    from .jobdir import LocalJobDirs, make_jobdirs
     from .mail import RecordingMailer, SmtpMailer
     from .slurm import SubprocessRunner, SudoSlurm
 
@@ -28,13 +34,15 @@ def build(args: argparse.Namespace):
         mailer = RecordingMailer()
     else:
         runner = SubprocessRunner()
-        jobdirs = SudoJobDirs(cfg.root, runner, cfg.jobdir_helper)
+        # ssh: munin-jobdir on sleipnir through the forced-command key;
+        # sudo: on this host (single-host admin trial).
+        jobdirs = make_jobdirs(cfg, runner)
         backend = SudoSlurm.from_config(cfg, runner)
         mailer = SmtpMailer(cfg)
         import asyncio
 
         from .preflight import preflight
-        asyncio.run(preflight(cfg, jobdirs))
+        asyncio.run(preflight(cfg, jobdirs, runner))
     return cfg, create_app(cfg, backend, jobdirs, mailer, clock, run_poller=True)
 
 
@@ -69,12 +77,16 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     import uvicorn
 
-    from .preflight import PreflightError
+    from .preflight import PreflightError, PreflightUnreachable
     try:
         cfg, app = build(args)
+    except PreflightUnreachable as e:
+        # Not a refusal: systemd (Restart=on-failure) starts the broker again.
+        logging.getLogger("munin-jobs").error("cannot start yet, will retry: %s", e)
+        return EXIT_RETRY
     except PreflightError as e:
         logging.getLogger("munin-jobs").error("refusing to start: %s", e)
-        return 2
+        return EXIT_REFUSED
     sock = bind_socket(cfg.socket)
     logging.getLogger("munin-jobs").info("munin-jobs %s backend on %s", cfg.backend, cfg.socket)
     server = uvicorn.Server(uvicorn.Config(app, log_level="info", access_log=False))

@@ -6,9 +6,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional, Protocol
+from typing import Callable, Optional, Protocol
 
 log = logging.getLogger("munin-jobs")
 
@@ -24,6 +25,10 @@ class SubmitSpec:
     time_min: int
     entry: str                # path under in/
     image: str
+    # Latest end SLURM may plan for (the next maintenance drain): passed as
+    # --deadline, so a job pending behind people's jobs is dropped (state
+    # DEADLINE) instead of starting into the drain. None: no deadline.
+    deadline: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,45 @@ class SubmitError(Exception):
 class BackendError(Exception):
     """SLURM could not be asked (squeue failed, timeout): the poller skips
     this tick instead of concluding anything about the jobs."""
+
+
+class EnforcementError(BackendError):
+    """SLURM does not enforce associations, limits and QOS (or scontrol
+    could not say): sbatch was not run, the job stays queued."""
+
+
+# ── AccountingStorageEnforce ────────────────────────────────────────────────
+
+ENFORCE_NEEDED = ("associations", "limits", "qos")
+ENFORCE_FIX = "Hugin docs/MUNIN-JOBS-BUILD.md section 6, step 7"
+# A passed check is trusted this long (JobsConfig.enforce_check_s); a failed
+# one is repeated after ENFORCE_RETRY_S, so scontrol is not asked for every
+# queued job but a fix is seen within a poll or two.
+ENFORCE_TTL_S = 120
+ENFORCE_RETRY_S = 15
+
+
+def enforce_values(scontrol_config: str) -> set[str]:
+    """The AccountingStorageEnforce values in ``scontrol show config``."""
+    m = re.search(r"^AccountingStorageEnforce\s*=\s*(\S*)", scontrol_config, re.M)
+    if not m:
+        return set()
+    return {v.strip().lower() for v in m.group(1).split(",") if v.strip()}
+
+
+def enforce_problem(r: "RunResult") -> Optional[str]:
+    """None when ``scontrol show config`` (its result ``r``) shows every value
+    of ENFORCE_NEEDED, else what is wrong and where the fix is."""
+    if r.returncode != 0:
+        return (f"scontrol show config exited {r.returncode}: {r.err.strip()[:200]}; "
+                "cannot see AccountingStorageEnforce")
+    values = enforce_values(r.out)
+    # "safe" implies associations and limits but not qos, so it is not a shortcut.
+    if all(v in values for v in ENFORCE_NEEDED):
+        return None
+    return (f"SLURM does not enforce {','.join(ENFORCE_NEEDED)} (AccountingStorageEnforce="
+            f"{','.join(sorted(values)) or 'none'}): pool users would not be held to the munin-jobs "
+            f"partition and QOS ({ENFORCE_FIX})")
 
 
 class SlurmBackend(Protocol):
@@ -186,30 +230,74 @@ class SudoSlurm:
                  account: str = "munin-jobs", node: str = "sleipnir", gres_gpu: str = "gpu:batch:1",
                  sbatch: str = "/usr/bin/sbatch", scancel: str = "/usr/bin/scancel",
                  squeue: str = "/usr/bin/squeue", sacct_bin: str = "/usr/bin/sacct",
-                 scontrol: str = "/usr/bin/scontrol"):
+                 scontrol: str = "/usr/bin/scontrol", check_enforce: bool = False,
+                 require_enforce: bool = True, enforce_ttl_s: float = ENFORCE_TTL_S,
+                 monotonic: Callable[[], float] = time.monotonic):
         self.runner = runner
         self.sacct = sacct
         self.partition, self.account, self.node, self.gres_gpu = partition, account, node, gres_gpu
         self.bin = {"sbatch": sbatch, "scancel": scancel, "squeue": squeue, "sacct": sacct_bin,
                     "scontrol": scontrol}
+        # The enforcement check before each sbatch (on for the service, see
+        # from_config): the last result and the monotonic time it expires.
+        self.check_enforce, self.require_enforce = check_enforce, require_enforce
+        self.enforce_ttl_s = enforce_ttl_s
+        self._monotonic = monotonic
+        self._enforce: Optional[tuple[Optional[str], float]] = None
 
     @classmethod
     def from_config(cls, cfg, runner: CommandRunner) -> "SudoSlurm":
         return cls(runner, sacct=cfg.sacct, partition=cfg.partition, account=cfg.account, node=cfg.node,
                    gres_gpu=cfg.gres_gpu, sbatch=cfg.sbatch, scancel=cfg.scancel, squeue=cfg.squeue,
-                   sacct_bin=cfg.sacct_bin, scontrol=cfg.scontrol)
+                   sacct_bin=cfg.sacct_bin, scontrol=cfg.scontrol, check_enforce=True,
+                   require_enforce=cfg.require_enforce, enforce_ttl_s=cfg.enforce_check_s)
+
+    async def ensure_enforced(self) -> None:
+        """The preflight's enforcement check again, before an sbatch: it can
+        be switched off while the broker runs. A pass is cached for
+        ``enforce_ttl_s``, a failure for ENFORCE_RETRY_S only. Raises
+        EnforcementError on a failure unless require_enforce is off (an
+        admin-only trial), which only logs it."""
+        now = self._monotonic()
+        if self._enforce is not None and now < self._enforce[1]:
+            problem = self._enforce[0]
+        else:
+            try:
+                r = await self.runner.run([self.bin["scontrol"], "show", "config"], 30)
+            except Exception as e:  # noqa: BLE001  (scontrol missing: same as a failed run)
+                r = RunResult(-1, b"", f"{type(e).__name__}: {e}".encode())
+            problem = enforce_problem(r)
+            self._enforce = (problem, now + (self.enforce_ttl_s if problem is None else ENFORCE_RETRY_S))
+            if problem is not None:
+                if self.require_enforce:
+                    log.warning("not submitting to SLURM: %s; queued jobs wait until it is fixed", problem)
+                else:
+                    log.warning("UNSAFE: %s (MUNIN_JOBS_REQUIRE_ENFORCE=0, submitting anyway)", problem)
+        if problem is not None and self.require_enforce:
+            raise EnforcementError(problem)
 
     def submit_argv(self, spec: SubmitSpec) -> list[str]:
+        # The fixed prefix up to --account is what the sudo rule allows. Pool
+        # users have no home: without --chdir slurmd falls back to /tmp and
+        # writes a warning into the job's log. --no-requeue: a job hit by a
+        # node failure (the Monday reboot) must not rerun from the start in
+        # a half-filled work dir; it ends as node_fail instead.
         argv = ["sudo", "-n", "-u", spec.pool_user, self.bin["sbatch"], "--parsable",
                 f"--partition={self.partition}", f"--account={self.account}",
-                f"--job-name=munin-{spec.job_id}", f"--cpus-per-task={spec.cpus}", f"--mem={spec.mem_gb}G",
-                f"--time={spec.time_min}"]
+                f"--chdir={spec.job_dir}/work", "--no-requeue", f"--job-name=munin-{spec.job_id}",
+                f"--cpus-per-task={spec.cpus}", f"--mem={spec.mem_gb}G", f"--time={spec.time_min}"]
+        if spec.deadline is not None:
+            # sbatch reads a bare time in the local zone of the host it runs
+            # on, which is the broker's host.
+            argv.append("--deadline=" + spec.deadline.astimezone().strftime("%Y-%m-%dT%H:%M:%S"))
         if spec.gpus:
             argv.append(f"--gres={self.gres_gpu}")
         argv += [f"--output={spec.job_dir}/out/log.txt", f"{spec.job_dir}/job.sh"]
         return argv
 
     async def submit(self, spec: SubmitSpec) -> str:
+        if self.check_enforce:
+            await self.ensure_enforced()
         r = await self.runner.run(self.submit_argv(spec), 60)
         if r.returncode != 0:
             raise SubmitError((r.err or r.out).strip()[:500] or f"sbatch exited {r.returncode}")

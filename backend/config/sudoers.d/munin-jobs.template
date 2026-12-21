@@ -1,16 +1,22 @@
 # /etc/sudoers.d/munin-jobs  (installed by: sudo ./deploy.sh sudoers, after deploy.sh jobs)
 #
-# The Munin jobs broker runs as @BROKER@. It may:
-#   - submit and cancel SLURM jobs as one of the pool accounts
-#     munin-job-001..032 (never as a person, never as root);
-#   - run the root helper /usr/local/sbin/munin-jobdir, which validates every
-#     argument itself (job id, uid 61001-61032, no symlinks).
-# squeue, sacct and scontrol need no sudo.
+# The Munin jobs broker runs as @BROKER@. It may submit and cancel SLURM jobs
+# as one of the pool accounts munin-job-001..032 (never as a person, never as
+# root). squeue, sacct and scontrol need no sudo.
+#
+# The root helper munin-jobdir runs on sleipnir, reached through a
+# forced-command ssh key (jobdir_transport: ssh, the default), so the broker
+# needs no root on this host. Lines ending in the SUDO_ONLY tag are kept only for the
+# single-host trial (MUNIN_JOBS_JOBDIR_TRANSPORT=sudo in cluster.env), where
+# the helper runs here; deploy.sh drops them otherwise.
 #
 # The sbatch rule fixes the option prefix. sudo's * also matches later
-# options, so a repeated --partition or --account could follow; SLURM refuses
-# those because the pool accounts' only association is the munin-jobs account
-# (AllowAccounts on every partition, AccountingStorageEnforce=associations).
+# options, so a repeated --partition or --account could follow. SLURM
+# refuses those: every people's partition has DenyAccounts=munin-jobs, the
+# munin-jobs partition AllowAccounts=munin-jobs, the pool accounts' only
+# association is the munin-jobs account with QOS munin-jobs, and
+# AccountingStorageEnforce=associations,limits,qos makes SLURM check all of
+# it (the broker's preflight refuses to start without that enforcement).
 # The broker generates job.sh itself, so this grant is "run a batch job as a
 # pool account", which is what the broker is for.
 #
@@ -19,6 +25,6 @@ Defaults:@BROKER@ !requiretty
 Runas_Alias MUNIN_JOB_POOL = @POOL_USERS@
 Cmnd_Alias MUNIN_JOBS_SBATCH = /usr/bin/sbatch --parsable --partition=munin-jobs --account=munin-jobs *
 Cmnd_Alias MUNIN_JOBS_SCANCEL = /usr/bin/scancel *
-Cmnd_Alias MUNIN_JOBS_DIR = /usr/local/sbin/munin-jobdir *
+Cmnd_Alias MUNIN_JOBS_DIR = /usr/local/sbin/munin-jobdir *  # @SUDO_ONLY@
 @BROKER@ ALL=(MUNIN_JOB_POOL) NOPASSWD: MUNIN_JOBS_SBATCH, MUNIN_JOBS_SCANCEL
-@BROKER@ ALL=(root) NOPASSWD: MUNIN_JOBS_DIR
+@BROKER@ ALL=(root) NOPASSWD: MUNIN_JOBS_DIR  # @SUDO_ONLY@

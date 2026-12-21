@@ -34,7 +34,10 @@ draft_ttl_hours: 24
 log_keep_bytes: 104857600    # 100 MiB: an ended job keeps the tail of its log
 poll_seconds: 15
 
-# sleipnir's weekly drain: jobs whose time limit would cross it wait.
+# sleipnir's weekly drain: jobs whose time limit would cross it wait, and
+# every job is submitted with --deadline=<next drain start>, so SLURM never
+# starts one (pending behind people's jobs) that would run into it; such a
+# job comes back to the broker's queue and runs after the drain.
 drain:
   weekday: 0                 # Monday
   at: "04:00"
@@ -51,7 +54,22 @@ partition: munin-jobs
 account: munin-jobs
 node: sleipnir
 gres_gpu: "gpu:batch:1"
-jobdir_helper: /usr/local/sbin/munin-jobdir
+
+# The root helper munin-jobdir (backend/scripts/munin-jobdir). ssh: it runs
+# on sleipnir behind a forced-command root key (installed there by the Hugin
+# repo's deploy.sh munin-jobs-node, docs/MUNIN-JOBS-BUILD.md); sudo: on this
+# host through sudo, a single-host admin trial only. cluster.env can override
+# with MUNIN_JOBS_JOBDIR_TRANSPORT, MUNIN_JOBS_SSH_TARGET, MUNIN_JOBS_SSH_KEY,
+# MUNIN_JOBS_SSH_KNOWN_HOSTS.
+jobdir_transport: ssh
+jobdir_ssh_target: root@10.77.77.2
+jobdir_ssh_key: /opt/munin/data/jobs/ssh/id_munin_jobdir
+jobdir_ssh_known_hosts: /opt/munin/data/jobs/ssh/known_hosts
+jobdir_ssh_control_dir: /opt/munin/data/jobs/ssh
+jobdir_ssh_parallel: 4
+# Reference copy for the preflight's helper hash check.
+jobdir_helper_copy: /opt/munin/services/jobs/munin-jobdir
+jobdir_helper: /usr/local/sbin/munin-jobdir   # sudo transport only
 
 # Curated images, /srv/munin-jobs/images/<id>.sif. Keep the package lists in
 # step with the definition files in the Hugin repo (config/munin-jobs/images/).

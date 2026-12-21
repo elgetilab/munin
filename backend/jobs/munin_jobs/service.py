@@ -183,11 +183,7 @@ class Broker:
                 raise wrong_state(cur["state"] if cur else st, "This job has already ended.")
             extra = {"cancelled_by_admin": admin_email} if by == "admin" else {}
             if cur["state"] == "queued" and cur["slurm_job_id"] is None and cur["pool_user"] is None:
-                row = self.store.transition(
-                    c, job["id"], "cancelled", now, expect={"queued"}, reason=by, cancel_requested_by=by,
-                    ended_at=iso(now), expires_at=iso(now + timedelta(days=self.cfg.limits.retention_days)),
-                    wait_reason=None, **extra,
-                    **({"notified_at": iso(now)} if should_mail(cur, "cancelled", by) else {}))
+                row = self._cancel_unsubmitted(c, cur, by, now, **extra)
                 direct = True
             else:
                 if cur["cancel_requested_by"] is None or by == "admin":
@@ -201,6 +197,30 @@ class Broker:
             await self.backend.cancel(row["slurm_job_id"], row["pool_user"])
         # Without a SLURM id the dispatcher holds it: it cancels right after sbatch.
         return self.store.get(job["id"]) or row
+
+    def _cancel_unsubmitted(self, c, cur: dict[str, Any], by: str, now: datetime, **extra: Any) -> dict[str, Any]:
+        """End a queued job that has neither a SLURM id nor a uid as
+        cancelled, inside the caller's transaction (the caller mails)."""
+        return self.store.transition(
+            c, cur["id"], "cancelled", now, expect={"queued"}, reason=by, cancel_requested_by=by,
+            ended_at=iso(now), expires_at=iso(now + timedelta(days=self.cfg.limits.retention_days)),
+            wait_reason=None, **extra,
+            **({"notified_at": iso(now)} if should_mail(cur, "cancelled", by) else {}))
+
+    def end_cancel_requested(self, job_id: str) -> Optional[dict[str, Any]]:
+        """A queued job with a cancel request and neither a SLURM id nor a
+        uid (the request came in while the poller or the dispatcher held it):
+        nothing else would ever end it, so it ends now, exactly as a direct
+        cancel would have. None when the row is not (or no longer) such a job."""
+        now = self.now()
+        with self.store.tx() as c:
+            cur = self.store.get(job_id, c)
+            if (cur is None or cur["state"] != "queued" or not cur["cancel_requested_by"]
+                    or cur["slurm_job_id"] is not None or cur["pool_user"] is not None):
+                return None
+            row = self._cancel_unsubmitted(c, cur, cur["cancel_requested_by"], now)
+        self._mail_if_due(cur, row)
+        return row
 
     # ── end of a job ────────────────────────────────────────────────────
 

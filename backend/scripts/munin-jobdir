@@ -1,8 +1,18 @@
 #!/bin/bash
 # munin-jobdir: the root helper of the Munin jobs broker
-# (docs/MUNIN-JOBS-INTERFACES.md section 3.4). Installed root-owned to
-# /usr/local/sbin/munin-jobdir by `sudo ./deploy.sh jobs`; the broker user
-# (munin-jobs) may run it through sudo, nothing else as root.
+# (docs/MUNIN-JOBS-INTERFACES.md section 3.4).
+#
+# Where it runs: on sleipnir, the node that runs the jobs, as root behind the
+# forced command /usr/local/sbin/munin-jobs-node (a root key in sleipnir's
+# authorized_keys that only hugin's cluster address may use and that runs
+# nothing but that wrapper). Installed there root:root 0755 by the Hugin
+# repo's `sudo ./deploy.sh munin-jobs-node`, from the munin checkout that
+# sleipnir's cluster.env names (MUNIN_JOBDIR_SRC); this file stays the source
+# of truth. The broker on hugin keeps a reference copy
+# (/opt/munin/services/jobs/munin-jobdir, from `sudo ./deploy.sh jobs`) and
+# refuses to start unless `whereami`'s helper= line matches its sha256.
+# (The single-host trial, jobdir_transport: sudo, still installs it to
+# /usr/local/sbin on the broker's host and runs it through sudo.)
 #
 #   munin-jobdir create  <job_id>                 <root>/<id>/{in,work,out}, broker-owned
 #   munin-jobdir lease   <job_id> <uid>           hand the directory to a pool uid
@@ -12,7 +22,8 @@
 #   munin-jobdir du      <job_id> in|work|out     bytes used
 #   munin-jobdir check   <uid>                    exit 0 when the uid is clean, else a note
 #   munin-jobdir kill    <uid>                    SIGKILL the uid's processes; exit 0 once none is left
-#   munin-jobdir whereami                         "node=<host>" and "quota=xfs|ext4|none"
+#   munin-jobdir whereami                         "node=<host>", "quota=xfs|ext4|none" and
+#                                                 "helper=<sha256 of this file>"
 #
 # While a job runs, its directory is a project (project id = the pool uid,
 # one job per uid at a time) with a hard limit of 12 GiB over in/, work/ and
@@ -27,13 +38,9 @@
 # out/ belong to root (0711), so the job cannot swap out/ or log.txt for a
 # symlink; in/ and work/ belong to the uid (0700).
 #
-# Where it runs: the processes and /tmp checks in `check` only mean something
-# on the node that runs the jobs (sleipnir). /srv/munin-jobs is NFS with
-# root_squash on hugin, so root on hugin cannot chown there either. Open
-# point J0 in the cluster doc: this helper's interface stays the same when it
-# moves to sleipnir behind a forced-command key. Until then the broker's
-# preflight (whereami) refuses MUNIN_JOBS_BACKEND=slurm unless
-# MUNIN_JOBS_REQUIRE_JOB_NODE=0 says this is an admin-only trial.
+# Why on sleipnir: the processes and /tmp checks in `check` only mean
+# something on the node that runs the jobs, and /srv/munin-jobs is NFS with
+# root_squash on hugin, so root on hugin cannot chown there either.
 set -euo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -217,6 +224,7 @@ case "$cmd" in
         [ $# -eq 0 ] || die "usage: whereami"
         echo "node=$(hostname -s)"
         echo "quota=$(quota_mode)"
+        echo "helper=$(sha256sum -- "$(readlink -f -- "${BASH_SOURCE[0]}")" | cut -d' ' -f1)"
         ;;
     *)
         die "usage: munin-jobdir {create|lease|reclaim|delete|log|du|check|kill|whereami} ..."
