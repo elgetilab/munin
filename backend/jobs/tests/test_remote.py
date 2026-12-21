@@ -549,7 +549,11 @@ exit 0
         assert f"install -m 0755 -o root -g root {BACKEND}/scripts/munin-jobdir /usr/local/sbin/munin-jobdir" in out
         assert "ssh-keygen" not in out
     else:
-        assert "/usr/local/sbin/munin-jobdir" not in out.replace("removing the old /usr/local/sbin/munin-jobdir", "")
+        # Where this host has a /usr/local/sbin/munin-jobdir (an earlier
+        # sudo-transport install), deploy removes it: that is the only mention.
+        rest = out.replace("removing the old /usr/local/sbin/munin-jobdir", "")
+        rest = rest.replace("[dry-run] rm -f /usr/local/sbin/munin-jobdir", "")
+        assert "/usr/local/sbin/munin-jobdir" not in rest
         assert f"ssh-keygen -q -t ed25519 -N '' -C munin-jobs-broker@hugin -f {opt}/data/jobs/ssh/id_munin_jobdir" in out
         assert "would ssh-keyscan 10.77.77.2" in out
         assert f"install -d -m 0700 -o munin-jobs -g munin-jobs {opt}/data/jobs/ssh" in out
