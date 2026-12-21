@@ -283,3 +283,21 @@ def test_other_api_paths_still_use_the_catch_all(client, gw_env, upstream):
     client.get("/api/jobsfoo", headers=USER)
     assert upstream.calls[-1]["path"] == "/api/jobsfoo"
     assert _usage_rows(gw_env) == 1
+
+
+@pytest.mark.parametrize("path", [
+    "/api/x/%2e%2e/jobs/options",
+    "/api/x/%2E%2E/admin/jobs/status",
+    "/api/chats/%2e/%2e%2e/jobs",
+    "/api/personas/%2e%2e/jobs/options",
+])
+def test_catch_all_refuses_dot_segments(client, gw_env, upstream, path):
+    """A dot segment in the catch-all would be resolved by httpx on the way
+    up, so an API key could reach /api/jobs past jobs_browser_only."""
+    raw = _add_key(gw_env, "u12")
+    for headers in ({"Authorization": f"Bearer {raw}"}, USER, {}):
+        resp = client.get(path, headers=headers)
+        assert resp.status_code == 400, (path, resp.status_code)
+        assert resp.json()["error"]["code"] == "invalid_path"
+    assert upstream.calls == []
+

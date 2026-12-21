@@ -1499,6 +1499,12 @@ api_access.register(app, sys.modules[__name__])
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def proxy_api(request: Request, path: str):
+    # The path here is decoded, and httpx resolves "." and ".." on the way
+    # up: "/api/x/%2e%2e/jobs/options" would reach /api/jobs past the jobs
+    # route's checks (browser only, never the standby). Never forward one.
+    if any(seg in (".", "..") for seg in path.split("/")):
+        return JSONResponse(status_code=400, content={"error": {
+            "code": "invalid_path", "message": "That path is not allowed."}})
     # One backend per request, chosen once: a stream keeps the backend it
     # started on even if the mode changes while it runs.
     client = backend_client()
