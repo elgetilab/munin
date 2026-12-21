@@ -147,6 +147,8 @@ if [[ -n "$TUNNEL_PUBKEY" ]]; then
     ALLOWED_USERS="$ALLOWED_USERS tunnel"
 fi
 
+# SSH jump accounts (scripts/jump-users.sh) append `jump-*` to AllowUsers
+# below; rerun that script after re-bootstrapping, or they lose access.
 cat > /etc/ssh/sshd_config.d/99-munin-hardening.conf << EOF
 PermitRootLogin no
 PasswordAuthentication no
