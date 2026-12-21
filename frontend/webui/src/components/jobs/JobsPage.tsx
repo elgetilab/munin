@@ -8,6 +8,7 @@ import { drainSoon, formatTime } from '../../lib/jobsFormat';
 import type { JobOptions } from '../../lib/jobsTypes';
 import { useUiStore } from '../../stores/uiStore';
 import { ErrorNotice } from '../ui/ErrorNotice';
+import { ClusterLoadCard } from './ClusterLoad';
 import { JobDetail } from './JobDetail';
 import { JobList } from './JobList';
 import { NewJobForm } from './NewJobForm';
@@ -106,6 +107,7 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
               {view.form && !options && !optionsError && (
                 <p className="text-sm text-text-secondary py-6 text-center">Loading...</p>
               )}
+              {!view.form && <ClusterLoadCard />}
               <JobList onOpen={id => navigate(id)} refreshKey={listKey} />
             </>
           ))}

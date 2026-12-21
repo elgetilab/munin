@@ -26,9 +26,14 @@ describe('JobsPage', () => {
     expect(await screen.findByText('finished fit')).toBeInTheDocument();
     expect(screen.getByText(/weekly maintenance on Monday mornings/)).toBeInTheDocument();
 
+    // The cluster load sits above the list, on the list view only.
+    const load = await screen.findByRole('region', { name: 'Cluster load' });
+    expect(load.compareDocumentPosition(screen.getByRole('heading', { name: 'Your jobs' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
     await user.click(await screen.findByRole('button', { name: 'New job' }));
     expect(window.location.pathname).toBe('/compute/new');
     expect(screen.getByRole('heading', { name: 'New job' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Cluster load' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'finished fit' }));
     expect(window.location.pathname).toBe('/compute/j00000000000d');

@@ -284,3 +284,15 @@ export function parseCsv(text: string, tab = false): string[][] {
   }
   return rows;
 }
+
+/** MB as GB (1 GB = 1024 MB), at most one decimal. */
+export function formatGb(mb: number): string {
+  return String(Math.round((mb / 1024) * 10) / 10);
+}
+
+/** The fill: the accent, warning from 75 %, error from 90 %. */
+export function meterTone(pct: number): string {
+  if (pct >= 90) return 'bg-error';
+  if (pct >= 75) return 'bg-warning';
+  return 'bg-accent';
+}

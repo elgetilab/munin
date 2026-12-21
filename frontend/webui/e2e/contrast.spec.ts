@@ -337,6 +337,17 @@ test.describe('contrast', () => {
     await expectReadable(page);
   });
 
+  test('the Compute list with the cluster load', async ({ page }, info) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    seedJobs(broker);
+    await page.goto('/compute');
+    await expectProjectTheme(page, info);
+    await expect(page.getByRole('region', { name: 'Cluster load' })).toContainText('Compute jobs run here');
+    await expect(page.getByRole('table')).toContainText('queued sweep');
+    await expectReadable(page);
+  });
+
   test('a finished job with its log, files and a preview', async ({ page }, info) => {
     await installMocks(page);
     const broker = await installJobsMocks(page);
