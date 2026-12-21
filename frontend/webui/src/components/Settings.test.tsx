@@ -265,9 +265,23 @@ describe('Settings', () => {
       withUsage({ tokens_used: 230000, tokens_limit: 1000000, tokens_remaining: 770000, requests: 50, api_requests: 42, tools_used: {} });
       renderSettings();
       await openTab(user, 'API & tools');
-      const line = (await screen.findByText('230K of 1.0M tokens this month')).closest('p') as HTMLElement;
-      expect(line).toHaveTextContent('230K of 1.0M tokens this month · 42 requests · no rate limit');
+      const line = (await screen.findByText('230K of 1M tokens this month')).closest('p') as HTMLElement;
+      expect(line).toHaveTextContent('230K of 1M tokens this month · 42 requests · no rate limit');
       expect(screen.getByText(/browser chat is not counted/)).toBeInTheDocument();
+    });
+
+    it('counts weighted tokens and shows the input/output split', async () => {
+      const user = userEvent.setup();
+      withUsage({ tokens_used: 1200000, tokens_limit: 100000000, tokens_remaining: 98800000, tokens_input: 9800000,
+        tokens_output: 220000, input_weight: 0.1, requests: 9, api_requests: 9, tools_used: {} });
+      renderSettings();
+      await openTab(user, 'API & tools');
+      const line = (await screen.findByText('1.2M of 100M weighted tokens this month')).closest('p') as HTMLElement;
+      expect(line).toHaveTextContent('1.2M of 100M weighted tokens this month · 9 requests');
+      expect(screen.getByText('Input 9.8M (counted at 0.1) + output 220K')).toBeInTheDocument();
+      expect(screen.getByText(
+        'Output tokens count fully, input tokens count at a tenth, because repeated context is cached.')).toBeInTheDocument();
+      expect(screen.getByRole('progressbar', { name: 'Monthly token usage' })).toHaveAttribute('aria-valuenow', '1');
     });
 
     it('hides the line until usage has loaded', async () => {
@@ -339,7 +353,7 @@ describe('Settings', () => {
       withUsage({ tokens_used: 3000000, tokens_limit: null, tokens_remaining: null, unlimited: true, requests: 2, tools_used: {} });
       renderSettings();
       await openTab(user, 'API & tools');
-      const line = (await screen.findByText('3.0M tokens this month')).closest('p') as HTMLElement;
+      const line = (await screen.findByText('3M tokens this month')).closest('p') as HTMLElement;
       expect(line).toHaveTextContent('no monthly limit');
       expect(screen.queryByRole('progressbar', { name: 'Monthly token usage' })).not.toBeInTheDocument();
     });

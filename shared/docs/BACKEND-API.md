@@ -323,8 +323,8 @@ once by `deploy.sh vllm`; `vllm-service service-hours` rewrites it on demand.
 Re-read on mtime change. `check-vllm-health.sh` logs a `WARNING: drift:` line
 when `/api/system`, or the window retrieval trims to, disagrees with vLLM.
 
-The VPS gateway adds `quota` (`{"tokens_per_month": int}`) from its own
-quota config. The gateway also adds
+The VPS gateway adds `quota` (`{"tokens_per_month": int, "input_weight": float}`)
+from its own quota config (§4.26). The gateway also adds
 `available` and `stale` (true while it serves its last cached copy) and
 writes every `{{` as `{\u007b`, because Caddy's `httpInclude` executes the
 included body as a template.
@@ -2091,15 +2091,25 @@ VPS gateway only (`frontend/gateway/api_access.py`); the cluster has no
 part in it. Only API-key traffic counts toward the monthly token quota;
 browser chat is free.
 
+**Weighted tokens.** The quota counts output tokens fully and input tokens
+at `input_weight` (quotas.yml `default.input_weight`, 0.1 when absent,
+0..1, global only: a per-user override of it is ignored). Agentic clients
+resend the whole context on every step and vLLM's prefix cache makes that
+resent input cheap, so output is the real GPU cost; 0.1 matches common
+cached-input pricing. Limits, custom limits and grants are all in weighted
+tokens. A `usage_log` row with no input/output split (both 0 or NULL) but
+a `tokens_total` counts that total as input.
+
 **Effective quota.** `frontend/config/quotas.yml` is the global default
-(`default.tokens_per_month`, per-address `overrides` with
+(`default.tokens_per_month`, `default.input_weight`, per-address `overrides` with
 `tokens_per_month` or `unlimited`). An admin's per-user setting in the
 gateway DB wins over it and applies on the next request, no restart:
 
 - limit = (unlimited ? none : custom limit ?? quotas.yml) + free tokens
   granted this calendar month (UTC)
-- used = `usage_log.tokens_total` with `source = 'api_key'` since the
-  month start, or since an admin reset if that was later this month
+- used = round(`SUM(tokens_output)` + input_weight x `SUM(tokens_input)`)
+  over `usage_log` rows with `source = 'api_key'` since the month start,
+  or since an admin reset if that was later this month
 
 Admins (role `admin` or `ADMIN_EMAILS`) are never limited. Over the
 limit: **429** `rate_limited` with `Retry-After`. The quota applies to
@@ -2129,29 +2139,32 @@ The caller's usage this month. Quota fields in `current_month`:
 
 ```json
 {"current_month": {"tokens_used": 120000, "tokens_limit": 2500000, "tokens_remaining": 2380000,
-  "tokens_granted": 500000, "unlimited": false, "reset_at": null, "api_tokens_month": 340000,
+  "tokens_input": 900000, "tokens_output": 30000, "input_weight": 0.1, "tokens_granted": 500000, "unlimited": false, "reset_at": null, "api_tokens_month": 340000,
   "requests": 51, "api_requests": 40, "chat_tokens": 90000, "tools_used": {"paper_search": 3}},
  "api_keys": [{"key_prefix": "sk-munin-ab12", "name": "laptop", "tokens_this_month": 340000, "last_used": "..."}],
  "is_admin": false, "disabled": false}
 ```
 
-`tokens_used` is the quota view (reset-aware); `api_tokens_month` is all
-API-key tokens this calendar month. `tokens_limit` and
+`tokens_used` is the quota view in weighted tokens (reset-aware);
+`tokens_input` / `tokens_output` are the raw API-key counts in the same
+window. `api_tokens_month` is all raw API-key tokens this calendar month. `tokens_limit` and
 `tokens_remaining` are `null` when the user has no limit.
 
 #### `GET /api/admin/api-access` (admin)
 
 API use this month for every user with API-key usage this month or a
-setting: `{"month": "2026-12", "users": {"u7": {"disabled": false,
+setting: `{"month": "2026-12", "input_weight": 0.1, "users": {"u7": {"disabled": false,
 "limit_mode": "default", "unlimited": false, "limit": 2000000, "used": 250000,
-"granted": 0}}}`. Users not listed have used nothing.
+"granted": 0, "tokens_input": 2000000, "tokens_output": 50000}}}`. `used`
+and `limit` are weighted. Users not listed have used nothing.
 
 #### `GET /api/admin/api-access/{user_key}` (admin)
 
 ```json
 {"user_key": "u7", "month": "2026-12", "disabled": false, "limit_mode": "custom",
  "unlimited": false, "base_limit": 5000000, "default_limit": 2000000, "granted": 500000,
- "limit": 5500000, "used": 1200000, "remaining": 4300000,
+ "limit": 5500000, "used": 1200000, "tokens_input": 10000000, "tokens_output": 200000,
+ "input_weight": 0.1, "remaining": 4300000,
  "since": "2026-12-01T00:00:00+00:00", "reset_at": null, "note": "", "updated_by": "admin@example.org",
  "updated_at": "...", "active_keys": 2,
  "ledger": [{"kind": "grant", "tokens": 500000, "month": "2026-12", "reason": "deadline",

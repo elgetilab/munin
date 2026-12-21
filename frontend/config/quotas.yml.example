@@ -14,8 +14,14 @@
 # limit or no limit, grant free tokens for the month and reset the count from
 # Admin > Users > Edit > API access; those settings live in the gateway DB,
 # win over this file and apply at once (shared/docs/BACKEND-API.md 4.26).
+#
+# Tokens are WEIGHTED: output counts fully, input counts at input_weight.
+# Agentic clients resend the whole context every step and vLLM's prefix cache
+# makes that cheap, so output is the real cost. tokens_per_month, admin custom
+# limits and free tokens are all in weighted tokens.
 default:
-  tokens_per_month: 100000000   # 100M tokens/month per user (api_key usage; browser chat is free)
+  tokens_per_month: 100000000   # 100M weighted tokens/month per user (api_key usage; browser chat is free)
+  input_weight: 0.1             # 0 to 1; global only (ignored in overrides); 0.1 when absent
 
 overrides:
   # Admin users bypass the quota (unlimited: true)

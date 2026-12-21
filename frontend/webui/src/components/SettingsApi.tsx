@@ -5,6 +5,7 @@ import { ErrorNotice } from './ui/ErrorNotice';
 import { ApiQuickAccess } from './ApiQuickAccess';
 import { MuninCodeSetup } from './MuninCodeSetup';
 import { SECTION_DIVIDER, SECTION_HEADING } from './settingsUi';
+import { splitLine, weightNote } from '../lib/quota';
 
 function formatDate(iso: string | null): string {
   if (!iso) return 'Never';
@@ -13,7 +14,7 @@ function formatDate(iso: string | null): string {
 }
 
 function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
   return String(n);
 }
@@ -176,10 +177,12 @@ export function SettingsApi() {
   );
 }
 
-// "230K of 1.0M tokens this month · 42 requests · no rate limit", with a bar.
-// Each part keeps its words together, so a phone breaks between parts only.
+// "230K of 1M weighted tokens this month · 42 requests · no rate limit", with
+// the input/output split under it and a bar. Each part keeps its words
+// together, so a phone breaks between parts only.
 function UsageLine({ usage }: { usage: UsageStats }) {
-  const { tokens_used, reset_at } = usage.current_month;
+  const { tokens_used, reset_at, tokens_input, tokens_output, input_weight } = usage.current_month;
+  const weighted = input_weight !== undefined;
   // null when unlimited; it already includes free tokens granted this month.
   const tokens_limit = usage.current_month.tokens_limit ?? 0;
   const granted = usage.current_month.tokens_granted ?? 0;
@@ -188,9 +191,10 @@ function UsageLine({ usage }: { usage: UsageStats }) {
   const requests = usage.current_month.api_requests ?? usage.current_month.requests;
   const percent = tokens_limit > 0 ? Math.min(100, (tokens_used / tokens_limit) * 100) : 0;
   const period = reset_at ? `since ${formatDate(reset_at)}` : 'this month';
+  const unit = weighted ? 'weighted tokens' : 'tokens';
   const tokens = tokens_limit > 0
-    ? `${formatTokens(tokens_used)} of ${formatTokens(tokens_limit)} tokens ${period}`
-    : `${formatTokens(tokens_used)} tokens ${period}`;
+    ? `${formatTokens(tokens_used)} of ${formatTokens(tokens_limit)} ${unit} ${period}`
+    : `${formatTokens(tokens_used)} ${unit} ${period}`;
 
   return (
     <div className="mb-4">
@@ -201,6 +205,12 @@ function UsageLine({ usage }: { usage: UsageStats }) {
         {granted > 0 && <>{' '}<span className="whitespace-nowrap">· includes {formatTokens(granted)} free tokens</span></>}
         {usage.current_month.unlimited && <>{' '}<span className="whitespace-nowrap">· no monthly limit</span></>}
       </p>
+      {weighted && (
+        <>
+          <p className="text-xs text-text-secondary mb-1">{splitLine(tokens_input ?? 0, tokens_output ?? 0, input_weight, formatTokens)}</p>
+          <p className="text-xs text-text-secondary mb-2">{weightNote(input_weight)}</p>
+        </>
+      )}
       {tokens_limit > 0 && (
         <div
           role="progressbar"

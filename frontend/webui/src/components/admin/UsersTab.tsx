@@ -342,8 +342,9 @@ function GroupChips({ groups, primary, name, onPick }: {
 }
 
 
-// "1.2M / 2M", "300K" (no limit), "Paused", or "0" for no API use this
-// month. A dash when the gateway did not answer.
+// "1.2M / 2M" weighted tokens (output + input at input_weight), "300K" (no
+// limit), "Paused", or "0" for no API use this month. A dash when the gateway
+// did not answer. The raw split is in the tooltip.
 function ApiCell({ loaded, use }: { loaded: boolean; use?: ApiAccessSummary }) {
   if (!loaded) return <span className="text-text-secondary/50">–</span>;
   if (!use) return <span className="text-text-secondary">0</span>;
@@ -355,8 +356,11 @@ function ApiCell({ loaded, use }: { loaded: boolean; use?: ApiAccessSummary }) {
     );
   }
   const near = use.limit !== null && use.used >= use.limit * 0.9;
+  const split = use.tokens_input !== undefined
+    ? `Weighted tokens. Input ${formatTokens(use.tokens_input)} + output ${formatTokens(use.tokens_output ?? 0)}`
+    : undefined;
   return (
-    <span className={near ? 'text-error' : 'text-text-secondary'}>
+    <span className={near ? 'text-error' : 'text-text-secondary'} title={split}>
       {formatTokens(use.used)}{use.limit !== null ? ` / ${formatTokens(use.limit)}` : ''}
     </span>
   );

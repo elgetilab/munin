@@ -209,14 +209,15 @@ test.describe('contrast', () => {
     await page.route('**/admin/groups', (route) => route.fulfill({ json: { groups: [
       { slug: 'lab', display_name: 'Lab', member_count: 2, created_at: now, updated_at: now },
     ] } }));
-    await page.route('**/api/admin/api-access', (route) => route.fulfill({ json: { month: '2026-12', users: {
-      u1: { disabled: false, limit_mode: 'default', unlimited: false, limit: 2_000_000, used: 1_900_000, granted: 0 },
+    await page.route('**/api/admin/api-access', (route) => route.fulfill({ json: { month: '2026-12', input_weight: 0.1, users: {
+      u1: { disabled: false, limit_mode: 'default', unlimited: false, limit: 2_000_000, used: 1_900_000, granted: 0,
+        tokens_input: 15_000_000, tokens_output: 400_000 },
       u2: { disabled: true, limit_mode: 'default', unlimited: false, limit: 2_000_000, used: 0, granted: 0 },
     } } }));
     await page.route('**/api/admin/api-access/u1', (route) => route.fulfill({ json: {
       user_key: 'u1', month: '2026-12', disabled: true, limit_mode: 'custom', unlimited: false,
       base_limit: 1_500_000, default_limit: 2_000_000, granted: 500_000, limit: 2_000_000, used: 1_200_000,
-      remaining: 800_000, reset_at: null, note: 'heavy batch jobs', active_keys: 2,
+      tokens_input: 10_000_000, tokens_output: 200_000, input_weight: 0.1, remaining: 800_000, reset_at: null, note: 'heavy batch jobs', active_keys: 2,
       ledger: [{ kind: 'grant', tokens: 500_000, month: '2026-12', reason: 'deadline', by: 'admin@test.local', at: now }],
     } }));
     await page.goto('/?admin=users');
@@ -227,7 +228,7 @@ test.describe('contrast', () => {
     await expectReadable(page, { ignore: ['th [aria-hidden]'] });
     await page.getByRole('row', { name: /Ada/ }).getByRole('button', { name: 'Edit' }).click();
     const section = page.getByRole('region', { name: 'API access' });
-    await expect(section.getByText('1.2M of 2M tokens')).toBeVisible();
+    await expect(section.getByText('1.2M of 2M weighted tokens')).toBeVisible();
     await section.getByText('Last changes (1)').click();
     await expectReadable(page, { root: '[role="dialog"]' });
   });

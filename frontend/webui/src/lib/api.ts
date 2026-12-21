@@ -214,8 +214,14 @@ export interface CreateKeyResponse {
 
 export interface UsageStats {
   current_month: {
-    /** API-key tokens counted against the limit: this month, or since an admin reset. */
+    /** WEIGHTED API-key tokens counted against the limit (output + input x
+     *  input_weight): this month, or since an admin reset. */
     tokens_used: number;
+    /** Raw API-key input / output tokens in the same window. */
+    tokens_input?: number;
+    tokens_output?: number;
+    /** How much one input token counts (0..1). */
+    input_weight?: number;
     /** The monthly limit including free tokens granted this month; null when unlimited. */
     tokens_limit: number | null;
     tokens_remaining: number | null;
@@ -435,9 +441,14 @@ export interface ApiAccess {
   /** The quotas.yml limit the default mode uses; null when that is unlimited. */
   default_limit: number | null;
   granted: number;
-  /** base_limit + granted; null when unlimited. */
+  /** base_limit + granted; null when unlimited. Weighted tokens. */
   limit: number | null;
+  /** Weighted: output + input x input_weight. */
   used: number;
+  /** Raw input / output tokens in the same window. */
+  tokens_input?: number;
+  tokens_output?: number;
+  input_weight?: number;
   remaining: number | null;
   reset_at: string | null;
   note: string;
@@ -452,6 +463,8 @@ export interface ApiAccessSummary {
   limit: number | null;
   used: number;
   granted: number;
+  tokens_input?: number;
+  tokens_output?: number;
 }
 
 export function userKeyOf(id: number): string {
@@ -470,7 +483,7 @@ async function apiAccessJSON<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-export async function fetchApiAccessSummary(): Promise<{ month: string; users: Record<string, ApiAccessSummary> }> {
+export async function fetchApiAccessSummary(): Promise<{ month: string; input_weight?: number; users: Record<string, ApiAccessSummary> }> {
   return apiAccessJSON('');
 }
 

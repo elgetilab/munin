@@ -32,7 +32,8 @@ def gw(client, gw_env, monkeypatch):
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
-        return httpx.Response(200, json={"ok": True, "usage": {"total_tokens": 10}})
+        return httpx.Response(200, json={"ok": True, "usage": {
+            "prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}})
 
     monkeypatch.setattr(gw_env, "http_client", httpx.AsyncClient(
         base_url=gw_env.CLUSTER_TUNNEL, transport=httpx.MockTransport(handler)))
@@ -40,17 +41,21 @@ def gw(client, gw_env, monkeypatch):
     return gw_env
 
 
-def _quota(gw, tokens_per_month=1000):
-    gw.QUOTAS_PATH.write_text(f"default:\n  tokens_per_month: {tokens_per_month}\n")
+def _quota(gw, tokens_per_month=1000, extra=""):
+    gw.QUOTAS_PATH.write_text(f"default:\n  tokens_per_month: {tokens_per_month}\n{extra}")
     gw.load_quotas()
 
 
-def _use(gw, tokens, source="api_key", when=None):
+def _use(gw, tokens, source="api_key", when=None, tokens_input=0, total=None):
+    """A usage_log row: `tokens` output tokens plus `tokens_input` input.
+    total=N with tokens=0 writes a row with no split (older logging)."""
     conn = gw.get_db()
     conn.execute(
-        "INSERT INTO usage_log (id, user_email, timestamp, source, endpoint, tokens_total) VALUES (?, ?, ?, ?, ?, ?)",
-        (f"r{tokens}{source}{when}", USER, (when or datetime.now(timezone.utc)).isoformat(), source,
-         "/v1/chat/completions", tokens))
+        "INSERT INTO usage_log (id, user_email, timestamp, source, endpoint, tokens_input, tokens_output, "
+        "tokens_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (f"r{tokens}-{tokens_input}-{total}{source}{when}", USER, (when or datetime.now(timezone.utc)).isoformat(),
+         source, "/v1/chat/completions", tokens_input, tokens,
+         total if total is not None else tokens + tokens_input))
     conn.commit()
     conn.close()
 
@@ -137,8 +142,9 @@ def test_reset_zeroes_used_without_touching_usage_log(client, gw):
     assert after == before
     assert client.get("/api/usage/me", headers=BROWSER).json()["current_month"]["tokens_used"] == 0
     assert _chat(client).status_code == 200
-    # usage after the reset counts again
-    assert client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()["used"] == 10
+    # usage after the reset counts again: 10 output + 100 input x 0.1
+    j = client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()
+    assert (j["used"], j["tokens_input"], j["tokens_output"]) == (20, 100, 10)
 
 
 def test_reset_from_last_month_is_ignored(client, gw):
@@ -204,6 +210,84 @@ def test_admin_list(client, gw):
     j = client.get("/api/admin/api-access", headers=ADMIN).json()
     assert j["users"][USER]["used"] == 250 and j["users"][USER]["limit"] == 1000
     assert j["users"]["u9"]["disabled"] is True and j["users"]["u9"]["used"] == 0
+
+
+# ── weighted count ──────────────────────────────────────────────────────────
+
+def test_used_is_output_plus_tenth_of_input(client, gw):
+    _quota(gw, 1000)
+    _use(gw, 200, tokens_input=5000)  # raw 5,200, weighted 700
+    j = client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()
+    assert (j["used"], j["tokens_input"], j["tokens_output"], j["input_weight"]) == (700, 5000, 200, 0.1)
+    assert j["remaining"] == 300
+    assert _chat(client).status_code == 200  # 5,200 raw is over 1,000, but weighted is not
+    me = client.get("/api/usage/me", headers=BROWSER).json()["current_month"]
+    # the chat above added 100 input + 10 output
+    assert (me["tokens_used"], me["tokens_input"], me["tokens_output"], me["input_weight"]) == (720, 5100, 210, 0.1)
+    assert me["tokens_remaining"] == 280 and me["api_tokens_month"] == 5310
+
+    _use(gw, 300)  # 1,020 weighted: blocked
+    assert _chat(client).status_code == 429
+    row = client.get("/api/admin/api-access", headers=ADMIN).json()
+    assert row["input_weight"] == 0.1
+    assert {k: row["users"][USER][k] for k in ("used", "tokens_input", "tokens_output")} == {
+        "used": 1020, "tokens_input": 5100, "tokens_output": 510}
+
+
+def test_input_weight_from_quotas_yml(client, gw):
+    _quota(gw, 1000, "  input_weight: 0.5\n")
+    _use(gw, 100, tokens_input=1001)  # 100 + 500.5 rounds to 600
+    j = client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()
+    assert (j["used"], j["input_weight"]) == (600, 0.5)
+    assert client.get("/api/system").json()["quota"]["input_weight"] == 0.5
+
+    _quota(gw, 1000, "  input_weight: 0\n")  # output only
+    assert client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()["used"] == 100
+    _quota(gw, 1000, "  input_weight: 1\n")  # the old raw count
+    assert client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()["used"] == 1101
+
+
+@pytest.mark.parametrize("bad", ["1.5", "-0.1", "lots", "true"])
+def test_bad_input_weight_falls_back(client, gw, bad):
+    _quota(gw, 1000, f"  input_weight: {bad}\n")
+    assert gw.input_weight() == 0.1
+    _use(gw, 0, tokens_input=1000)
+    assert client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()["used"] == 100
+
+
+def test_input_weight_is_global_only(client, gw):
+    gw.QUOTAS_PATH.write_text(
+        f"default:\n  tokens_per_month: 1000\noverrides:\n  {ADDRESS}:\n    input_weight: 1\n")
+    gw.load_quotas()
+    _use(gw, 0, tokens_input=1000)
+    assert client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()["used"] == 100
+
+
+def test_rows_without_split_count_as_input(client, gw):
+    _quota(gw, 1000)
+    _use(gw, 0, total=4000)  # no input/output split: all of it is input
+    _use(gw, 50, tokens_input=0, total=50)  # output only is a real split, not a fallback
+    j = client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()
+    assert (j["used"], j["tokens_input"], j["tokens_output"]) == (450, 4000, 50)
+    conn = gw.get_db()
+    conn.execute(
+        "INSERT INTO usage_log (id, user_email, timestamp, source, endpoint, tokens_input, tokens_output, "
+        "tokens_total) VALUES ('nulls', ?, ?, 'api_key', '/v1/chat/completions', NULL, NULL, 1000)",
+        (USER, datetime.now(timezone.utc).isoformat()))
+    conn.commit()
+    conn.close()
+    assert client.get(f"/api/admin/api-access/{USER}", headers=ADMIN).json()["used"] == 550
+
+
+def test_grant_and_reset_in_weighted_tokens(client, gw):
+    _quota(gw, 1000)
+    _use(gw, 500, tokens_input=6000)  # 1,100 weighted
+    assert _chat(client).status_code == 429
+    j = client.post(f"/api/admin/api-access/{USER}/grant", headers=ADMIN, json={"tokens": 200}).json()
+    assert (j["limit"], j["used"], j["remaining"]) == (1200, 1100, 100)
+    assert _chat(client).status_code == 200
+    j = client.post(f"/api/admin/api-access/{USER}/reset", headers=ADMIN, json={}).json()
+    assert (j["used"], j["tokens_input"], j["tokens_output"], j["remaining"]) == (0, 0, 0, 1200)
 
 
 # ── admin gate ──────────────────────────────────────────────────────────────

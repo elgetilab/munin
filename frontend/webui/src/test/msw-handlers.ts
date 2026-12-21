@@ -152,6 +152,7 @@ export function mockApiAccess(over: Partial<Record<string, unknown>> = {}) {
   return {
     user_key: 'u1', month: '2026-12', disabled: false, limit_mode: 'default', unlimited: false,
     base_limit: 2000000, default_limit: 2000000, granted: 0, limit: 2000000, used: 500000,
+    tokens_input: 3000000, tokens_output: 200000, input_weight: 0.1,
     remaining: 1500000, since: '2026-12-01T00:00:00+00:00', reset_at: null, note: '',
     updated_by: null, updated_at: null, active_keys: 2, ledger: [],
     ...over,
@@ -160,9 +161,10 @@ export function mockApiAccess(over: Partial<Record<string, unknown>> = {}) {
 
 export const MOCK_API_ACCESS_SUMMARY = {
   month: '2026-12',
+  input_weight: 0.1,
   users: {
-    u1: { disabled: false, limit_mode: 'default', unlimited: false, limit: 2000000, used: 500000, granted: 0 },
-    u2: { disabled: true, limit_mode: 'default', unlimited: false, limit: 2000000, used: 0, granted: 0 },
+    u1: { disabled: false, limit_mode: 'default', unlimited: false, limit: 2000000, used: 500000, granted: 0, tokens_input: 3000000, tokens_output: 200000 },
+    u2: { disabled: true, limit_mode: 'default', unlimited: false, limit: 2000000, used: 0, granted: 0, tokens_input: 0, tokens_output: 0 },
   },
 };
 

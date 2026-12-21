@@ -14,6 +14,7 @@ import {
 import type { ApiAccess, ApiAccessLedgerEntry, ApiLimitMode } from '../../lib/api';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { formatTokens, parseTokens } from './tokenAmounts';
+import { splitLine, weightNote } from '../../lib/quota';
 
 const CONTROL = 'bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-text-secondary';
 const SMALL_BUTTON = 'text-xs px-2.5 py-1.5 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap';
@@ -163,7 +164,7 @@ export function ApiAccessSection({ userKey, onChanged }: { userKey: string; onCh
       <div>
         <p className="text-xs text-text-secondary mb-1.5">
           <span className="text-text-primary whitespace-nowrap">
-            {formatTokens(access.used)}{limit !== null ? ` of ${formatTokens(limit)}` : ''} tokens
+            {formatTokens(access.used)}{limit !== null ? ` of ${formatTokens(limit)}` : ''}{access.input_weight !== undefined ? ' weighted' : ''} tokens
           </span>{' '}
           <span className="whitespace-nowrap">
             {access.reset_at ? `since the reset on ${formatWhen(access.reset_at)}` : `in ${access.month}`}
@@ -171,6 +172,12 @@ export function ApiAccessSection({ userKey, onChanged }: { userKey: string; onCh
           {access.granted > 0 && <>{' '}<span className="whitespace-nowrap">· includes {formatTokens(access.granted)} free</span></>}
           {limit === null && <>{' '}<span className="whitespace-nowrap">· no limit</span></>}
         </p>
+        {access.input_weight !== undefined && (
+          <p className="text-[11px] text-text-secondary mb-1.5">
+            {splitLine(access.tokens_input ?? 0, access.tokens_output ?? 0, access.input_weight, formatTokens)}.{' '}
+            {weightNote(access.input_weight)}
+          </p>
+        )}
         {limit !== null && (
           <div
             role="progressbar"
