@@ -31,6 +31,10 @@ def build(args: argparse.Namespace):
         jobdirs = SudoJobDirs(cfg.root, runner, cfg.jobdir_helper)
         backend = SudoSlurm.from_config(cfg, runner)
         mailer = SmtpMailer(cfg)
+        import asyncio
+
+        from .preflight import preflight
+        asyncio.run(preflight(cfg, jobdirs))
     return cfg, create_app(cfg, backend, jobdirs, mailer, clock, run_poller=True)
 
 
@@ -65,7 +69,12 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     import uvicorn
 
-    cfg, app = build(args)
+    from .preflight import PreflightError
+    try:
+        cfg, app = build(args)
+    except PreflightError as e:
+        logging.getLogger("munin-jobs").error("refusing to start: %s", e)
+        return 2
     sock = bind_socket(cfg.socket)
     logging.getLogger("munin-jobs").info("munin-jobs %s backend on %s", cfg.backend, cfg.socket)
     server = uvicorn.Server(uvicorn.Config(app, log_level="info", access_log=False))

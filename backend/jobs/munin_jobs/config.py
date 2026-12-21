@@ -134,6 +134,13 @@ class JobsConfig:
     sacct_bin: str = "/usr/bin/sacct"
     scontrol: str = "/usr/bin/scontrol"
     jobdir_helper: str = "/usr/local/sbin/munin-jobdir"
+    # Startup checks for the real backend (munin_jobs/preflight.py). The
+    # helper's process and /tmp checks only mean something on the job node,
+    # and only a project quota stops a running job from filling the disk.
+    # Turn off (MUNIN_JOBS_REQUIRE_JOB_NODE=0, MUNIN_JOBS_REQUIRE_QUOTA=0)
+    # only for an admin-only trial.
+    require_job_node: bool = True
+    require_quota: bool = True
 
     # ── Derived ──────────────────────────────────────────────────────────
 
@@ -197,8 +204,10 @@ def load(path: Optional[str] = None, env: Optional[Mapping[str, str]] = None, **
                       ("MUNIN_JOBS_ROOT", "root"), ("MUNIN_JOBS_BACKEND", "backend")):
         if env.get(var):
             upd[attr] = env[var]
-    if env.get("MUNIN_JOBS_SACCT"):
-        upd["sacct"] = _bool(env["MUNIN_JOBS_SACCT"])
+    for var, attr in (("MUNIN_JOBS_SACCT", "sacct"), ("MUNIN_JOBS_REQUIRE_JOB_NODE", "require_job_node"),
+                      ("MUNIN_JOBS_REQUIRE_QUOTA", "require_quota")):
+        if env.get(var):
+            upd[attr] = _bool(env[var])
     if env.get("MUNIN_JOBS_CHAT_URL"):
         upd["chat_url"] = env["MUNIN_JOBS_CHAT_URL"]
     elif not cfg.chat_url and env.get("MUNIN_DOMAIN"):

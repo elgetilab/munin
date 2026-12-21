@@ -11,6 +11,16 @@
 #   munin-jobdir log     <job_id> <offset> <len>  "<size>\n" then up to <len> bytes of out/log.txt
 #   munin-jobdir du      <job_id> in|work|out     bytes used
 #   munin-jobdir check   <uid>                    exit 0 when the uid is clean, else a note
+#   munin-jobdir kill    <uid>                    SIGKILL the uid's processes; exit 0 once none is left
+#   munin-jobdir whereami                         "node=<host>" and "quota=xfs|ext4|none"
+#
+# While a job runs, its directory is a project (project id = the pool uid,
+# one job per uid at a time) with a hard limit of 12 GiB over in/, work/ and
+# out/ (the log included), so a running job cannot fill $ROOT for everyone.
+# The broker's preflight refuses to start without a quota (whereami).
+# reclaim moves the files back to project 0, so what an ended job keeps does
+# not count against the next job of that uid, and refuses while processes
+# of the job's uid remain (the broker runs `kill` first).
 #
 # Every argument is validated here: job ids ^j[0-9a-f]{12}$, uids 61001-61032,
 # no symlinks anywhere it touches. While a job runs, the directory itself and
@@ -21,7 +31,9 @@
 # on the node that runs the jobs (sleipnir). /srv/munin-jobs is NFS with
 # root_squash on hugin, so root on hugin cannot chown there either. Open
 # point J0 in the cluster doc: this helper's interface stays the same when it
-# moves to sleipnir behind a forced-command key.
+# moves to sleipnir behind a forced-command key. Until then the broker's
+# preflight (whereami) refuses MUNIN_JOBS_BACKEND=slurm unless
+# MUNIN_JOBS_REQUIRE_JOB_NODE=0 says this is an admin-only trial.
 set -euo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -30,6 +42,8 @@ ROOT=/srv/munin-jobs
 BROKER=munin-jobs
 UID_MIN=61001
 UID_MAX=61032
+QUOTA=12g          # per running job: in + work + out
+QUOTA_KB=12582912  # the same in KiB, for setquota
 
 die() { echo "munin-jobdir: $*" >&2; exit 2; }
 
@@ -63,6 +77,51 @@ strip_specials() {
     find "$1" -xdev -type f -links +1 -delete
 }
 
+mnt() { findmnt -n -o TARGET --target "$ROOT"; }
+
+# xfs or ext4 when project quotas are enforced on $ROOT's file system, else none.
+quota_mode() {
+    local m fs
+    m=$(mnt) || { echo none; return; }
+    fs=$(findmnt -n -o FSTYPE --target "$ROOT")
+    case "$fs" in
+        xfs)
+            if command -v xfs_quota > /dev/null \
+                && xfs_quota -x -c "state -p" "$m" 2> /dev/null | grep -q "Enforcement: ON"; then
+                echo xfs; return
+            fi ;;
+        ext4)
+            if command -v setquota > /dev/null && quotaon -Pp "$m" 2> /dev/null | grep -q " is on"; then
+                echo ext4; return
+            fi ;;
+    esac
+    echo none
+}
+
+# project <dir> <id>: put the tree in project <id> (0 = none) and, for an id,
+# set its hard limit. Nothing to do without a quota (the preflight decides).
+project() {
+    local d=$1 id=$2 m
+    m=$(mnt)
+    case "$(quota_mode)" in
+        xfs)
+            if [ "$id" = 0 ]; then
+                xfs_quota -x -c "project -C -p $d 0" "$m" > /dev/null
+            else
+                xfs_quota -x -c "project -s -p $d $id" "$m" > /dev/null
+                xfs_quota -x -c "limit -p bhard=$QUOTA $id" "$m"
+            fi ;;
+        ext4)
+            find "$d" -xdev \( -type d -o -type f \) -exec chattr -p "$id" {} +
+            if [ "$id" = 0 ]; then
+                find "$d" -xdev -type d -exec chattr -P {} +
+            else
+                find "$d" -xdev -type d -exec chattr +P {} +
+                setquota -P "$id" 0 "$QUOTA_KB" 0 0 "$m"
+            fi ;;
+    esac
+}
+
 cmd=${1:-}
 [ $# -gt 0 ] && shift
 
@@ -90,11 +149,17 @@ case "$cmd" in
         install -m 0600 -o "$2" -g "$(id -g "$2")" /dev/null "$d/out/exit_code"
         chown root:root "$d" "$d/out"
         chmod 0711 "$d" "$d/out"
+        project "$d" "$2"
         ;;
     reclaim)
         [ $# -eq 1 ] || die "usage: reclaim <job_id>"
         valid_id "$1"; d=$(jobdir "$1"); need_dir "$d"
+        owner=$(stat -c %u -- "$d/work")
+        if (( owner >= UID_MIN && owner <= UID_MAX )) && pgrep -u "$owner" > /dev/null; then
+            die "processes of uid $owner remain; run kill first"
+        fi
         strip_specials "$d"
+        project "$d" 0
         chown -R --no-dereference "$BROKER:$BROKER" "$d"
         chmod -R u+rwX,go-rwx "$d"
         ;;
@@ -138,7 +203,22 @@ case "$cmd" in
             echo "file left: $stray"; exit 1
         fi
         ;;
+    kill)
+        [ $# -eq 1 ] || die "usage: kill <uid>"
+        valid_uid "$1"
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            pkill -KILL -u "$1" 2> /dev/null || true
+            pgrep -u "$1" > /dev/null || exit 0
+            sleep 1
+        done
+        echo "process left: $(pgrep -u "$1" | head -3 | tr '\n' ' ')"; exit 1
+        ;;
+    whereami)
+        [ $# -eq 0 ] || die "usage: whereami"
+        echo "node=$(hostname -s)"
+        echo "quota=$(quota_mode)"
+        ;;
     *)
-        die "usage: munin-jobdir {create|lease|reclaim|delete|log|du|check} ..."
+        die "usage: munin-jobdir {create|lease|reclaim|delete|log|du|check|kill|whereami} ..."
         ;;
 esac

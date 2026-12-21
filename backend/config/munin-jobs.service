@@ -25,6 +25,9 @@ Environment="MUNIN_JOBS_SACCT=1"
 
 Restart=on-failure
 RestartSec=5
+# Exit 2: the startup checks refused (helper not on the job node, no project
+# quota); restarting will not fix that.
+RestartPreventExitStatus=2
 # The socket is 0660 (group munin-jobs); retrieval runs as root in its
 # container and mounts /opt/munin/run/jobs (the directory, not the socket).
 UMask=0007

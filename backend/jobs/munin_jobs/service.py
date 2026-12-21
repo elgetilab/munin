@@ -164,6 +164,16 @@ class Broker:
         """Section 2.6 step 1 for one ended job. Returns the new row, or None
         when the job changed under us (another path ended it)."""
         jid = job["id"]
+        if job["pool_user"]:
+            # Kill the uid's leftovers first: a live process keeps its open
+            # descriptors through the chown and could write on after the
+            # size check, or race the special-file sweep.
+            uid = self.pool.uid_of(job["pool_user"])
+            ok, note = await self.jobdirs.kill_uid(uid) if uid is not None else (False, "unknown pool user")
+            if not ok:
+                log.warning("job %s ended but %s still has processes (%s); retrying next poll",
+                            jid, job["pool_user"], note)
+                return None
         await self.jobdirs.reclaim(jid)
         slurm_state = (status.state.split()[0].upper().rstrip("+") if status and status.state else "")
         if slurm_state == "GONE" and not self.cfg.sacct:

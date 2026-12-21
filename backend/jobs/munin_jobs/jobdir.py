@@ -37,6 +37,8 @@ class JobDirs(Protocol):
     async def read_log(self, job_id: str, offset: int, length: int) -> tuple[bytes, int]: ...
     async def usage_bytes(self, job_id: str, area: str) -> int: ...
     async def uid_clean(self, uid: int) -> tuple[bool, str]: ...
+    async def kill_uid(self, uid: int) -> tuple[bool, str]: ...
+    async def whereami(self) -> dict[str, str]: ...
 
 
 def _tree_bytes(top: Path) -> int:
@@ -77,6 +79,7 @@ class LocalJobDirs:
         self.root.mkdir(parents=True, exist_ok=True)
         self.leased: dict[str, int] = {}
         self.unclean: dict[int, str] = {}
+        self.stuck: dict[int, str] = {}
         self.calls: list[tuple[str, ...]] = []
 
     def path(self, job_id: str) -> Path:
@@ -111,11 +114,23 @@ class LocalJobDirs:
     async def usage_bytes(self, job_id: str, area: str) -> int:
         if area not in ("in", "work", "out"):
             raise ValueError(area)
+        self.calls.append(("du", job_id, area))
         return _tree_bytes(self.path(job_id) / area)
 
     async def uid_clean(self, uid: int) -> tuple[bool, str]:
+        self.calls.append(("check", str(uid)))
         note = self.unclean.get(uid)
         return (False, note) if note else (True, "")
+
+    async def kill_uid(self, uid: int) -> tuple[bool, str]:
+        """Nothing runs as a pool uid here; a test puts a note in ``stuck``
+        to play a process that survives the kill."""
+        self.calls.append(("kill", str(uid)))
+        note = self.stuck.get(uid)
+        return (False, note) if note else (True, "")
+
+    async def whereami(self) -> dict[str, str]:
+        return {"node": "local", "quota": "none"}
 
 
 class SudoJobDirs:
@@ -160,9 +175,25 @@ class SudoJobDirs:
         return int(out.strip() or b"0")
 
     async def uid_clean(self, uid: int) -> tuple[bool, str]:
-        r = await self.runner.run(["sudo", "-n", self.helper, "check", str(int(uid))], 120)
+        return await self._verdict("check", uid)
+
+    async def kill_uid(self, uid: int) -> tuple[bool, str]:
+        """SIGKILL every process of the uid and wait until none is left."""
+        return await self._verdict("kill", uid)
+
+    async def _verdict(self, cmd: str, uid: int) -> tuple[bool, str]:
+        r = await self.runner.run(["sudo", "-n", self.helper, cmd, str(int(uid))], 120)
         note = (r.out.strip() or r.err.strip())[:300]
-        return (r.returncode == 0, "" if r.returncode == 0 else (note or f"check exited {r.returncode}"))
+        return (r.returncode == 0, "" if r.returncode == 0 else (note or f"{cmd} exited {r.returncode}"))
+
+    async def whereami(self) -> dict[str, str]:
+        out = await self._run("whereami", timeout=30)
+        info: dict[str, str] = {}
+        for line in out.decode("utf-8", "replace").splitlines():
+            k, sep, v = line.partition("=")
+            if sep:
+                info[k.strip()] = v.strip()
+        return info
 
 
 async def read_exit_code(jobdirs: JobDirs, job_id: str) -> Optional[int]:
