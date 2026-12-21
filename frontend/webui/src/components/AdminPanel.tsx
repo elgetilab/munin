@@ -7,6 +7,7 @@ import { GroupsTab } from './admin/GroupsTab';
 import { MetricsTab } from './admin/MetricsTab';
 import { AnnouncementTab } from './admin/AnnouncementTab';
 import { ReviewTab } from './admin/ReviewTab';
+import { JobsTab } from './admin/JobsTab';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { PageHeader } from './ui/PageHeader';
 
@@ -152,6 +153,7 @@ export function AdminPanel() {
             <TabButton current={tab} value="usage" onClick={selectTab}>Usage</TabButton>
             <TabButton current={tab} value="metrics" onClick={selectTab}>Metrics</TabButton>
             <TabButton current={tab} value="review" onClick={selectTab}>Review</TabButton>
+            <TabButton current={tab} value="jobs" onClick={selectTab}>Jobs</TabButton>
             <TabButton current={tab} value="users" onClick={selectTab}>Users</TabButton>
             <TabButton current={tab} value="groups" onClick={selectTab}>Groups</TabButton>
             <TabButton current={tab} value="announcement" onClick={selectTab}>Announcement</TabButton>
@@ -170,6 +172,8 @@ export function AdminPanel() {
           <MetricsTab />
         ) : tab === 'review' ? (
           <ReviewTab initialWeek={link?.week ?? undefined} />
+        ) : tab === 'jobs' ? (
+          <JobsTab />
         ) : loading ? (
           <div className="text-center text-text-secondary text-sm py-12">Loading...</div>
         ) : error && (!activity || !usage) ? (
@@ -191,8 +195,8 @@ export function AdminPanel() {
   );
 }
 
-type AdminTab = 'activity' | 'usage' | 'metrics' | 'review' | 'users' | 'groups' | 'announcement';
-const ADMIN_TABS: AdminTab[] = ['activity', 'usage', 'metrics', 'review', 'users', 'groups', 'announcement'];
+type AdminTab = 'activity' | 'usage' | 'metrics' | 'review' | 'jobs' | 'users' | 'groups' | 'announcement';
+const ADMIN_TABS: AdminTab[] = ['activity', 'usage', 'metrics', 'review', 'jobs', 'users', 'groups', 'announcement'];
 function isAdminTab(t: string | undefined): t is AdminTab {
   return !!t && (ADMIN_TABS as string[]).includes(t);
 }

@@ -67,6 +67,8 @@ interface UiState {
   // True/string opens the knowledge page (string = initial route);
   // false hides it. Same triple-shape the original useState had.
   showKnowledgePage: string | true | false;
+  // The Jobs page, the same way: a string is the route after /jobs/.
+  showJobsPage: string | true | false;
 
   // Sidebar
   sidebarOpen: boolean;
@@ -100,6 +102,7 @@ interface UiState {
   setPreviewNotice: (notice: { id: string; title: string } | null) => void;
   setKnowledgePanelOpen: (open: boolean) => void;
   setShowKnowledgePage: (value: string | true | false) => void;
+  setShowJobsPage: (value: string | true | false) => void;
   setSidebarOpen: (open: boolean) => void;
   /** The window crossed lg: close the drawer below it, restore the inline
    *  sidebar the user chose above it. */
@@ -159,6 +162,7 @@ export const useUiStore = create<UiState>()(
       previewNotice: null,
       knowledgePanelOpen: false,
       showKnowledgePage: false,
+      showJobsPage: false,
 
       sidebarOpen: _defaultSidebarOpen(),
       sidebarRefreshKey: 0,
@@ -194,6 +198,7 @@ export const useUiStore = create<UiState>()(
         if (open) state.artifactPanelOpen = false;
       }),
       setShowKnowledgePage: (value) => set(state => { state.showKnowledgePage = value; }),
+      setShowJobsPage: (value) => set(state => { state.showJobsPage = value; }),
       setSidebarOpen: (open) => {
         if (!isNarrow()) wideSidebarOpen = open;
         set(state => { state.sidebarOpen = open; });
@@ -256,6 +261,7 @@ export function _resetUiStoreForTests(): void {
     previewNotice: null,
     knowledgePanelOpen: false,
     showKnowledgePage: false,
+    showJobsPage: false,
     sidebarOpen: _defaultSidebarOpen(),
     sidebarRefreshKey: 0,
     announcement: null,

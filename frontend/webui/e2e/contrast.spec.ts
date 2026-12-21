@@ -4,6 +4,7 @@ import { ev, tokens } from './fixtures/sse';
 import * as S from './fixtures/scenarios';
 import { formatFailures, measureContrast } from './fixtures/contrast';
 import { expectProjectTheme } from './fixtures/theme';
+import { installJobsMocks, type FakeBroker } from './fixtures/jobs';
 
 // Every visible piece of text on the main screens, against what is painted
 // behind it: 4.5:1, or 3:1 for large text (e2e/fixtures/contrast.ts). It runs
@@ -71,6 +72,20 @@ async function tagsWithContent(page: Page) {
       points: [0, 1, 2].map((i) => ({ id: `p${i}`, doi: `10.1/${i}`, title: `Paper ${i}`, year: 2020 + i, x: i, y: i, cluster: 0 })),
     },
   }));
+}
+
+// Jobs in each state the list and the admin tab can show.
+function seedJobs(broker: FakeBroker) {
+  broker.seed({ name: 'draft analysis', state: 'draft', entry: 'fit.py' }, { 'in/fit.py': 'print(1)\n' });
+  broker.seed({ name: 'broken fit', state: 'failed', reason: 'exit_nonzero', exit_code: 1,
+    started_at: '2026-12-20T08:01:00Z', ended_at: '2026-12-20T08:02:00Z', output_bytes: 512 });
+  const done = broker.seed({ name: 'finished fit', state: 'done', exit_code: 0, entry: 'fit.py',
+    submitted_at: '2026-12-20T09:00:00Z', started_at: '2026-12-20T09:01:00Z', ended_at: '2026-12-20T09:13:34Z',
+    expires_at: '2026-12-23T09:13:34Z', output_bytes: 2048, usage: { elapsed_s: 754, cpu_seconds: 1300, max_rss_mb: 2048 } },
+  { 'in/fit.py': 'print(1)\n', 'work/table.csv': 'x,y\n1,2\n3,4\n', 'work/result.txt': 'ok\n', 'out/log.txt': '[fake] t=1s\nok\n' });
+  broker.seed({ name: 'running sweep', state: 'running', started_at: '2026-12-21T10:01:00Z', pool_user: 'munin-job-002', slurm_job_id: 'f1002' });
+  broker.seed({ name: 'queued sweep', state: 'queued', queue_position: 1, wait_reason: 'slurm', pool_user: 'munin-job-003', slurm_job_id: 'f1003' });
+  return done;
 }
 
 async function openAccountMenu(page: Page) {
@@ -304,6 +319,50 @@ test.describe('contrast', () => {
     await expectProjectTheme(page, info);
     await expect(page.getByRole('heading', { name: 'Knowledge Base' })).toBeVisible();
     await expect(page.getByText('12 papers')).toBeVisible();
+    await expectReadable(page);
+  });
+
+  test('the Jobs page with the new-job form and the list', async ({ page }, info) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    seedJobs(broker);
+    broker.notice = 'Jobs close on Friday for a cluster upgrade.';
+    await page.goto('/jobs/new');
+    await expectProjectTheme(page, info);
+    await expect(page.getByRole('heading', { name: 'New job' })).toBeVisible();
+    await expect(page.getByRole('table')).toContainText('queued sweep');
+    // A field above its limit, so the error text is checked too.
+    await page.getByLabel('Memory (GB)').fill('64');
+    await expect(page.getByText('Choose 1 to 32 GB of memory.')).toBeVisible();
+    await expectReadable(page);
+  });
+
+  test('a finished job with its log, files and a preview', async ({ page }, info) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    const done = seedJobs(broker);
+    await page.goto(`/jobs/${done.id}`);
+    await expectProjectTheme(page, info);
+    await expect(page.getByRole('heading', { name: 'finished fit' })).toBeVisible();
+    await page.getByRole('list', { name: 'Results' }).getByRole('button', { name: 'Show table.csv' }).click();
+    await expect(page.getByRole('cell', { name: '4' })).toBeVisible();
+    await expect(page.getByRole('log', { name: 'Job log' })).toContainText('ok');
+    await expectReadable(page);
+  });
+
+  test('the admin Jobs tab, with a user\'s limits open', async ({ page }, info) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    seedJobs(broker);
+    await page.route('**/api/usage/me', (route) => route.fulfill({ json: { ...S.USAGE, is_admin: true } }));
+    await page.goto('/?admin=jobs');
+    await expectProjectTheme(page, info);
+    await expect(page.getByRole('heading', { name: 'Admin Dashboard' })).toBeVisible();
+    await expect(page.getByText('CPUs in use')).toBeVisible();
+    await page.getByLabel('State').selectOption('all');
+    await expect(page.getByRole('table', { name: 'Munin jobs' })).toContainText('finished fit');
+    await page.getByRole('button', { name: 'Edit limits of person@example.org' }).click();
+    await expect(page.getByLabel('Memory per job (GB)')).toHaveValue('16');
     await expectReadable(page);
   });
 

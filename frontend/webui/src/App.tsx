@@ -36,6 +36,8 @@ import { CHAT_COLUMN } from './components/ui/chatColumn';
 import { canResend } from './lib/resend';
 import { KnowledgePanel } from './components/KnowledgePanel';
 import { KnowledgePage } from './components/KnowledgePage';
+import { JobsPage } from './components/jobs/JobsPage';
+import { useJobsAvailable } from './components/jobs/jobsHooks';
 import { ErrorNotice } from './components/ui/ErrorNotice';
 import { LOGO_FILTER, SCRIM } from './components/ui/themeClasses';
 import { BookIcon, FlagIcon, GhostIcon, LayersIcon, MenuIcon } from './components/ui/icons';
@@ -184,6 +186,9 @@ export default function App() {
   const setKnowledgePanelOpen = useUiStore(s => s.setKnowledgePanelOpen);
   const showKnowledgePage = useUiStore(s => s.showKnowledgePage);
   const setShowKnowledgePage = useUiStore(s => s.setShowKnowledgePage);
+  const showJobsPage = useUiStore(s => s.showJobsPage);
+  const setShowJobsPage = useUiStore(s => s.setShowJobsPage);
+  const jobsAvailable = useJobsAvailable();
   // P2 #26 commit 3: reportedChats now persists via workspaceStore's
   // persist middleware. The old `munin_reported_chats` localStorage
   // entry is migrated in via onRehydrateStorage on first load.
@@ -295,6 +300,17 @@ export default function App() {
       setShowKnowledgePage(knowledgeMatch[1] || true);
       return;
     }
+    // The Jobs page: /jobs, /jobs/new, /jobs/<id>, and the plan's /#jobs.
+    if ((path === '/' || path === '') && window.location.hash === '#jobs') {
+      window.history.replaceState(window.history.state, '', '/jobs');
+      setShowJobsPage(true);
+      return;
+    }
+    const jobsMatch = path.match(/^\/jobs(?:\/(.+))?$/);
+    if (jobsMatch) {
+      setShowJobsPage(jobsMatch[1] || true);
+      return;
+    }
     const match = path.match(/^\/c\/(.+)$/);
     if (match) {
       void loadConversation(match[1]).finally(() => { initialChatLoading.current = false; });
@@ -317,14 +333,14 @@ export default function App() {
       // Clean the URL
       window.history.replaceState(null, '', window.location.pathname);
     }
-  }, [loadConversation, setActiveProjectId, setIsEphemeral, setSelectedPersona, setShowKnowledgePage, setShowSettings]);
+  }, [loadConversation, setActiveProjectId, setIsEphemeral, setSelectedPersona, setShowJobsPage, setShowKnowledgePage, setShowSettings]);
 
   // Update URL when conversation changes
   useEffect(() => {
     if (showDemo) return;
     const currentPath = window.location.pathname;
     // Not a chat URL, and whoever leaves it pushes the right path themselves.
-    if (/^\/knowledge(\/|$)/.test(currentPath) || initialChatLoading.current) return;
+    if (/^\/(knowledge|jobs)(\/|$)/.test(currentPath) || initialChatLoading.current) return;
     const expectedPath = conversationId ? conversationPath(conversationId) : '/';
     if (currentPath !== expectedPath) {
       syncChatPath(expectedPath);
@@ -342,7 +358,7 @@ export default function App() {
     lastBelowLg.current = belowLg;
     syncSidebarToWidth(belowLg);
   }, [belowLg, syncSidebarToWidth]);
-  const drawerOpen = sidebarOpen && belowLg && !showKnowledgePage;
+  const drawerOpen = sidebarOpen && belowLg && !showKnowledgePage && !showJobsPage;
   const overlayView = showAdmin ? 'admin' : editingProject ? 'project' : showSettings ? 'settings' : null;
   const overlayProject = overlayView === 'project' ? editingProject : null;
   // While Settings is open its entry's URL names the tab (#api), for a link or reload.
@@ -360,7 +376,7 @@ export default function App() {
   const drawerModal = useModal({ onClose: () => setSidebarOpen(false), active: drawerOpen });
 
   // Hide the support button while a side panel is showing (see index.css).
-  const sidePanelShowing = !showKnowledgePage && (
+  const sidePanelShowing = !showKnowledgePage && !showJobsPage && (
     (knowledgePanelOpen && !!tagCatalog) || (artifactPanelOpen && !isEphemeral)
   );
   useEffect(() => {
@@ -591,12 +607,29 @@ export default function App() {
 
   const handleOpenKnowledgePage = useCallback(() => {
     if (!mayDropArtifactDraft()) return;
+    setShowJobsPage(false);
     setShowKnowledgePage(true);
     setShowSettings(false);
     setShowAdmin(false);
     setEditingProject(null);
     pushAppPath('/knowledge');
-  }, [setEditingProject, setShowAdmin, setShowKnowledgePage, setShowSettings]);
+  }, [setEditingProject, setShowAdmin, setShowJobsPage, setShowKnowledgePage, setShowSettings]);
+
+  const handleOpenJobsPage = useCallback(() => {
+    if (!mayDropArtifactDraft()) return;
+    setShowKnowledgePage(false);
+    setShowJobsPage(true);
+    setShowSettings(false);
+    setShowAdmin(false);
+    setEditingProject(null);
+    pushAppPath('/jobs');
+  }, [setEditingProject, setShowAdmin, setShowJobsPage, setShowKnowledgePage, setShowSettings]);
+
+  // Back to the chat still loaded behind the Jobs page.
+  const leaveJobsPage = useCallback(() => {
+    setShowJobsPage(false);
+    pushAppPath(conversationId ? conversationPath(conversationId) : '/');
+  }, [conversationId, setShowJobsPage]);
 
   // Back to the chat still loaded behind the Knowledge page, under its own URL.
   const leaveKnowledgePage = useCallback(() => {
@@ -779,6 +812,12 @@ export default function App() {
       }
       setShowDemo(false);
       const knowledgeMatch = path.match(/^\/knowledge(?:\/(.+))?$/);
+      const jobsMatch = path.match(/^\/jobs(?:\/(.+))?$/);
+      setShowJobsPage(jobsMatch ? jobsMatch[1] || true : false);
+      if (jobsMatch) {
+        setShowKnowledgePage(false);
+        return;
+      }
       if (knowledgeMatch) {
         setShowKnowledgePage(knowledgeMatch[1] || true);
         return;
@@ -800,7 +839,7 @@ export default function App() {
     };
     window.addEventListener('popstate', handler);
     return () => window.removeEventListener('popstate', handler);
-  }, [loadConversation, clearConversation, setEditingProject, setShowAdmin, setShowKnowledgePage, setShowSettings, setSidebarOpen]);
+  }, [loadConversation, clearConversation, setEditingProject, setShowAdmin, setShowJobsPage, setShowKnowledgePage, setShowSettings, setSidebarOpen]);
 
   // PWA install prompt
   useEffect(() => {
@@ -913,6 +952,53 @@ export default function App() {
     if (files && files.length > 0) chatInputRef.current?.handleDroppedFiles(files);
   };
 
+  // ── Jobs full-page view ───────────────────────────────────────────────────
+  if (showJobsPage) {
+    return (
+      <div className="flex flex-col h-dvh">
+        {/* The Knowledge page's header, with Jobs as the current page. */}
+        <header className="flex items-center gap-3 px-3 py-2 border-b border-border bg-bg-secondary">
+          <a href={SITE_HOME} className="flex-shrink-0 flex items-center gap-2 px-1 no-underline whitespace-nowrap">
+            <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
+            <span className="text-text-primary font-semibold text-[15px]">Munin</span>
+          </a>
+          <div className="flex-1" />
+          <nav className="flex-shrink-0 flex gap-0.5">
+            <a href={SITE_HOME} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
+            <a href={SEARCH_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
+            <a href={DOCS_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
+            <a
+              href="/knowledge"
+              onClick={(e) => {
+                if (isModifiedClick(e)) return;
+                e.preventDefault();
+                handleOpenKnowledgePage();
+              }}
+              className={`max-lg:hidden ${NAV_ITEM} ${NAV_IDLE}`}
+            >Knowledge</a>
+            <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Jobs</span>
+            <a
+              href="/"
+              onClick={(e) => {
+                if (isModifiedClick(e)) return;
+                e.preventDefault();
+                leaveJobsPage();
+              }}
+              className={`${NAV_ITEM} ${NAV_IDLE}`}
+            >Chat</a>
+            <a href={UPLOAD_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>
+          </nav>
+          <span aria-hidden="true" className="hidden md:block w-px h-4 bg-border" />
+          <ThemeToggle className="-ml-1.5" />
+        </header>
+        <JobsPage initialRoute={typeof showJobsPage === 'string' ? showJobsPage : undefined} />
+        <SessionNotice />
+        {showMuninCode && <MuninCodeDialog />}
+      </div>
+    );
+  }
+
   // ── Knowledge full-page view ──────────────────────────────────────────────
   if (showKnowledgePage) {
     return (
@@ -927,11 +1013,25 @@ export default function App() {
           </a>
           <div className="flex-1" />
           <nav className="flex-shrink-0 flex gap-0.5">
-            <a href={SITE_HOME} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
-            <a href={SEARCH_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
-            <a href={DOCS_URL} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
-            <button type="button" onClick={() => setShowMuninCode(true)} className={`hidden md:inline-flex ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
+            <a href={SITE_HOME} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
+            <a href={SEARCH_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
+            <a href={DOCS_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
+            <button type="button" onClick={() => setShowMuninCode(true)} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
             <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Knowledge</span>
+            {/* lg up only, so the header still fits at md. max-*:hidden rather than
+                hidden lg:inline-flex: NAV_ITEM's own inline-flex would win over
+                a plain hidden. */}
+            {jobsAvailable && (
+              <a
+                href="/jobs"
+                onClick={(e) => {
+                  if (isModifiedClick(e)) return;
+                  e.preventDefault();
+                  handleOpenJobsPage();
+                }}
+                className={`max-lg:hidden ${NAV_ITEM} ${NAV_IDLE}`}
+              >Jobs</a>
+            )}
             <a
               href="/"
               onClick={(e) => {
@@ -1010,6 +1110,7 @@ export default function App() {
               onOpenSettings={() => { setShowSettings(true); setEditingProject(null); setShowAdmin(false); closeDrawerOnPhone(); }}
               onOpenAdmin={() => { setShowAdmin(true); setShowSettings(false); setEditingProject(null); closeDrawerOnPhone(); }}
               onOpenKnowledge={() => { handleOpenKnowledgePage(); closeDrawerOnPhone(); }}
+              onOpenJobs={() => { handleOpenJobsPage(); closeDrawerOnPhone(); }}
               onCloseDrawer={drawerOpen ? () => setSidebarOpen(false) : undefined}
             />
           </div>
