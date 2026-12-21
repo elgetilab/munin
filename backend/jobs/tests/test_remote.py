@@ -97,10 +97,13 @@ def test_ssh_argv_and_timeout_per_verb():
 
 def test_remote_timeouts_stay_under_the_broker_timeouts():
     # munin-jobs-node (Hugin) runs each verb under `timeout` with these values.
+    # `timeout -k 2 <T>`: the helper may live T + 2 s, which must still end
+    # before the broker gives up (and maybe retries the verb).
     remote = {"log": 25, "whereami": 25, "create": 55, "lease": 110, "check": 110, "kill": 110, "du": 290,
               "reclaim": 590, "delete": 590}
+    kill_grace = 2
     assert set(remote) == set(TIMEOUTS)
-    assert all(remote[v] < TIMEOUTS[v] for v in remote)
+    assert all(remote[v] + kill_grace < TIMEOUTS[v] for v in remote)
 
 
 def test_ssh_arguments_are_validated_before_anything_runs():
@@ -391,7 +394,7 @@ def test_deploy_sh_parses():
 def test_deploy_usage_mentions_the_cluster_order():
     text = DEPLOY.read_text()
     head = text[:text.index("set -e\n")]
-    assert "munin-jobs (uid/gid 61000)" in head and "MUNIN-JOBS-BUILD.md section 6" in head
+    assert "munin-jobs (uid/gid 61000)" in head and "MUNIN-JOBS-RUNBOOK.md" in head
     assert "\u2014" not in text[text.index("# jobs: the Munin jobs broker"):text.index("# munin-code:")]
 
 

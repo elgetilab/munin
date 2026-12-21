@@ -61,7 +61,7 @@
 #                                     key; prints the MUNIN_JOBS_BROKER_PUBKEY line for
 #                                     sleipnir's cluster.env. Not in `all`; follow with
 #                                     `sudoers` for its sudo rules. Cluster order: Hugin
-#                                     docs/MUNIN-JOBS-BUILD.md section 6.
+#                                     docs/MUNIN-JOBS-RUNBOOK.md.
 #   sudo ./deploy.sh munin-code     - Munin Code version gate + daily 10:30 timer: tests
 #                                     the newest Qwen Code release against the Munin API,
 #                                     writes data/munin-code/approved.json on a pass
@@ -996,8 +996,8 @@ deploy_review() {
 # bind-mounts it; a directory recreated under a mount would go stale.
 #
 # The cluster side (partition, accounting, pool users, /srv/munin-jobs,
-# Apptainer, the helper on sleipnir) is the Hugin repo's: docs/MUNIN-JOBS-BUILD.md
-# there, section 6, is the deploy order this mode is part of.
+# Apptainer, the helper on sleipnir) is the Hugin repo's: docs/MUNIN-JOBS-RUNBOOK.md
+# there is the deploy order this mode is part of.
 JOBS_USER=munin-jobs
 JOBS_UID=61000                      # same uid/gid on hugin and sleipnir (files cross over NFS)
 JOBS_SSH_HOST=10.77.77.2            # sleipnir on the cluster link; matches jobdir_ssh_target in munin-jobs.yml
@@ -1190,7 +1190,7 @@ deploy_jobs() {
         echo "     Helper sha256 the broker expects: $(sha256sum "$REPO_DIR/scripts/munin-jobdir" | cut -d' ' -f1)"
     fi
     echo "     Sudo rules: sudo ./deploy.sh sudoers (renders /etc/sudoers.d/munin-jobs)"
-    echo "     Deploy order and the isolation test: the Hugin repo's docs/MUNIN-JOBS-BUILD.md, section 6"
+    echo "     Deploy order and the isolation test: the Hugin repo's docs/MUNIN-JOBS-RUNBOOK.md"
     echo "     Log: journalctl -u munin-jobs -n 50 (exit 2 = the startup checks refused; the log says which)"
     echo "     Health: curl --unix-socket $MUNIN_ROOT/run/jobs/broker.sock http://broker/health"
 }

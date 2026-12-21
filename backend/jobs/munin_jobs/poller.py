@@ -84,6 +84,14 @@ class Poller:
                 except Exception:  # noqa: BLE001
                     node = None
                 node_draining = bool(node and node.state.split("+")[0] in ("DRAIN", "DRAINING", "DRAINED", "DOWN"))
+            if (st.state.split()[0].upper() == "DEADLINE" and job["state"] == "queued"
+                    and not job["cancel_requested_by"]):
+                # Dropped by SLURM on the drain deadline before it started.
+                try:
+                    await self._back_to_queue(job)
+                except Exception:  # noqa: BLE001
+                    log.exception("requeue of job %s after its deadline failed", job["id"])
+                continue
             mapped = states.from_slurm(st.state, exit_code=st.exit_code, pending_reason=st.reason,
                                        cancel_requested_by=job["cancel_requested_by"],
                                        node_draining=bool(node_draining))
@@ -106,6 +114,22 @@ class Poller:
                 continue
             except Exception:  # noqa: BLE001  (one job must not stop the others)
                 log.exception("poll handling failed for job %s", job["id"])
+
+    async def _back_to_queue(self, job: dict[str, Any]) -> None:
+        """SLURM dropped a job that never started because it could not end
+        before the maintenance drain (sbatch --deadline). It stays queued for
+        the user: the directory comes back to the broker, the uid goes back
+        through the cleanup checks, and dispatch submits it again once it
+        fits before the next drain."""
+        b = self.b
+        user = job["pool_user"]
+        await b.jobdirs.reclaim(job["id"])
+        with b.store.tx() as c:
+            b.store.update(c, job["id"], slurm_job_id=None, pool_user=None, wait_reason="maintenance",
+                           guard="state='queued' AND slurm_job_id=?", guard_args=(job["slurm_job_id"],))
+        log.info("job %s: dropped by SLURM on the drain deadline; back in the queue", job["id"])
+        if user:
+            await b.pool.release(user)
 
     # ── 2. dispatch ─────────────────────────────────────────────────────
 
@@ -166,9 +190,10 @@ class Poller:
             b.pool.unlease_unused(pool_user, jid)
             b.fail_submit(job, f"{type(e).__name__}")
             return False
+        drain = b.cfg.drain.window(b.now())
         spec = SubmitSpec(job_id=jid, pool_user=pool_user, job_dir=str(job_dir), cpus=job["cpus"],
                           mem_gb=job["mem_gb"], gpus=job["gpus"], time_min=job["time_min"], entry=job["entry"],
-                          image=job["image"])
+                          image=job["image"], deadline=drain[0] if drain else None)
         try:
             sid = await b.backend.submit(spec)
         except SubmitError as e:

@@ -10,7 +10,8 @@ users. The cluster side (slurmdbd and accounts, partition and QOS, pool
 uids, storage with project quotas, ufw rule, Apptainer and images, the
 helper's install on sleipnir) is in the Hugin repo:
 `docs/MUNIN-JOBS-CLUSTER.md` (design), `docs/MUNIN-JOBS-BUILD.md` (build
-plan and the deploy order, section 6); read those first. J5 (chat) and J6
+plan), `docs/MUNIN-JOBS-RUNBOOK.md` (the deploy order, step by step); read
+those first. J5 (chat) and J6
 (cluster monitoring) are not built. This doc covers what lives in this repo: the job broker, the API, the
 Jobs page, the admin view, chat tools and notifications.
 

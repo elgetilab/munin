@@ -65,7 +65,7 @@ checks the helper's `whereami` hash line.
 ## Deploy
 
 The cluster side comes first and is the Hugin repo's: its
-`docs/MUNIN-JOBS-BUILD.md`, section 6, is the whole order (slurmdbd,
+`docs/MUNIN-JOBS-RUNBOOK.md` is the whole order (slurmdbd,
 accounts and the people import, slurm.conf on both nodes, pool users,
 storage and the helper on sleipnir, images, enforcement, then this broker).
 This repo's part:

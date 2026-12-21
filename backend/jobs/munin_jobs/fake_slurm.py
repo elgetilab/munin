@@ -234,6 +234,11 @@ class FakeSlurm:
         for j in sorted(self.jobs.values(), key=lambda x: int(x.slurm_id[1:])):
             if j.state != "PENDING":
                 continue
+            if j.spec.deadline is not None and now + timedelta(minutes=j.spec.time_min) > j.spec.deadline:
+                # sbatch --deadline: SLURM drops a pending job that can no
+                # longer end before its deadline.
+                j.state, j.end, j.reason = "DEADLINE", now, None
+                continue
             eligible = j.submitted + timedelta(seconds=j.start_after_s)
             if j.not_before and j.not_before > eligible:
                 eligible = j.not_before

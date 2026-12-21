@@ -24,6 +24,10 @@ class SubmitSpec:
     time_min: int
     entry: str                # path under in/
     image: str
+    # Latest end SLURM may plan for (the next maintenance drain): passed as
+    # --deadline, so a job pending behind people's jobs is dropped (state
+    # DEADLINE) instead of starting into the drain. None: no deadline.
+    deadline: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -202,11 +206,17 @@ class SudoSlurm:
     def submit_argv(self, spec: SubmitSpec) -> list[str]:
         # The fixed prefix up to --account is what the sudo rule allows. Pool
         # users have no home: without --chdir slurmd falls back to /tmp and
-        # writes a warning into the job's log.
+        # writes a warning into the job's log. --no-requeue: a job hit by a
+        # node failure (the Monday reboot) must not rerun from the start in
+        # a half-filled work dir; it ends as node_fail instead.
         argv = ["sudo", "-n", "-u", spec.pool_user, self.bin["sbatch"], "--parsable",
                 f"--partition={self.partition}", f"--account={self.account}",
-                f"--chdir={spec.job_dir}/work", f"--job-name=munin-{spec.job_id}", f"--cpus-per-task={spec.cpus}", f"--mem={spec.mem_gb}G",
-                f"--time={spec.time_min}"]
+                f"--chdir={spec.job_dir}/work", "--no-requeue", f"--job-name=munin-{spec.job_id}",
+                f"--cpus-per-task={spec.cpus}", f"--mem={spec.mem_gb}G", f"--time={spec.time_min}"]
+        if spec.deadline is not None:
+            # sbatch reads a bare time in the local zone of the host it runs
+            # on, which is the broker's host.
+            argv.append("--deadline=" + spec.deadline.astimezone().strftime("%Y-%m-%dT%H:%M:%S"))
         if spec.gpus:
             argv.append(f"--gres={self.gres_gpu}")
         argv += [f"--output={spec.job_dir}/out/log.txt", f"{spec.job_dir}/job.sh"]

@@ -34,7 +34,10 @@ draft_ttl_hours: 24
 log_keep_bytes: 104857600    # 100 MiB: an ended job keeps the tail of its log
 poll_seconds: 15
 
-# sleipnir's weekly drain: jobs whose time limit would cross it wait.
+# sleipnir's weekly drain: jobs whose time limit would cross it wait, and
+# every job is submitted with --deadline=<next drain start>, so SLURM never
+# starts one (pending behind people's jobs) that would run into it; such a
+# job comes back to the broker's queue and runs after the drain.
 drain:
   weekday: 0                 # Monday
   at: "04:00"

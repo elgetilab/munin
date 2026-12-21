@@ -247,7 +247,8 @@ SLURM state mapping (`states.from_slurm`):
 | `TIMEOUT` | `timeout`/`time_limit` |
 | `OUT_OF_MEMORY` | `oom`/`memory_limit` |
 | `CANCELLED` | `cancelled`/(`user` or `admin` if the broker sent it) else `failed`/`cancelled_externally` |
-| `NODE_FAIL`, `BOOT_FAIL`, `PREEMPTED`, `DEADLINE` | `failed`/`node_fail` |
+| `DEADLINE` for a job that never started | stays `queued` (`wait_reason` `maintenance`): SLURM dropped it because it could no longer end before the drain; the directory is reclaimed, the uid released through the checks, and dispatch submits it again after the drain. With a cancel request: `cancelled` |
+| `NODE_FAIL`, `BOOT_FAIL`, `PREEMPTED`, `DEADLINE` (after a start) | `failed`/`node_fail` (jobs are submitted with `--no-requeue`, so SLURM never reruns one in its half-filled work dir) |
 | gone from squeue and sacct | `failed`/`lost` |
 
 ### 2.3 Storage (SQLite)
@@ -350,7 +351,9 @@ bigger than the user's limits.
    ceiling, the global `accepting` is true, its time limit does not cross
    the next drain (else `wait_reason: maintenance`, retried next tick), and
    a uid can be leased. Dispatch = `JobDirs.lease` (chown to the uid),
-   write `job.sh` and `job.json`, `backend.submit()`. A refused sbatch ->
+   write `job.sh` and `job.json`, `backend.submit()` with
+   `deadline` = start of the next drain, so SLURM itself never starts a
+   job (pending behind people's jobs) that would run into the drain. A refused sbatch ->
    `failed`/`submit_error`, uid released. Any other exception from
    `submit()`: `backend.find()` decides (adopt, or end as above).
 3. **Cleanup**: ended jobs past `expires_at` -> `JobDirs.delete`, state
@@ -441,7 +444,8 @@ stdout, stderr)`; tests stub it and assert the exact argv:
 
 ```
 sudo -n -u munin-job-007 /usr/bin/sbatch --parsable --partition=munin-jobs --account=munin-jobs \
-    --chdir=<root>/<job_id>/work --job-name=munin-<job_id> --cpus-per-task=N --mem=<M>G --time=<min> [--gres=gpu:batch:1] \
+    --chdir=<root>/<job_id>/work --no-requeue --job-name=munin-<job_id> --cpus-per-task=N --mem=<M>G --time=<min> \
+    [--deadline=<next drain start, local time>] [--gres=gpu:batch:1] \
     --output=<root>/<job_id>/out/log.txt <root>/<job_id>/job.sh
 sudo -n -u munin-job-007 /usr/bin/scancel <slurm_id>
 /usr/bin/squeue --noheader --jobs=<id,id> --format=%i|%T|%r|%S          (no sudo)
@@ -453,7 +457,11 @@ sudo -n -u munin-job-007 /usr/bin/scancel <slurm_id>
 ```
 
 `--chdir` because pool users have no home: without it slurmd falls back to
-`/tmp` and writes a warning into the job's log.
+`/tmp` and writes a warning into the job's log. `--no-requeue` because a
+node failure (the Monday reboot) must not rerun a job from the start in a
+half-filled work dir. `--deadline` (when the drain is enabled) makes SLURM
+drop a job that pended so long it could no longer end before the drain
+(state `DEADLINE`); the broker puts it back in its own queue.
 
 With `sacct` off, an id missing from squeue is ended; the exit code comes
 from `out/exit_code` (written by `job.sh`), `TIMEOUT`/`OUT_OF_MEMORY`

@@ -45,7 +45,7 @@ def test_sbatch_argv_exact():
     assert run(s.submit(SPEC)) == "4242"
     assert r.calls == [[
         "sudo", "-n", "-u", "munin-job-007", "/usr/bin/sbatch", "--parsable", "--partition=munin-jobs",
-        "--account=munin-jobs", "--chdir=/srv/munin-jobs/j3f9a0c1b2d4e/work", "--job-name=munin-j3f9a0c1b2d4e", "--cpus-per-task=4", "--mem=16G", "--time=90",
+        "--account=munin-jobs", "--chdir=/srv/munin-jobs/j3f9a0c1b2d4e/work", "--no-requeue", "--job-name=munin-j3f9a0c1b2d4e", "--cpus-per-task=4", "--mem=16G", "--time=90",
         "--gres=gpu:batch:1", "--output=/srv/munin-jobs/j3f9a0c1b2d4e/out/log.txt",
         "/srv/munin-jobs/j3f9a0c1b2d4e/job.sh"]]
     cpu = replace(SPEC, gpus=0)

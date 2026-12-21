@@ -77,6 +77,9 @@ def from_slurm(slurm_state: str, *, exit_code: Optional[int] = None, pending_rea
         if cancel_requested_by in ("user", "admin"):
             return Mapped("cancelled", cancel_requested_by, exit_code=exit_code)
         return Mapped("failed", "cancelled_externally", exit_code=exit_code)
+    if s == "DEADLINE" and cancel_requested_by in ("user", "admin"):
+        # Dropped on the drain deadline after a cancel request: the cancel wins.
+        return Mapped("cancelled", cancel_requested_by, exit_code=exit_code)
     if s in NODE_FAIL:
         return Mapped("failed", "node_fail", exit_code=exit_code)
     if s == "GONE":
