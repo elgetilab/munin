@@ -212,9 +212,12 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
         return {"cpus": min(d["cpus"], lim.max_cpus), "mem_gb": min(d["mem_gb"], lim.max_mem_gb),
                 "gpus": 0, "time_min": min(d["time_min"], lim.max_time_min)}
 
-    def paginate(where: str, args: tuple, limit: int, before: Optional[str]) -> tuple[list[dict], Optional[str]]:
+    def paginate(where: str, args: tuple, limit: int, before: Optional[str],
+                 owner: Optional[str] = None) -> tuple[list[dict], Optional[str]]:
         if before:
-            ref = store.query("SELECT created_at, rowid AS r FROM jobs WHERE id=?", (before,))
+            # A user's cursor resolves among their own jobs only (no id probing).
+            ref = store.query("SELECT created_at, rowid AS r FROM jobs WHERE id=?"
+                              + (" AND user_key=?" if owner else ""), (before, owner) if owner else (before,))
             if not ref:
                 raise invalid("before", "Unknown job id in before.")
             where += " AND (created_at < ? OR (created_at = ? AND rowid < ?))"
@@ -266,7 +269,8 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
         key, _ = _user(request)
         where, args = state_where(request.query_params.get("state") or "all", admin=False)
         lim = _int_param(request, "limit", 50, 1, 200)
-        jobs, nxt = paginate(f"user_key=? AND {where}", (key, *args), lim, request.query_params.get("before"))
+        jobs, nxt = paginate(f"user_key=? AND {where}", (key, *args), lim, request.query_params.get("before"),
+                             owner=key)
         pos = broker.queue_positions()
         return JSONResponse(JobList(jobs=[broker.job_model(j, pos) for j in jobs], next_before=nxt)
                             .model_dump(mode="json"))

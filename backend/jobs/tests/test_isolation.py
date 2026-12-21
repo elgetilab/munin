@@ -74,8 +74,9 @@ def test_list_only_shows_own_jobs(h):
     assert [j["id"] for j in h.req("GET", "/jobs", ALICE).json()["jobs"]] == [a["id"]]
     assert [j["id"] for j in h.req("GET", "/jobs", BOB).json()["jobs"]] == [b["id"]]
     # Paging with another user's id as the cursor shows nothing of theirs.
-    r = h.req("GET", f"/jobs?before={a['id']}", BOB).json()
-    assert all(j["id"] != a["id"] for j in r["jobs"])
+    r = h.req("GET", f"/jobs?before={a['id']}", BOB)
+    unknown = h.req("GET", "/jobs?before=j000000000000", BOB)
+    assert (r.status_code, r.json()) == (unknown.status_code, unknown.json()) == (400, unknown.json())
 
 
 def test_user_job_has_no_admin_fields(h):
