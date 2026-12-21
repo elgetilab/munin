@@ -233,6 +233,12 @@ class Poller:
             b.pool.unlease_unused(pool_user, jid)
             b.fail_submit(job, f"{type(e).__name__}")
             return False
+        if b.cfg.drain.crosses(b.now(), job["time_min"]):
+            # Preparing took long enough that the job no longer ends before
+            # the drain: no sbatch, it waits like any other such job.
+            log.info("job %s: crosses the drain after preparing; not submitted", jid)
+            await self._unlease(job, pool_user, reason="maintenance")
+            return False
         drain = b.cfg.drain.window(b.now())
         spec = SubmitSpec(job_id=jid, pool_user=pool_user, job_dir=str(job_dir), cpus=job["cpus"],
                           mem_gb=job["mem_gb"], gpus=job["gpus"], time_min=job["time_min"], entry=job["entry"],

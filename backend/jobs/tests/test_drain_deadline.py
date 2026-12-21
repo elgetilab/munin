@@ -185,3 +185,32 @@ def test_dispatch_ends_a_queued_job_with_a_cancel_request_and_no_lease(h):
     h.tick()
     assert h.job(j["id"])["state"] == "cancelled"
     assert h.row(j["id"])["slurm_job_id"] is None
+
+
+def test_drain_rechecked_right_before_sbatch(make_harness):
+    """The dispatch check passes, but preparing the job (writing the scripts,
+    the chown on sleipnir) takes long enough that it now crosses the drain:
+    no sbatch, the uid and the directory go back, the job waits."""
+    # 22:30Z Sunday: a 240 min job ends 02:30Z, before the 03:00Z drain.
+    h = make_harness(start=datetime(2026, 12, 27, 22, 30, tzinfo=timezone.utc))
+    j = h.submitted(resources={"time_min": 240})
+    real = h.jobdirs.lease
+    submits = []
+    real_submit = h.slurm.submit
+
+    async def slow_lease(job_id, uid):
+        await real(job_id, uid)
+        h.clock.advance(45 * 60)    # sleipnir was slow
+
+    async def submit(spec):
+        submits.append(spec)
+        return await real_submit(spec)
+    h.jobdirs.lease = slow_lease
+    h.slurm.submit = submit
+    h.tick()
+    assert submits == []
+    row = h.row(j["id"])
+    assert (row["state"], row["slurm_job_id"], row["pool_user"], row["wait_reason"]) == \
+        ("queued", None, None, "maintenance")
+    assert set(r["state"] for r in h.store.query("SELECT state FROM pool")) == {"free"}
+    assert j["id"] not in h.jobdirs.leased
