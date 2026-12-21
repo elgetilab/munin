@@ -26,14 +26,25 @@ export function StateBadge({ state }: { state: JobState }) {
   );
 }
 
-/** A small rack of servers, for the Jobs entry. Decorative. */
+/** Sleipnir, the node Compute runs on, for the Compute entry. Decorative;
+ *  a mask so it takes the text colour in light and dark (like the raven in
+ *  ModeChip). */
 export function JobsIcon({ size = 16, className }: { size?: number; className?: string }) {
   return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <rect x="3" y="4" width="18" height="7" rx="1.5" />
-      <rect x="3" y="13" width="18" height="7" rx="1.5" />
-      <path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6" />
-    </svg>
+    <span
+      aria-hidden="true"
+      className={`inline-block bg-current [mask:url(/shared/sleipnir_logo.svg)_center/contain_no-repeat] ${className ?? ''}`}
+      style={{ width: size, height: size }}
+    />
+  );
+}
+
+/** Sleipnir under the moon, beside the Compute page title. Decorative. */
+export function ComputeMark({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-block bg-current [mask:url(/shared/sleipnir_logo_moon.svg)_center_bottom/contain_no-repeat] ${className ?? ''}`}
+    />
   );
 }

@@ -11,7 +11,7 @@ import { ErrorNotice } from '../ui/ErrorNotice';
 import { JobDetail } from './JobDetail';
 import { JobList } from './JobList';
 import { NewJobForm } from './NewJobForm';
-import { NOTE_INFO, NOTE_WARN, PRIMARY } from './jobsUi';
+import { ComputeMark, NOTE_INFO, NOTE_WARN, PRIMARY } from './jobsUi';
 
 type View = { type: 'list'; form: boolean } | { type: 'detail'; id: string };
 
@@ -63,7 +63,10 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
           ) : null}
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="text-[28px] md:text-[34px] leading-tight font-semibold tracking-[-0.03em] text-text-primary">Compute</h2>
+              <h2 className="flex items-end gap-3 text-[28px] md:text-[34px] leading-tight font-semibold tracking-[-0.03em] text-text-primary">
+                <ComputeMark className="h-9 w-[47px] md:h-11 md:w-[57px] flex-shrink-0" />
+                Compute
+              </h2>
               <p className="mt-2 text-[15px] text-text-secondary">Run a script or notebook on the cluster, watch its log, and download what it made.</p>
             </div>
             {view.type === 'list' && !view.form && options && (
