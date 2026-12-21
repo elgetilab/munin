@@ -15,6 +15,7 @@ limits:
   max_files: 1000
   max_drafts: 3
   retention_days: 3
+  max_retained_bytes: 32212254720 # 30 GiB: ended jobs' files + active jobs' inputs, checked at submit
 
 # All Munin jobs together; matches the SLURM QOS munin-jobs GrpTRES.
 ceiling:
@@ -30,6 +31,7 @@ defaults:
   time_min: 60
 
 draft_ttl_hours: 24
+log_keep_bytes: 104857600    # 100 MiB: an ended job keeps the tail of its log
 poll_seconds: 15
 
 # sleipnir's weekly drain: jobs whose time limit would cross it wait.

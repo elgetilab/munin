@@ -28,6 +28,9 @@ class Limits:
     max_files: int = 1000
     max_drafts: int = 3
     retention_days: int = 3
+    # What a user's jobs keep on disk together (ended jobs' inputs and
+    # results, active jobs' inputs), checked at submit.
+    max_retained_bytes: int = 30 * GIB
 
 
 OVERRIDABLE = ("max_active", "max_gpu_jobs", "max_cpus", "max_mem_gb", "max_time_min")
@@ -116,6 +119,8 @@ class JobsConfig:
     default_resources: dict[str, int] = field(
         default_factory=lambda: {"cpus": 2, "mem_gb": 8, "gpus": 0, "time_min": 60})
     draft_ttl_hours: int = 24
+    # An ended job keeps at most this much of its log (the tail).
+    log_keep_bytes: int = 100 * 1024 * 1024
     poll_seconds: int = 15
     images: list[dict[str, Any]] = field(default_factory=default_images)
     images_dir: str = ""                   # empty: <root>/images

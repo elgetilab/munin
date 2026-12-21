@@ -30,7 +30,7 @@ export type JobsErrorCode =
   | 'resources_exceed_limit' | 'image_no_gpu' | 'unauthorized' | 'jobs_disabled' | 'jobs_browser_only'
   | 'jobs_paused' | 'job_not_found' | 'file_not_found' | 'wrong_state' | 'limit_active' | 'limit_gpu'
   | 'limit_drafts' | 'offset_mismatch' | 'files_expired' | 'input_too_large' | 'too_many_files'
-  | 'jobs_closed' | 'jobs_unavailable' | 'internal_error';
+  | 'jobs_closed' | 'jobs_unavailable' | 'internal_error' | 'limit_storage' | 'upload_busy';
 
 export const ENTRY_EXTENSIONS: readonly string[] = ['.py', '.sh', '.ipynb'];
 export const UPLOAD_CHUNK_BYTES = 32 * 1024 * 1024;
@@ -69,6 +69,8 @@ export interface JobLimits {
   max_files: number;
   max_drafts: number;
   retention_days: number;
+  /** What a user's jobs may keep on disk together, checked at submit. */
+  max_retained_bytes: number;
 }
 
 export interface Capacity {

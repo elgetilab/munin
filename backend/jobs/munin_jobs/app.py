@@ -379,10 +379,24 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
 
     # ── uploads ─────────────────────────────────────────────────────────
 
+    uploading: set[str] = set()
+
     @app.put("/jobs/{job_id}/files/in/{path:path}")
     async def upload(request: Request, job_id: str, path: str) -> JSONResponse:
         key, _ = _user(request)
         row = broker.user_job(key, job_id)
+        # One upload per job at a time: each stream is checked against the
+        # budget on its own, so parallel ones would hold many times it in
+        # .part files. One process serves the socket, so a set is the lock.
+        if job_id in uploading:
+            raise JobError(409, "upload_busy", "Another upload to this job is still running. Try again when it ends.")
+        uploading.add(job_id)
+        try:
+            return await _upload(request, key, row, job_id, path)
+        finally:
+            uploading.discard(job_id)
+
+    async def _upload(request: Request, key: str, row: dict[str, Any], job_id: str, path: str) -> JSONResponse:
         if row["state"] != "draft":
             raise wrong_state(row["state"], "Files can only be added before the job is submitted.")
         segs = split_rel(path)
@@ -632,6 +646,7 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
             if cur is None or cur["state"] != "draft":
                 raise wrong_state(cur["state"] if cur else "expired", "This job has already been submitted.")
             limits.check_submit_counts(store, lim, key, row["gpus"], c)
+            limits.check_retained(store, lim, key, cur["input_bytes"] or 0, c)
             seq = c.execute("SELECT COALESCE(MAX(submit_seq), 0) + 1 FROM jobs").fetchone()[0]
             store.transition(c, job_id, "queued", now, expect={"draft"}, submitted_at=iso(now), expires_at=None,
                              wait_reason=wait, submit_seq=seq, user_email=email or cur["user_email"])

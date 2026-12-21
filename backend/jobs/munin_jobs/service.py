@@ -3,10 +3,13 @@
 end-of-job handling (reclaim, size check, accounting, uid release, mail)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
+import secrets
 import shutil
+import stat
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -18,6 +21,7 @@ from .errors import not_found, wrong_state
 from .jobdir import JobDirs, read_exit_code
 from .mail import Mailer, end_mail, should_mail
 from .models import ACTIVE_STATES, ENDED_STATES, JOB_ID_RE, AdminJob, Capacity, Job, iso
+from .paths import open_dir
 from .pool import Pool
 from .slurm import SlurmBackend, SlurmStatus
 
@@ -29,6 +33,46 @@ def parse_iso(s: Optional[str]) -> Optional[datetime]:
     if not s:
         return None
     return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def cap_log(job_dir, keep: int) -> None:
+    """Keep only the last ``keep`` bytes of out/log.txt (from a line start),
+    behind a marker line. The directory must be the broker's (reclaimed)."""
+    try:
+        with open_dir(job_dir, ["out"]) as dfd:
+            try:
+                fd = os.open("log.txt", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dfd)
+            except OSError:
+                return
+            try:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode) or st.st_size <= keep:
+                    return
+                marker_max = len(f"[munin] log truncated: the first {st.st_size} bytes were dropped\n")
+                start = st.st_size - max(0, keep - marker_max)
+                head = os.pread(fd, 64 * 1024, start)
+                nl = head.find(b"\n")
+                if 0 <= nl < len(head) - 1:
+                    start += nl + 1
+                marker = f"[munin] log truncated: the first {start} bytes were dropped\n".encode()
+                tmp = f".log-{secrets.token_hex(8)}"
+                wfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+                try:
+                    os.write(wfd, marker)
+                    pos = start
+                    while pos < st.st_size:
+                        b = os.pread(fd, min(1024 * 1024, st.st_size - pos), pos)
+                        if not b:
+                            break
+                        os.write(wfd, b)
+                        pos += len(b)
+                finally:
+                    os.close(wfd)
+                os.replace(tmp, "log.txt", src_dir_fd=dfd, dst_dir_fd=dfd)
+            finally:
+                os.close(fd)
+    except Exception as e:  # noqa: BLE001  (never let the log stop a job from ending)
+        log.warning("capping the log in %s failed: %s", job_dir, type(e).__name__)
 
 
 class Broker:
@@ -193,10 +237,14 @@ class Broker:
                 mapped = states.Mapped("failed", "exit_nonzero", exit_code=code)
             elif code == 0 and slurm_state == "COMPLETED":
                 mapped = states.Mapped("done", exit_code=0)
+        await asyncio.to_thread(cap_log, self.jobdirs.path(jid), self.cfg.log_keep_bytes)
         out_bytes = await self.jobdirs.usage_bytes(jid, "work") + await self.jobdirs.usage_bytes(jid, "out")
         if out_bytes > self.cfg.limits.max_output_bytes:
             mapped = states.Mapped("failed", "output_too_large", exit_code=mapped.exit_code)
             self._empty_work(jid)
+            # The log stays, but only its end: it counts against the limit too.
+            await asyncio.to_thread(cap_log, self.jobdirs.path(jid),
+                                    min(1024 * 1024, self.cfg.limits.max_output_bytes // 2))
             out_bytes = await self.jobdirs.usage_bytes(jid, "work") + await self.jobdirs.usage_bytes(jid, "out")
         acct = None
         if job["slurm_job_id"] and self.cfg.sacct:

@@ -91,7 +91,7 @@ describe('JobsTab', () => {
       return HttpResponse.json({
         user_key: 'u12', user_email: 'person@example.org', paused: true,
         overrides: { max_active: null, max_gpu_jobs: null, max_cpus: 4, max_mem_gb: null, max_time_min: null },
-        effective: { max_active: 2, max_gpu_jobs: 1, max_cpus: 4, max_mem_gb: 32, max_time_min: 240, max_input_bytes: 1, max_output_bytes: 1, max_files: 1000, max_drafts: 3, retention_days: 3 },
+        effective: { max_active: 2, max_gpu_jobs: 1, max_cpus: 4, max_mem_gb: 32, max_time_min: 240, max_input_bytes: 1, max_output_bytes: 1, max_files: 1000, max_drafts: 3, retention_days: 3, max_retained_bytes: 32212254720 },
         active: 1, jobs_30d: 7, note: null, updated_by: 'admin@example.org', updated_at: '2026-12-21T09:00:00Z',
       });
     }));

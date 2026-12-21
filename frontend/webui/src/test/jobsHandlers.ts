@@ -14,7 +14,7 @@ const ADMIN = '/api/admin/jobs';
 export const MOCK_JOB_LIMITS: JobLimits = {
   max_active: 2, max_gpu_jobs: 1, max_cpus: 8, max_mem_gb: 32, max_time_min: 240,
   max_input_bytes: 2147483648, max_output_bytes: 10737418240, max_files: 1000,
-  max_drafts: 3, retention_days: 3,
+  max_drafts: 3, retention_days: 3, max_retained_bytes: 32212254720,
 };
 
 export const MOCK_JOB_OPTIONS: JobOptions = {

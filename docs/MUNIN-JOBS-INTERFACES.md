@@ -38,6 +38,10 @@ Retrieval does not import `models.py` (its container is built from
 | Per job: inputs | 2 GiB (2147483648 bytes), at most 1000 files | `limits.max_input_bytes`, `limits.max_files` |
 | Per job: results | 10 GiB (10737418240 bytes) | `limits.max_output_bytes` |
 | Per user: drafts | 3 | `limits.max_drafts` |
+| Per user: files kept (ended jobs' inputs and results, active jobs' inputs) | 30 GiB, checked at submit | `limits.max_retained_bytes` |
+| Per running job: disk (in + work + out, log included) | 12 GiB project quota | `munin-jobdir lease` (broker refuses to start without a quota) |
+| Log kept after the end | the last 100 MiB (1 MiB, at most half the results limit, after `output_too_large`) | config `log_keep_bytes` |
+| Uploads | one at a time per job (409 `upload_busy`) | broker |
 | Results kept | 3 days after the end | `limits.retention_days` |
 | Drafts kept | 1 day after creation | config `draft_ttl_hours: 24` |
 | All Munin jobs together | 8 CPUs, 48 GiB, 1 GPU | config `ceiling` (matches the SLURM QOS `GrpTRES`) |
@@ -275,6 +279,10 @@ feedback) and again at submit (all of them):
 6. at submit: queued + running of this user + 1 > `max_active` -> 409 `limit_active` (`limit`)
 7. at submit, GPU job: GPU jobs queued + running + 1 > `max_gpu_jobs` -> 409 `limit_gpu` (`limit`)
 8. at create: drafts + 1 > `max_drafts` -> 409 `limit_drafts` (`limit`)
+9. at submit: what the user's jobs keep (ended jobs' `input_bytes` +
+   `output_bytes`, active jobs' `input_bytes`) + this job's inputs >
+   `max_retained_bytes` -> 409 `limit_storage` (`limit`, `used`); deleting
+   an ended job's files frees the space
 
 The ceiling is not checked at submit; it decides dispatch (2.6). A job is
 never refused for being bigger than the free capacity, only for being
@@ -569,7 +577,9 @@ Errors retrieval raises itself (401, 403 `jobs_disabled`, 503
 | 409 | `limit_active` | `limit` | third queued/running job |
 | 409 | `limit_gpu` | `limit` | second GPU job |
 | 409 | `limit_drafts` | `limit` | fourth draft |
+| 409 | `limit_storage` | `limit`, `used` | submit while the user's jobs keep more than 30 GiB of files |
 | 409 | `offset_mismatch` | `size` | chunk offset is not the file's current size |
+| 409 | `upload_busy` | | another upload to the same job is still running (one at a time per job) |
 | 409 | `files_expired` | | rerun or download of an expired job |
 | 413 | `input_too_large` | `limit`, `used` | inputs would pass 2 GiB |
 | 413 | `too_many_files` | `limit` | more than 1000 input files |
@@ -644,7 +654,7 @@ Errors retrieval raises itself (401, 403 `jobs_disabled`, 503
 ```json
 {"max_active": 2, "max_gpu_jobs": 1, "max_cpus": 8, "max_mem_gb": 32, "max_time_min": 240,
  "max_input_bytes": 2147483648, "max_output_bytes": 10737418240, "max_files": 1000,
- "max_drafts": 3, "retention_days": 3}
+ "max_drafts": 3, "retention_days": 3, "max_retained_bytes": 32212254720}
 ```
 
 **Capacity** (all Munin jobs together)

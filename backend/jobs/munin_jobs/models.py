@@ -33,7 +33,7 @@ ErrorCode = Literal[
     "resources_exceed_limit", "image_no_gpu", "unauthorized", "jobs_disabled", "jobs_browser_only",
     "jobs_paused", "job_not_found", "file_not_found", "wrong_state", "limit_active", "limit_gpu",
     "limit_drafts", "offset_mismatch", "files_expired", "input_too_large", "too_many_files",
-    "jobs_closed", "jobs_unavailable", "internal_error",
+    "jobs_closed", "jobs_unavailable", "internal_error", "limit_storage", "upload_busy",
 ]
 
 ENTRY_EXTENSIONS: tuple[str, ...] = (".py", ".sh", ".ipynb")
@@ -95,6 +95,7 @@ class JobLimits(_Model):
     max_files: int
     max_drafts: int
     retention_days: int
+    max_retained_bytes: int
 
 
 class Capacity(_Model):

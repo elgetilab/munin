@@ -2,6 +2,8 @@
 jobs together (section 2.4)."""
 from __future__ import annotations
 
+from munin_jobs.config import GIB
+
 from conftest import ADMIN, ALICE, BOB
 
 
@@ -141,7 +143,8 @@ def test_options_shape(h):
     assert [i["id"] for i in o["images"]] == ["sci-python", "pytorch-cuda"]
     assert o["limits"] == {"max_active": 2, "max_gpu_jobs": 1, "max_cpus": 8, "max_mem_gb": 32,
                            "max_time_min": 240, "max_input_bytes": 2147483648, "max_output_bytes": 10737418240,
-                           "max_files": 1000, "max_drafts": 3, "retention_days": 3}
+                           "max_files": 1000, "max_drafts": 3, "retention_days": 3,
+                           "max_retained_bytes": 30 * GIB}
     assert o["defaults"] == {"cpus": 2, "mem_gb": 8, "gpus": 0, "time_min": 60}
     assert o["entry_extensions"] == [".py", ".sh", ".ipynb"]
     assert o["usage"] == {"active": 0, "gpu_active": 0, "drafts": 0}

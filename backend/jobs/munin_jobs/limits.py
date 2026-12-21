@@ -85,6 +85,29 @@ def check_submit_counts(store: Store, lim: Limits, user_key: str, gpus: int, c: 
                        "running at a time. Wait for it to end or cancel it.", limit=lim.max_gpu_jobs)
 
 
+def retained_bytes(store: Store, user_key: str, c: Optional[sqlite3.Connection] = None) -> int:
+    """What the user's jobs keep on disk: ended jobs' inputs and results,
+    active jobs' inputs (their results are capped per job while they run)."""
+    r = store.query(
+        "SELECT COALESCE(SUM(COALESCE(input_bytes,0) + "
+        "CASE WHEN state IN ('queued','running') THEN 0 ELSE COALESCE(output_bytes,0) END), 0) AS b "
+        "FROM jobs WHERE user_key=? AND state IN ('queued','running','done','failed','cancelled','timeout','oom')",
+        (user_key,), c)[0]
+    return int(r["b"] or 0)
+
+
+def check_retained(store: Store, lim: Limits, user_key: str, job_input_bytes: int, c: sqlite3.Connection) -> None:
+    """At submit, inside the transaction: the job's inputs on top of what the
+    user's other jobs keep must stay within ``max_retained_bytes``."""
+    used = retained_bytes(store, user_key, c)
+    if used + job_input_bytes > lim.max_retained_bytes:
+        gib = lim.max_retained_bytes / (1024 ** 3)
+        raise JobError(409, "limit_storage",
+                       f"Your jobs keep {used / (1024 ** 3):.1f} GiB of files (the limit is {gib:g} GiB). "
+                       "Delete the files of jobs you no longer need, then submit again.",
+                       limit=lim.max_retained_bytes, used=used)
+
+
 def check_drafts(store: Store, lim: Limits, user_key: str, c: sqlite3.Connection) -> None:
     """Check 8, inside the create transaction."""
     if counts(store, user_key, c)["drafts"] + 1 > lim.max_drafts:

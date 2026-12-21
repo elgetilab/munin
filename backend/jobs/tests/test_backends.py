@@ -280,8 +280,8 @@ def test_repo_yaml_matches_defaults():
     y = Path(__file__).resolve().parents[2] / "config" / "munin-jobs.yml"
     cfg = config_mod.load(str(y), env={})
     d = JobsConfig()
-    assert (cfg.limits, cfg.ceiling, cfg.drain, cfg.default_resources, cfg.pool()) == \
-        (d.limits, d.ceiling, d.drain, d.default_resources, d.pool())
+    assert (cfg.limits, cfg.ceiling, cfg.drain, cfg.default_resources, cfg.pool(), cfg.log_keep_bytes) == \
+        (d.limits, d.ceiling, d.drain, d.default_resources, d.pool(), d.log_keep_bytes)
     assert [i["id"] for i in cfg.images] == ["sci-python", "pytorch-cuda"]
 
 

@@ -2275,7 +2275,9 @@ user can read.
 | 409 | `limit_active` | `limit` | third queued/running job |
 | 409 | `limit_gpu` | `limit` | second GPU job |
 | 409 | `limit_drafts` | `limit` | fourth draft |
+| 409 | `limit_storage` | `limit`, `used` | submit while the user's jobs keep more than 30 GiB of files |
 | 409 | `offset_mismatch` | `size` | chunk offset is not the file's current size |
+| 409 | `upload_busy` | | another upload to the same job is still running (one at a time per job) |
 | 409 | `files_expired` | | rerun or download of an expired job |
 | 413 | `input_too_large` | `limit`, `used` | inputs would pass 2 GiB (`used` only from the broker) |
 | 413 | `too_many_files` | `limit` | more than 1000 input files |
@@ -2362,7 +2364,7 @@ drain), `paused` (an admin closed Munin jobs).
 ```json
 {"max_active": 2, "max_gpu_jobs": 1, "max_cpus": 8, "max_mem_gb": 32, "max_time_min": 240,
  "max_input_bytes": 2147483648, "max_output_bytes": 10737418240, "max_files": 1000,
- "max_drafts": 3, "retention_days": 3}
+ "max_drafts": 3, "retention_days": 3, "max_retained_bytes": 32212254720}
 ```
 
 **Capacity** (all Munin jobs together; `*_used` counts jobs that hold a
