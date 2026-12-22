@@ -45,6 +45,7 @@ import { ThemeToggle } from './components/ThemeToggle';
 import { SessionNotice } from './components/SessionNotice';
 import { DegradedBanner } from './components/DegradedBanner';
 import { useEscape } from './hooks/useEscape';
+import { useDragToDismiss } from './hooks/useDragToDismiss';
 import { isBelowXl, useBelowXl, useModal } from './hooks/useModal';
 import type { Project, SSEEvent } from './lib/types';
 import { installBannerEligible, noteFinishedReply } from './lib/installBanner';
@@ -398,6 +399,17 @@ export default function App() {
   }, [overlayView, overlayProject, drawerOpen, overlayHash]);
 
   const drawerModal = useModal({ onClose: () => setSidebarOpen(false), active: drawerOpen });
+  // On a phone the drawer swipes left to close (D6). No edge swipe opens it:
+  // iOS keeps the left edge for Back. pan-y on every element inside, not only
+  // the drawer: the browser reads touch-action only up to the nearest scroller,
+  // so the chat list would otherwise take a sideways swipe for itself.
+  const drawerSwipe = useDragToDismiss({
+    axis: 'x',
+    direction: -1,
+    enabled: drawerOpen && belowMd,
+    onDismiss: () => setSidebarOpen(false),
+    threshold: 96,
+  });
 
   // Hide the support button while a side panel is showing (see index.css).
   const sidePanelShowing = !showKnowledgePage && !showJobsPage && (
@@ -1001,7 +1013,12 @@ export default function App() {
         aria-hidden="true"
         onClick={() => setSidebarOpen(false)}
       />
-      <div {...drawerModal.panelProps} className="fixed inset-y-0 left-0 z-50 lg:relative lg:z-auto outline-none">
+      <div
+        {...drawerModal.panelProps}
+        {...(drawerOpen && belowMd ? drawerSwipe.bind : {})}
+        style={drawerSwipe.offset > 0 ? { transform: `translateX(-${drawerSwipe.offset}px)` } : undefined}
+        className={`fixed inset-y-0 left-0 z-50 lg:relative lg:z-auto outline-none max-md:touch-pan-y max-md:**:touch-pan-y ${drawerSwipe.dragging ? '' : 'max-md:transition-transform max-md:duration-200 motion-reduce:transition-none'}`}
+      >
         {drawerOpen && <h2 id={drawerModal.titleId} className="sr-only">Menu</h2>}
         <Sidebar
           currentId={conversationId}

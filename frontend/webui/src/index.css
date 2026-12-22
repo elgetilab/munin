@@ -42,6 +42,15 @@
   --color-focus-ring: #d9b56f;
 }
 
+/* A bottom sheet rising into view on a phone (KnowledgePanel). Its own block:
+   the one above is the palette, which themeSync.test.ts keeps equal to style.css. */
+@theme {
+  --animate-sheet-up: sheet-up 200ms ease-out;
+  @keyframes sheet-up {
+    from { transform: translateY(100%); }
+  }
+}
+
 /* Light theme. The inline head script in index.html sets data-theme from the
    munin_theme cookie before CSS loads (src/lib/theme.ts). Unlayered, so it beats
    Tailwind's theme layer. Keep in step with static/shared/style.css. Contrast

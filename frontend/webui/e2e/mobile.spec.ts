@@ -442,6 +442,20 @@ test.describe('on a desktop the same changes stay out of the way', () => {
     expect(await fontPx(page, 'Search conversations')).toBe(14);
   });
 
+  test('Sources stays a side column, with no sheet, handle or backdrop', async ({ page }) => {
+    await page.route('**/api/tags', (r) => r.fulfill({ json: { topics: [{ tag: 'biology', count: 3 }], groups: [], contributors: [], contributor_count: 0 } }));
+    await installMocks(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sources', exact: true }).click();
+    const panel = page.getByTestId('knowledge-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel).not.toHaveAttribute('data-sheet');
+    await expect(page.getByTestId('knowledge-backdrop')).toHaveCount(0);
+    const box = (await panel.boundingBox())!;
+    expect(box.width).toBe(288);
+    expect(box.y).toBeLessThan(100);
+  });
+
   test('the reply row and the composer keep their desktop sizes', async ({ page }) => {
     await installMocks(page, { chatScript: script() });
     await page.goto('/');
@@ -481,4 +495,148 @@ test.describe('on a desktop the same changes stay out of the way', () => {
       expect(await page.getByTestId('page-scroller').evaluate((el) => getComputedStyle(el).overflowY)).toBe('hidden');
     });
   }
+});
+
+// D1 and D6 (2026-12-22): Sources is a bottom sheet on a phone, dragged up to
+// full height or down to close, and the drawer swipes left to close.
+test.describe('drag gestures on a phone', () => {
+  const tags = (page: Page) =>
+    page.route('**/api/tags', (r) => r.fulfill({ json: { topics: [{ tag: 'biology', count: 3 }], groups: [], contributors: [], contributor_count: 0 } }));
+
+  // A finger drag. Chromium gets real touch events (touch-action decides what
+  // the page sees); other engines get the mouse, which drives the same pointer events.
+  async function drag(page: Page, browserName: string, from: { x: number; y: number }, to: { x: number; y: number }, steps = 8) {
+    const at = (i: number) => ({ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
+    if (browserName === 'chromium') {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      for (let i = 1; i <= steps; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i)] });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+      return;
+    }
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= steps; i++) {
+      await page.mouse.move(at(i).x, at(i).y);
+      await page.waitForTimeout(16);
+    }
+    await page.mouse.up();
+  }
+
+  async function openSources(page: Page) {
+    await page.getByRole('button', { name: 'Chat options' }).tap();
+    await page.getByRole('menuitemcheckbox', { name: /Sources/ }).tap();
+    const panel = page.getByTestId('knowledge-panel');
+    await expect(panel).toBeVisible();
+    // Settled once its top stops moving (it rises into view).
+    let last = -1;
+    await expect.poll(async () => {
+      const y = (await panel.boundingBox())?.y ?? -1;
+      const still = y === last;
+      last = y;
+      return still;
+    }).toBe(true);
+    return panel;
+  }
+
+  const handle = async (page: Page) => {
+    const box = (await page.getByTestId('knowledge-drag').boundingBox())!;
+    return { x: box.x + box.width / 3, y: box.y + 8 };
+  };
+
+  test('Sources opens as a sheet at about 60% height over a dimmed chat', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await tags(page);
+    await page.goto('/');
+    await send(page);
+    const panel = await openSources(page);
+    await expect(panel).toHaveAttribute('data-sheet', 'half');
+    const box = (await panel.boundingBox())!;
+    expect(box.height).toBeGreaterThan(844 * 0.55);
+    expect(box.height).toBeLessThan(844 * 0.65);
+    expect(box.y + box.height).toBeCloseTo(844, 0);
+    await expect(page.getByTestId('knowledge-backdrop')).toBeVisible();
+    // The close button keeps its 44px target in the sheet's header.
+    const close = (await panel.getByRole('button', { name: 'Close knowledge panel' }).boundingBox())!;
+    expect(close.height).toBeGreaterThanOrEqual(44);
+
+    // A tap on the dimmed chat closes it, and Back then leaves the chat as before.
+    await page.getByTestId('knowledge-backdrop').tap({ position: { x: 195, y: 100 } });
+    await expect(panel).toBeHidden();
+    await expect(page).toHaveURL(/\/c\/conv-e2e$/);
+    await expect.poll(() => page.evaluate(() => (history.state?.muninLayers ?? []).length)).toBe(0);
+  });
+
+  test('the sheet drags up to full height, and down to close', async ({ page, browserName }) => {
+    await installMocks(page, { chatScript: script() });
+    await tags(page);
+    await page.goto('/');
+    await send(page);
+    const panel = await openSources(page);
+
+    const start = await handle(page);
+    await drag(page, browserName, start, { x: start.x, y: start.y - 250 });
+    await expect(panel).toHaveAttribute('data-sheet', 'full');
+    await expect.poll(async () => (await panel.boundingBox())!.height).toBeGreaterThan(844 * 0.9);
+
+    // A short drag down from full height settles at half, not closed.
+    const top = await handle(page);
+    await drag(page, browserName, top, { x: top.x, y: top.y + 100 }, 12);
+    await expect(panel).toHaveAttribute('data-sheet', 'half');
+    await expect(panel).toBeVisible();
+
+    // A long drag down closes it and stays in the chat.
+    const half = await handle(page);
+    await drag(page, browserName, half, { x: half.x, y: Math.min(half.y + 300, 830) });
+    await expect(panel).toBeHidden();
+    await expect(page).toHaveURL(/\/c\/conv-e2e$/);
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (history.state?.muninLayers ?? []).length)).toBe(0);
+  });
+
+  test('a small drag on the sheet snaps back, and Back still closes it', async ({ page, browserName }) => {
+    await installMocks(page, { chatScript: script() });
+    await tags(page);
+    await page.goto('/');
+    await send(page);
+    const panel = await openSources(page);
+    const start = await handle(page);
+    await drag(page, browserName, start, { x: start.x, y: start.y + 30 }, 15);
+    await expect(panel).toHaveAttribute('data-sheet', 'half');
+    await expect(panel).toBeVisible();
+    const url = page.url();
+    await page.goBack();
+    await expect(panel).toBeHidden();
+    expect(page.url()).toBe(url);
+  });
+
+  test('the drawer swipes left to close, and a vertical swipe leaves it open', async ({ page, browserName }) => {
+    await installMocks(page, { conversations: [conversationSummary('cA', 'Conversation A')] });
+    await page.goto('/');
+    const drawer = page.getByRole('dialog', { name: 'Menu' });
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    await expect(drawer).toBeVisible();
+
+    const box = (await drawer.boundingBox())!;
+    const mid = { x: box.x + box.width * 0.7, y: box.y + box.height / 2 };
+    await drag(page, browserName, mid, { x: mid.x, y: mid.y - 120 });
+    await expect(drawer).toBeVisible();
+
+    await drag(page, browserName, mid, { x: 10, y: mid.y + 10 });
+    await expect(drawer).toBeHidden();
+    // Closed by the swipe, its history entry is gone too: Back leaves nothing open.
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('a tap in the drawer still opens a chat', async ({ page }) => {
+    await installMocks(page, { conversations: [conversationSummary('cA', 'Conversation A')] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Conversation A' }).tap();
+    await expect(page).toHaveURL(/\/c\/cA$/);
+  });
 });
