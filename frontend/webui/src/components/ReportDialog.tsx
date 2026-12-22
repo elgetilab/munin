@@ -1,6 +1,8 @@
 import { useId, useState, useRef, useEffect, useCallback } from 'react';
 import { reportChat } from '../lib/api';
 import { useUiStore } from '../stores/uiStore';
+import { useHistoryLayer } from '../hooks/useHistoryLayer';
+import { useBelowMd } from '../hooks/useModal';
 import { DIALOG_BACKDROP } from './ui/themeClasses';
 import { replyReportPrefix } from '../lib/replyReport';
 
@@ -20,6 +22,8 @@ export function ReportDialog({ conversationId, onReported }: ReportDialogProps) 
   // mousedown and keydown handlers on each keystroke in the textarea. The
   // store action is stable, so this is too.
   const onClose = useCallback(() => setShowReportDialog(false), [setShowReportDialog]);
+  // On a phone the dialog covers the chat, so Back closes it rather than leaving the chat.
+  useHistoryLayer(useBelowMd(), onClose);
   const reply = useUiStore(s => s.reportReply);
   const prefix = reply ? replyReportPrefix(reply) : '';
   const maxReason = MAX_REASON - prefix.length;

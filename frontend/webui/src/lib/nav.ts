@@ -49,6 +49,8 @@ export function newChatPath(projectId?: string | null): string {
   return projectId ? `/?project=${encodeURIComponent(projectId)}` : '/';
 }
 
+import { hasOpenLayer, takeLayerEntries } from '../hooks/useHistoryLayer';
+
 // ── Overlays in the browser history ─────────────────────────────────────────
 //
 // Settings, Admin, Project settings and the phone drawer cover the page without
@@ -108,16 +110,32 @@ export function syncOverlayHistory(wanted: OverlayState): void {
     window.history[method]({ [OVERLAY_KEY]: { ...wanted, depth } }, '', overlayUrl(wanted.view ? wanted.hash : undefined));
     knownDepth = depth;
   };
+  // Entries of history layers (useHistoryLayer) that closed as this changed,
+  // such as the menu whose item did it: stepped over, or written over.
+  const closedLayers = takeLayerEntries();
+  const stepBack = (steps: number) => {
+    if (hasOpenLayer()) {
+      // A layer opened as this closed (Munin Code from the drawer's menu), and
+      // stepping back would take its entry and close it. Its entry says what is
+      // open instead; Back from the layer lands on what was open before it.
+      const state = (window.history.state as Record<string, unknown> | null) ?? {};
+      window.history.replaceState({ ...state, [OVERLAY_KEY]: { ...wanted, depth: current.depth } }, '', overlayUrl(wanted.view ? wanted.hash : undefined));
+      knownDepth = current.depth;
+    } else if (steps + closedLayers > 0) {
+      window.history.go(-(steps + closedLayers));
+    }
+  };
 
   if (!wanted.view && !wanted.drawer) {
-    window.history.go(-current.depth);
+    stepBack(current.depth);
   } else if (current.drawer && !wanted.drawer) {
     // Only the drawer closed: step back to what was under it. Otherwise an item
     // in the drawer opened a view, which takes over the drawer's entry.
-    if (sameView) window.history.back();
+    if (sameView) stepBack(1);
     else write('replaceState', current.depth);
   } else if ((wanted.drawer && !current.drawer) || (wanted.view && !current.view)) {
-    write('pushState', current.depth + 1);
+    // Over a closed layer's entry, which is one above the overlay entry it copied.
+    write(closedLayers > 0 ? 'replaceState' : 'pushState', current.depth + 1);
   } else {
     write('replaceState', current.depth);
   }
@@ -140,7 +158,8 @@ export function pushAppPath(path: string): void {
     pendingPath = path;
     return;
   }
-  const { depth } = readOverlayEntry();
+  // Layer entries count too: everything open is closing.
+  const depth = readOverlayEntry().depth + takeLayerEntries(true);
   if (depth > 1) {
     pendingPath = path;
     window.history.go(-(depth - 1));
@@ -171,6 +190,8 @@ export function syncChatPath(path: string): void {
     // The overlay keeps its own hash (a Settings tab) under the new path.
     window.history.replaceState(window.history.state, '', `${path}${readOverlayEntry().hash ?? ''}`);
   }
+  // Over the entry of a layer that closed as the chat changed (a menu's New chat).
+  else if (takeLayerEntries() > 0) window.history.replaceState(null, '', path);
   else window.history.pushState(null, '', path);
 }
 

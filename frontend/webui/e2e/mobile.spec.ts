@@ -100,6 +100,100 @@ test.describe('on a phone', () => {
   });
 });
 
+// Back (Android's gesture, iOS's edge swipe) closes what covers the chat and
+// stays in it. With Sources open it went to "/" and left the panel over a new
+// empty chat (2026-12-22).
+test.describe('Back on a phone closes the top overlay and stays in the chat', () => {
+  const tags = (page: Page) =>
+    page.route('**/api/tags', (r) => r.fulfill({ json: { topics: [{ tag: 'biology', count: 3 }], groups: [], contributors: [], contributor_count: 0 } }));
+
+  async function backCloses(page: Page, overlay: ReturnType<Page['getByRole']>) {
+    await expect(overlay).toBeVisible();
+    const url = page.url();
+    await page.goBack();
+    await expect(overlay).toBeHidden();
+    expect(page.url()).toBe(url);
+  }
+
+  test('the Sources panel, and the chat options menu that opens it', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await tags(page);
+    await page.goto('/');
+    await send(page);
+    await expect(page).toHaveURL(/\/c\/conv-e2e$/);
+
+    await page.getByRole('button', { name: 'Chat options' }).tap();
+    await backCloses(page, page.getByRole('menu', { name: 'Chat options' }));
+
+    await page.getByRole('button', { name: 'Chat options' }).tap();
+    await page.getByRole('menuitemcheckbox', { name: /Sources/ }).tap();
+    await backCloses(page, page.getByTestId('knowledge-panel'));
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+
+    // The closed menu left no entry behind: the next Back leaves the chat.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('the Sources panel closed by its button leaves no entry behind', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await tags(page);
+    await page.goto('/');
+    await send(page);
+    await page.getByRole('button', { name: 'Chat options' }).tap();
+    await page.getByRole('menuitemcheckbox', { name: /Sources/ }).tap();
+    await page.getByTestId('knowledge-panel').getByRole('button', { name: 'Close knowledge panel' }).tap();
+    await expect(page.getByTestId('knowledge-panel')).toBeHidden();
+    // The panel steps off its entry a tick after it closes.
+    await expect.poll(() => page.evaluate(() => (history.state?.muninLayers ?? []).length)).toBe(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('the Report dialog', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await send(page);
+    await page.getByRole('button', { name: 'Chat options' }).tap();
+    await page.getByRole('menuitem', { name: 'Report this chat' }).tap();
+    await backCloses(page, page.getByRole('heading', { name: 'Report this chat' }));
+  });
+
+  test('the Mode and Attach menus', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await send(page);
+    await page.getByTestId('mode-chip').tap();
+    await backCloses(page, page.getByRole('menu', { name: 'Mode' }));
+    await page.getByTestId('composer-attach').tap();
+    await backCloses(page, page.getByRole('menu', { name: 'Attach' }));
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+  });
+
+  test('Search, and the drawer under it', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await send(page);
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    const drawer = page.getByRole('dialog', { name: 'Menu' });
+    await page.getByRole('button', { name: 'Search chats' }).tap();
+    await backCloses(page, page.getByRole('dialog', { name: 'Search your chats' }));
+    await backCloses(page, drawer);
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+  });
+
+  test('the Munin Code dialog', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await send(page);
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    await page.getByText('e2e@test.local').tap();
+    await page.getByRole('menuitem', { name: 'Munin Code' }).tap();
+    await backCloses(page, page.getByRole('dialog', { name: 'Munin Code' }));
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+  });
+});
+
 // Compute and Knowledge had no menu on a phone: only their own name, Chat and
 // Upload, so Settings, Docs or the other page meant a trip through the chat.
 // They now open the chat's drawer from the same menu button (2026-12-22).

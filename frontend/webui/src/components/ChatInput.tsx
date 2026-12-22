@@ -263,9 +263,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     if (conversationId == null || modeChat != null) setMode('auto');
   }
   const [input, setInput] = useState('');
-  const attachMenu = useMenu();
+  const attachMenu = useMenu({ closeOnBack: true });
   const [knowledgePickerOpen, setKnowledgePickerOpen] = useState(false);
-  const knowledgePicker = useMenu({ kind: 'popover', open: knowledgePickerOpen, onOpenChange: setKnowledgePickerOpen });
+  const knowledgePicker = useMenu({ kind: 'popover', open: knowledgePickerOpen, onOpenChange: setKnowledgePickerOpen, closeOnBack: true });
   const [knowledgeSearch, setKnowledgeSearch] = useState('');
   const [knowledgeHighlight, setKnowledgeHighlight] = useState(0);
   const [uploadState, setUploadState] = useState<FileUploadState | null>(null);

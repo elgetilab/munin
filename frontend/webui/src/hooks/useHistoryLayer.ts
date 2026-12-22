@@ -23,6 +23,33 @@ let counter = 0;
 // the layer was claimed again, or the popstate it caused would close the layer
 // just opened.
 const claims = new Map<string, number>();
+// Closed layers whose entry something else already stepped over or wrote over,
+// so their own step back is called off.
+const handled = new Set<string>();
+
+/**
+ * For code about to move the history itself (lib/nav.ts, a layer opening): how
+ * many layer entries on top of the current one belong to layers that just closed
+ * without Back, such as a menu whose item opened Sources or a new chat. The
+ * caller steps over them or writes over the top one, and their own step back is
+ * called off, so no dead entry is left for Back to land on. With `all`, open
+ * layers count too, for a move that closes everything.
+ */
+export function takeLayerEntries(all = false): number {
+  const list = layers();
+  let n = 0;
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (!all && (claims.get(list[i]) ?? 0) > 0) break;
+    handled.add(list[i]);
+    n++;
+  }
+  return n;
+}
+
+/** Whether a layer that is still open has a token on the current entry. */
+export function hasOpenLayer(): boolean {
+  return layers().some(t => (claims.get(t) ?? 0) > 0);
+}
 
 /**
  * While `active`, keeps an entry in the browser history. Back calls `onBack`,
@@ -41,8 +68,15 @@ export function useHistoryLayer(active: boolean, onBack: () => void): void {
     let live = true;
     const push = () => {
       if (layers().includes(token)) return;
+      handled.delete(token);
+      // A layer that closed as this one opened (the menu item that opened it)
+      // gives up its entry rather than leaving it under this one.
+      const closing = takeLayerEntries();
+      const kept = layers().slice(0, layers().length - closing);
       const state = (window.history.state as Record<string, unknown> | null) ?? {};
-      window.history.pushState({ ...state, [LAYERS_KEY]: [...layers(), token] }, '', window.location.href);
+      const next = { ...state, [LAYERS_KEY]: [...kept, token] };
+      if (closing > 0) window.history.replaceState(next, '', window.location.href);
+      else window.history.pushState(next, '', window.location.href);
     };
     push();
     const onPop = () => {
@@ -60,6 +94,7 @@ export function useHistoryLayer(active: boolean, onBack: () => void): void {
       setTimeout(() => {
         if ((claims.get(token) ?? 0) > 0) return;
         claims.delete(token);
+        if (handled.delete(token)) return;
         const list = layers();
         if (list[list.length - 1] === token) window.history.back();
       }, 0);

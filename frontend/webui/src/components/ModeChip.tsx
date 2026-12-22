@@ -41,7 +41,7 @@ export function ModeChip({ mode, onChange, typed, deepResearch }: {
   typed: Mode | null;
   deepResearch: boolean;
 }) {
-  const menu = useMenu();
+  const menu = useMenu({ closeOnBack: true });
   const shown = typed ?? mode;
   const label = MODES.find(m => m.id === shown)?.label ?? 'Auto';
 

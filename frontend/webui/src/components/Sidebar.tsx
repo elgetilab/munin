@@ -3,7 +3,8 @@ import type { RefObject } from 'react';
 import { fetchChat, fetchChats, deleteChat, renameChat, pinChat, unpinChat, fetchProjects, createProject, deleteProject, updateProject, fileConversation, unfileConversation } from '../lib/api';
 import type { Conversation, ConversationSummary, Project } from '../lib/types';
 import { useMenu } from '../hooks/useMenu';
-import { useModal } from '../hooks/useModal';
+import { useHistoryLayer } from '../hooks/useHistoryLayer';
+import { useBelowMd, useModal } from '../hooks/useModal';
 import { useUiStore } from '../stores/uiStore';
 import { useUserStore } from '../stores/userStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
@@ -326,6 +327,8 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
     setSearchQuery('');
   }, []);
   const searchModal = useModal({ onClose: closeSearch, active: searchOpen, initialFocusRef: searchInputRef });
+  // On a phone Back closes search and leaves the drawer open under it.
+  useHistoryLayer(useBelowMd() && searchOpen, closeSearch);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
 
   // Ctrl+K / ⌘K opens search (lib/searchShortcut.ts says when it does not). With

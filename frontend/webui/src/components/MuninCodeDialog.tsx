@@ -1,5 +1,7 @@
 import { DOCS_URL } from '../lib/urls';
 import { isModifiedClick } from '../lib/nav';
+import { useHistoryLayer } from '../hooks/useHistoryLayer';
+import { useBelowMd } from '../hooks/useModal';
 import { useUiStore } from '../stores/uiStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { MuninCodeSetup } from './MuninCodeSetup';
@@ -10,6 +12,8 @@ import { Dialog } from './ui/Dialog';
 export function MuninCodeDialog() {
   const setShowMuninCode = useUiStore(s => s.setShowMuninCode);
   const close = () => setShowMuninCode(false);
+  // On a phone the dialog covers the page, so Back closes it rather than leaving it.
+  useHistoryLayer(useBelowMd(), close);
 
   // Each install's key is listed in Settings > API & tools, under "Your keys".
   // A real link (/#api), so a modified click opens it in a new tab.

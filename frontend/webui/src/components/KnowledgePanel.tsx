@@ -3,6 +3,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { TagCatalog, TagChip } from '../lib/types';
 import { isModifiedClick } from '../lib/nav';
 import { useUiStore } from '../stores/uiStore';
+import { useHistoryLayer } from '../hooks/useHistoryLayer';
 import { useBelowXl, useModal } from '../hooks/useModal';
 import { CloseIcon } from './ui/icons';
 
@@ -91,7 +92,10 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
 
   const closeRef = useRef<HTMLButtonElement>(null);
   // A full-screen overlay below xl, so modal there; a plain side column from xl up.
-  const modal = useModal({ onClose, active: useBelowXl(), initialFocusRef: closeRef });
+  const belowXl = useBelowXl();
+  const modal = useModal({ onClose, active: belowXl, initialFocusRef: closeRef });
+  // Below xl it covers the chat, so Back closes it rather than leaving the chat.
+  useHistoryLayer(belowXl, onClose);
 
   const toggleTag = (kind: TagChip['kind'], value: string) => {
     const key = `${kind}:${value}`;
