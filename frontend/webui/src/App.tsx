@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { useChatLifecycle } from './hooks/useChatLifecycle';
 import { friendlyError } from './lib/modelError';
 import { useChatStore } from './stores/chatStore';
@@ -50,7 +51,7 @@ import { isBelowXl, useBelowXl, useModal } from './hooks/useModal';
 import type { Project, SSEEvent } from './lib/types';
 import { installBannerEligible, noteFinishedReply } from './lib/installBanner';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from './lib/urls';
-import { conversationPath, correctChatPath, dropStaleOverlayEntry, finishAppPath, isModifiedClick, popClosedOverlay, pushAppPath, readOverlayEntry, syncChatPath, syncOverlayHistory } from './lib/nav';
+import { conversationPath, correctChatPath, dropStaleOverlayEntry, finishAppPath, isModifiedClick, popClosedOverlay, pushAppPath, readOverlayEntry, skipStaleEntry, syncChatPath, syncOverlayHistory } from './lib/nav';
 
 // Tailwind's lg breakpoint, below which the sidebar is a drawer over the page.
 // A tablet gets the drawer too, so the header keeps its full width and its
@@ -410,6 +411,17 @@ export default function App() {
     onDismiss: () => setSidebarOpen(false),
     threshold: 96,
   });
+
+  // Only the drawer itself drags: not Search, which Sidebar draws full screen
+  // inside it, nor a dialog portaled out of it, whose events still bubble here.
+  const drawerSwipeBind = {
+    ...drawerSwipe.bind,
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      const target = e.target as Element;
+      if (!e.currentTarget.contains(target) || target.closest('[data-no-drawer-swipe]')) return;
+      drawerSwipe.bind.onPointerDown(e);
+    },
+  };
 
   // Hide the support button while a side panel is showing (see index.css).
   const sidePanelShowing = !showKnowledgePage && !showJobsPage && (
@@ -827,6 +839,8 @@ export default function App() {
     const handler = () => {
       // Whoever called pushAppPath has already decided what is open.
       if (finishAppPath()) return;
+      // The drawer's entry under a dialog that opened from it: not open again.
+      if (skipStaleEntry()) return;
       const closedOverlay = popClosedOverlay();
       if (!closedOverlay && leavesChat(window.location.pathname) && !mayDropArtifactDraft()) {
         // History cannot refuse a step, so the page the user stays on comes back
@@ -1015,9 +1029,9 @@ export default function App() {
       />
       <div
         {...drawerModal.panelProps}
-        {...(drawerOpen && belowMd ? drawerSwipe.bind : {})}
+        {...(drawerOpen && belowMd ? drawerSwipeBind : {})}
         style={drawerSwipe.offset > 0 ? { transform: `translateX(-${drawerSwipe.offset}px)` } : undefined}
-        className={`fixed inset-y-0 left-0 z-50 lg:relative lg:z-auto outline-none max-md:touch-pan-y max-md:**:touch-pan-y ${drawerSwipe.dragging ? '' : 'max-md:transition-transform max-md:duration-200 motion-reduce:transition-none'}`}
+        className={`fixed inset-y-0 left-0 z-50 lg:relative lg:z-auto outline-none max-md:touch-pan-y max-md:**:touch-pan-y ${drawerSwipe.dragging ? '' : 'max-md:motion-safe:transition-transform max-md:duration-200'}`}
       >
         {drawerOpen && <h2 id={drawerModal.titleId} className="sr-only">Menu</h2>}
         <Sidebar

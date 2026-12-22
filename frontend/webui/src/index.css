@@ -43,8 +43,11 @@
 }
 
 /* A phone on its side: so little height that the composer folds to one row,
-   the disclaimer goes, and the transcript keeps the room (short-landscape:). */
-@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 500px));
+   the disclaimer goes, and the transcript keeps the room (short-landscape:).
+   A touch screen only, so a short desktop window keeps its layout, and at least
+   30rem wide, so a phone upright with its keyboard open (about 360 x 300 once
+   the keyboard resizes the page) does not count as on its side. */
+@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 500px) and (min-width: 30rem) and (pointer: coarse));
 
 /* A bottom sheet rising into view on a phone (KnowledgePanel). Its own block:
    the one above is the palette, which themeSync.test.ts keeps equal to style.css. */

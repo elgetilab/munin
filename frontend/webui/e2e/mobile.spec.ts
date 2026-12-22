@@ -281,6 +281,26 @@ test.describe('Back on a phone closes the top overlay and stays in the chat', ()
     await page.getByRole('menuitem', { name: 'Munin Code' }).tap();
     await backCloses(page, page.getByRole('dialog', { name: 'Munin Code' }));
     await expect(page.getByTestId('composer-textarea')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Menu' })).toBeHidden();
+  });
+
+  // The drawer closed as the dialog opened; its entry under the dialog's must
+  // not open it again when the dialog closes by its own button.
+  test('the Munin Code dialog closed by its button leaves the drawer closed', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await send(page);
+    const url = page.url();
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    await page.getByText('e2e@test.local').tap();
+    await page.getByRole('menuitem', { name: 'Munin Code' }).tap();
+    const dialog = page.getByRole('dialog', { name: 'Munin Code' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => page.evaluate(() => history.state?.muninOverlay?.depth ?? 0)).toBe(0);
+    await expect(page.getByRole('dialog', { name: 'Menu' })).toBeHidden();
+    expect(page.url()).toBe(url);
   });
 });
 
@@ -647,6 +667,23 @@ test.describe('drag gestures on a phone', () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
+  // Search draws full screen inside the drawer: a sideways swipe on it is not
+  // a swipe on the drawer, and closes neither.
+  test('a sideways swipe on Search leaves Search and the drawer open', async ({ page, browserName }) => {
+    await installMocks(page, { conversations: [conversationSummary('cA', 'Conversation A')] });
+    await page.goto('/');
+    const drawer = page.getByRole('dialog', { name: 'Menu' });
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    await page.getByRole('button', { name: 'Search chats' }).tap();
+    const search = page.getByRole('dialog', { name: 'Search your chats' });
+    await expect(search).toBeVisible();
+    const box = (await search.boundingBox())!;
+    const mid = { x: box.x + box.width * 0.8, y: box.y + box.height / 2 };
+    await drag(page, browserName, mid, { x: 10, y: mid.y + 5 });
+    await expect(search).toBeVisible();
+    await expect(drawer).toBeVisible();
+  });
+
   test('a tap in the drawer still opens a chat', async ({ page }) => {
     await installMocks(page, { conversations: [conversationSummary('cA', 'Conversation A')] });
     await page.goto('/');
@@ -777,6 +814,33 @@ test.describe('a phone in landscape', () => {
     expect(j.height).toBeGreaterThanOrEqual(44);
     const padBottom = await scroller.evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom));
     expect(padBottom).toBeGreaterThanOrEqual(area.y + area.height - j.y);
+  });
+});
+
+// A short desktop window is landscape and under 500px tall too, but has a mouse.
+test.describe('a short desktop window keeps the desktop composer', () => {
+  test.use({ viewport: { width: 1280, height: 480 }, isMobile: false, hasTouch: false });
+
+  test('the disclaimer stays and the controls keep their second row', async ({ page }) => {
+    await installMocks(page);
+    await page.goto('/');
+    await expect(page.getByTestId('composer-disclaimer')).toBeVisible();
+    const box = (await page.getByTestId('composer-textarea').boundingBox())!;
+    const send = (await page.getByTestId('composer-send').boundingBox())!;
+    expect(send.y).toBeGreaterThanOrEqual(box.y + box.height - 1);
+  });
+});
+
+// An upright phone with the keyboard open: the page shrinks to about 360 x 300,
+// wider than tall, but it is not on its side.
+test.describe('an upright phone with the keyboard open', () => {
+  test.use({ viewport: { width: 360, height: 300 } });
+
+  test('keeps the disclaimer', async ({ page }) => {
+    await installMocks(page);
+    await page.goto('/');
+    await expect(page.getByTestId('composer-disclaimer')).toBeAttached();
+    await expect(page.getByTestId('composer-disclaimer')).not.toHaveCSS('display', 'none');
   });
 });
 

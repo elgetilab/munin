@@ -183,7 +183,7 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
       data-testid="knowledge-panel"
       data-sheet={sheet ? (full ? 'full' : 'half') : undefined}
       style={sheet ? sheetStyle(full, drag.offset, drag.dragging) : undefined}
-      className="fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary max-xl:pt-[env(safe-area-inset-top)] max-xl:pb-[env(safe-area-inset-bottom)] max-xl:pl-[env(safe-area-inset-left)] max-xl:pr-[env(safe-area-inset-right)] max-md:top-auto max-md:pt-0 max-md:rounded-t-2xl max-md:shadow-2xl max-md:animate-sheet-up max-md:transition-[height,transform] max-md:duration-200 max-md:ease-out motion-reduce:animate-none motion-reduce:transition-none xl:static xl:z-auto xl:w-72 xl:flex-shrink-0 xl:border-l xl:border-border xl:h-full"
+      className="fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary max-xl:pt-[env(safe-area-inset-top)] max-xl:pb-[env(safe-area-inset-bottom)] max-xl:pl-[env(safe-area-inset-left)] max-xl:pr-[env(safe-area-inset-right)] max-md:top-auto max-md:pt-0 max-md:rounded-t-2xl max-md:shadow-2xl max-md:motion-safe:animate-sheet-up max-md:motion-safe:transition-[height,transform] max-md:duration-200 max-md:ease-out xl:static xl:z-auto xl:w-72 xl:flex-shrink-0 xl:border-l xl:border-border xl:h-full"
     >
       {/* Header. On a phone the grab handle and the header drag the sheet. */}
       <div {...(sheet ? drag.bind : {})} data-testid="knowledge-drag" className="flex-shrink-0 border-b border-border max-md:touch-none max-md:select-none">

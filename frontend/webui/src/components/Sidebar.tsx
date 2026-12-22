@@ -1148,7 +1148,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
 
       {/* Search overlay — centered on screen */}
       {searchOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]">
+        <div data-no-drawer-swipe className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]">
           {/* Backdrop */}
           <div className={`absolute inset-0 ${DIALOG_BACKDROP}`} onClick={() => closeSearch()} />
 
