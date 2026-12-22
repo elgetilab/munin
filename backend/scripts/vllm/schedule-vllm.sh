@@ -40,6 +40,9 @@ SCRIPT_DIR="/opt/cluster/scripts/llm"
 PROFILE_FILE="${VLLM_PROFILE_FILE:-/opt/munin/logs/vllm_profile}"
 CRON_FILE="${VLLM_CRON_FILE:-/etc/cron.d/hugin-cluster}"
 SERVICE_HOURS_FILE="${MUNIN_SERVICE_HOURS_FILE:-/opt/munin/config/service-hours.env}"
+# The vLLM job scripts source this file. A shell syntax error in it kills every
+# job within a second, so `start` checks it first (see check_cluster_env).
+CLUSTER_ENV="${VLLM_CLUSTER_ENV:-/opt/hugin/config/cluster.env}"
 
 # Ensure log directory exists
 mkdir -p "$LOG_DIR"
@@ -120,6 +123,26 @@ write_service_hours() {
     } > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$SERVICE_HOURS_FILE" || rm -f "$tmp"
 }
 
+# Refuse to submit when cluster.env would not parse. On 2026-12-22 a line with
+# an unquoted value (`X=Name <addr>`, fine in a docker .env, a syntax error in
+# bash) made every vLLM job exit within a second from 06:00 to 09:25, while
+# this script kept logging "started". Only line numbers are logged: bash's own
+# message can quote part of a value, and the file holds secrets. A file this
+# user cannot read (a non-root run) is skipped with a note, not refused.
+check_cluster_env() {
+    [ -e "$CLUSTER_ENV" ] || return 0
+    if [ ! -r "$CLUSTER_ENV" ]; then
+        log "NOTE: cannot read $CLUSTER_ENV as $(id -un); syntax check skipped"
+        return 0
+    fi
+    local lines
+    if ! lines=$(bash -n "$CLUSTER_ENV" 2>&1); then
+        lines=$(printf '%s\n' "$lines" | grep -oE 'line [0-9]+' | sort -u -t' ' -k2,2n | paste -sd, -)
+        log "ERROR: $CLUSTER_ENV has a shell syntax error (${lines:-line unknown}); the vLLM job would die on start. Not submitting. Quote the value (KEY='value'), then check with: bash -n $CLUSTER_ENV"
+        return 1
+    fi
+}
+
 case "$ACTION" in
     start|stop|service-hours) write_service_hours ;;
 esac
@@ -154,6 +177,8 @@ case "$ACTION" in
             log "Phase 2 (Munin) may not be installed yet"
             exit 1
         fi
+
+        check_cluster_env || exit 1
 
         # Submit job
         JOB_ID=$(sbatch --parsable "$VLLM_SCRIPT" 2>/dev/null)

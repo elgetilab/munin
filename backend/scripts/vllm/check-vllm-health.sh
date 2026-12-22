@@ -53,6 +53,12 @@ WINDOW_STOP_H=2
 # human's problem and the alert says so.
 RESTART_COOLDOWN=3600
 
+# After submitting a restart, wait this long and check that the job is still
+# queued or running. A job that dies at once (2026-12-22: cluster.env would not
+# parse, so every job exited within a second) leaves the queue empty, and before
+# this check the incident said "restart submitted" for three hours.
+SETTLE_SECONDS="${VLLM_HEALTH_SETTLE:-30}"
+
 DRY_RUN=0
 [ "$1" = "--dry-run" ] && DRY_RUN=1
 
@@ -308,7 +314,13 @@ LAST=0
 AGE=$(( NOW - LAST ))
 
 if [ "$AGE" -lt "$RESTART_COOLDOWN" ]; then
-    alert cooldown "vLLM is down and was already restarted ${AGE}s ago (cooldown ${RESTART_COOLDOWN}s). NOT resubmitting again; this looks like a crashloop and needs a human. Check /opt/munin/logs/vllm-service-*.out"
+    # Same incident as the restart that just died: stay in that class, so the
+    # hourly runs do not alternate restart_died / cooldown and post each time.
+    if [ "$INC_CLASS" = "restart_died" ]; then
+        alert restart_died "vLLM is still down; the last restart job died at once (${AGE}s ago). Not resubmitting yet."
+        exit 1
+    fi
+    alert cooldown"vLLM is down and was already restarted ${AGE}s ago (cooldown ${RESTART_COOLDOWN}s). NOT resubmitting again; this looks like a crashloop and needs a human. Check /opt/munin/logs/vllm-service-*.out"
     exit 1
 fi
 
@@ -325,9 +337,24 @@ fi
 
 echo "$NOW" > "$STAMP_FILE"
 log "  restarting vLLM via $SCHEDULE_VLLM start"
-if "$SCHEDULE_VLLM" start >>"$LOG_FILE" 2>&1; then
-    alert restart_submitted "vLLM was down with node $NODE_STATE and no job queued; submitted a restart. Verify it comes up: squeue, then curl $HEALTH_URL"
-else
-    alert restart_failed "vLLM was down and the restart command FAILED. Needs a human. See $LOG_FILE"
+START_OUT=$("$SCHEDULE_VLLM" start 2>&1)
+START_RC=$?
+[ -n "$START_OUT" ] && printf '%s\n' "$START_OUT" >> "$LOG_FILE"
+if [ "$START_RC" -ne 0 ]; then
+    # The last line is schedule-vllm.sh's own reason, for example the
+    # cluster.env syntax check (which names line numbers, never values).
+    REASON=$(printf '%s\n' "$START_OUT" | grep -v '^[[:space:]]*$' | tail -1 | sed 's/^[0-9-]* [0-9:]*: //' | cut -c1-300)
+    alert restart_failed "vLLM was down and the restart command FAILED. Needs a human. ${REASON:+Reason: $REASON. }See $LOG_FILE"
+    exit 1
 fi
+
+# Did the job stay? Pending is fine (it waits for GPUs); gone is not.
+sleep "$SETTLE_SECONDS"
+JOB=$(squeue -h -n vllm-service,vllm-service-tp2 -o "%i %T" 2>/dev/null | head -1)
+if [ -z "$JOB" ] && ! curl -fsS --max-time 10 "$HEALTH_URL" >/dev/null 2>&1; then
+    alert restart_died "vLLM was down; the restart job was submitted but was gone from the queue ${SETTLE_SECONDS}s later, so it died at once. Needs a human. Check the newest /opt/munin/logs/vllm-service-*.err (a cluster.env that does not parse looks like this: bash -n /opt/hugin/config/cluster.env)"
+    exit 1
+fi
+log "  restart job after ${SETTLE_SECONDS}s: ${JOB:-none, but vLLM answers}"
+alert restart_submitted "vLLM was down with node $NODE_STATE and no job queued; submitted a restart (job ${JOB:-?} still there after ${SETTLE_SECONDS}s). Verify it comes up: squeue, then curl $HEALTH_URL"
 exit 1

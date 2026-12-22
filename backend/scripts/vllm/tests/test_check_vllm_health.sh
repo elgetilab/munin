@@ -46,7 +46,19 @@ STUB
 printf '#!/bin/bash\ncat "%s/jobs" 2>/dev/null\n' "$T" > "$T/bin/squeue"
 printf '#!/bin/bash\ncat >/dev/null\n' > "$T/bin/wall"
 printf '#!/bin/bash\necho testhost\n' > "$T/bin/hostname"
-printf '#!/bin/bash\necho "schedule $*" >> "%s/schedule.txt"\n' "$T" > "$T/bin/schedule-vllm.sh"
+# schedule-vllm.sh: records the call. With $T/job_survives the submitted job
+# shows up in squeue; without it the job "dies at once" (queue stays empty).
+# With $T/start_fails it exits 1 with a reason line, like the env check.
+cat > "$T/bin/schedule-vllm.sh" <<STUB
+#!/bin/bash
+echo "schedule \$*" >> "$T/schedule.txt"
+if [ -f "$T/start_fails" ]; then
+    echo "2026-12-22 06:00:00: ERROR: /x/cluster.env has a shell syntax error (line 178); the vLLM job would die on start. Not submitting."
+    exit 1
+fi
+[ -f "$T/job_survives" ] && echo "124 PENDING" > "$T/jobs"
+echo "2026-12-22 06:00:00: vLLM service started (Job ID: 124)"
+STUB
 chmod +x "$T/bin/"*
 echo 'MUNIN_ALERT_WEBHOOK=https://discord.com/api/webhooks/0/test-token' > "$T/cluster.env"
 
@@ -57,7 +69,7 @@ run() {
     VLLM_HEALTH_CLUSTER_ENV="$T/cluster.env" \
     VLLM_HEALTH_SCHEDULE_VLLM="$T/bin/schedule-vllm.sh" \
     VLLM_HEALTH_RETRIEVAL_WINDOW_CMD="cat '$T/window'" \
-    VLLM_HEALTH_HOUR=12 MUNIN_ALERT_FORMAT="" \
+    VLLM_HEALTH_HOUR=12 VLLM_HEALTH_SETTLE=0 MUNIN_ALERT_FORMAT="" \
         bash "$SCRIPT" "$@" >/dev/null 2>&1
 }
 posts() { [ -f "$T/posts.txt" ] && wc -l < "$T/posts.txt" || echo 0; }
@@ -103,8 +115,12 @@ check "healthy after recovery is quiet"   [ "$(posts)" -eq 2 ]
 # restart submitted, then a stuck job.
 rm -f "$T/healthy"
 echo "IDLE" > "$T/node_state"
+touch "$T/job_survives"
 run
+rm -f "$T/job_survives"
 check "restart path posts"                [ "$(posts)" -eq 3 ]
+check "surviving job is restart_submitted" grep -q ' restart_submitted$' "$T/state/vllm-health.incident"
+check "post names the surviving job"      last_post_has 'job 124 PENDING still there'
 check "restart was submitted"             grep -q 'schedule start' "$T/schedule.txt"
 echo "123 PENDING" > "$T/jobs"
 run
@@ -132,9 +148,35 @@ echo "DOWN" > "$T/node_state"
 run
 check "placeholder webhook never POSTs"   [ "$(posts)" -eq 5 ]
 
+# 8b. A restart job that dies at once: restart_died, posted once, and the
+# cooldown runs that follow stay in that class (no alternating posts).
+rm -f "$T/state/vllm-health.incident" "$T/state/vllm-health-restart.stamp" "$T/jobs"
+echo 'MUNIN_ALERT_WEBHOOK=https://discord.com/api/webhooks/0/test-token' > "$T/cluster.env"
+echo "IDLE" > "$T/node_state"
+run
+check "dead job: restart was attempted"   [ "$(grep -c 'schedule start' "$T/schedule.txt")" -eq 2 ]
+check "dead job: incident restart_died"   grep -q ' restart_died$' "$T/state/vllm-health.incident"
+check "dead job: posted once"             [ "$(posts)" -eq 6 ]
+check "dead job: post says it died"       last_post_has 'gone from the queue 0s later'
+run
+check "dead job: cooldown stays silent"   [ "$(posts)" -eq 6 ]
+check "dead job: class kept in cooldown"  grep -q ' restart_died$' "$T/state/vllm-health.incident"
+check "dead job: no second submit"        [ "$(grep -c 'schedule start' "$T/schedule.txt")" -eq 2 ]
+
+# 8c. schedule-vllm.sh refuses (cluster.env check): restart_failed with its reason.
+rm -f "$T/state/vllm-health.incident" "$T/state/vllm-health-restart.stamp" "$T/jobs"
+touch "$T/start_fails"
+run
+rm -f "$T/start_fails"
+check "refused start: restart_failed"     grep -q ' restart_failed$' "$T/state/vllm-health.incident"
+check "refused start: reason in the post" last_post_has 'Reason: ERROR: /x/cluster.env has a shell syntax error (line 178)'
+check "refused start: no timestamp in it" bash -c "! tail -1 '$T/posts.txt' | grep -q 'Reason: 2026-'"
+check "refused start: reason in the log"  grep -q 'shell syntax error (line 178)' "$T/log/vllm-health.log"
+rm -f "$T/state/vllm-health.incident" "$T/state/vllm-health-restart.stamp"
+
 # 9. Outside the serving window nothing is probed or posted.
 VLLM_HEALTH_HOUR=3 run
-check "outside window is a no-op"         [ "$(posts)" -eq 5 ]
+check "outside window is a no-op"         [ "$(posts)" -eq 8 ]
 
 # 10. Drift: /api/system and the retrieval window against vLLM. Warnings only.
 rm -f "$T/state/vllm-health.incident"
@@ -154,7 +196,7 @@ check "drift: other model is warned"          grep -q 'WARNING: drift: active pr
 check "drift: missing serving is warned"      grep -q 'WARNING: drift: /api/system has no serving' "$T/log/vllm-health.log"
 check "drift: retrieval window is warned"     grep -q 'WARNING: drift: retrieval trims to VLLM_MAX_MODEL_LEN=65536' "$T/log/vllm-health.log"
 check "drift: never fails the run"           [ "$rc" -eq 0 ]
-check "drift: never posts an alert"           [ "$(posts)" -eq 5 ]
+check "drift: never posts an alert"           [ "$(posts)" -eq 8 ]
 # Standby answering under the primary's id (no max_model_len): no verdict.
 echo '{"data":[{"id":"m1","owned_by":"munin","root":"claude-haiku-5-5"}]}' > "$T/models.json"
 : > "$T/log/vllm-health.log"

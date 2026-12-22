@@ -32,7 +32,7 @@ def make_env(tmp: Path, cron: str | None, job: str = "") -> dict:
     bin_.mkdir()
     (bin_ / "squeue").write_text(f"#!/bin/bash\nprintf '%s' '{job}'\n")
     (bin_ / "scancel").write_text("#!/bin/bash\nexit 0\n")
-    (bin_ / "sbatch").write_text("#!/bin/bash\necho 42\n")
+    (bin_ / "sbatch").write_text(f"#!/bin/bash\necho \"$*\" >> {tmp}/sbatch.txt\necho 42\n")
     for f in bin_.iterdir():
         f.chmod(0o755)
     (tmp / "config").mkdir()
@@ -45,6 +45,7 @@ def make_env(tmp: Path, cron: str | None, job: str = "") -> dict:
         "VLLM_PROFILE_FILE": str(tmp / "vllm_profile"),
         "MUNIN_SERVICE_HOURS_FILE": str(tmp / "config" / "service-hours.env"),
         "MUNIN_SERVICE_TZ": "Europe/Berlin",
+        "VLLM_CLUSTER_ENV": str(tmp / "cluster.env"),
     }
 
 
@@ -109,6 +110,44 @@ def test_status_does_not_write():
     with tempfile.TemporaryDirectory() as d:
         env = make_env(Path(d), CRON.format(start="", stop=""))
         assert run(env, "status") == {}
+
+
+def _start_with_scripts(env_text: str | None):
+    # SCRIPT_DIR is fixed, so run a copy whose SCRIPT_DIR points at a temp dir.
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        env = make_env(tmp, CRON.format(start="", stop=""))
+        if env_text is not None:
+            (tmp / "cluster.env").write_text(env_text)
+        sd = tmp / "llm"
+        sd.mkdir()
+        (sd / "start-vllm-service.sh").write_text("#!/bin/bash\n")
+        copy = tmp / "schedule-vllm.sh"
+        copy.write_text(SCRIPT.read_text().replace('SCRIPT_DIR="/opt/cluster/scripts/llm"', f'SCRIPT_DIR="{sd}"'))
+        r = subprocess.run(["bash", str(copy), "start"], env=env, capture_output=True, text=True, timeout=30)
+        log = (tmp / "log" / "vllm-schedule.log")
+        return r, (tmp / "sbatch.txt").exists(), log.read_text() if log.exists() else ""
+
+
+def test_start_refuses_a_cluster_env_that_does_not_parse():
+    bad = "A=1\nJOBS_SMTP_SENDER=Munin <noreply@secret-value.example>\nB=2\n"
+    r, submitted, log = _start_with_scripts(bad)
+    assert r.returncode == 1, r.stdout
+    assert not submitted
+    assert "shell syntax error (line 2)" in log
+    # Never a value from the file, not even a fragment bash quotes.
+    assert "secret-value" not in log and "noreply" not in log and "secret-value" not in r.stdout
+
+
+def test_start_submits_with_a_good_cluster_env():
+    r, submitted, log = _start_with_scripts("A=1\nJOBS_SMTP_SENDER='Munin <noreply@x.example>'\n")
+    assert r.returncode == 0 and submitted, log
+    assert "vLLM service started (Job ID: 42)" in log
+
+
+def test_start_without_cluster_env_still_submits():
+    r, submitted, _ = _start_with_scripts(None)
+    assert r.returncode == 0 and submitted
 
 
 def main() -> int:
