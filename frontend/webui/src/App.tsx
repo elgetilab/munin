@@ -1477,9 +1477,11 @@ export default function App() {
             ) : isOffline ? (
               <SleepingPage nextStart={status?.vllm?.next_start} />
             ) : isEmpty ? (
-              /* Sits a little above the middle, where the eye puts the centre. */
-              <div className="flex-1 flex flex-col items-center justify-center gap-4 px-4 pb-[12dvh]">
-                <div className="flex items-center gap-3 px-4">
+              /* Sits a little above the middle, where the eye puts the centre.
+                 On a phone the greeting takes the free space and the composer
+                 docks at the bottom, where it sits in a running chat. */
+              <div className="flex-1 flex flex-col items-center justify-center gap-4 px-4 pb-[12dvh] max-md:justify-end max-md:gap-0 max-md:px-0 max-md:pb-0 short-landscape:justify-end short-landscape:gap-0 short-landscape:px-0 short-landscape:pb-0">
+                <div data-testid="empty-greeting" className="flex items-center gap-3 px-4 max-md:flex-1 max-md:min-h-0 short-landscape:flex-1 short-landscape:min-h-0">
                   <FeatherVortex size="idle" />
                   <h1 className="text-[1.75rem] md:text-3xl font-semibold tracking-tight text-text-primary text-center">
                     {greeting || 'How can I help you today?'}

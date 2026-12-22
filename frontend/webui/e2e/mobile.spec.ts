@@ -718,3 +718,79 @@ test.describe('drag gestures on a phone', () => {
     await expect.poll(() => page.evaluate(() => (history.state?.muninLayers ?? []).length)).toBe(0);
   });
 });
+
+// The composer on an empty chat sits where it sits in a running chat: at the
+// bottom, in the thumb's reach, with the greeting above it.
+test.describe('the empty chat on a phone', () => {
+  test('docks the composer at the bottom, greeting above it', async ({ page }) => {
+    await installMocks(page);
+    await page.goto('/');
+    const bubble = (await page.locator('#composer-bubble').boundingBox())!;
+    expect(844 - (bubble.y + bubble.height)).toBeLessThan(120);
+    const greeting = (await page.getByTestId('empty-greeting').boundingBox())!;
+    expect(greeting.y + greeting.height).toBeLessThanOrEqual(bubble.y);
+    await expect(page.getByTestId('composer-disclaimer')).toBeVisible();
+  });
+});
+
+const longReply = () => [
+  ev.conversation('conv-land'), ev.routing('general'),
+  ...tokens(Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} of a long answer.\n\n`).join(''), 8),
+  ev.done(),
+];
+
+// A phone on its side (844 x 390): the review measured 125 px of transcript.
+test.describe('a phone in landscape', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('drops the disclaimer, folds the composer to one row and leaves the transcript the room', async ({ page }) => {
+    await installMocks(page, { chatScript: longReply() });
+    await page.goto('/');
+    await expect(page.getByTestId('composer-disclaimer')).toBeHidden();
+    await page.getByTestId('composer-textarea').fill('Tell me a lot');
+    await page.getByTestId('composer-send').tap();
+    await expect(page.getByText('Paragraph 40 of a long answer.')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('composer-send')).toBeVisible();
+    await expect(page.getByTestId('composer-disclaimer')).toBeHidden();
+
+    // One row: Attach, the box and Send share a line.
+    const box = (await page.getByTestId('composer-textarea').boundingBox())!;
+    const send = (await page.getByTestId('composer-send').boundingBox())!;
+    const attach = (await page.getByRole('button', { name: 'Attach' }).first().boundingBox())!;
+    for (const b of [send, attach]) {
+      expect(Math.abs((b.y + b.height / 2) - (box.y + box.height / 2))).toBeLessThan(12);
+    }
+    expect(attach.x).toBeLessThan(box.x);
+    expect(send.x).toBeGreaterThan(box.x + box.width - 1);
+    expect(send.height).toBeGreaterThanOrEqual(44);
+
+    const scroller = page.getByTestId('sent-message-spacer').locator('..');
+    const area = (await scroller.boundingBox())!;
+    expect(area.height).toBeGreaterThan(180);
+
+    // Scrolled up, the jump button sits inside the list's bottom padding, so
+    // with the list at its end the last line stays clear of it.
+    await scroller.evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); });
+    const jump = page.getByRole('button', { name: 'Scroll to bottom' });
+    await expect(jump).toBeVisible();
+    const j = (await jump.boundingBox())!;
+    expect(j.height).toBeGreaterThanOrEqual(44);
+    const padBottom = await scroller.evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom));
+    expect(padBottom).toBeGreaterThanOrEqual(area.y + area.height - j.y);
+  });
+});
+
+test.describe('on a desktop the empty chat and the composer keep their layout', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
+
+  test('the composer stays centred with the disclaimer under it, its controls on a second row', async ({ page }) => {
+    await installMocks(page);
+    await page.goto('/');
+    const bubble = (await page.locator('#composer-bubble').boundingBox())!;
+    expect(900 - (bubble.y + bubble.height)).toBeGreaterThan(250);
+    await expect(page.getByTestId('composer-disclaimer')).toBeVisible();
+    const box = (await page.getByTestId('composer-textarea').boundingBox())!;
+    const send = (await page.getByTestId('composer-send').boundingBox())!;
+    expect(send.y).toBeGreaterThanOrEqual(box.y + box.height - 1);
+  });
+});

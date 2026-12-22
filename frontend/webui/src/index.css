@@ -42,6 +42,10 @@
   --color-focus-ring: #d9b56f;
 }
 
+/* A phone on its side: so little height that the composer folds to one row,
+   the disclaimer goes, and the transcript keeps the room (short-landscape:). */
+@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 500px));
+
 /* A bottom sheet rising into view on a phone (KnowledgePanel). Its own block:
    the one above is the palette, which themeSync.test.ts keeps equal to style.css. */
 @theme {
