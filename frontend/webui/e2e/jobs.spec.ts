@@ -113,10 +113,12 @@ test.describe('jobs', () => {
       const header = page.locator('header').first();
       const box = await header.boundingBox();
       expect(box?.height ?? 0).toBeLessThan(60);
-      for (const name of ['Chat', 'Upload']) {
+      // On a phone the menu button opens the chat's drawer, whose account menu has Upload.
+      for (const name of width < 768 ? ['Chat'] : ['Chat', 'Upload']) {
         const link = header.getByRole('link', { name, exact: true });
         await expect(link).toBeInViewport();
       }
+      if (width < 768) await expect(header.getByRole('button', { name: 'Show sidebar' })).toBeInViewport();
       await expect(header.getByText('Compute', { exact: true })).toBeInViewport();
     });
   }

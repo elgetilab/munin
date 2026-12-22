@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installMocks } from './fixtures/mock';
+import { installJobsMocks } from './fixtures/jobs';
+import { conversationSummary } from './fixtures/scenarios';
 import { ev, tokens } from './fixtures/sse';
 
 // A phone, as a phone: touch, a mobile viewport, and taps instead of clicks.
@@ -98,6 +100,75 @@ test.describe('on a phone', () => {
   });
 });
 
+// Compute and Knowledge had no menu on a phone: only their own name, Chat and
+// Upload, so Settings, Docs or the other page meant a trip through the chat.
+// They now open the chat's drawer from the same menu button (2026-12-22).
+const headerOverflow = (page: Page) =>
+  page.locator('header').first().evaluate((h) => {
+    const right = h.getBoundingClientRect().right;
+    return Math.max(0, ...Array.from(h.querySelectorAll('a, button, span')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 ? Math.ceil(r.right - right) : 0;
+    }));
+  });
+
+for (const [path, heading, other, otherUrl] of [
+  ['compute', 'Compute', 'Knowledge', /\/knowledge$/],
+  ['knowledge', 'Knowledge Base', 'Compute', /\/compute$/],
+] as const) {
+  test.describe(`the ${path} page on a phone`, () => {
+    for (const width of [390, 360]) {
+      test(`has the chat's menu button at ${width}px, and its drawer reaches the other page`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await installMocks(page);
+        await installJobsMocks(page);
+        await page.goto(`/${path}`);
+        await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+        const menu = page.getByRole('button', { name: 'Show sidebar' });
+        const box = await menu.boundingBox();
+        expect(box?.width).toBeGreaterThanOrEqual(44);
+        expect(box?.height).toBeGreaterThanOrEqual(44);
+        expect(await headerOverflow(page)).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+
+        await menu.tap();
+        const drawer = page.getByRole('dialog', { name: 'Menu' });
+        await expect(drawer).toBeVisible();
+        await drawer.getByRole('link', { name: other, exact: true }).tap();
+        await expect(page).toHaveURL(otherUrl);
+        await expect(drawer).toBeHidden();
+      });
+    }
+
+    test('the drawer closes with Back, and its chats and New chat leave the page', async ({ page }) => {
+      await installMocks(page, { conversations: [conversationSummary('cA', 'Conversation A')] });
+      await installJobsMocks(page);
+      await page.goto(`/${path}`);
+      const menu = page.getByRole('button', { name: 'Show sidebar' });
+      const drawer = page.getByRole('dialog', { name: 'Menu' });
+
+      await menu.tap();
+      await expect(drawer).toBeVisible();
+      await page.goBack();
+      await expect(drawer).toBeHidden();
+      await expect(page).toHaveURL(new RegExp(`/${path}$`));
+
+      await menu.tap();
+      await drawer.getByRole('link', { name: 'Conversation A' }).tap();
+      await expect(page).toHaveURL(/\/c\/cA$/);
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeHidden();
+      await expect(page.getByTestId('composer-textarea')).toBeVisible();
+
+      await page.goto(`/${path}`);
+      await menu.tap();
+      await drawer.getByRole('link', { name: 'New chat' }).tap();
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeHidden();
+      await expect(page.getByTestId('composer-textarea')).toBeVisible();
+    });
+  });
+}
+
 test.describe('on a desktop the same changes stay out of the way', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
 
@@ -109,4 +180,18 @@ test.describe('on a desktop the same changes stay out of the way', () => {
     await page.getByRole('button', { name: 'Search chats' }).click();
     expect(await fontPx(page, 'Search conversations')).toBe(14);
   });
+
+  // From md up these pages keep their header as it was, with no menu button.
+  for (const [width, path] of [[768, 'compute'], [1280, 'compute'], [768, 'knowledge'], [1280, 'knowledge']] as const) {
+    test(`the ${path} page at ${width}px has no menu button and keeps its Chat link`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installMocks(page);
+      await installJobsMocks(page);
+      await page.goto(`/${path}`);
+      const header = page.locator('header').first();
+      await expect(header.getByRole('link', { name: 'Chat', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeHidden();
+      await expect(page.locator('aside')).toHaveCount(0);
+    });
+  }
 });
