@@ -66,6 +66,21 @@ function isBelowLg() {
   return typeof window.matchMedia === 'function' && window.matchMedia(BELOW_LG).matches;
 }
 
+// Tailwind's md breakpoint. Below it the Compute and Knowledge pages have no room
+// for their site links, so they open the chat's drawer from the same menu button.
+const BELOW_MD = '(width < 48rem)';
+
+function subscribeBelowMd(onChange: () => void) {
+  if (typeof window.matchMedia !== 'function') return () => {};
+  const query = window.matchMedia(BELOW_MD);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+function isBelowMd() {
+  return typeof window.matchMedia === 'function' && window.matchMedia(BELOW_MD).matches;
+}
+
 // Set once per browser tab session; see the isEphemeral reset below.
 const SESSION_STARTED_KEY = 'munin_session_started';
 
@@ -363,7 +378,10 @@ export default function App() {
     lastBelowLg.current = belowLg;
     syncSidebarToWidth(belowLg);
   }, [belowLg, syncSidebarToWidth]);
-  const drawerOpen = sidebarOpen && belowLg && !showKnowledgePage && !showJobsPage;
+  const belowMd = useSyncExternalStore(subscribeBelowMd, isBelowMd);
+  // The Compute and Knowledge pages have the drawer on a phone only.
+  const onPage = !!showKnowledgePage || !!showJobsPage;
+  const drawerOpen = sidebarOpen && belowLg && (!onPage || belowMd);
   const overlayView = showAdmin ? 'admin' : editingProject ? 'project' : showSettings ? 'settings' : null;
   const overlayProject = overlayView === 'project' ? editingProject : null;
   // While Settings is open its entry's URL names the tab (#api), for a link or reload.
@@ -957,6 +975,42 @@ export default function App() {
     if (files && files.length > 0) chatInputRef.current?.handleDroppedFiles(files);
   };
 
+  // The drawer: the chat's sidebar over the page below lg, and on a phone the
+  // Compute and Knowledge pages open it too. From there an item that belongs to
+  // the chat (a chat, New chat, Settings, Admin, a project) leaves the page first.
+  const closePage = () => { setShowKnowledgePage(false); setShowJobsPage(false); };
+  const leavePage = (path?: string) => {
+    if (!onPage) return;
+    closePage();
+    pushAppPath(path ?? (conversationId ? conversationPath(conversationId) : '/'));
+  };
+  const sidebarDrawer = (
+    <>
+      {/* Backdrop on mobile */}
+      <div
+        className={`fixed inset-0 ${SCRIM} z-40 lg:hidden`}
+        aria-hidden="true"
+        onClick={() => setSidebarOpen(false)}
+      />
+      <div {...drawerModal.panelProps} className="fixed inset-y-0 left-0 z-50 lg:relative lg:z-auto outline-none">
+        {drawerOpen && <h2 id={drawerModal.titleId} className="sr-only">Menu</h2>}
+        <Sidebar
+          currentId={conversationId}
+          onSelect={(id) => { if (!handleSelectChat(id)) return; leavePage(conversationPath(id)); setShowSettings(false); setEditingProject(null); closeDrawerOnPhone(); }}
+          onNewChat={() => { if (handleNewChat()) { closePage(); closeDrawerOnPhone(); } }}
+          onNewChatInProject={(pid) => { if (handleNewChatInProject(pid)) { closePage(); closeDrawerOnPhone(); } }}
+          onOpenProjectSettings={(project) => { leavePage(); handleOpenProjectSettings(project); closeDrawerOnPhone(); }}
+          refreshKey={sidebarRefreshKey}
+          onOpenSettings={() => { leavePage(); setShowSettings(true); setEditingProject(null); setShowAdmin(false); closeDrawerOnPhone(); }}
+          onOpenAdmin={() => { leavePage(); setShowAdmin(true); setShowSettings(false); setEditingProject(null); closeDrawerOnPhone(); }}
+          onOpenKnowledge={() => { handleOpenKnowledgePage(); closeDrawerOnPhone(); }}
+          onOpenJobs={() => { handleOpenJobsPage(); closeDrawerOnPhone(); }}
+          onCloseDrawer={drawerOpen ? () => setSidebarOpen(false) : undefined}
+        />
+      </div>
+    </>
+  );
+
   // ── Jobs full-page view ───────────────────────────────────────────────────
   if (showJobsPage) {
     return (
@@ -964,9 +1018,19 @@ export default function App() {
         {/* The Knowledge page's header, with Compute as the current page.
             gap-2 below md: "Compute" is wider than "Jobs" was and must still fit at 390px. */}
         <header className="flex items-center gap-2 md:gap-3 px-3 py-2 border-b border-border bg-bg-secondary">
+          {/* The chat's menu button, on a phone only: it opens the same drawer. */}
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            className={`${NAV_ITEM} ${NAV_IDLE} md:hidden justify-center !px-0 w-11 h-11 -my-1.5 flex-shrink-0`}
+            title="Show sidebar"
+            aria-label="Show sidebar"
+          >
+            <MenuIcon size={18} />
+          </button>
           <a href={SITE_HOME} className="flex-shrink-0 flex items-center gap-2 px-1 no-underline whitespace-nowrap">
             <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
-            <span className="text-text-primary font-semibold text-[15px]">Munin</span>
+            <span className="max-md:hidden text-text-primary font-semibold text-[15px]">Munin</span>
           </a>
           <div className="flex-1" />
           <nav className="flex-shrink-0 flex gap-0.5">
@@ -993,12 +1057,14 @@ export default function App() {
               }}
               className={`${NAV_ITEM} ${NAV_IDLE}`}
             >Chat</a>
-            <a href={UPLOAD_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>
+            {/* On a phone Upload is in the drawer's account menu, which makes room for the menu button. */}
+            <a href={UPLOAD_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>
           </nav>
           <span aria-hidden="true" className="hidden md:block w-px h-4 bg-border" />
           <ThemeToggle className="-ml-1.5" />
         </header>
         <JobsPage initialRoute={typeof showJobsPage === 'string' ? showJobsPage : undefined} />
+        {drawerOpen && sidebarDrawer}
         <SessionNotice />
         {showMuninCode && <MuninCodeDialog />}
       </div>
@@ -1013,9 +1079,19 @@ export default function App() {
         {/* On a phone only the links that fit: the logo goes Home, and the account
             menu back in the chat has the rest. */}
         <header className="flex items-center gap-3 px-3 py-2 border-b border-border bg-bg-secondary">
+          {/* The chat's menu button, on a phone only: it opens the same drawer. */}
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            className={`${NAV_ITEM} ${NAV_IDLE} md:hidden justify-center !px-0 w-11 h-11 -my-1.5 flex-shrink-0`}
+            title="Show sidebar"
+            aria-label="Show sidebar"
+          >
+            <MenuIcon size={18} />
+          </button>
           <a href={SITE_HOME} className="flex-shrink-0 flex items-center gap-2 px-1 no-underline whitespace-nowrap">
             <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
-            <span className="text-text-primary font-semibold text-[15px]">Munin</span>
+            <span className="max-md:hidden text-text-primary font-semibold text-[15px]">Munin</span>
           </a>
           <div className="flex-1" />
           <nav className="flex-shrink-0 flex gap-0.5">
@@ -1047,7 +1123,8 @@ export default function App() {
               }}
               className={`${NAV_ITEM} ${NAV_IDLE}`}
             >Chat</a>
-            <a href={UPLOAD_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>
+            {/* On a phone Upload is in the drawer's account menu, which makes room for the menu button. */}
+            <a href={UPLOAD_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>
           </nav>
           <span aria-hidden="true" className="hidden md:block w-px h-4 bg-border" />
           <ThemeToggle className="-ml-1.5" />
@@ -1063,6 +1140,7 @@ export default function App() {
             pushAppPath('/');
           }}
         />
+        {drawerOpen && sidebarDrawer}
         <SessionNotice />
         {showMuninCode && <MuninCodeDialog />}
       </div>
@@ -1096,32 +1174,7 @@ export default function App() {
         </button>
       )}
       {/* Sidebar: a drawer over the page below lg (phones and tablets), inline from lg */}
-      {sidebarOpen && (
-        <>
-          {/* Backdrop on mobile */}
-          <div
-            className={`fixed inset-0 ${SCRIM} z-40 lg:hidden`}
-            aria-hidden="true"
-            onClick={() => setSidebarOpen(false)}
-          />
-          <div {...drawerModal.panelProps} className="fixed inset-y-0 left-0 z-50 lg:relative lg:z-auto outline-none">
-            {drawerOpen && <h2 id={drawerModal.titleId} className="sr-only">Menu</h2>}
-            <Sidebar
-              currentId={conversationId}
-              onSelect={(id) => { if (!handleSelectChat(id)) return; setShowSettings(false); setEditingProject(null); closeDrawerOnPhone(); }}
-              onNewChat={() => { if (handleNewChat()) closeDrawerOnPhone(); }}
-              onNewChatInProject={(pid) => { if (handleNewChatInProject(pid)) closeDrawerOnPhone(); }}
-              onOpenProjectSettings={(project) => { handleOpenProjectSettings(project); closeDrawerOnPhone(); }}
-              refreshKey={sidebarRefreshKey}
-              onOpenSettings={() => { setShowSettings(true); setEditingProject(null); setShowAdmin(false); closeDrawerOnPhone(); }}
-              onOpenAdmin={() => { setShowAdmin(true); setShowSettings(false); setEditingProject(null); closeDrawerOnPhone(); }}
-              onOpenKnowledge={() => { handleOpenKnowledgePage(); closeDrawerOnPhone(); }}
-              onOpenJobs={() => { handleOpenJobsPage(); closeDrawerOnPhone(); }}
-              onCloseDrawer={drawerOpen ? () => setSidebarOpen(false) : undefined}
-            />
-          </div>
-        </>
-      )}
+      {sidebarOpen && sidebarDrawer}
 
       {/* Main area */}
       <div className="flex-1 flex flex-col min-w-0">
@@ -1141,9 +1194,13 @@ export default function App() {
             <MenuIcon size={18} />
           </button>
 
-          {/* Phone: the chat's title, New chat and a labelled ⋯ menu. */}
+          {/* Phone: the chat's title (or the page's, on Settings, Admin and a
+              project's page, which cover the chat), New chat and a labelled ⋯ menu. */}
           <PhoneHeader
-            title={conversationTitle ?? (isEphemeral ? 'Temporary chat' : messages.length > 0 ? 'Untitled chat' : 'New chat')}
+            title={overlayView === 'settings' ? 'Settings'
+              : overlayView === 'admin' ? 'Admin'
+              : overlayView === 'project' ? (editingProject?.name ?? 'Project')
+              : conversationTitle ?? (isEphemeral ? 'Temporary chat' : messages.length > 0 ? 'Untitled chat' : 'New chat')}
             onNewChat={() => { handleNewChat(); }}
             isEphemeral={isEphemeral}
             onToggleEphemeral={handleToggleEphemeral}

@@ -356,13 +356,14 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
   return (
     // A full-screen overlay below xl, where a side column would crush the chat.
     <div {...modal.panelProps} data-testid="artifact-panel" className="fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary xl:static xl:z-auto xl:w-[36rem] xl:border-l xl:border-border xl:h-full">
-      {/* Header */}
+      {/* Header. On a phone, Back and Close are 44px targets: they are the only
+          way out of a panel that covers the whole screen. */}
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
         {selectedArtifactId ? (
           <button
             aria-label="Back to artifact list"
             onClick={() => requestLeave('back')}
-            className="p-2 -m-2 text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+            className="p-2 -m-2 text-text-secondary hover:text-text-primary transition-colors cursor-pointer max-md:min-w-11 max-md:min-h-11 max-md:flex max-md:items-center max-md:justify-center"
           >
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -376,7 +377,7 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
           ref={closeRef}
           aria-label="Close artifacts"
           onClick={() => requestLeave('close')}
-          className="p-2 -m-2 text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+          className="p-2 -m-2 text-text-secondary hover:text-text-primary transition-colors cursor-pointer max-md:min-w-11 max-md:min-h-11 max-md:flex max-md:items-center max-md:justify-center"
         >
           <CloseIcon />
         </button>

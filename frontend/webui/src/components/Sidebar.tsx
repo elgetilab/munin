@@ -843,6 +843,24 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
             <span>Compute</span>
           </a>
         )}
+
+        {/* Below lg the header has no site links, and the account menu, which
+            also lists Knowledge, does not look like a menu: on a phone this row
+            was the missing way out of the chat (2026-12-22). */}
+        {onOpenKnowledge && (
+          <a
+            href="/knowledge"
+            onClick={(e) => {
+              if (isModifiedClick(e)) return;
+              e.preventDefault();
+              onOpenKnowledge();
+            }}
+            className={`lg:hidden ${SIDEBAR_ROW} ${ROW_IDLE}`}
+          >
+            <BookIcon size={16} className="flex-shrink-0" />
+            <span>Knowledge</span>
+          </a>
+        )}
       </div>
 
       {/* Projects + Conversation list */}
