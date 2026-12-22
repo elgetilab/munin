@@ -42,6 +42,22 @@
   --color-focus-ring: #d9b56f;
 }
 
+/* A phone on its side: so little height that the composer folds to one row,
+   the disclaimer goes, and the transcript keeps the room (short-landscape:).
+   A touch screen only, so a short desktop window keeps its layout, and at least
+   30rem wide, so a phone upright with its keyboard open (about 360 x 300 once
+   the keyboard resizes the page) does not count as on its side. */
+@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 500px) and (min-width: 30rem) and (pointer: coarse));
+
+/* A bottom sheet rising into view on a phone (KnowledgePanel). Its own block:
+   the one above is the palette, which themeSync.test.ts keeps equal to style.css. */
+@theme {
+  --animate-sheet-up: sheet-up 200ms ease-out;
+  @keyframes sheet-up {
+    from { transform: translateY(100%); }
+  }
+}
+
 /* Light theme. The inline head script in index.html sets data-theme from the
    munin_theme cookie before CSS loads (src/lib/theme.ts). Unlayered, so it beats
    Tailwind's theme layer. Keep in step with static/shared/style.css. Contrast

@@ -225,7 +225,7 @@ export function MessageList({ messages, streaming, onSendClarification, onDismis
 
   return (
     <div className="flex-1 relative min-h-0 flex flex-col">
-    <div ref={containerRef} onScroll={updateJumpButton} className="flex-1 overflow-y-auto px-4 py-6">
+    <div ref={containerRef} onScroll={updateJumpButton} className="flex-1 overflow-y-auto px-4 py-6 short-landscape:pt-3 short-landscape:pb-14">
       <div ref={columnRef} className={`${CHAT_COLUMN} space-y-6`}>
         {messages.map((msg, i) => {
           const isLast = i === messages.length - 1;
@@ -347,11 +347,12 @@ export function MessageList({ messages, streaming, onSendClarification, onDismis
           scrolled more than JUMP_BUTTON_HIDE_THRESHOLD_PX above the
           bottom. Click to smooth-scroll back. Positioned absolute
           inside the relative wrapper so it floats over the scroll
-          area without participating in flow. */}
+          area without participating in flow. On a phone on its side it sits
+          in the corner, inside the list's bottom padding, clear of the last line. */}
       {showJumpButton && (
         <button
           onClick={scrollToBottom}
-          className="absolute bottom-6 right-6 w-10 h-10 rounded-full bg-bg-tertiary border border-border shadow-lg flex items-center justify-center text-text-secondary hover:text-text-primary hover:border-accent transition-colors cursor-pointer"
+          className="absolute bottom-6 right-6 w-10 h-10 short-landscape:bottom-2 short-landscape:right-2 short-landscape:w-11 short-landscape:h-11 rounded-full bg-bg-tertiary border border-border shadow-lg flex items-center justify-center text-text-secondary hover:text-text-primary hover:border-accent transition-colors cursor-pointer"
           title="Scroll to bottom"
           aria-label="Scroll to bottom"
         >

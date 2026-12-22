@@ -3,7 +3,8 @@ import type { RefObject } from 'react';
 import { fetchChat, fetchChats, deleteChat, renameChat, pinChat, unpinChat, fetchProjects, createProject, deleteProject, updateProject, fileConversation, unfileConversation } from '../lib/api';
 import type { Conversation, ConversationSummary, Project } from '../lib/types';
 import { useMenu } from '../hooks/useMenu';
-import { useModal } from '../hooks/useModal';
+import { useHistoryLayer } from '../hooks/useHistoryLayer';
+import { useBelowMd, useModal } from '../hooks/useModal';
 import { useUiStore } from '../stores/uiStore';
 import { useUserStore } from '../stores/userStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
@@ -100,14 +101,14 @@ const MENU_PANEL = 'fixed z-50 bg-bg-secondary border border-border rounded-lg s
 const MENU_ITEM = 'block w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-bg-tertiary focus-visible:bg-bg-tertiary cursor-pointer no-underline';
 const ACCOUNT_ITEM = 'w-full flex items-center gap-3 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary focus-visible:bg-bg-tertiary transition-colors cursor-pointer no-underline';
 // Every row in the sidebar (New chat, Search, a project, a chat) is one shape:
-// 32px tall (40px on a phone), the same 8px inset, a 14px label. Hover is a
+// 32px tall (44px on a phone, a full touch target), the same 8px inset, a 14px label. Hover is a
 // lighter tint than the current row, so the two can be told apart.
-const SIDEBAR_ROW = 'flex items-center gap-2.5 w-full h-8 max-md:h-10 px-2 rounded-md text-sm text-left no-underline transition-colors cursor-pointer';
+const SIDEBAR_ROW = 'flex items-center gap-2.5 w-full h-8 max-md:h-11 px-2 rounded-md text-sm text-left no-underline transition-colors cursor-pointer';
 const ROW_IDLE = 'text-text-secondary hover:bg-bg-tertiary/60 hover:text-text-primary';
 const ROW_CURRENT = 'bg-bg-tertiary text-text-primary';
 const SECTION_LABEL = 'px-2 pt-3 pb-1 text-xs font-medium text-text-tertiary';
-// A 32px target below md, with negative margin so the row does not grow.
-const ROW_ICON_TARGET = 'max-md:p-[9px] max-md:-my-[9px]';
+// A 44px target below md (the row is 44px tall there), centred on the icon.
+const ROW_ICON_TARGET = 'max-md:min-w-11 max-md:min-h-11 max-md:flex max-md:items-center max-md:justify-center';
 
 /**
  * Puts a row menu next to its trigger with fixed positioning, which is what gets
@@ -326,6 +327,8 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
     setSearchQuery('');
   }, []);
   const searchModal = useModal({ onClose: closeSearch, active: searchOpen, initialFocusRef: searchInputRef });
+  // On a phone Back closes search and leaves the drawer open under it.
+  useHistoryLayer(useBelowMd() && searchOpen, closeSearch);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
 
   // Ctrl+K / ⌘K opens search (lib/searchShortcut.ts says when it does not). With
@@ -770,7 +773,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
   // 288px, chosen 2026-11-13 so long chat titles fit; at most 85% of a phone's
   // width, so the drawer always leaves some of the chat in view.
   return (
-    <aside ref={asideRef} className="w-72 max-w-[85vw] flex-shrink-0 bg-bg-secondary border-r border-border flex flex-col h-full relative">
+    <aside ref={asideRef} className="w-72 max-w-[85vw] flex-shrink-0 bg-bg-secondary border-r border-border flex flex-col h-full relative max-lg:pt-[env(safe-area-inset-top)] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:pl-[env(safe-area-inset-left)]">
       {/* Logo */}
       {/* As tall as the chat header beside it, so their bottom borders meet. */}
       <div className="h-[49px] flex-shrink-0 px-4 flex items-center justify-between border-b border-border">
@@ -787,7 +790,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
             type="button"
             onClick={onCloseDrawer}
             aria-label="Close menu"
-            className="lg:hidden min-w-8 min-h-8 flex items-center justify-center -mr-2 text-text-secondary hover:text-text-primary cursor-pointer"
+            className="lg:hidden min-w-8 min-h-8 max-md:min-w-11 max-md:min-h-11 flex items-center justify-center -mr-2 text-text-secondary hover:text-text-primary cursor-pointer"
           >
             <span aria-hidden="true">&#10005;</span>
           </button>
@@ -1145,7 +1148,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
 
       {/* Search overlay — centered on screen */}
       {searchOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]">
+        <div data-no-drawer-swipe className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]">
           {/* Backdrop */}
           <div className={`absolute inset-0 ${DIALOG_BACKDROP}`} onClick={() => closeSearch()} />
 
@@ -1311,7 +1314,7 @@ function ProjectRow({
           onClick={onToggle}
           aria-expanded={expanded}
           aria-label={`${project.name}, ${count} ${count === 1 ? 'chat' : 'chats'}`}
-          className="flex-1 min-w-0 flex items-center gap-2.5 pl-2 pr-1 h-8 max-md:h-10 text-left cursor-pointer"
+          className="flex-1 min-w-0 flex items-center gap-2.5 pl-2 pr-1 h-8 max-md:h-11 text-left cursor-pointer"
         >
           <FolderIcon size={16} className="flex-shrink-0" />
           <span className="flex-1 truncate" title={project.name}>{project.name}</span>
@@ -1493,7 +1496,7 @@ function ChatRow({
           e.preventDefault();
           onSelect(chat.id);
         }}
-        className={`group flex items-center gap-2 max-md:gap-0 pl-2 pr-1 h-8 max-md:h-10 rounded-md cursor-pointer text-sm transition-colors ${isCurrent ? ROW_CURRENT : ROW_IDLE}`}
+        className={`group flex items-center gap-2 max-md:gap-0 pl-2 pr-1 h-8 max-md:h-11 rounded-md cursor-pointer text-sm transition-colors ${isCurrent ? ROW_CURRENT : ROW_IDLE}`}
       >
         {/* Background turns: a live stream is generating in this
             conversation (server-derived, refreshes with the list). */}

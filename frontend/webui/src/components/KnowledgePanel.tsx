@@ -1,10 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
-import type { MouseEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import type { TagCatalog, TagChip } from '../lib/types';
 import { isModifiedClick } from '../lib/nav';
 import { useUiStore } from '../stores/uiStore';
-import { useBelowXl, useModal } from '../hooks/useModal';
+import { useHistoryLayer } from '../hooks/useHistoryLayer';
+import { useBelowMd, useBelowXl, useModal } from '../hooks/useModal';
+import { useDragToDismiss } from '../hooks/useDragToDismiss';
+import type { DragRelease } from '../hooks/useDragToDismiss';
 import { CloseIcon } from './ui/icons';
+import { SCRIM } from './ui/themeClasses';
 
 interface KnowledgePanelProps {
   catalog: TagCatalog;
@@ -15,6 +19,26 @@ interface KnowledgePanelProps {
 
 // Topics are a long list. Above this many, a filter beats paging through them.
 const TOPIC_FILTER_THRESHOLD = 20;
+
+// On a phone the panel is a bottom sheet: it opens at about 60% of the screen,
+// drags up to full height and drags down to close (D1, 2026-12-22).
+const SHEET_HALF = '60dvh';
+const SHEET_FULL = 'calc(100dvh - env(safe-area-inset-top) - 1rem)';
+// How far past its resting height a drag must go to change it, and how far a
+// drag down from half height closes the sheet (a share of its height).
+const SHEET_SNAP_PX = 60;
+const SHEET_CLOSE_SHARE = 0.3;
+
+/** Height and offset of the phone sheet, at rest (drag 0) or under a finger. */
+function sheetStyle(full: boolean, drag: number, dragging: boolean): CSSProperties {
+  const base = full ? SHEET_FULL : SHEET_HALF;
+  // Up grows it to full height; down shrinks it to half, then slides it away.
+  return {
+    height: `max(${SHEET_HALF}, min(${SHEET_FULL}, calc(${base} - ${drag}px)))`,
+    transform: drag > 0 ? `translateY(max(0px, calc(${drag}px - (${base} - ${SHEET_HALF}))))` : undefined,
+    transition: dragging ? 'none' : undefined,
+  };
+}
 
 function Section({ title, defaultOpen, empty, children }: { title: string; defaultOpen?: boolean; empty?: string; children: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen ?? false);
@@ -91,7 +115,27 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
 
   const closeRef = useRef<HTMLButtonElement>(null);
   // A full-screen overlay below xl, so modal there; a plain side column from xl up.
-  const modal = useModal({ onClose, active: useBelowXl(), initialFocusRef: closeRef });
+  const belowXl = useBelowXl();
+  const modal = useModal({ onClose, active: belowXl, initialFocusRef: closeRef });
+  // Below xl it covers the chat, so Back closes it rather than leaving the chat.
+  useHistoryLayer(belowXl, onClose);
+
+  // Below md: a bottom sheet with a grab handle, over a dimmed chat.
+  const sheet = useBelowMd();
+  const [full, setFull] = useState(false);
+  const halfPx = () => window.innerHeight * 0.6;
+  const drag = useDragToDismiss({
+    axis: 'y',
+    direction: 1,
+    enabled: sheet,
+    onDismiss: onClose,
+    // From full height the drag first passes half height on its way down.
+    threshold: () => (full ? window.innerHeight * 0.4 : 0) + halfPx() * SHEET_CLOSE_SHARE,
+    onRelease: ({ distance, velocity }: DragRelease) => {
+      if (!full && (distance <= -SHEET_SNAP_PX || velocity <= -0.5)) setFull(true);
+      else if (full && distance >= SHEET_SNAP_PX) setFull(false);
+    },
+  });
 
   const toggleTag = (kind: TagChip['kind'], value: string) => {
     const key = `${kind}:${value}`;
@@ -125,9 +169,30 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
   };
 
   return (
-    <div {...modal.panelProps} data-testid="knowledge-panel" className="fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary xl:static xl:z-auto xl:w-72 xl:flex-shrink-0 xl:border-l xl:border-border xl:h-full">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+    <>
+    {sheet && (
+      <div
+        data-testid="knowledge-backdrop"
+        aria-hidden="true"
+        className={`fixed inset-0 z-40 ${SCRIM}`}
+        onClick={onClose}
+      />
+    )}
+    <div
+      {...modal.panelProps}
+      data-testid="knowledge-panel"
+      data-sheet={sheet ? (full ? 'full' : 'half') : undefined}
+      style={sheet ? sheetStyle(full, drag.offset, drag.dragging) : undefined}
+      className="fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary max-xl:pt-[env(safe-area-inset-top)] max-xl:pb-[env(safe-area-inset-bottom)] max-xl:pl-[env(safe-area-inset-left)] max-xl:pr-[env(safe-area-inset-right)] max-md:top-auto max-md:pt-0 max-md:rounded-t-2xl max-md:shadow-2xl max-md:motion-safe:animate-sheet-up max-md:motion-safe:transition-[height,transform] max-md:duration-200 max-md:ease-out xl:static xl:z-auto xl:w-72 xl:flex-shrink-0 xl:border-l xl:border-border xl:h-full"
+    >
+      {/* Header. On a phone the grab handle and the header drag the sheet. */}
+      <div {...(sheet ? drag.bind : {})} data-testid="knowledge-drag" className="flex-shrink-0 border-b border-border max-md:touch-none max-md:select-none">
+      {sheet && (
+        <div aria-hidden="true" className="flex justify-center pt-2 pb-1">
+          <span className="block w-10 h-1.5 rounded-full bg-text-secondary/40" />
+        </div>
+      )}
+      <div className="flex items-center justify-between px-4 py-3">
         <h3 id={modal.titleId} className="text-sm font-semibold text-text-primary">Search scope</h3>
         <button
           ref={closeRef}
@@ -137,6 +202,7 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
         >
           <CloseIcon />
         </button>
+      </div>
       </div>
 
       {nothingUploaded ? (
@@ -273,5 +339,6 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
         </button>
       </div>
     </div>
+    </>
   );
 }

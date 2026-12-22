@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode } from 'react';
 import { act, renderHook } from '@testing-library/react';
-import { useHistoryLayer } from './useHistoryLayer';
+import { takeLayerEntries, useHistoryLayer } from './useHistoryLayer';
+import { syncChatPath } from '../lib/nav';
 
 const layers = () => ((window.history.state ?? {}) as { muninLayers?: string[] }).muninLayers ?? [];
 
@@ -70,5 +71,43 @@ describe('useHistoryLayer', () => {
     expect(push).toHaveBeenCalledTimes(1);
     expect(layers()).toHaveLength(1);
     expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('takes over the entry of a layer that closed as it opened', () => {
+    vi.useFakeTimers();
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    const push = vi.spyOn(window.history, 'pushState');
+    // A menu whose item opens a panel: the menu closes in the same render.
+    const { rerender } = renderHook(({ menu }) => {
+      useHistoryLayer(menu, () => {});
+      useHistoryLayer(!menu, () => {});
+    }, { initialProps: { menu: true } });
+    expect(push).toHaveBeenCalledTimes(1);
+    rerender({ menu: false });
+    act(() => { vi.runAllTimers(); });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(back).not.toHaveBeenCalled();
+    expect(layers()).toHaveLength(1);
+  });
+
+  it('lets a new chat path write over the entry of a menu that closed', () => {
+    vi.useFakeTimers();
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    const { rerender } = renderHook(({ on }) => useHistoryLayer(on, () => {}), { initialProps: { on: true } });
+    const push = vi.spyOn(window.history, 'pushState');
+    rerender({ on: false });
+    syncChatPath('/');
+    act(() => { vi.runAllTimers(); });
+    expect(push).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/');
+    expect(layers()).toHaveLength(0);
+  });
+
+  it('counts only closed layers on top unless asked for all', () => {
+    const { unmount } = renderHook(() => useHistoryLayer(true, () => {}));
+    expect(takeLayerEntries()).toBe(0);
+    expect(takeLayerEntries(true)).toBe(1);
+    unmount();
   });
 });

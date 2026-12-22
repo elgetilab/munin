@@ -127,7 +127,7 @@ export function CallView({ sendTurn, cancelTurn, onClose, deps }: {
       {...modal.panelProps}
       aria-label="Voice call"
       data-testid="call-view"
-      className="fixed inset-0 z-50 flex flex-col bg-bg-primary md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-border"
+      className="fixed inset-0 z-50 flex flex-col bg-bg-primary max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] max-md:pl-[env(safe-area-inset-left)] max-md:pr-[env(safe-area-inset-right)] md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-border"
     >
       <div className="flex items-center justify-between px-4 h-14 border-b border-border">
         <h2 id={modal.titleId} className="text-sm font-semibold text-text-primary">Voice call</h2>

@@ -53,7 +53,8 @@ test.describe('panels', () => {
       expect((await artifacts.boundingBox())?.width).toBe(width);
       await artifacts.getByRole('button', { name: 'Back to artifact list' }).click();
       await expect(page.getByTestId('artifact-item')).toBeVisible();
-      await artifacts.getByRole('button', { name: 'Close artifacts' }).click();
+      // On a phone a labelled Chat button takes the X's place.
+      await artifacts.getByRole('button', { name: width < 768 ? 'Chat' : 'Close artifacts', exact: true }).click();
       await expect(artifacts).toBeHidden();
 
       // On a phone Sources is in the header's ⋯ menu.

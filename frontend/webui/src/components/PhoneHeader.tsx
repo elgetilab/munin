@@ -35,7 +35,7 @@ export function PhoneHeader({ title, onNewChat, isEphemeral, onToggleEphemeral, 
    *  the menu then holds the theme only. */
   chatItems?: boolean;
 }) {
-  const menu = useMenu();
+  const menu = useMenu({ closeOnBack: true });
   const { theme, setPref } = useTheme();
   const nextTheme = theme === 'dark' ? 'light' : 'dark';
   const pick = (fn: () => void) => () => { menu.close(); fn(); };

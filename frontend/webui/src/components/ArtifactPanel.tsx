@@ -15,8 +15,9 @@ import markdownLang from 'react-syntax-highlighter/dist/esm/languages/prism/mark
 import { codeHighlightStyle } from '../lib/codeTheme';
 import { useUiStore, type ArtifactView } from '../stores/uiStore';
 import { useChatStore } from '../stores/chatStore';
-import { useBelowXl, useModal } from '../hooks/useModal';
+import { useBelowMd, useBelowXl, useModal } from '../hooks/useModal';
 import { useHistoryLayer } from '../hooks/useHistoryLayer';
+import { useDragToDismiss } from '../hooks/useDragToDismiss';
 import { HtmlPreview } from './HtmlPreview';
 import { PanZoom } from './PanZoom';
 import { Dialog } from './ui/Dialog';
@@ -40,6 +41,13 @@ SyntaxHighlighter.registerLanguage('html', markup);
 SyntaxHighlighter.registerLanguage('xml', markup);
 SyntaxHighlighter.registerLanguage('svg', markup);
 SyntaxHighlighter.registerLanguage('markdown', markdownLang);
+
+// On a phone the panel stays full screen (code and previews need the height)
+// but drags down from its header to close, like a sheet (D2, 2026-12-22).
+const DRAG_CLOSE_PX = 120;
+
+// A toolbar button. On a phone the toolbar is a bottom bar of 44px targets.
+const TOOL_BUTTON = 'px-2 py-1 text-xs transition-colors cursor-pointer disabled:opacity-50 max-md:min-h-11 max-md:px-3 max-md:flex-shrink-0 max-md:whitespace-nowrap';
 
 // Where the user was heading when an unsaved draft stopped them.
 type LeaveEditor = 'cancel' | 'back' | 'close';
@@ -318,6 +326,16 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
   const modal = useModal({ onClose: () => requestLeave('close'), active: belowXl, initialFocusRef: closeRef });
   // Below xl the panel covers the chat, so Back closes it.
   useHistoryLayer(belowXl, () => requestLeave('close'));
+  // On a phone: a labelled Chat button for the way out, the header drags the
+  // panel down to close, and the toolbar sits in a bottom bar.
+  const phone = useBelowMd();
+  const drag = useDragToDismiss({
+    axis: 'y',
+    direction: 1,
+    enabled: phone,
+    threshold: DRAG_CLOSE_PX,
+    onDismiss: () => requestLeave('close'),
+  });
 
   const isLatest = loadedArtifact && summary && loadedArtifact.version === summary.latest_version;
   const canEdit = isLatest && summary?.source === 'model_written' && !isWidget(summary);
@@ -353,17 +371,137 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
   const draftBytes = editing ? new Blob([editContent]).size : 0;
   const draftTooLarge = draftBytes > 500_000;
 
+  // The toolbar acts on the saved content, so it goes away while editing a
+  // draft, and a file card carries its own Download. Above the content on a
+  // desktop; a bottom bar within thumb reach on a phone.
+  const showToolbar = !loading && !!loadedArtifact && !editing && !showFileCard;
+  const toolbarItems = (
+    <>
+      {/* Version picker */}
+      {summary && summary.latest_version > 1 && (
+        <select
+          aria-label="Version"
+          value={selectedVersion || summary.latest_version}
+          onChange={e => handleVersionChange(Number(e.target.value))}
+          className="px-2 py-1 bg-bg-tertiary border border-border rounded text-xs text-text-primary outline-none cursor-pointer max-md:min-h-11 max-md:text-base max-md:flex-shrink-0"
+        >
+          {Array.from({ length: summary.latest_version }, (_, i) => i + 1).reverse().map(v => (
+            <option key={v} value={v}>v{v}{v === summary.latest_version ? ' (latest)' : ''}</option>
+          ))}
+        </select>
+      )}
+
+      {views && (
+        <div role="tablist" aria-label="View" className="flex rounded border border-border overflow-hidden text-xs max-md:flex-shrink-0">
+          {(['preview', 'source'] as const).map(v => (
+            <button
+              key={v}
+              role="tab"
+              type="button"
+              aria-selected={view === v}
+              data-testid={`view-${v}`}
+              onClick={() => chooseView(v)}
+              className={`px-2 py-1 cursor-pointer transition-colors max-md:min-h-11 max-md:px-3 ${view === v ? 'bg-bg-tertiary text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+            >
+              {v === 'preview' ? 'Preview' : 'Source'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="flex-1" />
+
+      {canStage && (
+        <button
+          type="button"
+          data-testid="enter-fullscreen"
+          onClick={enterStage}
+          className={`${TOOL_BUTTON} text-text-secondary hover:text-text-primary`}
+        >
+          Full screen
+        </button>
+      )}
+      {canEdit && (
+        <button
+          onClick={handleEdit}
+          className={`${TOOL_BUTTON} text-text-secondary hover:text-text-primary`}
+        >
+          Edit
+        </button>
+      )}
+      {canCopy && (
+        <button
+          onClick={handleCopy}
+          className={`${TOOL_BUTTON} text-text-secondary hover:text-text-primary`}
+        >
+          {copied ? 'Copied!' : 'Copy'}
+        </button>
+      )}
+      <button
+        onClick={handleDownload}
+        disabled={downloading}
+        className={`${TOOL_BUTTON} text-text-secondary hover:text-text-primary`}
+      >
+        {downloading ? 'Downloading...' : 'Download'}
+      </button>
+      {canBundle && (
+        <button
+          onClick={() => handleBundle(loadedArtifact ?? undefined)}
+          disabled={bundling}
+          title="This file with its input files, the code that made it and checksums"
+          className={`${TOOL_BUTTON} text-text-secondary hover:text-accent`}
+        >
+          {bundling ? 'Preparing...' : 'With code and data'}
+        </button>
+      )}
+      {canPdf && (
+        <button
+          onClick={handleDownloadPdf}
+          className={`${TOOL_BUTTON} text-text-secondary hover:text-text-primary`}
+        >
+          Save as PDF
+        </button>
+      )}
+    </>
+  );
+  const bottomBar = phone && !!selectedArtifactId && showToolbar;
+
   return (
     // A full-screen overlay below xl, where a side column would crush the chat.
-    <div {...modal.panelProps} data-testid="artifact-panel" className="fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary xl:static xl:z-auto xl:w-[36rem] xl:border-l xl:border-border xl:h-full">
+    <div
+      {...modal.panelProps}
+      data-testid="artifact-panel"
+      style={phone && drag.offset > 0 ? { transform: `translateY(${drag.offset}px)`, transition: drag.dragging ? 'none' : undefined } : undefined}
+      className={`fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary max-xl:pt-[env(safe-area-inset-top)] max-xl:pb-[env(safe-area-inset-bottom)] max-xl:pl-[env(safe-area-inset-left)] max-xl:pr-[env(safe-area-inset-right)] max-md:shadow-2xl xl:static xl:z-auto xl:w-[36rem] xl:border-l xl:border-border xl:h-full${bottomBar ? ' max-md:pb-0' : ''}`}
+    >
       {/* Header. On a phone, Back and Close are 44px targets: they are the only
-          way out of a panel that covers the whole screen. */}
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
+          way out of a panel that covers the whole screen. There a labelled Chat
+          button takes Close's place, and the header drags the panel down to close. */}
+      <div {...(phone ? drag.bind : {})} data-testid="artifact-drag" className="flex-shrink-0 border-b border-border max-md:touch-none max-md:select-none">
+      {phone && (
+        <div aria-hidden="true" className="flex justify-center pt-2">
+          <span className="block w-10 h-1.5 rounded-full bg-text-secondary/40" />
+        </div>
+      )}
+      <div className="flex items-center gap-2 px-4 py-3 max-md:py-1">
+        {phone && (
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={() => requestLeave('close')}
+            className="flex items-center gap-1 min-h-11 min-w-11 -ml-2 pl-1 pr-2 text-sm font-medium text-accent cursor-pointer"
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            Chat
+          </button>
+        )}
         {selectedArtifactId ? (
           <button
             aria-label="Back to artifact list"
             onClick={() => requestLeave('back')}
-            className="p-2 -m-2 text-text-secondary hover:text-text-primary transition-colors cursor-pointer max-md:min-w-11 max-md:min-h-11 max-md:flex max-md:items-center max-md:justify-center"
+            className="p-2 -m-2 max-md:mx-0 text-text-secondary hover:text-text-primary transition-colors cursor-pointer max-md:min-w-11 max-md:min-h-11 max-md:flex max-md:items-center max-md:justify-center"
           >
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -373,14 +511,15 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
         <h3 id={modal.titleId} className="text-sm font-semibold text-text-primary flex-1 min-w-0 wrap-anywhere">
           {selectedArtifactId ? (loadedArtifact?.title || 'Loading...') : 'Artifacts'}
         </h3>
-        <button
+        {!phone && <button
           ref={closeRef}
           aria-label="Close artifacts"
           onClick={() => requestLeave('close')}
           className="p-2 -m-2 text-text-secondary hover:text-text-primary transition-colors cursor-pointer max-md:min-w-11 max-md:min-h-11 max-md:flex max-md:items-center max-md:justify-center"
         >
           <CloseIcon />
-        </button>
+        </button>}
+      </div>
       </div>
 
       {/* Content area */}
@@ -458,94 +597,8 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
               {actionError && (
                 <ErrorNotice message={actionError} onDismiss={() => setActionError(null)} className="mx-4 mt-3" />
               )}
-              {/* Toolbar. It acts on the saved content, so it goes away while
-                  editing a draft, and a file card carries its own Download. */}
-              {!editing && !showFileCard && <div className="flex items-center gap-2 px-4 py-2 border-b border-border flex-wrap">
-                {/* Version picker */}
-                {summary && summary.latest_version > 1 && (
-                  <select
-                    aria-label="Version"
-                    value={selectedVersion || summary.latest_version}
-                    onChange={e => handleVersionChange(Number(e.target.value))}
-                    className="px-2 py-1 bg-bg-tertiary border border-border rounded text-xs text-text-primary outline-none cursor-pointer"
-                  >
-                    {Array.from({ length: summary.latest_version }, (_, i) => i + 1).reverse().map(v => (
-                      <option key={v} value={v}>v{v}{v === summary.latest_version ? ' (latest)' : ''}</option>
-                    ))}
-                  </select>
-                )}
-
-                {views && (
-                  <div role="tablist" aria-label="View" className="flex rounded border border-border overflow-hidden text-xs">
-                    {(['preview', 'source'] as const).map(v => (
-                      <button
-                        key={v}
-                        role="tab"
-                        type="button"
-                        aria-selected={view === v}
-                        data-testid={`view-${v}`}
-                        onClick={() => chooseView(v)}
-                        className={`px-2 py-1 cursor-pointer transition-colors ${view === v ? 'bg-bg-tertiary text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
-                      >
-                        {v === 'preview' ? 'Preview' : 'Source'}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex-1" />
-
-                {canStage && (
-                  <button
-                    type="button"
-                    data-testid="enter-fullscreen"
-                    onClick={enterStage}
-                    className="px-2 py-1 text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
-                  >
-                    Full screen
-                  </button>
-                )}
-                {canEdit && (
-                  <button
-                    onClick={handleEdit}
-                    className="px-2 py-1 text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
-                  >
-                    Edit
-                  </button>
-                )}
-                {canCopy && (
-                  <button
-                    onClick={handleCopy}
-                    className="px-2 py-1 text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
-                  >
-                    {copied ? 'Copied!' : 'Copy'}
-                  </button>
-                )}
-                <button
-                  onClick={handleDownload}
-                  disabled={downloading}
-                  className="px-2 py-1 text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {downloading ? 'Downloading...' : 'Download'}
-                </button>
-                {canBundle && (
-                  <button
-                    onClick={() => handleBundle(loadedArtifact ?? undefined)}
-                    disabled={bundling}
-                    title="This file with its input files, the code that made it and checksums"
-                    className="px-2 py-1 text-xs text-text-secondary hover:text-accent transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {bundling ? 'Preparing...' : 'With code and data'}
-                  </button>
-                )}
-                {canPdf && (
-                  <button
-                    onClick={handleDownloadPdf}
-                    className="px-2 py-1 text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
-                  >
-                    Save as PDF
-                  </button>
-                )}
+              {showToolbar && !phone && <div className="flex items-center gap-2 px-4 py-2 border-b border-border flex-wrap">
+                {toolbarItems}
               </div>}
 
               {/* Edit mode */}
@@ -624,6 +677,16 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
               )}
             </>
           )}
+        </div>
+      )}
+
+      {/* On a phone the toolbar is a bottom bar, clear of the home indicator. */}
+      {bottomBar && (
+        <div
+          data-testid="artifact-actions"
+          className="flex-shrink-0 flex items-center gap-1 px-2 border-t border-border bg-bg-secondary overflow-x-auto pb-[env(safe-area-inset-bottom)]"
+        >
+          {toolbarItems}
         </div>
       )}
 

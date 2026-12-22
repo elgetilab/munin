@@ -263,9 +263,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     if (conversationId == null || modeChat != null) setMode('auto');
   }
   const [input, setInput] = useState('');
-  const attachMenu = useMenu();
+  const attachMenu = useMenu({ closeOnBack: true });
   const [knowledgePickerOpen, setKnowledgePickerOpen] = useState(false);
-  const knowledgePicker = useMenu({ kind: 'popover', open: knowledgePickerOpen, onOpenChange: setKnowledgePickerOpen });
+  const knowledgePicker = useMenu({ kind: 'popover', open: knowledgePickerOpen, onOpenChange: setKnowledgePickerOpen, closeOnBack: true });
   const [knowledgeSearch, setKnowledgeSearch] = useState('');
   const [knowledgeHighlight, setKnowledgeHighlight] = useState(0);
   const [uploadState, setUploadState] = useState<FileUploadState | null>(null);
@@ -668,7 +668,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   useImperativeHandle(ref, () => ({ handleDroppedFiles, focus: () => textareaRef.current?.focus() }));
 
   return (
-    <div className="px-4 py-4 bg-bg-primary w-full">
+    <div className="px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] short-landscape:pt-1.5 short-landscape:pb-[max(0.375rem,env(safe-area-inset-bottom))] bg-bg-primary w-full">
       {/* Prompt suggestions — hidden for now, pending design review */}
       {/* {showSuggestions && suggestions && suggestions.length > 0 && (
         <div className={`flex flex-wrap gap-2 mb-3 justify-center ${CHAT_COLUMN}`}>
@@ -815,11 +815,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         </div>
       )}
 
-      {/* Input bubble */}
-      <div id="composer-bubble" className={`${CHAT_COLUMN} bg-bg-secondary border border-border rounded-2xl`}>
+      {/* Input bubble. On a phone on its side it is one row: Attach, the box,
+          then the mode and send buttons (the bottom bar turns into contents,
+          and anything above the box takes a full row of its own). */}
+      <div id="composer-bubble" className={`${CHAT_COLUMN} bg-bg-secondary border border-border rounded-2xl short-landscape:flex short-landscape:flex-wrap short-landscape:items-center short-landscape:gap-x-1 short-landscape:px-1`}>
         {/* Active tag chips */}
         {activeTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 px-5 pt-3 pb-0">
+          <div className="flex flex-wrap items-center gap-1.5 px-5 pt-3 pb-0 short-landscape:order-first short-landscape:basis-full short-landscape:px-4">
             {activeTags.map((tag, i) => {
               const label = tagChipLabel(tagCatalog, tag);
               return (
@@ -848,7 +850,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
         {/* Active command badge */}
         {activeCommand && (
-          <div className="flex items-center gap-2 px-5 pt-3 pb-0">
+          <div className="flex items-center gap-2 px-5 pt-3 pb-0 short-landscape:order-first short-landscape:basis-full short-landscape:px-4">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-accent/15 text-accent rounded-lg text-xs font-medium">
               <span className="shrink-0">{activeCommand.icon}</span>
               {activeCommand.command.slice(1)}
@@ -858,7 +860,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
         {/* Pending image thumbnails */}
         {pendingImages.length > 0 && (
-          <div className="flex gap-2 px-5 pt-3">
+          <div className="flex gap-2 px-5 pt-3 short-landscape:order-first short-landscape:basis-full short-landscape:px-4">
             {pendingImages.map(img => (
               <div key={img.id} className="relative group">
                 <img src={img.dataUrl} alt={img.name} className="w-14 h-14 rounded-lg object-cover border border-border" />
@@ -876,7 +878,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
         {/* Pending document chips */}
         {pendingDocs.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-5 pt-3">
+          <div className="flex flex-wrap gap-2 px-5 pt-3 short-landscape:order-first short-landscape:basis-full short-landscape:px-4">
             {pendingDocs.map(doc => (
               <div
                 key={doc.document_id}
@@ -898,13 +900,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
         {/* Image error */}
         {imageError && (
-          <div className="px-5 pt-2 text-xs text-error">{imageError}</div>
+          <div className="px-5 pt-2 text-xs text-error short-landscape:order-first short-landscape:basis-full short-landscape:px-4">{imageError}</div>
         )}
 
         {/* Deep Research mode armed (toggle on, no job yet): the next send starts
             a background research job rather than a chat turn. */}
         {deepResearchMode && !drActive && (
-          <div data-testid="dr-armed" className={`px-5 pt-2 flex items-center gap-2 text-xs ${deepResearchBlocked ? 'text-warning' : 'text-accent'}`}>
+          <div data-testid="dr-armed" className={`px-5 pt-2 flex items-center gap-2 text-xs short-landscape:order-first short-landscape:basis-full short-landscape:px-4 ${deepResearchBlocked ? 'text-warning' : 'text-accent'}`}>
             <FlaskIcon size={13} className="shrink-0" />
             <span className="flex-1 min-w-0">
               {deepResearchBlocked
@@ -924,7 +926,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         {/* While a Deep Research job runs, the progress is shown inline in the
             conversation (ResearchTimeline) and the composer is blocked. */}
         {researchActive && (
-          <div data-testid="dr-blocked" className="px-5 pt-2 text-xs text-text-secondary">
+          <div data-testid="dr-blocked" className="px-5 pt-2 text-xs text-text-secondary short-landscape:order-first short-landscape:basis-full short-landscape:px-4">
             {drQueued
               ? 'Deep Research is waiting for another research job to finish. You can send new messages once it is done.'
               : 'Deep Research is running. You can send new messages once it finishes.'}
@@ -956,18 +958,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           aria-label="Message Munin"
           placeholder={researchActive ? undefined : 'Ask Munin…'}
           rows={1}
-          className="w-full resize-none bg-transparent px-5 pt-4 pb-3 text-base text-text-primary placeholder-text-secondary outline-none disabled:opacity-50"
+          className="w-full resize-none bg-transparent px-5 pt-4 pb-3 short-landscape:w-auto short-landscape:flex-1 short-landscape:min-w-0 short-landscape:px-2 short-landscape:py-2.5 short-landscape:max-h-[4.25rem] text-base text-text-primary placeholder-text-secondary outline-none disabled:opacity-50"
         />
 
         {/* Bottom bar: attach, spacer, Munin mark, send */}
-        <div className="flex items-center gap-1 px-3 pb-3">
+        <div className="flex items-center gap-1 px-3 pb-3 short-landscape:contents">
           {/* Attach button (+) with menu */}
-          <div className="relative">
+          <div className="relative short-landscape:order-first">
             <button
               {...attachMenu.triggerProps}
               data-testid="composer-attach"
               aria-label="Attach"
-              className="p-2 text-text-secondary hover:text-text-primary rounded-lg hover:bg-bg-tertiary transition-colors cursor-pointer"
+              className="p-2 max-md:p-[13px] short-landscape:p-[13px] text-text-secondary hover:text-text-primary rounded-lg hover:bg-bg-tertiary transition-colors cursor-pointer"
               title="Attach"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1090,7 +1092,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             )}
           </div>
 
-          <div className="flex-1" />
+          <div className="flex-1 short-landscape:hidden" />
 
           {/* The mode the next message goes in, where Claude has its model
               picker. A typed /command shows here too and wins on send. */}
@@ -1111,7 +1113,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               disabled={researchActive || callOpen}
               aria-label="Start voice call"
               title={callOpen ? 'Voice call open' : 'Voice call'}
-              className="p-2 text-text-secondary rounded-lg transition-colors cursor-pointer enabled:hover:text-text-primary enabled:hover:bg-bg-tertiary disabled:opacity-50 disabled:cursor-not-allowed"
+              className="p-2 max-md:p-[13px] short-landscape:p-[13px] text-text-secondary rounded-lg transition-colors cursor-pointer enabled:hover:text-text-primary enabled:hover:bg-bg-tertiary disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <WaveIcon size={18} />
             </button>
@@ -1123,7 +1125,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               data-testid="composer-stop"
               onClick={onStop}
               aria-label="Stop generating"
-              className="p-2.5 bg-bg-tertiary border border-border rounded-full text-text-primary cursor-pointer hover:border-text-secondary transition-colors"
+              className="p-2.5 max-md:p-[13px] short-landscape:p-[13px] bg-bg-tertiary border border-border rounded-full text-text-primary cursor-pointer hover:border-text-secondary transition-colors"
               title="Stop generating"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
@@ -1135,7 +1137,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               data-testid="composer-send"
               onClick={handleSubmit}
               disabled={(!input.trim() && !hasAttachments) || drStarting || researchActive || deepResearchBlocked || uploading}
-              className="p-2.5 bg-accent rounded-full text-bg-primary cursor-pointer enabled:hover:bg-accent-hover transition-colors disabled:bg-bg-tertiary disabled:text-text-secondary disabled:cursor-not-allowed"
+              className="p-2.5 max-md:p-3.5 short-landscape:p-3.5 bg-accent rounded-full text-bg-primary cursor-pointer enabled:hover:bg-accent-hover transition-colors disabled:bg-bg-tertiary disabled:text-text-secondary disabled:cursor-not-allowed"
               title={
                 uploading ? 'Waiting for upload to finish'
                 : deepResearchBlocked ? 'Deep Research cannot use attachments'
@@ -1161,12 +1163,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
       {/* The empty screen teaches the two shortcuts once, quietly. */}
       {showSuggestions && (
-        <p className="text-center text-xs text-text-secondary mt-3" data-testid="composer-hint">
+        <p className="text-center text-xs text-text-secondary mt-3 short-landscape:hidden" data-testid="composer-hint">
           Type <kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">#</kbd> to choose which sources Munin searches, or <kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">/</kbd> for a mode.
         </p>
       )}
-      {/* A little more air under the composer on a phone. */}
-      <p className="text-center text-[11px] text-text-secondary mt-3 md:mt-2">
+      {/* A little more air under the composer on a phone; none on its side,
+          where every line of height goes to the transcript. */}
+      <p data-testid="composer-disclaimer" className="text-center text-[11px] text-text-secondary mt-3 md:mt-2 short-landscape:hidden">
         Munin can make mistakes. Verify important information.
       </p>
     </div>

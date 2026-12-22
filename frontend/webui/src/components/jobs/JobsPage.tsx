@@ -52,14 +52,16 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
   const disabled = optionsError instanceof JobsApiError && (optionsError.code === 'jobs_disabled' || optionsError.status === 403);
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
+    // On a phone the whole page scrolls, head included, so the list and the log
+    // get the screen; from md up the head stays put and only the content scrolls.
+    <div data-testid="page-scroller" className="flex-1 flex flex-col overflow-hidden max-md:overflow-y-auto">
       <div className="page-head border-b border-border">
         <div className="max-w-4xl mx-auto px-6 pt-8 pb-6 md:pt-10 md:pb-7">
           {view.type !== 'list' || view.form ? (
             <a
               href="/compute"
               onClick={e => { e.preventDefault(); navigate(null); }}
-              className="inline-block mb-3 text-text-secondary hover:text-text-primary text-sm no-underline"
+              className="inline-block max-md:inline-flex max-md:items-center max-md:min-h-11 max-md:-my-3 mb-3 text-text-secondary hover:text-text-primary text-sm no-underline"
             >&larr; All jobs</a>
           ) : null}
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -77,7 +79,7 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto md:pb-16">
+      <div className="flex-1 overflow-y-auto md:pb-16 max-md:flex-none max-md:overflow-visible max-md:pb-[env(safe-area-inset-bottom)]">
         <div className="max-w-4xl mx-auto px-6 py-6 space-y-5">
           {optionsError && (
             disabled ? (

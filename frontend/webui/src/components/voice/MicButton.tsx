@@ -12,7 +12,7 @@ export const MAX_DICTATION_S = 120;
 /** Dictation stops by itself here, short of the limit, so the clip still fits. */
 export const AUTO_STOP_S = MAX_DICTATION_S - 2;
 
-const BUTTON = 'p-2 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
+const BUTTON = 'p-2 max-md:p-[13px] short-landscape:p-[13px] rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
 
 function clock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;

@@ -149,3 +149,23 @@ export function isBelowXl() {
 export function useBelowXl(): boolean {
   return useSyncExternalStore(subscribeBelowXl, isBelowXl);
 }
+
+// Tailwind's md breakpoint: below it a dialog or menu covers most of a phone's
+// screen, so Back closes it (useHistoryLayer).
+const BELOW_MD = '(width < 48rem)';
+
+function subscribeBelowMd(onChange: () => void) {
+  if (typeof window.matchMedia !== 'function') return () => {};
+  const query = window.matchMedia(BELOW_MD);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+function isBelowMd() {
+  return typeof window.matchMedia === 'function' && window.matchMedia(BELOW_MD).matches;
+}
+
+/** True while the viewport is narrower than Tailwind's md: a phone. */
+export function useBelowMd(): boolean {
+  return useSyncExternalStore(subscribeBelowMd, isBelowMd);
+}

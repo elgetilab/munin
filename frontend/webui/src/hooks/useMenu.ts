@@ -16,6 +16,8 @@
  *   and the caller gives menuProps an aria-label.
  * - open, onOpenChange: optional, for when the parent owns the state, such as
  *   "which row's menu is open". Otherwise the hook keeps it.
+ * - closeOnBack: on a phone (below md) the open menu takes a history entry, so
+ *   the Back gesture closes it instead of leaving the page.
  *
  * Returns { open, close, triggerProps, menuProps }. close() returns focus to the
  * trigger, so call it first when an item opens a Dialog: the Dialog then gives
@@ -26,12 +28,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
+import { useHistoryLayer } from './useHistoryLayer';
+import { useBelowMd } from './useModal';
 import { pushLayer } from './overlayLayers';
 
 export interface UseMenuOptions {
   kind?: 'menu' | 'popover';
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  closeOnBack?: boolean;
 }
 
 const ITEMS = '[role^="menuitem"]:not([disabled])';
@@ -47,6 +52,7 @@ export function useMenu<T extends HTMLElement = HTMLButtonElement>({
   kind = 'menu',
   open: controlledOpen,
   onOpenChange,
+  closeOnBack = false,
 }: UseMenuOptions = {}) {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = controlledOpen ?? ownOpen;
@@ -66,6 +72,9 @@ export function useMenu<T extends HTMLElement = HTMLButtonElement>({
   // stops a re-render from re-adding them, which would reorder the Escape stack.
   const latest = useRef({ setOpen, close });
   useEffect(() => { latest.current = { setOpen, close }; });
+
+  const belowMd = useBelowMd();
+  useHistoryLayer(closeOnBack && belowMd && open, () => latest.current.setOpen(false));
 
   useEffect(() => {
     if (!open) return;
