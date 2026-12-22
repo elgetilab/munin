@@ -51,6 +51,11 @@ _PARENTS = list(_HERE.parents)
 REPO_ROOT = _PARENTS[3] if len(_PARENTS) > 3 else None
 MAIN_PY = REPO_ROOT / "backend" / "retrieval" / "main.py" if REPO_ROOT else None
 DOC = REPO_ROOT / "shared" / "docs" / "BACKEND-API.md" if REPO_ROOT else None
+# The VPS gateway serves some documented /api/* routes itself (API keys,
+# usage, admin API access, Munin Code connect). They count as implemented for
+# the documented -> implemented check only; the gateway's own routes are not
+# required to be in this doc.
+GATEWAY_DIR = REPO_ROOT / "frontend" / "gateway" if REPO_ROOT else None
 
 # Routes that are /api/* but not part of the frontend contract.
 # Keep this list short and justify each entry inline.
@@ -170,6 +175,19 @@ def extract_implemented_routes() -> set[tuple[str, str]]:
     return routes
 
 
+def extract_gateway_routes() -> set[tuple[str, str]]:
+    """{(METHOD, normalized_path)} for every `@app.<method>("/path")` in
+    frontend/gateway/*.py (route registrations inside helper functions too).
+    The catch-all proxy (`@app.api_route`) is not counted. Empty when the
+    gateway source is not on this filesystem."""
+    routes: set[tuple[str, str]] = set()
+    if GATEWAY_DIR is None or not GATEWAY_DIR.is_dir():
+        return routes
+    for f in sorted(GATEWAY_DIR.glob("*.py")):
+        routes |= _decorated_routes(ast.parse(f.read_text(encoding="utf-8")), "app")
+    return routes
+
+
 def report(label: str, items: set[tuple[str, str]]) -> str:
     if not items:
         return f"{label}: (none)\n"
@@ -207,7 +225,7 @@ def run() -> int:
     # `/mcp/*`, `/deepresearch/*`, etc.) by name and those aren't
     # part of the contract reverse-direction either.
     documented_api = {(m, p) for (m, p) in documented if p.startswith("/api/")}
-    phantom = documented_api - api_implemented
+    phantom = documented_api - api_implemented - extract_gateway_routes()
 
     failures = []
     if undocumented:

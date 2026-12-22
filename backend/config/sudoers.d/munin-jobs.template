@@ -21,7 +21,6 @@
 # pool account", which is what the broker is for.
 #
 # Remove with: sudo rm /etc/sudoers.d/munin-jobs
-Defaults:@BROKER@ !requiretty
 Runas_Alias MUNIN_JOB_POOL = @POOL_USERS@
 Cmnd_Alias MUNIN_JOBS_SBATCH = /usr/bin/sbatch --parsable --partition=munin-jobs --account=munin-jobs *
 Cmnd_Alias MUNIN_JOBS_SCANCEL = /usr/bin/scancel *

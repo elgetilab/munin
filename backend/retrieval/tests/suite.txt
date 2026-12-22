@@ -117,6 +117,7 @@ test_repeat_calls.py                     hermetic
 test_router.py                           hermetic
 test_sampling_profile.py                 hermetic        pytest
 test_sandbox_peer_guard.py               hermetic
+test_safeguard.py                        hermetic        pytest
 test_search_agent_hygiene.py             hermetic
 test_search_expansion.py                 hermetic
 test_search_queries_arg.py               hermetic

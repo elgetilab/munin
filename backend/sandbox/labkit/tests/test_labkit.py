@@ -71,8 +71,13 @@ def test_nist():
         for s in ("start1", "start2"):
             r = fit(f, x, y, p0=d[s])
             got = [r.params[k] for k in r.fitted]
+            # Hahn1 start2: b7 (~-1.4e-6) lands 1.07e-6 off the certificate on
+            # some CI runners and inside 1e-6 on others, with the same pinned
+            # numpy/scipy (the BLAS kernel follows the runner's CPU). 1e-5 is
+            # still 5 matching digits on a rational model NIST rates average.
+            p_tol = 1e-5 if name == "Hahn1" else 1e-6
             for g, c in zip(got, d["cert"]):
-                if not close(g, c, 1e-6):
+                if not close(g, c, p_tol):
                     bad.append(f"{name}/{s} param {g} vs {c}")
             se_tol = 1e-2 if name == "Lanczos1" else 1e-4   # Lanczos1: noise-free, SEs ~1e-12
             for k, c in zip(r.fitted, d["sd"]):
