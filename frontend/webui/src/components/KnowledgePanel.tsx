@@ -133,7 +133,7 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
           ref={closeRef}
           aria-label="Close knowledge panel"
           onClick={onClose}
-          className="p-2 -m-2 text-text-secondary hover:text-text-primary cursor-pointer"
+          className="p-2 -m-2 text-text-secondary hover:text-text-primary cursor-pointer max-md:min-w-11 max-md:min-h-11 max-md:flex max-md:items-center max-md:justify-center"
         >
           <CloseIcon />
         </button>

@@ -13,19 +13,21 @@ test.describe('overlays and Back', () => {
     await page.goto('/c/cA');
 
     const showSidebar = page.getByRole('button', { name: 'Show sidebar' });
+    // The page's own heading: on a phone the header's title says Settings too.
+    const settings = page.getByRole('heading', { name: 'Settings', level: 2 });
     await showSidebar.click();
     await page.getByText('e2e@test.local').click();
     await page.getByRole('menuitem', { name: 'Settings' }).click();
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+    await expect(settings).toBeVisible();
 
     await showSidebar.click();
     await page.getByRole('link', { name: 'New chat' }).click();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeHidden();
+    await expect(settings).toBeHidden();
 
     await page.goBack();
     await expect(page).toHaveURL(/\/c\/cA$/);
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeHidden();
+    await expect(settings).toBeHidden();
   });
 
   test('a /#api link opens Settings on API & tools; tabs follow in the hash; Back leaves a clean URL', async ({ page }) => {

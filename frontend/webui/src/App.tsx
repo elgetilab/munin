@@ -1141,9 +1141,13 @@ export default function App() {
             <MenuIcon size={18} />
           </button>
 
-          {/* Phone: the chat's title, New chat and a labelled ⋯ menu. */}
+          {/* Phone: the chat's title (or the page's, on Settings, Admin and a
+              project's page, which cover the chat), New chat and a labelled ⋯ menu. */}
           <PhoneHeader
-            title={conversationTitle ?? (isEphemeral ? 'Temporary chat' : messages.length > 0 ? 'Untitled chat' : 'New chat')}
+            title={overlayView === 'settings' ? 'Settings'
+              : overlayView === 'admin' ? 'Admin'
+              : overlayView === 'project' ? (editingProject?.name ?? 'Project')
+              : conversationTitle ?? (isEphemeral ? 'Temporary chat' : messages.length > 0 ? 'Untitled chat' : 'New chat')}
             onNewChat={() => { handleNewChat(); }}
             isEphemeral={isEphemeral}
             onToggleEphemeral={handleToggleEphemeral}
