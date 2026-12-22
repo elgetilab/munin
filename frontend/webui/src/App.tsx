@@ -89,7 +89,7 @@ const SESSION_STARTED_KEY = 'munin_session_started';
 // site links on the right: a borderless 32px item that tints on hover. "On" (a
 // pressed toggle, the current page) is the accent tint; a temporary or reported
 // chat is the warning tint.
-const NAV_ITEM = 'inline-flex flex-shrink-0 items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium leading-none whitespace-nowrap no-underline transition-colors cursor-pointer';
+const NAV_ITEM = 'inline-flex flex-shrink-0 items-center gap-1.5 h-8 max-md:h-11 max-md:-my-1.5 px-2.5 rounded-md text-[13px] font-medium leading-none whitespace-nowrap no-underline transition-colors cursor-pointer';
 const NAV_IDLE = 'text-text-secondary hover:text-text-primary hover:bg-bg-tertiary';
 // Brass marks only where you are (the current page); a pressed toggle is neutral.
 const NAV_CURRENT = 'bg-accent/15 text-accent';

@@ -86,7 +86,7 @@ export function JobList({ onOpen, refreshKey = 0 }: { onOpen: (id: string) => vo
               type="button"
               onClick={() => setFilter(f.value)}
               aria-pressed={filter === f.value}
-              className={`px-2.5 py-1 rounded-lg text-xs cursor-pointer transition-colors border ${
+              className={`px-2.5 py-1 max-md:min-h-11 max-md:min-w-11 rounded-lg text-xs cursor-pointer transition-colors border ${
                 filter === f.value
                   ? 'bg-accent/20 text-accent border-accent'
                   : 'bg-bg-tertiary text-text-secondary border-border hover:text-text-primary'

@@ -967,7 +967,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               {...attachMenu.triggerProps}
               data-testid="composer-attach"
               aria-label="Attach"
-              className="p-2 text-text-secondary hover:text-text-primary rounded-lg hover:bg-bg-tertiary transition-colors cursor-pointer"
+              className="p-2 max-md:p-[13px] text-text-secondary hover:text-text-primary rounded-lg hover:bg-bg-tertiary transition-colors cursor-pointer"
               title="Attach"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1111,7 +1111,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               disabled={researchActive || callOpen}
               aria-label="Start voice call"
               title={callOpen ? 'Voice call open' : 'Voice call'}
-              className="p-2 text-text-secondary rounded-lg transition-colors cursor-pointer enabled:hover:text-text-primary enabled:hover:bg-bg-tertiary disabled:opacity-50 disabled:cursor-not-allowed"
+              className="p-2 max-md:p-[13px] text-text-secondary rounded-lg transition-colors cursor-pointer enabled:hover:text-text-primary enabled:hover:bg-bg-tertiary disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <WaveIcon size={18} />
             </button>
@@ -1123,7 +1123,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               data-testid="composer-stop"
               onClick={onStop}
               aria-label="Stop generating"
-              className="p-2.5 bg-bg-tertiary border border-border rounded-full text-text-primary cursor-pointer hover:border-text-secondary transition-colors"
+              className="p-2.5 max-md:p-[13px] bg-bg-tertiary border border-border rounded-full text-text-primary cursor-pointer hover:border-text-secondary transition-colors"
               title="Stop generating"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
@@ -1135,7 +1135,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               data-testid="composer-send"
               onClick={handleSubmit}
               disabled={(!input.trim() && !hasAttachments) || drStarting || researchActive || deepResearchBlocked || uploading}
-              className="p-2.5 bg-accent rounded-full text-bg-primary cursor-pointer enabled:hover:bg-accent-hover transition-colors disabled:bg-bg-tertiary disabled:text-text-secondary disabled:cursor-not-allowed"
+              className="p-2.5 max-md:p-3.5 bg-accent rounded-full text-bg-primary cursor-pointer enabled:hover:bg-accent-hover transition-colors disabled:bg-bg-tertiary disabled:text-text-secondary disabled:cursor-not-allowed"
               title={
                 uploading ? 'Waiting for upload to finish'
                 : deepResearchBlocked ? 'Deep Research cannot use attachments'

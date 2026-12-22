@@ -10,7 +10,7 @@ import { ReadAloudButton } from './voice/ReadAloudButton';
 import { useVoiceStore } from '../stores/voiceStore';
 
 const BUTTON =
-  'inline-flex items-center justify-center w-8 h-8 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors cursor-pointer';
+  'inline-flex items-center justify-center w-8 h-8 max-md:w-11 max-md:h-11 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors cursor-pointer';
 
 /**
  * The quiet row under a finished reply: Copy, Read aloud (when voice is on), Retry on the latest reply, and Report when the chat can be

@@ -61,7 +61,7 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
             <a
               href="/compute"
               onClick={e => { e.preventDefault(); navigate(null); }}
-              className="inline-block mb-3 text-text-secondary hover:text-text-primary text-sm no-underline"
+              className="inline-block max-md:inline-flex max-md:items-center max-md:min-h-11 max-md:-my-3 mb-3 text-text-secondary hover:text-text-primary text-sm no-underline"
             >&larr; All jobs</a>
           ) : null}
           <div className="flex flex-wrap items-end justify-between gap-3">

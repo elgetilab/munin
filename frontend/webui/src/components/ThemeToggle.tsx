@@ -17,7 +17,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       onClick={() => setPref(next)}
       aria-label={label}
       title={label}
-      className={`inline-flex flex-shrink-0 items-center justify-center w-8 h-8 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors cursor-pointer ${className}`}
+      className={`inline-flex flex-shrink-0 items-center justify-center w-8 h-8 max-md:w-11 max-md:h-11 max-md:-my-1.5 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors cursor-pointer ${className}`}
     >
       {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
     </button>

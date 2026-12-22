@@ -56,7 +56,7 @@ export function SettingsTabs({ idBase, selected, onSelect, unsaved }: SettingsTa
             aria-controls={settingsPanelId(idBase, tab)}
             tabIndex={isSelected ? 0 : -1}
             onClick={() => onSelect(tab)}
-            className={`shrink-0 flex-1 md:flex-none whitespace-nowrap px-2 py-1.5 rounded-md text-sm cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring md:rounded-none md:px-0 md:py-3 md:-mb-px md:border-b-2 ${
+            className={`shrink-0 flex-1 md:flex-none whitespace-nowrap px-2 py-1.5 max-md:min-h-11 rounded-md text-sm cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring md:rounded-none md:px-0 md:py-3 md:-mb-px md:border-b-2 ${
               isSelected
                 ? 'bg-bg-tertiary text-text-primary font-medium md:bg-transparent md:border-accent'
                 : 'text-text-secondary hover:text-text-primary md:border-transparent'

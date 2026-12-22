@@ -353,6 +353,83 @@ for (const [path, heading, other, otherUrl] of [
   });
 }
 
+// The phone review (2026-12-22) measured these controls at 19 to 36 px. Each is
+// now at least 44 x 44 px below md (Apple's minimum); the icons keep their size.
+test.describe('touch targets on a phone are at least 44 x 44 px', () => {
+  const codeReply = () => [
+    ev.conversation('conv-e2e'), ev.routing('code'),
+    ...tokens('Run this:\n\n```python\nprint(1)\n```\n\nDone.'),
+    ev.done(),
+  ];
+
+  async function expectTargets(targets: [string, ReturnType<Page['getByRole']>][]) {
+    for (const [name, target] of targets) {
+      await expect(target, name).toBeVisible();
+      const box = await target.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { width: r.width, height: r.height };
+      });
+      expect(box.width, `${name} width`).toBeGreaterThanOrEqual(44);
+      expect(box.height, `${name} height`).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  test('the reply row, the code block and the composer', async ({ page }) => {
+    await installMocks(page, { chatScript: codeReply() });
+    await page.goto('/');
+    await page.getByTestId('composer-textarea').fill('Show me');
+    await page.getByTestId('composer-send').tap();
+    await expect(page.getByRole('button', { name: 'Copy reply' })).toBeVisible();
+    await expectTargets([
+      ['Copy reply', page.getByRole('button', { name: 'Copy reply' })],
+      ['Report this reply', page.getByRole('button', { name: 'Report this reply' })],
+      ['code block Copy', page.getByRole('button', { name: 'Copy', exact: true })],
+      ['Attach', page.getByTestId('composer-attach')],
+      ['Mode', page.getByTestId('mode-chip')],
+      ['Send', page.getByTestId('composer-send')],
+    ]);
+  });
+
+  test('the drawer: a chat row menu and Close menu', async ({ page }) => {
+    await installMocks(page, { conversations: [conversationSummary('cA', 'Conversation A')] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    const drawer = page.getByRole('dialog', { name: 'Menu' });
+    await expectTargets([
+      ['chat row More actions', drawer.getByRole('button', { name: 'More actions for Conversation A' })],
+      ['Close menu', drawer.getByRole('button', { name: 'Close menu' })],
+    ]);
+  });
+
+  test('the Settings tabs', async ({ page }) => {
+    await installMocks(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    await page.getByText('e2e@test.local').tap();
+    await page.getByRole('menuitem', { name: 'Settings' }).tap();
+    const tabs = page.getByRole('tab');
+    await expect(tabs.first()).toBeVisible();
+    const all = await tabs.all();
+    expect(all.length).toBeGreaterThan(1);
+    await expectTargets(await Promise.all(all.map(async (t) => [`tab ${await t.textContent()}`, t] as [string, typeof t])));
+  });
+
+  test('the Compute header, filters and New job', async ({ page }) => {
+    await installMocks(page);
+    await installJobsMocks(page);
+    await page.goto('/compute');
+    const header = page.locator('header').first();
+    const filters = page.getByRole('group', { name: 'Show jobs' }).getByRole('button');
+    await expect(filters.first()).toBeVisible();
+    await expectTargets([
+      ['header Chat', header.getByRole('link', { name: 'Chat', exact: true })],
+      ['theme toggle', page.getByTestId('theme-toggle')],
+      ['New job', page.getByRole('button', { name: 'New job' })],
+      ...await Promise.all((await filters.all()).map(async (f) => [`filter ${await f.textContent()}`, f] as [string, typeof f])),
+    ]);
+  });
+});
+
 test.describe('on a desktop the same changes stay out of the way', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
 
@@ -363,6 +440,23 @@ test.describe('on a desktop the same changes stay out of the way', () => {
     await expect(page.locator('aside').getByRole('link', { name: 'Knowledge', exact: true })).toBeHidden();
     await page.getByRole('button', { name: 'Search chats' }).click();
     expect(await fontPx(page, 'Search conversations')).toBe(14);
+  });
+
+  test('the reply row and the composer keep their desktop sizes', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await page.getByTestId('composer-textarea').fill('Run it');
+    await page.getByTestId('composer-send').click();
+    const copy = page.getByRole('button', { name: 'Copy reply' });
+    await expect(copy).toBeVisible();
+    const size = (l: ReturnType<Page['getByTestId']>) => l.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.width, r.height];
+    });
+    expect(await size(copy)).toEqual([32, 32]);
+    expect(await size(page.getByTestId('composer-attach'))).toEqual([34, 34]);
+    expect(await size(page.getByTestId('composer-send'))).toEqual([36, 36]);
+    expect((await size(page.getByTestId('mode-chip')))[1]).toBe(32);
   });
 
   // From md up these pages keep their header as it was, with no menu button.

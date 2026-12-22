@@ -125,11 +125,12 @@ function CodeBlock({ className, children }: ComponentPropsWithoutRef<'code'>) {
   return (
     <div className="relative group my-3 rounded-lg overflow-hidden border border-border">
       {/* Header bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-bg-tertiary text-[11px] text-text-secondary">
+      {/* On a phone the bar is 44px tall so Copy is a full touch target. */}
+      <div className="flex items-center justify-between px-3 py-1.5 max-md:py-0 bg-bg-tertiary text-[11px] text-text-secondary">
         <span>{lang || 'code'}</span>
         <button
           onClick={handleCopy}
-          className="flex items-center gap-1 hover:text-text-primary transition-colors cursor-pointer"
+          className="flex items-center justify-center gap-1 max-md:min-h-11 max-md:min-w-11 max-md:px-2 max-md:-mr-2 hover:text-text-primary transition-colors cursor-pointer"
         >
           {copyState === 'copied' ? (
             <>
