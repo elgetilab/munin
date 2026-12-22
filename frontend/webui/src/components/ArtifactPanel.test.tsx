@@ -598,11 +598,19 @@ describe('ArtifactPanel labels', () => {
   });
 });
 
+// A viewport this wide, as the panel's media queries see it.
+function mediaWidth(px: number) {
+  window.matchMedia = vi.fn((q: string) => {
+    const rem = Number(/width < ([\d.]+)rem/.exec(q)?.[1] ?? 0);
+    return { matches: px < rem * 16, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  }) as unknown as typeof window.matchMedia;
+}
+
 describe('ArtifactPanel as a modal below xl', () => {
   beforeEach(() => {
     _resetUiStoreForTests();
     useUiStore.setState({ artifactPanelOpen: true });
-    window.matchMedia = vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
+    mediaWidth(1024);
   });
   afterEach(() => {
     delete (window as Partial<Window>).matchMedia;
@@ -633,6 +641,53 @@ describe('ArtifactPanel as a modal below xl', () => {
     window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
     renderPanel();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+// D2 (2026-12-22): on a phone the panel stays full screen, with a labelled Chat
+// button in Close's place and the toolbar in a bottom bar.
+describe('ArtifactPanel on a phone', () => {
+  beforeEach(() => {
+    _resetUiStoreForTests();
+    useUiStore.setState({ artifactPanelOpen: true });
+    mediaWidth(390);
+  });
+  afterEach(() => {
+    delete (window as Partial<Window>).matchMedia;
+  });
+
+  it('closes from a Chat button, which has focus, in place of the X', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    const chat = screen.getByRole('button', { name: 'Chat' });
+    expect(chat).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Close artifacts' })).not.toBeInTheDocument();
+    await user.click(chat);
+    expect(useUiStore.getState().artifactPanelOpen).toBe(false);
+  });
+
+  it('puts the toolbar in a bottom bar, and drops it while editing', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    expect(screen.queryByTestId('artifact-actions')).not.toBeInTheDocument();
+    useUiStore.setState({ selectedArtifactId: 'a1' });
+    await screen.findByText('Some analysis here.');
+    const bar = screen.getByTestId('artifact-actions');
+    expect(bar).toContainElement(screen.getByRole('button', { name: 'Download' }));
+    expect(bar).toContainElement(screen.getByRole('combobox', { name: 'Version' }));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByTestId('artifact-actions')).not.toBeInTheDocument();
+  });
+
+  it('keeps the X and the top toolbar from md up', async () => {
+    mediaWidth(1024);
+    renderPanel();
+    expect(screen.getByRole('button', { name: 'Close artifacts' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Chat' })).not.toBeInTheDocument();
+    useUiStore.setState({ selectedArtifactId: 'a1' });
+    await screen.findByText('Some analysis here.');
+    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+    expect(screen.queryByTestId('artifact-actions')).not.toBeInTheDocument();
   });
 });
 

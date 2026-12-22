@@ -73,12 +73,12 @@ test.describe('on a phone', () => {
     await send(page);
     await page.getByTestId('preview-ready').getByRole('button', { name: 'Open' }).tap();
     const panel = page.getByTestId('artifact-panel');
-    for (const name of ['Back to artifact list', 'Close artifacts']) {
-      const box = await panel.getByRole('button', { name }).boundingBox();
+    for (const name of ['Back to artifact list', 'Chat']) {
+      const box = await panel.getByRole('button', { name, exact: true }).boundingBox();
       expect(box?.width, name).toBeGreaterThanOrEqual(44);
       expect(box?.height, name).toBeGreaterThanOrEqual(44);
     }
-    await panel.getByRole('button', { name: 'Close artifacts' }).tap();
+    await panel.getByRole('button', { name: 'Chat', exact: true }).tap();
     await expect(panel).toBeHidden();
 
     await page.getByRole('button', { name: 'Chat options' }).tap();
@@ -456,6 +456,21 @@ test.describe('on a desktop the same changes stay out of the way', () => {
     expect(box.y).toBeLessThan(100);
   });
 
+  test('the artifact panel keeps its X and its toolbar at the top', async ({ page }) => {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await page.getByTestId('composer-textarea').fill('Run it');
+    await page.getByTestId('composer-send').click();
+    const panel = page.getByTestId('artifact-panel');
+    await expect(panel.getByRole('heading', { name: 'analysis.py' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Close artifacts' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Chat', exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('artifact-actions')).toHaveCount(0);
+    const download = (await panel.getByRole('button', { name: 'Download' }).boundingBox())!;
+    expect(download.y).toBeLessThan(200);
+    expect(download.height).toBeLessThan(40);
+  });
+
   test('the reply row and the composer keep their desktop sizes', async ({ page }) => {
     await installMocks(page, { chatScript: script() });
     await page.goto('/');
@@ -638,5 +653,68 @@ test.describe('drag gestures on a phone', () => {
     await page.getByRole('button', { name: 'Show sidebar' }).tap();
     await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Conversation A' }).tap();
     await expect(page).toHaveURL(/\/c\/cA$/);
+  });
+
+  // D2 (2026-12-22): the artifact panel stays full screen on a phone, with a
+  // labelled Chat button, a bottom action bar and drag-down to close.
+  async function openArtifact(page: Page) {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await send(page);
+    await page.getByTestId('preview-ready').getByRole('button', { name: 'Open' }).tap();
+    const panel = page.getByTestId('artifact-panel');
+    await expect(panel.getByRole('heading', { name: 'analysis.py' })).toBeVisible();
+    return panel;
+  }
+
+  test('the artifact panel has a Chat button at top left that goes back to the chat', async ({ page }) => {
+    const panel = await openArtifact(page);
+    const chat = panel.getByRole('button', { name: 'Chat', exact: true });
+    await expect(chat).toHaveText('Chat');
+    await expect(panel.getByRole('button', { name: 'Close artifacts' })).toHaveCount(0);
+    const box = (await chat.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeLessThan(40);
+    expect(box.y).toBeLessThan(80);
+    await chat.tap();
+    await expect(panel).toBeHidden();
+    await expect(page).toHaveURL(/\/c\/conv-e2e$/);
+    await expect.poll(() => page.evaluate(() => (history.state?.muninLayers ?? []).length)).toBe(0);
+  });
+
+  test('the artifact actions sit in a bottom bar of 44px buttons', async ({ page }) => {
+    const panel = await openArtifact(page);
+    const bar = page.getByTestId('artifact-actions');
+    await expect(bar).toBeVisible();
+    const barBox = (await bar.boundingBox())!;
+    expect(barBox.y + barBox.height).toBeCloseTo(844, 0);
+    for (const name of ['Edit', 'Copy', 'Download']) {
+      const button = bar.getByRole('button', { name, exact: true });
+      await expect(button).toBeVisible();
+      const box = (await button.boundingBox())!;
+      expect(box.height, name).toBeGreaterThanOrEqual(44);
+      expect(box.width, name).toBeGreaterThanOrEqual(44);
+    }
+    // The header keeps only the way out, the list and the title.
+    await expect(page.getByTestId('artifact-drag').getByRole('button', { name: 'Download' })).toHaveCount(0);
+    await bar.getByRole('button', { name: 'Edit', exact: true }).tap();
+    await expect(panel.getByRole('textbox', { name: 'Artifact content' })).toBeVisible();
+    await expect(bar).toBeHidden();
+  });
+
+  test('the artifact panel drags down from its header to close, and a small drag snaps back', async ({ page, browserName }) => {
+    const panel = await openArtifact(page);
+    const box = (await page.getByTestId('artifact-drag').boundingBox())!;
+    const start = { x: box.x + box.width / 2, y: box.y + 6 };
+    await drag(page, browserName, start, { x: start.x, y: start.y + 40 }, 10);
+    await expect(panel).toBeVisible();
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBe(0);
+
+    await drag(page, browserName, start, { x: start.x, y: start.y + 300 });
+    await expect(panel).toBeHidden();
+    await expect(page).toHaveURL(/\/c\/conv-e2e$/);
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (history.state?.muninLayers ?? []).length)).toBe(0);
   });
 });
