@@ -355,7 +355,7 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
 
   return (
     // A full-screen overlay below xl, where a side column would crush the chat.
-    <div {...modal.panelProps} data-testid="artifact-panel" className="fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary xl:static xl:z-auto xl:w-[36rem] xl:border-l xl:border-border xl:h-full">
+    <div {...modal.panelProps} data-testid="artifact-panel" className="fixed inset-0 z-40 w-full flex flex-col bg-bg-secondary max-xl:pt-[env(safe-area-inset-top)] max-xl:pb-[env(safe-area-inset-bottom)] max-xl:pl-[env(safe-area-inset-left)] max-xl:pr-[env(safe-area-inset-right)] xl:static xl:z-auto xl:w-[36rem] xl:border-l xl:border-border xl:h-full">
       {/* Header. On a phone, Back and Close are 44px targets: they are the only
           way out of a panel that covers the whole screen. */}
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border">

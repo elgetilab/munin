@@ -668,7 +668,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   useImperativeHandle(ref, () => ({ handleDroppedFiles, focus: () => textareaRef.current?.focus() }));
 
   return (
-    <div className="px-4 py-4 bg-bg-primary w-full">
+    <div className="px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-bg-primary w-full">
       {/* Prompt suggestions — hidden for now, pending design review */}
       {/* {showSuggestions && suggestions && suggestions.length > 0 && (
         <div className={`flex flex-wrap gap-2 mb-3 justify-center ${CHAT_COLUMN}`}>

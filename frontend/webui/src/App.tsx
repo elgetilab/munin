@@ -47,6 +47,7 @@ import { DegradedBanner } from './components/DegradedBanner';
 import { useEscape } from './hooks/useEscape';
 import { isBelowXl, useBelowXl, useModal } from './hooks/useModal';
 import type { Project, SSEEvent } from './lib/types';
+import { installBannerEligible, noteFinishedReply } from './lib/installBanner';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from './lib/urls';
 import { conversationPath, correctChatPath, dropStaleOverlayEntry, finishAppPath, isModifiedClick, popClosedOverlay, pushAppPath, readOverlayEntry, syncChatPath, syncOverlayHistory } from './lib/nav';
 
@@ -922,6 +923,14 @@ export default function App() {
   const isMaintenance = status?.maintenance?.active === true;
   const isOffline = status?.vllm?.status === 'offline';
 
+  // The install banner waits for some use: a finished reply, then a later visit.
+  // Decided once per page load, so it never appears in the visit that earned it.
+  const [installEligible] = useState(installBannerEligible);
+  const hasFinishedReply = !isStreaming && messages.some(m => m.role === 'assistant' && !!m.content);
+  useEffect(() => {
+    if (hasFinishedReply) noteFinishedReply();
+  }, [hasFinishedReply]);
+
   // ── Whole-window drag-and-drop file attach ────────────────────────────────
   // Files dropped anywhere over the chat view are routed into the
   // composer's existing upload/attach pipeline via chatInputRef. Gated to
@@ -1014,10 +1023,10 @@ export default function App() {
   // ── Jobs full-page view ───────────────────────────────────────────────────
   if (showJobsPage) {
     return (
-      <div className="flex flex-col h-dvh">
+      <div className="flex flex-col h-dvh pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         {/* The Knowledge page's header, with Compute as the current page.
             gap-2 below md: "Compute" is wider than "Jobs" was and must still fit at 390px. */}
-        <header className="flex items-center gap-2 md:gap-3 px-3 py-2 border-b border-border bg-bg-secondary">
+        <header className="flex items-center gap-2 md:gap-3 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 border-b border-border bg-bg-secondary">
           {/* The chat's menu button, on a phone only: it opens the same drawer. */}
           <button
             type="button"
@@ -1074,11 +1083,11 @@ export default function App() {
   // ── Knowledge full-page view ──────────────────────────────────────────────
   if (showKnowledgePage) {
     return (
-      <div className="flex flex-col h-dvh">
+      <div className="flex flex-col h-dvh pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         {/* Standalone header for knowledge page */}
         {/* On a phone only the links that fit: the logo goes Home, and the account
             menu back in the chat has the rest. */}
-        <header className="flex items-center gap-3 px-3 py-2 border-b border-border bg-bg-secondary">
+        <header className="flex items-center gap-3 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 border-b border-border bg-bg-secondary">
           {/* The chat's menu button, on a phone only: it opens the same drawer. */}
           <button
             type="button"
@@ -1148,7 +1157,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-dvh">
+    <div className="flex h-dvh pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       {/* Skip link: off-screen until it takes keyboard focus. Not a fragment
           navigation, because that fires popstate and the handler below would
           read the unchanged path as a reason to clear the conversation. */}
@@ -1183,7 +1192,7 @@ export default function App() {
             sideways. Clipped rather than scrolled sideways, so menus can still
             drop down out of it: on a phone it holds only the menu, the title, New
             chat and ⋯; from md up the pill text wraps and the header grows. */}
-        <header className="@container flex items-center gap-1 px-3 py-2 border-b border-border bg-bg-secondary overflow-x-clip">
+        <header className="@container flex items-center gap-1 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 border-b border-border bg-bg-secondary overflow-x-clip">
           {/* 44px to the finger on a phone, the same 32px as its neighbours from md up. */}
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -1357,9 +1366,10 @@ export default function App() {
           </div>
         )}
 
-        {/* PWA install banner: on the empty screen only, never pushing a
-            conversation down mid-read. */}
-        {showInstallBanner && isEmpty && (
+        {/* PWA install banner: on the empty chat screen only, never pushing a
+            conversation down mid-read, and never over Settings, Admin or a
+            project's page, which are drawn while the message list is empty. */}
+        {showInstallBanner && installEligible && isEmpty && !overlayView && !isMaintenance && !isOffline && (
           <div className="mx-4 mt-3 px-4 py-3 bg-accent/10 border border-accent rounded-lg text-sm flex items-center gap-3 text-accent">
             <span className="flex-1">
               {canInstall

@@ -98,6 +98,96 @@ test.describe('on a phone', () => {
     await page.goto('/');
     await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /interactive-widget=resizes-content/);
   });
+
+  // Without viewport-fit=cover every env(safe-area-inset-*) is 0 and the home
+  // bar and notch sit over the composer, the drawer and the panels.
+  test('the page opts into the safe areas, and pads where they would cover it', async ({ page }) => {
+    await installMocks(page);
+    await page.goto('/');
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/);
+    // No notch here, so the insets are 0 and the usual padding stays.
+    const header = page.locator('header').first();
+    expect(await header.evaluate((h) => getComputedStyle(h).paddingTop)).toBe('8px');
+    const composer = page.getByTestId('composer-textarea').locator('xpath=ancestor::div[contains(@class,"safe-area-inset-bottom")][1]');
+    expect(await composer.evaluate((el) => getComputedStyle(el).paddingBottom)).toBe('16px');
+  });
+});
+
+// The install banner waits for some use (2026-12-22): it showed on the very
+// first visit, and over Settings, which is drawn while the chat is empty.
+test.describe('the install banner on a phone', () => {
+  const banner = (page: Page) => page.getByText(/^Install Munin/);
+
+  test('stays away on the first visit, even after a reply, and shows on a later visit', async ({ page, context }) => {
+    await installMocks(page, { chatScript: script() });
+    await page.goto('/');
+    await send(page);
+    await page.getByRole('button', { name: 'New chat' }).first().tap();
+    await expect(page.getByTestId('composer-textarea')).toBeVisible();
+    // The banner's timer is 3 s; it must not show after it either.
+    await page.waitForTimeout(3500);
+    await expect(banner(page)).toBeHidden();
+
+    // A new tab is a new visit: sessionStorage starts empty, localStorage stays.
+    const later = await context.newPage();
+    await installMocks(later);
+    await later.goto('/');
+    await expect(banner(later)).toBeVisible({ timeout: 6000 });
+  });
+
+  test('never covers Settings, and Dismiss keeps it away', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('munin_pwa_first_reply_visit', 'an-earlier-visit'));
+    await installMocks(page);
+    await page.goto('/');
+    await expect(banner(page)).toBeVisible({ timeout: 6000 });
+
+    await page.getByRole('button', { name: 'Show sidebar' }).tap();
+    await page.getByText('e2e@test.local').tap();
+    await page.getByRole('menuitem', { name: 'Settings' }).tap();
+    await expect(page.getByTestId('phone-title')).toHaveText('Settings');
+    await expect(banner(page)).toBeHidden();
+
+    await page.goBack();
+    await expect(banner(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Dismiss' }).tap();
+    await expect(banner(page)).toBeHidden();
+    await page.reload();
+    await page.waitForTimeout(3500);
+    await expect(banner(page)).toBeHidden();
+  });
+});
+
+// On a phone the Compute and Knowledge heads stayed pinned, about 365 of 844 px
+// above a job log (2026-12-22). They now scroll away with the content.
+test.describe('the page heads on a phone scroll away with the content', () => {
+  const headGone = (page: Page) =>
+    page.locator('.page-head').evaluate((el) => el.getBoundingClientRect().bottom <= 0);
+
+  test('Compute', async ({ page }) => {
+    await installMocks(page);
+    const broker = await installJobsMocks(page);
+    for (let i = 0; i < 12; i++) broker.seed({ name: `run ${i}`, state: 'done', exit_code: 0 });
+    await page.goto('/compute');
+    await expect(page.getByText('run 0', { exact: true })).toBeVisible();
+    const scroller = page.getByTestId('page-scroller');
+    await scroller.evaluate((el) => el.scrollTo(0, 600));
+    await expect.poll(() => headGone(page)).toBe(true);
+    // The app header stays.
+    await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeInViewport();
+  });
+
+  test('Knowledge', async ({ page }) => {
+    const topics = Array.from({ length: 30 }, (_, i) => ({ slug: `topic-${i}`, label: `Topic ${i}`, paper_count: 30 - i }));
+    await installMocks(page);
+    await installJobsMocks(page);
+    await page.route('**/api/tags', (r) => r.fulfill({ json: { topics, groups: [], contributors: [], contributor_count: 0 } }));
+    await page.goto('/knowledge');
+    await expect(page.getByRole('heading', { name: 'Knowledge Base' })).toBeVisible();
+    const scroller = page.getByTestId('page-scroller');
+    await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(400);
+    await scroller.evaluate((el) => el.scrollTo(0, 600));
+    await expect.poll(() => headGone(page)).toBe(true);
+  });
 });
 
 // Back (Android's gesture, iOS's edge swipe) closes what covers the chat and
@@ -286,6 +376,15 @@ test.describe('on a desktop the same changes stay out of the way', () => {
       await expect(header.getByRole('link', { name: 'Chat', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeHidden();
       await expect(page.locator('aside')).toHaveCount(0);
+    });
+
+    test(`the ${path} page at ${width}px keeps its head pinned while the content scrolls`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installMocks(page);
+      await installJobsMocks(page);
+      await page.goto(`/${path}`);
+      await expect(page.locator('.page-head')).toBeVisible();
+      expect(await page.getByTestId('page-scroller').evaluate((el) => getComputedStyle(el).overflowY)).toBe('hidden');
     });
   }
 });

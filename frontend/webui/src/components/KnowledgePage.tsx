@@ -6,7 +6,7 @@ import { useUiStore } from '../stores/uiStore';
 import { EmbeddingMapView } from './EmbeddingMapView';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { PageIcon, TagIcon, UserIcon, UsersIcon } from './ui/icons';
-import type { ReactNode } from 'react';
+import type { ReactNode, UIEvent } from 'react';
 
 interface KnowledgePageProps {
   // The part of the path after /knowledge, e.g. "group/zeitler". App keeps it in
@@ -58,12 +58,20 @@ export function KnowledgePage({ initialRoute, tagCatalog, onChatWithTag }: Knowl
   const mapData = mapLoading ? null : mapResult.data;
   const mapError = mapLoading ? null : mapResult.error;
 
+  // The content scrolls from md up; on a phone the whole page does (head
+  // included), so the scroll position is kept and restored on both.
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const overviewScroll = useRef(0);
   const browseKey = view.type === 'browse' ? `${view.kind}/${view.slug}` : null;
   useLayoutEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = browseKey ? 0 : overviewScroll.current;
+    for (const el of [pageRef.current, scrollRef.current]) {
+      if (el) el.scrollTop = browseKey ? 0 : overviewScroll.current;
+    }
   }, [browseKey]);
+  const keepOverviewScroll = (e: UIEvent<HTMLDivElement>) => {
+    if (e.target === e.currentTarget && view.type === 'overview') overviewScroll.current = e.currentTarget.scrollTop;
+  };
 
   const goToRoute = (route: string | null) => {
     window.history.pushState(null, '', route ? `/knowledge/${route}` : '/knowledge');
@@ -122,8 +130,14 @@ export function KnowledgePage({ initialRoute, tagCatalog, onChatWithTag }: Knowl
     && ![...catalog.groups, ...catalog.contributors, ...catalog.topics].some(item => item.paper_count > 0);
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      {/* Title band, as the sites' page heads (static/search .page-head). */}
+    <div
+      ref={pageRef}
+      onScroll={keepOverviewScroll}
+      data-testid="page-scroller"
+      className="flex-1 flex flex-col overflow-hidden max-md:overflow-y-auto"
+    >
+      {/* Title band, as the sites' page heads (static/search .page-head). On a
+          phone it scrolls away with the content; from md up it stays put. */}
       <div className="page-head border-b border-border">
         <div className="max-w-4xl mx-auto px-6 pt-8 pb-6 md:pt-10 md:pb-7">
           {view.type !== 'overview' && (
@@ -146,8 +160,8 @@ export function KnowledgePage({ initialRoute, tagCatalog, onChatWithTag }: Knowl
       {/* Content */}
       <div
         ref={scrollRef}
-        onScroll={e => { if (view.type === 'overview') overviewScroll.current = e.currentTarget.scrollTop; }}
-        className="flex-1 overflow-y-auto md:pb-16"
+        onScroll={keepOverviewScroll}
+        className="flex-1 overflow-y-auto md:pb-16 max-md:flex-none max-md:overflow-visible max-md:pb-[env(safe-area-inset-bottom)]"
       >
         {catalogEmpty && view.type === 'overview' ? (
           <div className="px-6 py-16 text-center text-sm text-text-secondary">
