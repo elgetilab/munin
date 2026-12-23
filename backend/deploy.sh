@@ -1905,7 +1905,14 @@ VERIFY_EMAIL=${VERIFY_EMAIL:-deploy-check@munin.local}
 clusterenv_get() {
     local key="$1"
     [ -r "$HUGIN_ENV" ] || return 0
-    grep -E "^${key}=" "$HUGIN_ENV" 2>/dev/null | tail -n1 | cut -d= -f2-
+    local v
+    v=$(grep -E "^${key}=" "$HUGIN_ENV" 2>/dev/null | tail -n1 | cut -d= -f2-)
+    # cluster.env is bash-sourced, so values may be quoted (KEY='value');
+    # strip one matching pair of surrounding quotes, as bash would.
+    if [[ ${#v} -ge 2 && ( ( $v == \'*\' ) || ( $v == \"*\" ) ) ]]; then
+        v=${v:1:${#v}-2}
+    fi
+    printf '%s\n' "$v"
 }
 
 # first6/last4 fingerprint of a secret - matches the format the manual
