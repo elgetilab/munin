@@ -74,7 +74,11 @@ out-of-contract for the frontend.
    cleanup` (which itself has since been retired post-cluster-
    verification — see `CLEANUP.md` Tier 3).
 2. **Removed Cloudflared** — out of docker-compose; tunnel is
-   autossh (`config/munin-tunnel.service`).
+   autossh (`config/munin-tunnel.service`). The host-level
+   `cloudflared` service on hugin (a token-run Cloudflare tunnel,
+   no longer used) was uninstalled and its apt repo removed on
+   2026-12-23. Outside SSH access goes through the VPS jump route
+   (Hugin repo, `docs/REMOTE-LOGIN.md`).
 3. **Auth headers** — read `X-Munin-Email`. The transitional
    `X-Authentik-Email` fallback was removed in 2026-04
    (gateway/retrieval) and 2026-05 (upload hook). See
