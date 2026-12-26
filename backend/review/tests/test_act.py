@@ -349,5 +349,81 @@ def test_shortened_user_turns_are_read_back_in_full(env, tmp_path, monkeypatch):
     assert run(env, claude) == {"rejected": 1}
     sent = claude.calls[0]["messages"][0]["content"]
     assert full in sent and "chars cut" not in sent.split("packet:")[1].split('"i": 5')[0]
-    assert actions(env)[-1]["full_text"] is True
+    assert actions(env)[-1]["full_text"] == act.FULL_TEXT_VERSION
     assert run(env, claude) == {}, "one retry only"
+
+
+def _chats_db(tmp_path, monkeypatch, rows):
+    import sqlite3
+    db = tmp_path / "chats.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE messages (conversation_id TEXT, index_in_conversation INT, content TEXT)")
+    con.executemany("INSERT INTO messages VALUES (?, ?, ?)", rows)
+    con.commit()
+    con.close()
+    monkeypatch.setenv("REVIEW_CHATS_DB", str(db))
+
+
+def test_shortened_assistant_turns_are_read_back_and_a_user_only_rejection_retries_once(env, tmp_path, monkeypatch):
+    script = "library(ggplot2) " + "y" * 9000 + " ylim(0, 100)"
+    _chats_db(tmp_path, monkeypatch, [("abcd1234-0000", 5, script)])
+    p = packet()
+    p["turns"][1]["text"] = "library(ggplot2) [...9000 chars cut...] ylim(0, 100)"
+    w = week(env.out, "2026-W50", [row()], [dec()], {"abcd1234": p})
+    # rejected by the version that restored user turns only (full_text True)
+    decisions.append(w / "actions.jsonl", {"finding": "abcd1234:5", "step": "rejected", "case_id": "uf-r2026W50_1",
+                                           "detail": "the script is truncated", "full_text": True,
+                                           "at": "2026-12-15T10:05:00+00:00", "decision_at": "2026-12-15T10:00:00+00:00"})
+    claude = FakeClaude({"keep": True, "reject_reason": "", "case": GOOD_CASE})
+    assert run(env, claude) == {"drafted": 1}
+    assert script in claude.calls[0]["messages"][0]["content"]
+    assert run(env, claude) == {}
+
+
+def test_user_only_rejection_without_cut_assistant_turn_is_not_retried(env):
+    p = packet()
+    p["turns"][0]["text"] = "head [...9000 chars cut...] tail"
+    w = week(env.out, "2026-W50", [row()], [dec()], {"abcd1234": p})
+    decisions.append(w / "actions.jsonl", {"finding": "abcd1234:5", "step": "rejected", "case_id": "uf-r2026W50_1",
+                                           "detail": "no", "full_text": True,
+                                           "at": "2026-12-15T10:05:00+00:00", "decision_at": "2026-12-15T10:00:00+00:00"})
+    assert run(env, FakeClaude()) == {}
+
+
+def test_full_turns_restores_latest_first_within_the_total_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(act, "MAX_FULL_TOTAL", 15000)
+    _chats_db(tmp_path, monkeypatch, [("c-1", 1, "a" * 10000), ("c-1", 2, "b" * 10000)])
+    p = {"conv": "c-1", "turns": [{"i": 1, "role": "user", "text": "a [...9990 chars cut...] a"},
+                                  {"i": 2, "role": "assistant", "text": "b [...9990 chars cut...] b"}]}
+    out, changed = act.full_turns(p)
+    assert changed
+    assert out["turns"][1]["text"] == "b" * 10000, "the turn nearest the failure first"
+    assert "chars cut" in out["turns"][0]["text"], "over the budget stays cut"
+
+
+def test_operator_facts_reach_the_drafter_and_a_newer_decision_redrafts(env):
+    w = week(env.out, "2026-W50", [row()], [dec()], {"abcd1234": packet()})
+    decisions.append(w / "actions.jsonl", {"finding": "abcd1234:5", "step": "rejected", "case_id": "uf-r2026W50_1",
+                                           "detail": "answer not established", "full_text": 2,
+                                           "at": "2026-12-15T10:05:00+00:00", "decision_at": "2026-12-15T10:00:00+00:00"})
+    claude = FakeClaude({"keep": True, "reject_reason": "", "case": GOOD_CASE})
+    assert run(env, claude) == {}, "nothing new: no retry"
+    decisions.append(w / "decisions.jsonl", dict(dec(at="2026-12-15T11:00:00+00:00"),
+                                                 truth="ImageJ clips 8-bit products at 255."))
+    assert run(env, claude) == {"drafted": 1}
+    sent = claude.calls[0]["messages"][0]["content"]
+    assert sent.endswith("operator_facts:\nImageJ clips 8-bit products at 255.")
+    assert "operator_facts" in claude.calls[0]["system"]
+    assert actions(env)[-1]["truth_used"] is True
+
+
+def test_decide_cli_records_a_decision_with_operator_facts(env, tmp_path, capsys):
+    from munin_review import decide
+    w = week(env.out, "2026-W50", [row()])
+    facts = tmp_path / "facts.txt"
+    facts.write_text("The product is clipped to 255.\n")
+    assert decide.main(["2026-W50", "abcd1234:5", "--truth-file", str(facts), "--out", str(env.out)]) == 0
+    rec = decisions.read_jsonl(w / "decisions.jsonl")[-1]
+    assert (rec["action"], rec["truth"], rec["by"]) == ("case", "The product is clipped to 255.", "cli")
+    with pytest.raises(SystemExit):
+        decide.main(["2026-W50", "abcd1234:99", "--out", str(env.out)])
