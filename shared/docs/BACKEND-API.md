@@ -1758,7 +1758,7 @@ judge_agreement, rows: [{conv, user, turn, category, severity, confidence,
 complaint_turn, justified: "yes"|"no"|"partly"|"no_complaint", summary,
 expected, status: "NEW"|"KNOWN"|"RECURRING", status_ref: null | "<week>
 <finding id>", id: "<conv prefix>:<turn>", judges: ["qwen"|"claude"],
-agreed}]}, decisions: {<finding id>: {finding, action, reason, by, at, group?}},
+agreed}]}, decisions: {<finding id>: {finding, action, reason, truth?, by, at, group?}},
 actions: {<finding id>: {finding, step, case_id, at, decision_at, detail?,
 category?, tier?, checks?, rubric?, passes?, graded?, runs?, cost_usd}}, notes:
 {...}}`.
@@ -1781,7 +1781,11 @@ reviewed.
 **`POST /api/admin/review/weeks/{week}/decisions`** - body `{finding: "<conv
 prefix>:<turn>"` or `findings: ["<conv prefix>:<turn>", ...]` (max 500),
 `action: "case"|"fix"|"known"|"wrong", reason?: string (max 500, required for
-"known")}`. Appends `{finding, action, reason, by: <X-Munin-User key>, at}` per
+"known"), truth?: string (max 8000)}`. `truth` holds facts the operator
+verified outside the conversation; the decision worker gives them to the
+drafter as established (a wrong_fact case it would otherwise reject), and
+blank text is dropped. Appends `{finding, action, reason, truth?, by:
+<X-Munin-User key>, at}` per
 finding to the week's `decisions.jsonl` in one write and returns `{decision:
 {...first...}, decisions: [...]}`; the last decision per finding wins. A
 `findings` list of two or more is a group decision (the Review tab groups one

@@ -60,6 +60,9 @@ def main(argv=None) -> int:
     if argv[:1] == ["relabel"]:
         from . import relabel
         return relabel.main(argv[1:])
+    if argv[:1] == ["decide"]:
+        from . import decide
+        return decide.main(argv[1:])
     if argv[:1] == ["measure"]:
         from . import measure
         return measure.main(argv[1:])

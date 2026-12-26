@@ -138,7 +138,13 @@ files: return the JSON object the response schema describes.
   ignored (fill it minimally).
 - You cannot search the web. For wrong_fact and fabricated_citation, use only
   facts established inside the conversation (tool results, the paper text the
-  assistant read, the user's correction). If that is not enough, reject.
+  assistant read, the user's correction), or the operator_facts below. If that
+  is not enough, reject.
+- operator_facts, when the message has them, were verified by the operator
+  outside the conversation (for example by running the software the user asked
+  about). They count as established: base the rubric and `truth` on them, and
+  follow any guidance they give on the case's shape (which turns to keep, a
+  shorter variant). They do not replace the user's own words in the turns.
 - The worker sets `id`, `source` and attachment paths. For a turn that needs
   an uploaded file, list its document id(s) (`doc_...`, from the packet's
   attachments) in that turn's `documents`; otherwise leave it empty.
@@ -230,17 +236,30 @@ def build_case(draft: dict, case_id: str, week: str, fid: str, packet: dict, row
 CUT_MARK = " chars cut...]"
 DEFAULT_CHATS_DB = "/opt/munin/data/chats.db"
 MAX_FULL_TURN = 60000
+# All restored text together; turns nearest the failure are restored first.
+MAX_FULL_TOTAL = 200000
+# What a draft's "full_text" records: 2 = user AND assistant turns read back
+# (2026-12-26; W51_9 was rejected because the assistant's script it was about
+# was cut). True (version 1) = user turns only.
+FULL_TEXT_VERSION = 2
+ROLES = ("user", "assistant")
+
+
+def has_cut_turn(packet: dict, roles: tuple = ROLES) -> bool:
+    return any(t.get("role") in roles and CUT_MARK in (t.get("text") or "") for t in packet.get("turns", []))
 
 
 def has_cut_user_turn(packet: dict) -> bool:
-    return any(t.get("role") == "user" and CUT_MARK in (t.get("text") or "") for t in packet.get("turns", []))
+    return has_cut_turn(packet, ("user",))
 
 
-def full_user_turns(packet: dict, db: Optional[Path] = None) -> tuple[dict, bool]:
-    """The packet with its shortened user turns read back in full from chats.db
+def full_turns(packet: dict, db: Optional[Path] = None) -> tuple[dict, bool]:
+    """The packet with its shortened turns read back in full from chats.db
     (read-only): the collector keeps head and tail only, and a case needs the
-    whole message (a pasted script, a long question). (packet, changed)."""
-    if not has_cut_user_turn(packet):
+    whole message (a pasted script, a long question, the assistant's script a
+    complaint is about). Each turn is capped at MAX_FULL_TURN and all restored
+    text at MAX_FULL_TOTAL, latest turns first. (packet, changed)."""
+    if not has_cut_turn(packet):
         return packet, False
     db = Path(db or os.environ.get("REVIEW_CHATS_DB", DEFAULT_CHATS_DB))
     if not db.exists():
@@ -251,17 +270,21 @@ def full_user_turns(packet: dict, db: Optional[Path] = None) -> tuple[dict, bool
     except sqlite3.Error:
         return packet, False
     changed = False
-    turns = []
+    turns = list(packet["turns"])
+    budget = MAX_FULL_TOTAL
     try:
-        for t in packet["turns"]:
-            if t.get("role") == "user" and CUT_MARK in (t.get("text") or ""):
+        for k in range(len(turns) - 1, -1, -1):
+            t = turns[k]
+            if t.get("role") in ROLES and CUT_MARK in (t.get("text") or ""):
                 hit = con.execute("SELECT content FROM messages WHERE conversation_id = ? AND index_in_conversation = ?",
                                   (packet["conv"], t["i"])).fetchone()
                 if hit and hit[0]:
                     text = hit[0] if len(hit[0]) <= MAX_FULL_TURN else hit[0][:MAX_FULL_TURN] + "\n[...rest cut...]"
-                    t = {**t, "text": text}
+                    if len(text) > budget:
+                        continue
+                    budget -= len(text)
+                    turns[k] = {**t, "text": text}
                     changed = True
-            turns.append(t)
     except sqlite3.Error:
         return packet, False
     finally:
@@ -270,17 +293,19 @@ def full_user_turns(packet: dict, db: Optional[Path] = None) -> tuple[dict, bool
 
 
 def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dict, row: dict,
-          case_id: str) -> dict:
-    """Draft, copy attachments, validate (one retry with the error). Returns
-    the action record (without finding/at)."""
+          case_id: str, truth: Optional[str] = None) -> dict:
+    """Draft, copy attachments, validate (one retry with the error). `truth`
+    is the operator's verified facts from the decision, if any. Returns the
+    action record (without finding/at)."""
     cases = bench()
-    packet, full = full_user_turns(packet)
+    packet, full = full_turns(packet)
     system = brief(store)
     schema = draft_schema(store_categories())
     finding = {k: row.get(k) for k in ("category", "severity", "summary", "expected", "justified",
                                        "complaint_turn")} | {"failed_turn": row["turn"]}
     messages = [{"role": "user", "content": "finding:\n" + json.dumps(finding, ensure_ascii=False)
-                 + "\n\npacket:\n" + json.dumps(packet, ensure_ascii=False)}]
+                 + "\n\npacket:\n" + json.dumps(packet, ensure_ascii=False)
+                 + (f"\n\noperator_facts:\n{truth}" if truth else "")}]
     cost = 0.0
     error = None
     for attempt in (1, 2):
@@ -292,7 +317,8 @@ def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dic
         cost += c
         if not obj.get("keep"):
             return {"step": "rejected", "case_id": case_id, "detail": (obj.get("reject_reason") or "")[:300],
-                    "full_text": full or not has_cut_user_turn(packet),
+                    "full_text": FULL_TEXT_VERSION if (full or not has_cut_turn(packet)) else False,
+                    **({"truth_used": True} if truth else {}),
                     "cost_usd": round(cost, 4)}
         case, missing = build_case(obj, case_id, week, fid, packet, row, store, user_docs)
         if missing:
@@ -312,6 +338,7 @@ def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dic
         return {"step": "drafted", "case_id": case_id, "category": case["category"], "tier": case["tier"],
                 "egress": case["egress"], "turns": len(case["turns"]),
                 "checks": case["checks"], "rubric": case["rubric"], "attempts": attempt,
+                **({"truth_used": True} if truth else {}),
                 "cost_usd": round(cost, 4)}
     return {"step": "draft_failed", "case_id": case_id, "detail": f"validation: {error}"[:300],
             "cost_usd": round(cost, 4)}
@@ -451,11 +478,18 @@ def note(client, src: Path, store: Path, wdir: Path, fid: str, row: dict, decide
                               linked_cases(store, row["category"], case_ids[0] if case_ids else None))
 
 
-def _packet_cut(wdir: Path, fid: str) -> bool:
+def _needs_full_retry(wdir: Path, fid: str, a: dict) -> bool:
+    """A rejection drafted on a packet with cut turns that a later reader would
+    restore: no full text at all, or (version 1) user turns only while an
+    assistant turn is cut. One retry per version."""
+    ft = a.get("full_text")
+    if ft == FULL_TEXT_VERSION:
+        return False
     try:
-        return has_cut_user_turn(json.loads((wdir / "packets" / f"{fid.split(':')[0]}.json").read_text()))
+        p = json.loads((wdir / "packets" / f"{fid.split(':')[0]}.json").read_text())
     except (OSError, ValueError):
         return False
+    return has_cut_turn(p) if not ft else has_cut_turn(p, ("assistant",))
 
 
 def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_key: Optional[str],
@@ -522,8 +556,8 @@ def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_
             if over_budget and step is None:
                 continue   # drafting waits for next week's budget
             newer = a is not None and (d.get("at") or "") > (a.get("decision_at") or "")
-            # Rejected on a shortened packet: one more try with the full user turns.
-            retry_full = step == "rejected" and not a.get("full_text") and _packet_cut(wdir, fid)
+            # Rejected on a shortened packet: one more try with the full turns.
+            retry_full = step == "rejected" and _needs_full_retry(wdir, fid, a)
             if step is None or (step in RETRYABLE and (newer or step == "retired")) or retry_full:
                 if client is None:
                     if step != "draft_failed" or a.get("detail") != "no Claude key":
@@ -538,7 +572,8 @@ def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_
                     continue
                 drafts += 1
                 case_id = next_case_id(wdir.name, acts_all)
-                res = draft(client, store, user_docs, wdir.name, fid, json.loads(ppath.read_text()), row, case_id)
+                res = draft(client, store, user_docs, wdir.name, fid, json.loads(ppath.read_text()), row, case_id,
+                            truth=d.get("truth"))
                 record(wdir, fid, d, res)
                 acts_all.append({"case_id": case_id})
             elif step in STAGED and replay_ok:

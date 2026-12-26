@@ -110,6 +110,15 @@ def test_decision_is_appended_and_the_last_one_wins(client, tmp_path):
     assert week["actions"] == {}
 
 
+def test_decision_carries_operator_facts_when_given(client, tmp_path):
+    r = client.post(D, json={"finding": "abcd1234:5", "action": "case", "truth": "  clipped at 255  "}, headers=H)
+    assert r.status_code == 200 and r.json()["decision"]["truth"] == "clipped at 255"
+    r = client.post(D, json={"finding": "abcd1234:5", "action": "case", "truth": "   "}, headers=H)
+    assert "truth" not in r.json()["decision"], "blank facts are not recorded"
+    assert client.post(D, json={"finding": "abcd1234:5", "action": "case", "truth": "x" * 8001},
+                       headers=H).status_code == 422
+
+
 def test_weeks_count_undecided_and_judges_kept(client):
     client.post(D, json={"finding": "abcd1234:5", "action": "case"}, headers=H)
     client.post(D, json={"finding": "abcd1234:9", "action": "wrong"}, headers=H)

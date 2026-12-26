@@ -142,6 +142,10 @@ class Decision(BaseModel):
     findings: Optional[list[Annotated[str, Field(max_length=40)]]] = Field(default=None, max_length=500)
     action: Literal["case", "fix", "known", "wrong"]
     reason: Optional[str] = Field(default=None, max_length=500)
+    # Facts the operator verified outside the conversation (for example by
+    # running the software the user asked about). The drafter may treat them
+    # as established for a test case's rubric and reference facts.
+    truth: Optional[str] = Field(default=None, max_length=8000)
 
 
 @router.post("/weeks/{week}/decisions")
@@ -162,7 +166,8 @@ async def post_decision(week: str, body: Decision, request: Request) -> dict:
     reason = (body.reason or "").strip() or None
     if body.action == "known" and not reason:
         raise HTTPException(status_code=422, detail={"error": {"message": "known / won't fix needs a reason"}})
-    base = {"action": body.action, "reason": reason,
+    truth = (body.truth or "").strip() or None
+    base = {"action": body.action, "reason": reason, **({"truth": truth} if truth else {}),
             # the numeric user key, never the e-mail address
             "by": (request.headers.get("X-Munin-User") or "admin").strip()[:40],
             "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
