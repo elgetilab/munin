@@ -390,6 +390,24 @@ def test_user_only_rejection_without_cut_assistant_turn_is_not_retried(env):
     assert run(env, FakeClaude()) == {}
 
 
+def test_full_turns_puts_the_failure_and_earlier_turns_before_later_ones(tmp_path, monkeypatch):
+    # 47d14165:115: 190k of cut turns after the failure used the budget and
+    # the assistant script at turn 111 stayed cut.
+    monkeypatch.setattr(act, "MAX_FULL_TOTAL", 25000)
+    _chats_db(tmp_path, monkeypatch, [("c-1", 1, "a" * 10000), ("c-1", 2, "b" * 10000),
+                                      ("c-1", 3, "c" * 10000), ("c-1", 4, "d" * 10000)])
+    cut = lambda ch: f"{ch} [...9990 chars cut...] {ch}"
+    p = {"conv": "c-1", "turns": [{"i": 1, "role": "user", "text": cut("a")},
+                                  {"i": 2, "role": "assistant", "text": cut("b")},
+                                  {"i": 3, "role": "user", "text": cut("c")},
+                                  {"i": 4, "role": "assistant", "text": cut("d")}]}
+    out, changed = act.full_turns(p, focus=2)
+    assert changed
+    assert out["turns"][1]["text"] == "b" * 10000, "the failed turn first"
+    assert out["turns"][0]["text"] == "a" * 10000, "then the turn before it"
+    assert "chars cut" in out["turns"][2]["text"] and "chars cut" in out["turns"][3]["text"], "later turns last"
+
+
 def test_full_turns_restores_latest_first_within_the_total_budget(tmp_path, monkeypatch):
     monkeypatch.setattr(act, "MAX_FULL_TOTAL", 15000)
     _chats_db(tmp_path, monkeypatch, [("c-1", 1, "a" * 10000), ("c-1", 2, "b" * 10000)])

@@ -253,12 +253,15 @@ def has_cut_user_turn(packet: dict) -> bool:
     return has_cut_turn(packet, ("user",))
 
 
-def full_turns(packet: dict, db: Optional[Path] = None) -> tuple[dict, bool]:
+def full_turns(packet: dict, db: Optional[Path] = None, focus: Optional[int] = None) -> tuple[dict, bool]:
     """The packet with its shortened turns read back in full from chats.db
     (read-only): the collector keeps head and tail only, and a case needs the
     whole message (a pasted script, a long question, the assistant's script a
     complaint is about). Each turn is capped at MAX_FULL_TURN and all restored
-    text at MAX_FULL_TOTAL, latest turns first. (packet, changed)."""
+    text at MAX_FULL_TOTAL. Order: the failed turn `focus` and the turns
+    before it, nearest first, then the turns after it; without `focus`,
+    latest first. A long tail after the failure must not use up the budget
+    before the turns that set it up. (packet, changed)."""
     if not has_cut_turn(packet):
         return packet, False
     db = Path(db or os.environ.get("REVIEW_CHATS_DB", DEFAULT_CHATS_DB))
@@ -273,7 +276,12 @@ def full_turns(packet: dict, db: Optional[Path] = None) -> tuple[dict, bool]:
     turns = list(packet["turns"])
     budget = MAX_FULL_TOTAL
     try:
-        for k in range(len(turns) - 1, -1, -1):
+        order = list(range(len(turns) - 1, -1, -1))
+        if focus is not None:
+            before = [k for k in order if (turns[k].get("i") or 0) <= focus]
+            after = [k for k in reversed(order) if (turns[k].get("i") or 0) > focus]
+            order = before + after
+        for k in order:
             t = turns[k]
             if t.get("role") in ROLES and CUT_MARK in (t.get("text") or ""):
                 hit = con.execute("SELECT content FROM messages WHERE conversation_id = ? AND index_in_conversation = ?",
@@ -298,7 +306,7 @@ def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dic
     is the operator's verified facts from the decision, if any. Returns the
     action record (without finding/at)."""
     cases = bench()
-    packet, full = full_turns(packet)
+    packet, full = full_turns(packet, focus=row.get("turn"))
     system = brief(store)
     schema = draft_schema(store_categories())
     finding = {k: row.get(k) for k in ("category", "severity", "summary", "expected", "justified",
