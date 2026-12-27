@@ -5,8 +5,7 @@ commit `061d5bc1`, after eight separate reviews of the plan against the code. Li
 numbers are from that commit. Decisions are in [adr/](adr/README.md); all of them are
 **proposed** until the owner accepts them.
 
-Status 2026-12-27: A1 is built on `varghele/core-a1-accounts`, not deployed. Nothing else
-is built yet. Questions 1 to 3 below are answered.
+Status 2026-12-27: A1 is built and deployed. Nothing else is built yet. Questions 1 to 3 below are answered.
 
 ## Summary
 
