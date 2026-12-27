@@ -1,0 +1,31 @@
+Notizen zur Messzeit am Reaktor, Antrag 8-02-977
+
+Wir haben fünf Tage Strahlzeit am Reflektometer ab dem 2. Dezember bekommen.
+
+Die Waage ist vor jeder Benutzung auf Sauberkeit und Nullpunkt zu prüfen. Pipetten werden einmal im Jahr kalibriert, der Aufkleber zeigt den nächsten Termin. Spitzen werden nach jedem Schritt gewechselt. Verschüttete Flüssigkeit ist sofort aufzunehmen, auch wenn sie harmlos aussieht.
+
+Geräte sind nach der Benutzung in den Ausgangszustand zu bringen und im Gerätebuch auszutragen. Störungen werden sofort gemeldet, auch wenn das Gerät nach einem Neustart wieder läuft. Reparaturen nimmt ausschließlich die Gerätegruppe vor, eigene Eingriffe sind nicht gestattet.
+
+Vor Beginn der Arbeiten ist zu prüfen, ob alle benötigten Materialien vorhanden und nicht abgelaufen sind. Fehlende Verbrauchsmaterialien werden in die Liste am Eingang eingetragen. Arbeitsflächen sind vor und nach der Benutzung zu reinigen, und jede Abweichung vom beschriebenen Ablauf wird im Laborbuch mit Datum und Kürzel festgehalten.
+
+Die Messdaten werden noch am selben Tag auf dem Server abgelegt. Der Ordnername enthält Datum, Gerät und Kürzel der Person. Rohdaten werden nie verändert, Auswertungen liegen in einem eigenen Unterordner. Bilder ohne Maßstab und Tabellen ohne Einheiten gelten als unvollständig.
+
+Bei der Planung sind ausreichende Kontrollen vorzusehen. Mindestens drei unabhängige Ansätze sind nötig, bevor ein Ergebnis in der Gruppe vorgestellt wird. Ansätze vom selben Tag mit derselben Stammlösung gelten nicht als unabhängig. Negative Ergebnisse werden genauso dokumentiert wie positive.
+
+Alle Gefäße sind mit Inhalt, Konzentration, Datum und Namen zu beschriften. Unbeschriftete Gefäße werden am Freitag ohne Rückfrage entsorgt. Wer Lösungen für andere mitbenutzt, spricht das vorher ab und füllt den Vorrat danach wieder auf, damit die nächste Person nicht warten muss.
+
+Die Proben müssen in schwerem Wasser angesetzt sein, sonst ist der Kontrast zu gering. Zwei Siliziumblöcke mitnehmen, einer ist beim letzten Mal zerbrochen.
+
+Personenbezogene Daten werden nur so weit verarbeitet, wie es für den genannten Zweck nötig ist. Zugriff haben ausschließlich die zuständigen Stellen. Eine Weitergabe an Dritte findet nicht statt. Auskunft über gespeicherte Daten erteilt die Datenschutzbeauftragte auf Anfrage.
+
+Die Teilnahme setzt voraus, dass die Grundlagen aus der Vorlesung bekannt sind. Eine kurze Besprechung vor Beginn prüft den Stand der Vorbereitung. Wer nicht vorbereitet ist, kann an diesem Tag nicht teilnehmen und muss einen Ersatztermin vereinbaren.
+
+Alle verwendeten Quellen sind vollständig anzugeben. Wörtliche Übernahmen sind zu kennzeichnen. Der Einsatz von Hilfsmitteln, auch von Sprachmodellen, ist offenzulegen. Täuschungsversuche führen zur Bewertung als nicht bestanden und werden dem Prüfungsausschuss gemeldet.
+
+Für die Nachtschicht brauchen immer zwei Personen eine gültige Strahlenschutzbelehrung.
+
+Das eigene Kennwort wird niemals weitergegeben, auch nicht an die Technik. Es muss mindestens vierzehn Zeichen lang sein. Bei Verdacht auf Missbrauch ist es sofort zu ändern und der Vorfall zu melden. Geräte werden beim Verlassen des Platzes gesperrt.
+
+Private Dateien gehören nicht auf dienstliche Systeme. Software wird nur aus dem bereitgestellten Katalog installiert. Aktualisierungen laufen nachts, deshalb bleiben Rechner am Netz. Externe Datenträger sind vor der Benutzung auf Schadsoftware zu prüfen.
+
+Die Kosten werden der jeweiligen Kostenstelle zugeordnet. Rechnungen ohne Bestellnummer gehen an den Absender zurück. Vor jeder größeren Ausgabe sind Vergleichsangebote einzuholen und zu den Akten zu nehmen. Die Verwaltung prüft stichprobenartig, ob die Regeln eingehalten werden.

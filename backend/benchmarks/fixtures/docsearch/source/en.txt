@@ -1,0 +1,277 @@
+@@ SOP_Cell_Culture_HEK.docx | en | lab
+# Standard operating procedure: HEK cell culture
+This procedure covers thawing, splitting and freezing of adherent HEK cells in room 142.
+~2
+# Splitting
+Split the cells when they cover about 80 percent of the flask, usually every three days. Use 2 ml trypsin for a T75 flask and stop after three minutes with 8 ml of medium.
+~2
+# Limits
+Discard the culture after passage 30, because the growth rate and the transfection efficiency drift after that. Test for mycoplasma on the first Monday of each month.
+~1
+? paraphrase en :: At what point are the kidney cells too old to keep using? :: Discard the culture after passage 30
+? paraphrase en :: How often do we check the cultures for bacterial contamination that you cannot see? :: Test for mycoplasma on the first Monday of each month
+? filename en :: SOP Cell Culture HEK trypsin volume :: Use 2 ml trypsin for a T75 flask
+? cross de :: Ab welcher Bedeckung der Flasche müssen die HEK-Zellen aufgeteilt werden? :: Split the cells when they cover about 80 percent of the flask
+
+@@ Grant_Agreement_Annex_B.pdf | en | admin
+# Annex B: Reporting and payment
+This annex belongs to grant agreement 101-884-207 and applies to all four beneficiaries.
+~3
+# Payment schedule
+| Instalment | Share of the grant | Condition |
+| Pre-financing | 45 percent | after signature |
+| Interim payment | 40 percent | accepted report, month 18 |
+| Final payment | 15 percent | accepted final report |
+%%
+# Reports
+The final report is due within 60 days after the end of the project. A late report blocks the last payment for all partners, not only for the late one.
+~2
+? exact en :: grant agreement 101-884-207 :: grant agreement 101-884-207
+? table en :: What percentage of the money arrives with the interim payment? :: Interim payment 40 percent
+? paraphrase en :: If one partner misses the deadline, do the others still get their remaining money? :: A late report blocks the last payment for all partners, not only for the late one
+? cross de :: Wann muss der Abschlussbericht des Förderprojekts eingereicht werden? :: The final report is due within 60 days after the end of the project
+
+@@ Confocal_Microscope_User_Guide.pdf | en | lab
+# User guide for the confocal microscope in room 019
+Only trained users may book the instrument. Training takes two sessions of ninety minutes.
+~2
+# Switching off
+Wait at least twenty minutes after turning off the argon laser before you cut the fan. Without cooling the laser tube cracks, and a replacement costs about 9,000 euros.
+%%
+# Objectives
+| Objective | Immersion | Aperture | Working distance |
+| 10x | air | 0.45 | 2.0 mm |
+| 40x | water | 1.2 | 0.28 mm |
+| 63x | oil | 1.4 | 0.19 mm |
+~3
+? paraphrase en :: Why must the ventilation keep running for a while at the end of an imaging session? :: Without cooling the laser tube cracks
+? table en :: Working distance of the 40x objective :: 40x water 1.2 0.28 mm
+? table en :: Which numerical aperture does the oil objective have? :: 63x oil 1.4
+? filename en :: confocal microscope user guide, how long is the training :: Training takes two sessions of ninety minutes
+
+@@ Collaboration_Agreement_Draft.docx | en | admin
+# Draft collaboration agreement on drug-loaded vesicles
+The parties are the institute and Halvorsen Therapeutics. Reference HT-COL-5519.
+~2
+# Intellectual property
+Each party keeps what it owned before. Results made together belong to both in equal shares, and neither may license them without written consent of the other.
+~2
+# Publications
+A manuscript must be sent to the other party 45 days before submission. The other party may ask for a delay of up to three months to file a patent.
+~1
+? exact en :: HT-COL-5519 :: Reference HT-COL-5519
+? paraphrase en :: Can the company hold back our paper, and for how long? :: may ask for a delay of up to three months to file a patent
+? paraphrase en :: Who owns discoveries that both sides made as a team? :: Results made together belong to both in equal shares
+? cross de :: Wie viele Tage vor dem Einreichen müssen wir der Firma das Manuskript schicken? :: A manuscript must be sent to the other party 45 days before submission
+
+@@ Review_Response_Letter.docx | en | teach
+# Response to the reviewers, manuscript JBM-24-3317
+We thank both reviewers for their careful reading. Changes are marked in blue.
+~1
+# Reviewer 1
+The reviewer asks why we did not measure at body temperature. The labelled lipid phase-separates above 33 °C, so the signal would no longer report on mixing.
+~2
+# Reviewer 2
+We agree that the sample size was not justified. We added a power analysis, which shows that nine vesicle batches detect a change of 12 percent.
+~1
+? exact en :: manuscript JBM-24-3317 :: manuscript JBM-24-3317
+? paraphrase en :: What was our excuse for not doing the experiment at 37 degrees? :: The labelled lipid phase-separates above 33 °C
+? exact en :: power analysis nine vesicle batches 12 percent :: nine vesicle batches detect a change of 12 percent
+? cross de :: Wie haben wir die Stichprobengröße gegenüber dem zweiten Gutachter begründet? :: We added a power analysis, which shows that nine vesicle batches detect a change of 12 percent
+
+@@ Cluster_Quickstart.md | en | it
+# Quick start for the compute cluster
+Log in with ssh to login.cluster.example. Do not run calculations on the login node.
+~2
+# Queues
+| Partition | Maximum time | Maximum GPUs |
+| short | 4 hours | 1 |
+| standard | 48 hours | 2 |
+| long | 14 days | 1 |
+~1
+# Storage
+Files in /scratch are deleted after 30 days without access. There is no backup, so copy results to your home folder as soon as a job ends.
+~1
+? table en :: What is the longest a job can run on the long partition? :: long 14 days
+? paraphrase en :: My old results on the temporary disk have disappeared, why? :: Files in /scratch are deleted after 30 days without access
+? exact en :: login.cluster.example :: login.cluster.example
+? filename en :: Cluster Quickstart GPUs in the standard queue :: standard 48 hours 2
+? cross de :: Werden die Daten auf dem temporären Speicher des Clusters gesichert? :: There is no backup, so copy results to your home folder
+
+@@ Peptide_Synthesis_Notebook.md | en | lab
+# Notebook: synthesis of peptide KL-14F
+Target is the fluorescent analogue with an amide end.
+~1
+# 6 February
+Coupling at position 9 was incomplete by the ninhydrin test. A second coupling with HATU for one hour solved it.
+# 13 February
+Cleavage for two hours in TFA with 2.5 percent water and 2.5 percent TIS. Crude yield 71 percent.
+~2
+# 20 February
+After preparative HPLC the purity is 97.3 percent. The mass is 16 higher than expected in a small side peak, so the methionine is partly oxidised.
+~1
+? exact en :: KL-14F :: synthesis of peptide KL-14F
+? paraphrase en :: What does the extra signal next to the main product come from? :: so the methionine is partly oxidised
+? exact en :: HATU second coupling position 9 :: A second coupling with HATU for one hour solved it
+? cross de :: Welche Reinheit hatte das Peptid nach der HPLC? :: After preparative HPLC the purity is 97.3 percent
+
+@@ Course_Handbook_Biophysics.pdf | en | teach
+# Course handbook: Introduction to Biophysics
+The course runs for fourteen weeks with one lecture and one problem class per week.
+~2
+# Assessment
+| Part | Weight | Pass mark |
+| Problem sheets | 20 percent | 50 percent |
+| Oral presentation | 30 percent | none |
+| Written exam | 50 percent | 40 percent |
+%%
+# Absence
+If you miss the exam because of illness, send a medical certificate within three working days. A resit takes place in the last week of September.
+~3
+? table en :: How much does the talk count towards the grade? :: Oral presentation 30 percent
+? paraphrase en :: I was sick on the day of the test, what do I need to hand in? :: send a medical certificate within three working days
+? filename en :: Course Handbook Biophysics resit date :: A resit takes place in the last week of September
+
+@@ Freezer_Failure_Report.pdf | en | safety
+# Incident report: failure of freezer F-07
+The freezer in the basement warmed from -80 °C to -31 °C during the night of 14 to 15 July.
+~2
+# Cause
+A blocked air filter made the compressor overheat. The alarm did go off, but it was still routed to the phone of a person who left in spring.
+%%
+# Consequences
+Samples from 212 boxes were moved. Enzymes in boxes 40 to 55 must be tested for activity before use.
+Filters are now cleaned every quarter and the alarm goes to three phones.
+~2
+? exact en :: freezer F-07 :: failure of freezer F-07
+? paraphrase en :: Why did nobody react to the warning when the samples were thawing? :: it was still routed to the phone of a person who left in spring
+? cross de :: Welche Proben müssen nach dem Ausfall des Gefrierschranks erst auf Aktivität geprüft werden? :: Enzymes in boxes 40 to 55 must be tested for activity before use
+
+@@ Data_Management_Plan.docx | en | it
+# Data management plan
+The project produces about 40 terabytes of microscopy images and 2 terabytes of simulation data.
+~2
+# Formats and licences
+| Data type | Format | Licence |
+| Images | OME-TIFF | CC BY 4.0 |
+| Trajectories | XTC | CC0 |
+| Scripts | Python | MIT |
+~1
+# Release
+Data are published together with the article, at the latest two years after the end of funding. Raw images are kept for ten years on tape.
+~1
+? table en :: Under which licence do we publish simulation trajectories? :: Trajectories XTC CC0
+? table en :: File format for the microscopy images we archive :: Images OME-TIFF
+? paraphrase en :: How soon do we have to make our measurements public? :: at the latest two years after the end of funding
+? filename en :: data management plan total size of images :: about 40 terabytes of microscopy images
+
+@@ Antibody_Stock.xlsx | en | none
+# Primary
+| Antibody | Host | Dilution | Lot | Position |
+| anti-LAMP1 | mouse | 1:500 | AB-77120 | A3 |
+| anti-tubulin | rabbit | 1:2000 | AB-60418 | A7 |
+| anti-calnexin | goat | 1:250 | AB-81905 | B2 |
+# Secondary
+| Antibody | Dye | Dilution | Lot | Position |
+| anti-mouse | green 488 | 1:1000 | SC-3051 | D1 |
+| anti-rabbit | red 594 | 1:800 | SC-3077 | D4 |
+? table en :: Which dilution should I use for the tubulin antibody? :: anti-tubulin rabbit 1:2000
+? exact en :: AB-81905 :: anti-calnexin goat 1:250 AB-81905
+? table en :: Where is the red anti-rabbit secondary stored? :: anti-rabbit red 594 1:800 SC-3077 D4
+? filename en :: antibody stock LAMP1 lot :: anti-LAMP1 mouse 1:500 AB-77120
+
+@@ Publication_Costs.xlsx | en | none
+# 2025
+| Journal | Article | Fee in euros | Paid by |
+| Membrane Letters | Pore growth | 2150 | library |
+| Open Biophysics | Lipid flip-flop | 1890 | project 22 |
+| Soft Matter Notes | Vesicle budding | 0 | none |
+? table en :: How much did we pay for the lipid flip-flop paper? :: Lipid flip-flop 1890
+? cross de :: Wer hat die Gebühr für den Artikel über das Porenwachstum bezahlt? :: Pore growth 2150 library
+
+@@ Slides_Group_Retreat.pptx | en | none
+# Group retreat 2025
+Two days at the lake house, 11 and 12 September.
+# Decisions
+We stop the work on polymer vesicles at the end of the year. The free microscope time goes to the fusion project.
+# Next papers
+| Paper | Lead | Submission |
+| Fusion kinetics | team A | November |
+| Pore statistics | team B | January |
+? paraphrase en :: Which research topic did we decide to give up? :: We stop the work on polymer vesicles at the end of the year
+? table en :: When do we plan to submit the pore statistics paper? :: Pore statistics team B January
+? filename en :: slides group retreat dates :: 11 and 12 September
+
+@@ Slides_NMR_Introduction.pptx | en | none
+# Introduction to solid-state NMR
+For new students, no quantum mechanics needed.
+# Rotor rules
+Never spin a 4 mm rotor above 15 kHz. A cracked rotor destroys the stator, so check the cap under the microscope first.
+# Reference
+Phosphorus spectra are referenced to 85 percent phosphoric acid at 0 ppm.
+? exact en :: 4 mm rotor 15 kHz :: Never spin a 4 mm rotor above 15 kHz
+? exact en :: 85 percent phosphoric acid 0 ppm :: referenced to 85 percent phosphoric acid at 0 ppm
+? paraphrase en :: What should I inspect before putting a sample holder into the probe? :: check the cap under the microscope first
+
+@@ Mail_Visit_Guest_Speaker.eml | en | none
+# Visit of the guest speaker on 21 October
+Hello all, our guest arrives at 10:40 at the main station and leaves the next morning.
+The talk is at 14:00 in lecture hall 2. The guest is vegan, so please choose the restaurant accordingly.
+? paraphrase en :: What do we have to consider when booking dinner for the visitor? :: The guest is vegan
+? filename en :: mail visit guest speaker lecture hall :: The talk is at 14:00 in lecture hall 2
+
+@@ Scan_Delivery_Note_Lipids.pdf | en | scan
+# Delivery note 88-10472
+Delivered on 3 June to the goods entrance. Two boxes on dry ice, one box at room temperature.
+Item POPC-500 is missing from this delivery and will follow in the next week without extra shipping cost.
+? exact en :: delivery note 88-10472 :: Delivery note 88-10472
+? paraphrase en :: Which product did the supplier not send yet? :: Item POPC-500 is missing from this delivery
+? filename en :: scan delivery note lipids date :: Delivered on 3 June to the goods entrance
+
+@@ Scan_Calibration_Certificate.pdf | en | scan
+# Calibration certificate 5-7730
+Balance MX-204, serial number 1129-6604. The largest deviation at 200 grams was 0.3 milligrams.
+The balance meets the requirements. The next calibration is due in February 2027.
+? exact en :: serial number 1129-6604 :: serial number 1129-6604
+? paraphrase en :: When do we have to get the scale checked again? :: The next calibration is due in February 2027
+
+@@ Buffer_Recipes.txt | en | lab
+# Buffer recipes of the group
+All buffers are made with ultrapure water and filtered through 0.2 micrometres.
+~1
+HB-7 is 20 mM HEPES, 150 mM sodium chloride and 0.5 mM EDTA at pH 7.4. It is the standard buffer for all vesicle work.
+~2
+Phosphate must not be used together with calcium, because calcium phosphate precipitates and looks like aggregated vesicles in light scattering.
+~1
+? exact en :: HB-7 buffer HEPES EDTA :: HB-7 is 20 mM HEPES, 150 mM sodium chloride and 0.5 mM EDTA at pH 7.4
+? paraphrase en :: My light scattering shows clumps after I added Ca2+, what could be wrong? :: calcium phosphate precipitates and looks like aggregated vesicles
+? filename en :: buffer recipes filter pore size :: filtered through 0.2 micrometres
+
+@@ Safety_Liquid_Nitrogen.docx | en | safety
+# Working with liquid nitrogen
+Applies to the filling station in the yard and to all rooms with open dewars.
+~2
+# Suffocation
+One litre of the liquid becomes about 700 litres of gas and pushes the oxygen out of a small room. Leave at once when the oxygen monitor shows less than 19 percent.
+~1
+# Transport
+Never ride in a lift together with a filled dewar. Send it alone and let a second person receive it.
+~1
+? paraphrase en :: May I take the elevator with a container of cryogenic liquid? :: Never ride in a lift together with a filled dewar
+? paraphrase en :: When does the air in the room become dangerous? :: Leave at once when the oxygen monitor shows less than 19 percent
+? cross de :: Wie viel Gas entsteht aus einem Liter flüssigem Stickstoff? :: One litre of the liquid becomes about 700 litres of gas
+
+@@ Student_Assistant_Contracts.docx | en | admin
+# Contracts for student assistants
+Students may work at most 19 hours per week during the semester.
+~1
+| Qualification | Hourly pay | Form |
+| no degree | 13.98 euros | SHK-1 |
+| bachelor | 14.30 euros | SHK-2 |
+| master | 17.85 euros | WHK-1 |
+~2
+The papers must reach the staff office six weeks before the first working day. Nobody may start without a signed contract.
+~1
+? table en :: What do we pay a student assistant with a bachelor degree per hour? :: bachelor 14.30 euros
+? exact en :: form WHK-1 :: master 17.85 euros WHK-1
+? paraphrase en :: How far ahead do I need to file paperwork to hire a student? :: must reach the staff office six weeks before the first working day

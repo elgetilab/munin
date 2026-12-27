@@ -1,0 +1,282 @@
+@@ SOP_Liposomen_Extrusion_v3.docx | de | lab
+# Standardarbeitsanweisung: Liposomen durch Extrusion herstellen
+Diese Anweisung beschreibt die Herstellung unilamellarer Vesikel aus getrockneten Lipidfilmen. Sie ersetzt die Fassung 2 vom Vorjahr.
+~2
+# Durchführung
+Der Lipidfilm wird mit 1 ml Puffer hydratisiert und eine Stunde bei 45 °C geschüttelt. Danach folgen fünf Zyklen aus Einfrieren in flüssigem Stickstoff und Auftauen im Wasserbad.
+Die Suspension wird 21-mal durch eine Polycarbonatmembran mit 100 nm Porengröße gedrückt. Eine ungerade Zahl von Durchgängen verhindert, dass grobes Material aus der ersten Spritze in die Probe gelangt.
+~2
+# Lagerung
+Fertige Vesikel bleiben höchstens vier Tage im Kühlschrank bei 4 °C. Einfrieren zerstört die Membranen und ist nicht erlaubt.
+~1
+? paraphrase de :: Warum muss man die Vesikel eine ungerade Anzahl oft durch den Filter pressen? :: Eine ungerade Zahl von Durchgängen verhindert, dass grobes Material aus der ersten Spritze in die Probe gelangt
+? paraphrase de :: Wie lange darf ich hergestellte Liposomen aufheben? :: Fertige Vesikel bleiben höchstens vier Tage im Kühlschrank
+? filename de :: SOP Liposomen Extrusion v3: Temperatur beim Hydratisieren :: eine Stunde bei 45 °C geschüttelt
+? cross en :: How many freeze-thaw cycles does our liposome protocol use? :: fünf Zyklen aus Einfrieren in flüssigem Stickstoff und Auftauen im Wasserbad
+
+@@ Betriebsanweisung_Fluorwasserstoff.pdf | de | safety
+# Betriebsanweisung Flusssäure
+Gilt für alle Arbeiten mit Flusssäure über 1 Prozent in den Räumen 214 und 216. Alleinarbeit ist verboten.
+~2
+# Erste Hilfe
+Nach Hautkontakt sofort mindestens 15 Minuten mit Wasser spülen und Calciumgluconat-Gel einmassieren, bis der Notarzt übernimmt. Schmerzen setzen oft erst Stunden später ein, deshalb immer den Notruf wählen.
+%%
+# Entsorgung
+Reste werden mit Calciumhydroxid neutralisiert und in den Behälter mit der Kennung ASN 06 01 03 gegeben. Glasgefäße sind verboten, weil die Säure Glas auflöst.
+~3
+? paraphrase de :: Was tun, wenn mir ätzende Säure mit Fluorid auf die Hand getropft ist? :: Nach Hautkontakt sofort mindestens 15 Minuten mit Wasser spülen und Calciumgluconat-Gel einmassieren
+? exact de :: ASN 06 01 03 :: Behälter mit der Kennung ASN 06 01 03
+? cross en :: Why can't hydrofluoric acid waste go into glass bottles? :: Glasgefäße sind verboten, weil die Säure Glas auflöst
+
+@@ Mietvertrag_Gasflaschenlager.pdf | de | admin
+# Vertrag über die Nutzung des Gasflaschenlagers
+Zwischen dem Institut und der Nordgas Handels GmbH wird die Miete von 24 Stellplätzen im Außenlager Hof 3 vereinbart. Vertragsnummer NG-2024-0871.
+~3
+# Laufzeit und Kündigung
+Der Vertrag läuft drei Jahre ab dem 1. April 2024. Er verlängert sich jeweils um ein Jahr, wenn er nicht sechs Monate vor Ablauf schriftlich gekündigt wird.
+%%
+# Kosten
+| Position | Betrag je Monat |
+| Grundmiete Stellplätze | 312,00 Euro |
+| Flaschenmiete je Stück | 7,85 Euro |
+| Sicherheitsprüfung | 41,50 Euro |
+~2
+? exact de :: Vertragsnummer NG-2024-0871 :: Vertragsnummer NG-2024-0871
+? paraphrase de :: Bis wann müssen wir das Lager für Druckgas spätestens abbestellen, damit es nicht automatisch weiterläuft? :: wenn er nicht sechs Monate vor Ablauf schriftlich gekündigt wird
+? table de :: Was kostet die Miete pro Gasflasche im Monat? :: Flaschenmiete je Stück 7,85 Euro
+
+@@ Dienstreiseordnung_2025.pdf | de | admin
+# Dienstreiseordnung
+Jede Reise wird vor der Buchung beantragt. Der Antrag geht an das Sekretariat, die Genehmigung erteilt die Institutsleitung.
+~2
+# Verkehrsmittel
+Bahnfahrten werden in der zweiten Klasse erstattet, ab vier Stunden Fahrzeit auch in der ersten. Flüge innerhalb Deutschlands werden nicht bezahlt.
+~2
+%%
+# Abrechnung
+Belege müssen innerhalb von sechs Monaten nach Ende der Reise eingehen. Danach verfällt der Anspruch auf Erstattung.
+| Dauer der Abwesenheit | Tagegeld Inland |
+| mehr als 8 Stunden | 14 Euro |
+| 24 Stunden | 28 Euro |
+| An- und Abreisetag | 14 Euro |
+~1
+? paraphrase de :: Darf ich auf langen Zugstrecken komfortabler sitzen und bekomme das bezahlt? :: ab vier Stunden Fahrzeit auch in der ersten
+? paraphrase de :: Nach welcher Zeit bekomme ich mein Geld für Tickets und Hotel nicht mehr zurück? :: Belege müssen innerhalb von sechs Monaten nach Ende der Reise eingehen
+? table de :: Tagegeld bei 24 Stunden Abwesenheit :: 24 Stunden 28 Euro
+? filename de :: Was sagt die Dienstreiseordnung 2025 zu Inlandsflügen? :: Flüge innerhalb Deutschlands werden nicht bezahlt
+? cross en :: Are domestic flights reimbursed for business trips? :: Flüge innerhalb Deutschlands werden nicht bezahlt
+
+@@ Protokoll_Institutsrat_2025-06-18.docx | de | admin
+# Protokoll der Sitzung des Institutsrats am 18. Juni 2025
+Anwesend waren elf stimmberechtigte Mitglieder. Die Tagesordnung wurde ohne Änderung angenommen.
+~2
+# TOP 3: Umbau im zweiten Stock
+Der Umbau der Räume 230 bis 236 beginnt im Oktober und dauert voraussichtlich bis Ende März. Die Arbeitsgruppe Biophysik zieht für diese Zeit in das Gebäude 7.
+~1
+# TOP 5: Tierhaltung
+Der Antrag, die Zebrafischhaltung aufzugeben, wurde mit sieben zu vier Stimmen abgelehnt. Eine neue Kostenschätzung soll im Herbst vorliegen.
+~1
+? paraphrase de :: Wohin wird die Biophysik während der Bauarbeiten verlegt? :: Die Arbeitsgruppe Biophysik zieht für diese Zeit in das Gebäude 7
+? paraphrase de :: Wie ging die Abstimmung über die Fische aus? :: wurde mit sieben zu vier Stimmen abgelehnt
+? filename de :: Protokoll Institutsrat 2025-06-18, wie viele Stimmberechtigte waren da? :: Anwesend waren elf stimmberechtigte Mitglieder
+? cross en :: When does the renovation of rooms 230 to 236 start and how long will it take? :: beginnt im Oktober und dauert voraussichtlich bis Ende März
+
+@@ Wartungsplan_Massenspektrometer.docx | de | lab
+# Wartungsplan für das Massenspektrometer QX-700
+Das Gerät steht in Raum 118. Verantwortlich ist die Gerätegruppe Analytik.
+~2
+| Bauteil | Intervall | Verschleißteil |
+| Ionenquelle reinigen | wöchentlich | Tuch 11-204 |
+| Vorpumpe Ölwechsel | alle 3000 Stunden | Öl GP-45 |
+| Turbopumpe tauschen | alle 4 Jahre | TMP-261-B |
+| Kapillare ersetzen | bei Druck über 380 bar | CAP-0750 |
+~2
+# Kalibrierung
+Vor jeder Messreihe wird mit Natriumformiat kalibriert. Liegt die Abweichung über 3 ppm, darf nicht gemessen werden.
+~1
+? exact de :: TMP-261-B :: Turbopumpe tauschen alle 4 Jahre TMP-261-B
+? table de :: Wie oft braucht die Vorpumpe neues Öl? :: Vorpumpe Ölwechsel alle 3000 Stunden
+? table de :: Ab welchem Druck wird die Kapillare gewechselt? :: Kapillare ersetzen bei Druck über 380 bar
+? exact de :: Kalibrierung mit Natriumformiat Abweichung 3 ppm :: Liegt die Abweichung über 3 ppm, darf nicht gemessen werden
+? cross en :: Which substance is used to calibrate the mass spectrometer? :: Vor jeder Messreihe wird mit Natriumformiat kalibriert
+
+@@ Praktikum_Skript_Titration.pdf | de | teach
+# Praktikum Physikalische Chemie, Versuch 4: Säure-Base-Titration
+Ziel ist die Bestimmung des pKs-Werts einer unbekannten schwachen Säure mit der Glaselektrode.
+~2
+# Auswertung
+Der pKs-Wert entspricht dem pH-Wert am Halbäquivalenzpunkt. Tragen Sie die erste Ableitung der Kurve auf, das Maximum zeigt den Äquivalenzpunkt.
+%%
+# Abgabe
+Das Protokoll ist spätestens zehn Tage nach dem Versuchstag abzugeben. Wer zweimal zu spät abgibt, muss den Versuch wiederholen.
+~3
+? paraphrase de :: Was passiert, wenn Studierende ihren Bericht mehrfach nach der Frist einreichen? :: Wer zweimal zu spät abgibt, muss den Versuch wiederholen
+? exact de :: pKs-Wert am Halbäquivalenzpunkt :: Der pKs-Wert entspricht dem pH-Wert am Halbäquivalenzpunkt
+? filename de :: Praktikum Skript Titration Abgabefrist :: spätestens zehn Tage nach dem Versuchstag abzugeben
+
+@@ Pruefungsordnung_Master_Auszug.pdf | de | teach
+# Auszug aus der Prüfungsordnung für den Masterstudiengang
+Dieser Auszug fasst die Regeln zur Abschlussarbeit zusammen. Rechtlich bindend ist nur die veröffentlichte Fassung.
+~3
+%%
+# § 17 Masterarbeit
+Die Bearbeitungszeit beträgt sechs Monate. Sie kann auf Antrag einmal um höchstens acht Wochen verlängert werden, wenn die Gründe nicht selbst verschuldet sind.
+Das Thema kann nur einmal und nur in den ersten vier Wochen zurückgegeben werden.
+# § 21 Wiederholung
+Eine nicht bestandene Masterarbeit kann einmal wiederholt werden. Ein Freiversuch ist ausgeschlossen.
+~2
+? paraphrase de :: Kann ich mehr Zeit für meine Abschlussarbeit bekommen, wenn ich krank war? :: auf Antrag einmal um höchstens acht Wochen verlängert werden
+? exact de :: § 21 Wiederholung Freiversuch :: Ein Freiversuch ist ausgeschlossen
+? paraphrase de :: Wie schnell muss ich mich entscheiden, wenn mir das Forschungsthema doch nicht gefällt? :: nur in den ersten vier Wochen zurückgegeben werden
+
+@@ Datenschutz_Probandenstudie.docx | de | admin
+# Datenschutzkonzept für die Probandenstudie Schlaf und Gedächtnis
+Die Studie erhebt Fragebögen und Aktivitätsdaten von 80 Erwachsenen. Aktenzeichen der Ethikkommission: 312/25-ek.
+~2
+# Pseudonymisierung
+Jede Person erhält einen sechsstelligen Code. Die Liste, die Code und Namen verbindet, liegt ausgedruckt im Tresor des Studienbüros und wird nach zehn Jahren vernichtet.
+~2
+# Widerruf
+Teilnehmende können jederzeit ohne Angabe von Gründen aussteigen. Bereits anonymisierte Daten lassen sich dann nicht mehr löschen.
+~1
+? exact de :: Ethikkommission Aktenzeichen 312/25-ek :: Aktenzeichen der Ethikkommission: 312/25-ek
+? paraphrase de :: Wo wird die Zuordnung zwischen Teilnehmern und ihren Nummern aufbewahrt? :: liegt ausgedruckt im Tresor des Studienbüros
+? cross en :: What happens to a participant's data if they withdraw after it was anonymised? :: Bereits anonymisierte Daten lassen sich dann nicht mehr löschen
+
+@@ Laborbuch_Proteinexpression.md | de | lab
+# Laborbuch Proteinexpression, Konstrukt pVK-38
+Ziel: lösliches Transportprotein aus E. coli in Milligramm-Mengen.
+~1
+# 4. März
+Expression bei 37 °C, 1 mM IPTG, vier Stunden. Fast alles liegt in Einschlusskörpern, im Überstand ist kaum Protein.
+# 11. März
+Expression bei 18 °C über Nacht mit 0,2 mM IPTG. Ausbeute 6,4 mg pro Liter Kultur, die Hauptbande läuft bei 42 kDa.
+~2
+# 19. März
+Die Nickelsäule wird mit 40 mM Imidazol gewaschen und mit 300 mM eluiert. Ohne Glycerin fällt das Protein nach zwei Tagen aus.
+~1
+? paraphrase de :: Hat es geholfen, die Bakterien kühler wachsen zu lassen? :: Expression bei 18 °C über Nacht mit 0,2 mM IPTG. Ausbeute 6,4 mg pro Liter Kultur
+? exact de :: pVK-38 :: Konstrukt pVK-38
+? exact de :: 300 mM Imidazol Elution Nickelsäule :: mit 40 mM Imidazol gewaschen und mit 300 mM eluiert
+? cross en :: What do we need to add so the purified protein does not precipitate? :: Ohne Glycerin fällt das Protein nach zwei Tagen aus
+
+@@ Netzlaufwerk_Anleitung.md | de | it
+# Anleitung: Netzlaufwerk der Arbeitsgruppe einbinden
+Das Laufwerk ist unter smb://ablage.intern.example/ag-membran erreichbar. Außerhalb des Hauses zuerst das VPN starten.
+~2
+# Sicherung
+Von allen Ordnern wird jede Nacht um 2 Uhr eine Kopie gezogen. Gelöschte Dateien lassen sich 90 Tage lang über den Ordner .snapshots selbst zurückholen.
+~2
+# Speicherplatz
+Jedes Mitglied hat 500 Gigabyte. Rohdaten der Mikroskope gehören nicht hierher, sondern in das Archiv.
+~1
+? paraphrase de :: Ich habe aus Versehen eine Datei gelöscht, wie bekomme ich sie wieder? :: Gelöschte Dateien lassen sich 90 Tage lang über den Ordner .snapshots selbst zurückholen
+? exact de :: smb://ablage.intern.example/ag-membran :: smb://ablage.intern.example/ag-membran
+? filename de :: Netzlaufwerk Anleitung: wie viel Speicher pro Person :: Jedes Mitglied hat 500 Gigabyte
+
+@@ Haushalt_Drittmittel_2025.xlsx | de | none
+# Übersicht
+| Projekt | Kostenstelle | Bewilligt Euro | Ausgegeben Euro | Rest Euro |
+| Membranfusion | 4410-17 | 248000 | 181250 | 66750 |
+| Wirkstofftransport | 4410-22 | 96500 | 90110 | 6390 |
+| Schlafstudie | 4410-31 | 132000 | 45870 | 86130 |
+# Personal
+| Stelle | Projekt | Ende des Vertrags |
+| Doktorandenstelle A | Membranfusion | 31.08.2027 |
+| Technische Assistenz | Wirkstofftransport | 28.02.2026 |
+? table de :: Wie viel Geld ist im Projekt Wirkstofftransport noch übrig? :: Wirkstofftransport 4410-22 96500 90110 6390
+? exact de :: Kostenstelle 4410-31 :: Schlafstudie 4410-31
+? table de :: Wann läuft der Vertrag der technischen Assistenz aus? :: Technische Assistenz Wirkstofftransport 28.02.2026
+? filename de :: Haushalt Drittmittel 2025 Bewilligung Membranfusion :: Membranfusion 4410-17 248000
+
+@@ Chemikalienliste_Kuehlraum.xlsx | de | none
+# Regal 1
+| Stoff | CAS | Menge | Ablauf |
+| Cholesterin | 57-88-5 | 25 g | 03/2027 |
+| Triton X-100 | 9002-93-1 | 500 ml | 11/2026 |
+# Regal 2
+| Stoff | CAS | Menge | Ablauf |
+| Dithiothreitol | 3483-12-3 | 10 g | 05/2026 |
+| Leupeptin | 103476-89-7 | 50 mg | 01/2026 |
+? table de :: Wie viel Cholesterin haben wir im Kühlraum? :: Cholesterin 57-88-5 25 g
+? exact de :: 103476-89-7 :: Leupeptin 103476-89-7
+? cross en :: When does our dithiothreitol expire? :: Dithiothreitol 3483-12-3 10 g 05/2026
+
+@@ Folien_Sicherheitsunterweisung.pptx | de | none
+# Sicherheitsunterweisung 2025
+Für alle neuen Mitglieder verpflichtend, Wiederholung jedes Jahr.
+# Notfall
+Sammelplatz ist der Parkplatz hinter Gebäude 4. Interner Notruf 3333, Aufzüge nicht benutzen.
+# Laser
+Im Laserlabor gilt Schutzstufe LB7 für 532 nm. Uhren und Schmuck vorher ablegen.
+? paraphrase de :: Wo treffen sich alle, wenn es brennt? :: Sammelplatz ist der Parkplatz hinter Gebäude 4
+? exact de :: Schutzbrille LB7 532 nm :: Schutzstufe LB7 für 532 nm
+? filename de :: Folien Sicherheitsunterweisung interne Notrufnummer :: Interner Notruf 3333
+
+@@ Folien_Projektstart_Membranfusion.pptx | de | none
+# Projektstart Membranfusion
+Vier Partner, Laufzeit drei Jahre, Start im September.
+# Arbeitspakete
+| Paket | Leitung | Ende |
+| AP1 Lipidmischungen | Leipzig | Monat 12 |
+| AP2 Simulation | Göttingen | Monat 24 |
+| AP3 Kryo-Mikroskopie | Halle | Monat 30 |
+? table de :: Welcher Standort leitet die Simulationen? :: AP2 Simulation Göttingen
+? table de :: In welchem Monat endet die Kryo-Mikroskopie? :: AP3 Kryo-Mikroskopie Halle Monat 30
+
+@@ Mail_Angebot_Zentrifuge.eml | de | none
+# Angebot 2291 für eine Ultrazentrifuge
+Guten Tag, wie besprochen erhalten Sie unser Angebot über eine Ultrazentrifuge UZ-90 zum Preis von 58.400 Euro netto.
+Der Rotor FA-45 ist im Preis enthalten. Die Lieferzeit beträgt 14 Wochen ab Bestellung, das Angebot gilt bis zum 30. November.
+? paraphrase de :: Wie lange müssen wir auf die neue Zentrifuge warten? :: Die Lieferzeit beträgt 14 Wochen ab Bestellung
+? exact de :: Ultrazentrifuge UZ-90 Rotor FA-45 :: Der Rotor FA-45 ist im Preis enthalten
+? filename de :: Mail Angebot Zentrifuge Gültigkeit :: das Angebot gilt bis zum 30. November
+
+@@ Scan_Pruefbericht_Abzug.pdf | de | scan
+# Prüfbericht Laborabzug 12
+Geprüft am 9. Mai 2025 in Raum 221. Die mittlere Luftgeschwindigkeit beträgt 0,42 Meter pro Sekunde.
+Der Abzug hat die Prüfung bestanden. Die Dichtung der Frontscheibe ist brüchig und muss bis August ersetzt werden.
+? paraphrase de :: Welcher Mangel wurde am Laborabzug gefunden? :: Die Dichtung der Frontscheibe ist brüchig und muss bis August ersetzt werden
+? exact de :: Laborabzug 12 Luftgeschwindigkeit 0,42 :: Die mittlere Luftgeschwindigkeit beträgt 0,42 Meter pro Sekunde
+? filename de :: Scan Prüfbericht Abzug Datum :: Geprüft am 9. Mai 2025 in Raum 221
+
+@@ Notizen_Messzeit_Neutronen.txt | de | lab
+# Notizen zur Messzeit am Reaktor, Antrag 8-02-977
+Wir haben fünf Tage Strahlzeit am Reflektometer ab dem 2. Dezember bekommen.
+~2
+Die Proben müssen in schwerem Wasser angesetzt sein, sonst ist der Kontrast zu gering. Zwei Siliziumblöcke mitnehmen, einer ist beim letzten Mal zerbrochen.
+~1
+Für die Nachtschicht brauchen immer zwei Personen eine gültige Strahlenschutzbelehrung.
+~1
+? exact de :: Antrag 8-02-977 :: Antrag 8-02-977
+? paraphrase de :: Weshalb nehmen wir D2O statt normalem Wasser für die Reflektometrie? :: Die Proben müssen in schwerem Wasser angesetzt sein, sonst ist der Kontrast zu gering
+? cross en :: How many people must have radiation safety training for the night shift? :: brauchen immer zwei Personen eine gültige Strahlenschutzbelehrung
+
+@@ Einarbeitung_Neue_Mitglieder.docx | de | admin
+# Willkommen in der Arbeitsgruppe
+Dieses Blatt hilft in den ersten zwei Wochen.
+~1
+| Aufgabe | Ansprechstelle | Frist |
+| Schlüssel abholen | Hausverwaltung, Raum 003 | erster Tag |
+| Konto beantragen | Rechenzentrum | erste Woche |
+| Betriebsarzt | Personalabteilung | vier Wochen |
+| Laborkittel | Materialausgabe, Raum 011 | erster Tag |
+~2
+Das Gruppentreffen ist jeden Dienstag um 9:30 Uhr im Raum 305. Wer nicht kommen kann, sagt am Vortag Bescheid.
+~1
+? table de :: Wo bekomme ich einen Laborkittel? :: Laborkittel Materialausgabe, Raum 011
+? table de :: Bis wann muss ich beim Betriebsarzt gewesen sein? :: Betriebsarzt Personalabteilung vier Wochen
+? cross en :: When and where is the weekly group meeting? :: Das Gruppentreffen ist jeden Dienstag um 9:30 Uhr im Raum 305
+
+@@ Gutachten_Doktorarbeit_Entwurf.docx | de | teach
+# Entwurf eines Gutachtens zur Dissertation über Peptide an Membranen
+Die Arbeit untersucht, wie kurze Peptide Poren in Lipidmembranen bilden.
+~1
+Besonders überzeugt das vierte Kapitel, in dem die Porengröße unabhängig mit Leitfähigkeit und Fluoreszenz bestimmt wird. Beide Wege ergeben etwa 1,8 nm.
+~2
+Schwächer ist die Statistik: Bei den Einzelmolekülmessungen fehlt eine Angabe, wie viele Wiederholungen den Mittelwerten zugrunde liegen.
+Ich empfehle die Annahme der Arbeit und bewerte sie mit magna cum laude.
+~1
+? paraphrase de :: Was wird an der Doktorarbeit kritisiert? :: Bei den Einzelmolekülmessungen fehlt eine Angabe, wie viele Wiederholungen den Mittelwerten zugrunde liegen
+? exact de :: magna cum laude :: bewerte sie mit magna cum laude
+? filename de :: Gutachten Doktorarbeit Entwurf Porengröße :: Beide Wege ergeben etwa 1,8 nm

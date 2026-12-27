@@ -1,0 +1,21 @@
+Seminar notes 03: protein folding
+
+Notes from the seminar on protein folding, week 5 of term.
+
+Group work is welcome, but the submission must show who contributed what. All members should be able to explain the whole content. If difficulties arise within a group, talk to the supervisor early rather than shortly before the deadline.
+
+The assessment looks at clarity, correctness and care. Figures need axis labels, units and a caption. Every quantitative statement needs an estimate of its error. A description without interpretation is not sufficient. Shorter texts are welcome if they are complete.
+
+Participants are expected to know the basics from the lecture. A short discussion at the beginning checks the preparation. Anyone who is not prepared cannot take part on that day and has to arrange another date with the supervisor.
+
+All sources must be given in full. Mark literal quotations. State which tools were used, including language models. Attempts to deceive lead to a fail and are reported to the examination board. When in doubt, ask before you submit.
+
+Questions are answered in the weekly office hour. Other times are possible by arrangement. Announcements and changes appear on the course page, which should be read regularly. The most recently published version always applies.
+
+Private files do not belong on work systems. Install software only from the catalogue. Updates run at night, so leave computers connected. Check external drives for malware before use. Access rights end automatically when a contract ends.
+
+Wear closed shoes, long trousers, a lab coat and safety glasses. Eating and drinking are forbidden. Take gloves off before leaving the room. Contact lenses are not recommended, because they make it harder to rinse the eyes after a splash.
+
+An introduction at the workplace is required before anyone starts this kind of work. It is repeated every year and confirmed with a signature. The risk assessment is kept in the safety folder at the entrance of the laboratory and must be read by all users.
+
+Plan enough controls. At least three independent preparations are needed before a result is shown in the group. Preparations from the same day and the same stock do not count as independent. Negative results are documented as carefully as positive ones.
