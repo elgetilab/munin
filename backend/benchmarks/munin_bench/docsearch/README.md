@@ -35,6 +35,75 @@ compare only runs with the same `fixture_sha256`.
 The scorer compares letters and digits only, so spaces, line breaks and cell borders do not
 matter. For scans it accepts OCR slips (90 percent of the quote, in order).
 
+## Your own files
+
+The same track runs on a folder of your own, for example to see how search does on the kind
+of documents your group keeps. Nothing changes when you leave the setting out.
+
+```bash
+FIXTURES=/path/to/folder OUT=/path/outside/the/checkout \
+  backend/benchmarks/munin_bench/docsearch/run.sh <tag> [--allow-no-grobid]
+```
+
+`run.sh` mounts the folder read-only and passes `--fixtures` to `run.py`. `OUT` is required
+and must lie outside this checkout. The scorecard records `"fixtures": "outside"` and the
+folder's `fixture_sha256`, never its path or file names; those are printed to the terminal
+only. Question ids, groups, types and formats appear in the scorecard as you wrote them, so
+choose them with that in mind.
+
+### Folder layout
+
+```
+folder/
+  files/            the documents, flat: no subfolders, nothing else in it
+  manifest.json     one entry per file in files/
+  questions.jsonl   one question per line
+```
+
+`manifest.json` is a JSON list. Each entry:
+
+| Key | Required | Meaning |
+|---|---|---|
+| `file` | yes | File name in `files/`, no path, not starting with a dot. Uploaded under this name. |
+| `format` | yes | Your label for the kind of file, e.g. `pdf`, `docx`, `md`. Used for the per-format slices. |
+| `sha256` | yes | Hex SHA-256 of the file's bytes (`sha256sum files/<file>`). A changed file is refused. |
+| anything else | no | Ignored, e.g. `lang`. |
+
+Every file in `files/` must be listed and every listed file must exist. Files no question
+asks about are fine: they make search harder, as in a real folder.
+
+`questions.jsonl` has one JSON object per line; empty lines are skipped. Each object:
+
+| Key | Required | Meaning |
+|---|---|---|
+| `id` | yes | Unique id; the key in `per_query`. |
+| `query` | yes | The question, as a user would type it. |
+| `file` | yes | The file that holds the answer, as in `manifest.json`. |
+| `format` | yes | Must equal that file's `format` in `manifest.json`. |
+| `quote` | yes | Text copied from the file that answers the question. It must sit inside one passage, so keep it to a sentence or less. Compared on letters and digits only. |
+| `group` | yes | Any label, e.g. a language. One slice per value. |
+| `type` | yes | Any label, e.g. `exact` or `paraphrase`. One slice per value. |
+| `page` | no | Not scored yet. |
+| anything else | no | Ignored, e.g. `query_lang`. |
+
+The format label `scan` is special: its quotes are matched with OCR slips allowed (see
+above). A run refuses a folder with any problem and lists all of them at once: a missing
+key, a duplicate id, a file not in the manifest or not on disk, a wrong hash, a format that
+does not match, or a quote without letters or digits.
+
+Example, one file and one question:
+
+```
+files/visitors.md
+manifest.json      [{"file": "visitors.md", "format": "md", "sha256": "<sha256sum of the file>"}]
+questions.jsonl    {"id": "v1", "group": "en", "type": "exact", "format": "md", "file": "visitors.md",
+                    "query": "Where do visitors sign in?", "quote": "sign in at the front desk"}
+```
+
+(In the real file each question is one line.) Scores from two folders are not comparable;
+compare only runs with the same `fixture_sha256`. Five questions say little: see the
+limits below.
+
 ## Limits
 
 - One question is worth 0.7 points overall and 1.6 points within one language. Slices by

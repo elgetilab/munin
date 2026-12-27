@@ -106,6 +106,11 @@ the first five for 35 percent of the questions, and the model still sees it for 
 - Five passages of 2,048 characters do not fit into the 8,000 character limit. That costs
   5 points, and C7 can win them back without a new encoder.
 
+*Added 2026-12-27, ahead of C4:* the track also runs on a folder of one's own files and
+questions (`FIXTURES=... OUT=... run.sh`, layout in the track's README), so C4's arms can be
+compared on other kinds of documents. The scorecard keeps that folder's path and file names
+out. The default run is unchanged: its `per_query` is identical to the baseline.
+
 **A4.** The user-failure noise reference has no run on Qwen4. Record two groups of three
 same-code runs, with `--no-egress`. Preferred: serve the model as a SLURM job on the second
 node, so runs do not compete with users or wait for the evening window. First check that
