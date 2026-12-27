@@ -399,8 +399,9 @@ async def resolve_key_owner(owner: str) -> Caller | None:
     address, name and role come from munin-auth (cached briefly), so quotas
     and ADMIN_EMAILS see the same address a browser session would. None when
     auth says the user no longer exists: their keys stop working. If auth
-    cannot be asked, the key still works, keyed correctly, with the key
-    standing in for the address."""
+    cannot be asked, its last answer stands, however old, so a deleted user's
+    key stays refused during an outage. Without one the key still works,
+    keyed correctly, with the key standing in for the address."""
     if not _USER_KEY_RE.match(owner):
         return Caller(key=owner, email=owner, name=owner.split("@")[0])
     hit = _owner_cache.get(owner)
@@ -410,6 +411,8 @@ async def resolve_key_owner(owner: str) -> Caller | None:
         r = await _ask_auth(owner)
     except httpx.HTTPError as e:
         log.warning("owner lookup for %s failed: %s: %s", owner, type(e).__name__, e)
+        if hit:
+            return hit[1]
         return Caller(key=owner, email=owner, name=owner)
     if r.status_code == 404:
         found = None
@@ -421,6 +424,8 @@ async def resolve_key_owner(owner: str) -> Caller | None:
                        role=body.get("role"))
     else:
         log.warning("owner lookup for %s: HTTP %s (is KB_GATE_TOKEN set?)", owner, r.status_code)
+        if hit:
+            return hit[1]
         return Caller(key=owner, email=owner, name=owner)
     _owner_cache[owner] = (time.monotonic() + OWNER_CACHE_TTL, found)
     return found

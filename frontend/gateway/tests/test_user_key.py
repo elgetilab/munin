@@ -98,6 +98,25 @@ def test_api_key_still_works_when_auth_is_down(client, gw_env, upstream, monkeyp
     assert upstream["X-Munin-User"] == "u7"
 
 
+@pytest.mark.parametrize("failure", ["unreachable", "error"])
+@pytest.mark.parametrize("owner,status", [("u404", 401), ("u7", 200)])
+def test_last_answer_stands_when_auth_goes_down(client, gw_env, upstream, auth, monkeypatch,
+                                                failure, owner, status):
+    raw = _add_key(gw_env, owner)
+    headers = {"Authorization": f"Bearer {raw}"}
+    assert client.get("/api/chats", headers=headers).status_code == status
+
+    async def down(_):
+        if failure == "error":
+            return httpx.Response(503)
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(gw_env, "_ask_auth", down)
+    _, answer = gw_env._owner_cache[owner]
+    gw_env._owner_cache[owner] = (0.0, answer)  # expired
+    assert client.get("/api/chats", headers=headers).status_code == status
+
+
 def test_quota_override_matches_the_owners_address(client, gw_env, upstream, auth):
     gw_env.quotas_config.setdefault("overrides", {})["ann@gmx.de"] = {"tokens_per_month": 0}
     raw = _add_key(gw_env, "u7")
