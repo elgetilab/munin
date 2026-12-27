@@ -114,6 +114,18 @@ reference from a different setup is not one. Otherwise use the evening replay wi
 when a required metric is missing; today that passes. *Done when:* `noise_reference.json`
 has a Qwen4 set.
 
+Status 2026-12-27: `certify` is done (`--partial` for scorecards with some tracks only).
+The second node can stand in for production: same checkpoint (checksums), same vLLM
+build, same arguments (two GPUs, 262,144 window, 8 requests), a KV cache of 2.13M tokens
+against 2.14M, 193 against 187 tokens per second. It takes both GPUs; one GPU only
+allows a 65,536 window. A test instance uses it with
+`deploy.sh instance up <slug> --name <n> --vllm-url URL --serve tp2`, and
+`benchmarks/scripts/noise_reference.sh` drives the six runs. The runs are still open.
+
+Found on the way: only the vLLM start scripts set `VLLM_MAX_CONTEXT`. After every
+`deploy.sh retrieval` on the large window, chats kept 60,000 tokens of context instead of
+256,608 until the next 06:00 start. `model-env.sh` now sets it for every caller.
+
 ### Phase B: extensions and prompt
 
 | Slice | CP | Size | Needs |
