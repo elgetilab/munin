@@ -251,6 +251,8 @@ function Decide({ ids, name, week, decisions, step, note, onDecided }: {
   const [busy, setBusy] = useState(false);
   const [askReason, setAskReason] = useState(false);
   const [reason, setReason] = useState('');
+  const [askFacts, setAskFacts] = useState(false);
+  const [facts, setFacts] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const id = name;
   const mine = ids.map(i => decisions[i]).filter((d): d is ReviewDecision => !!d);
@@ -258,13 +260,15 @@ function Decide({ ids, name, week, decisions, step, note, onDecided }: {
   // buttons stay unpressed and the count says how far it got.
   const decision = mine.length === ids.length && mine.every(d => d.action === mine[0].action) ? decisions[ids[0]] : undefined;
 
-  const decide = (action: ReviewAction, why?: string) => {
+  const decide = (action: ReviewAction, why?: string, truth?: string) => {
     setBusy(true);
     setErr(null);
-    postReviewDecision(week, ids.length === 1 ? ids[0] : ids, action, why)
+    postReviewDecision(week, ids.length === 1 ? ids[0] : ids, action, why, truth)
       .then(d => {
         setAskReason(false);
         setReason('');
+        setAskFacts(false);
+        setFacts('');
         onDecided(d);
       })
       .catch(e => setErr(e instanceof Error ? e.message : String(e)))
@@ -295,9 +299,23 @@ function Decide({ ids, name, week, decisions, step, note, onDecided }: {
             {a.label}
           </button>
         ))}
+        <button
+          type="button"
+          disabled={busy}
+          aria-expanded={askFacts}
+          title="Facts you checked yourself (for example by running the software); the drafter treats them as established"
+          onClick={() => {
+            if (!askFacts) setFacts(decision?.truth ?? '');
+            setAskFacts(v => !v);
+          }}
+          className="text-[11px] px-2 py-0.5 rounded border border-dashed border-border bg-bg-tertiary text-text-secondary hover:text-text-primary disabled:opacity-50"
+        >
+          Verified facts
+        </button>
         {decision ? (
           <span className="text-[11px] text-text-secondary">
             Decided: {DECIDED_LABEL[decision.action]}{decision.reason ? ` (${decision.reason})` : ''}
+            {decision.truth ? ', with verified facts' : ''}
             {ids.length > 1 ? `, all ${ids.length}` : ''}
           </span>
         ) : mine.length ? (
@@ -325,6 +343,31 @@ function Decide({ ids, name, week, decisions, step, note, onDecided }: {
             Save
           </button>
         </form>
+      )}
+      {askFacts && (
+        <div className="space-y-1">
+          <textarea
+            aria-label={`Verified facts for ${id}`}
+            value={facts}
+            maxLength={8000}
+            rows={6}
+            onChange={e => setFacts(e.target.value)}
+            placeholder="What you verified and how, the likely real cause, and any guidance on the case's shape (a shorter variant, rubric points)"
+            className="w-full px-2 py-1 text-xs bg-bg-tertiary border border-border rounded text-text-primary"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['case', 'fix'] as const).map(action => (
+              <button key={action} type="button" disabled={busy || !facts.trim()}
+                onClick={() => decide(action, undefined, facts.trim())}
+                className="text-[11px] px-2 py-0.5 rounded border border-border bg-bg-tertiary text-text-primary disabled:opacity-50">
+                {action === 'case' ? 'Save as Test case' : 'Save as Fix'}
+              </button>
+            ))}
+            <span className="text-[11px] text-text-secondary">
+              {facts.length} / 8000. Saving redrafts the case. Deciding again without facts drops them.
+            </span>
+          </div>
+        </div>
       )}
       {err && <p className="text-xs text-error" role="alert">{err}</p>}
       {progress && <p className="text-xs text-text-secondary" aria-label={`Progress for ${id}`}>{progress}</p>}

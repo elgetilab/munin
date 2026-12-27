@@ -160,11 +160,12 @@ describe('ReviewTab decisions', () => {
       }),
       http.get('/api/admin/review/weeks/:week', () => HttpResponse.json(weekBody)),
       http.post('/api/admin/review/weeks/:week/decisions', async ({ request, params }) => {
-        const body = (await request.json()) as { finding?: string; findings?: string[]; action: string; reason?: string };
+        const body = (await request.json()) as { finding?: string; findings?: string[]; action: string; reason?: string; truth?: string };
         posted.push({ week: params.week, ...body });
         const ids = body.findings ?? [body.finding as string];
         const recs = ids.map(finding => ({
           finding, action: body.action, reason: body.reason ?? null, by: 'u1', at: '2026-12-15T10:00:00+00:00',
+          ...(body.truth ? { truth: body.truth } : {}),
           ...(ids.length > 1 ? { group: ids[0] } : {}),
         }));
         return HttpResponse.json({ decision: recs[0], decisions: recs });
@@ -230,6 +231,24 @@ describe('ReviewTab decisions', () => {
     await userEvent.click(save);
     expect(posted).toEqual([{ week: '2026-W50', finding: '47d14165:33', action: 'known', reason: 'tracked in TODO' }]);
     expect(await screen.findByText("Decided: known / won't fix (tracked in TODO)")).toBeInTheDocument();
+  });
+
+  it('saves verified facts with a test-case decision', async () => {
+    const posted: unknown[] = [];
+    mockDecisions(decided({}), posted);
+    render(<ReviewTab />);
+    const group = await screen.findByRole('group', { name: 'Decision for 47d14165:33' });
+    await userEvent.click(within(group).getByRole('button', { name: 'Verified facts' }));
+    const save = screen.getByRole('button', { name: 'Save as Test case' });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Verified facts for 47d14165:33'), '  8-bit clips to 255  ');
+    await userEvent.click(save);
+    expect(posted).toEqual([{ week: '2026-W50', finding: '47d14165:33', action: 'case', truth: '8-bit clips to 255' }]);
+    expect(await screen.findByText(/Decided: test case\s*, with verified facts/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Verified facts for 47d14165:33')).not.toBeInTheDocument();
+    // Opening it again shows the saved facts, to edit.
+    await userEvent.click(within(group).getByRole('button', { name: 'Verified facts' }));
+    expect(screen.getByLabelText('Verified facts for 47d14165:33')).toHaveValue('8-bit clips to 255');
   });
 
   it('shows the worker steps, the case, the per-judge record and the undecided filter', async () => {

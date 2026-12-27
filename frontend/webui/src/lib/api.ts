@@ -567,6 +567,8 @@ export interface ReviewDecision {
   finding: string;
   action: ReviewAction;
   reason: string | null;
+  // Facts the operator verified outside the chat; the drafter treats them as established.
+  truth?: string;
   by: string;
   at: string;
   // Set on a group decision: the group's first finding, the one a test case
@@ -718,7 +720,7 @@ export async function fetchReviewWeek(week: string): Promise<ReviewWeek> {
 }
 
 export async function postReviewDecision(
-  week: string, findings: string | string[], action: ReviewAction, reason?: string,
+  week: string, findings: string | string[], action: ReviewAction, reason?: string, truth?: string,
 ): Promise<ReviewDecision[]> {
   // One finding, or a group (one conversation, one kind) decided at once.
   const target = typeof findings === 'string' ? { finding: findings } : { findings };
@@ -726,7 +728,7 @@ export async function postReviewDecision(
     `weeks/${encodeURIComponent(week)}/decisions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...target, action, ...(reason ? { reason } : {}) }),
+      body: JSON.stringify({ ...target, action, ...(reason ? { reason } : {}), ...(truth ? { truth } : {}) }),
     });
   return body.decisions ?? [body.decision];
 }
