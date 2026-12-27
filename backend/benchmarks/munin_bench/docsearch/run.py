@@ -5,6 +5,11 @@ Runs inside the retrieval image, see run.sh. Qdrant is in memory and uploads
 go to a temporary folder, so no production data is read or written. GROBID is
 the one service used, as in production; without it PDFs fall back to pypdf and
 the scorecard says so.
+
+`--fixtures DIR` runs another folder of files and questions with the same
+layout instead of fixtures/docsearch (README.md, "Your own files"). Its path
+and file names stay out of the scorecard, and the scorecard must not be
+written into this checkout.
 """
 from __future__ import annotations
 
@@ -13,25 +18,131 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .score import score_one, slices
+from .score import norm, score_one, slices
 
 FIX = Path(__file__).resolve().parents[2] / "fixtures" / "docsearch"
+REPO = Path(__file__).resolve().parents[4]
 USER = "u1"
 DEPTH = 50   # passages ranked; far more than the model ever asks for
+MANIFEST_KEYS = ("file", "format", "sha256")
+QUESTION_KEYS = ("id", "group", "type", "format", "query", "file", "quote")
 
 
-def load() -> tuple[list[dict], list[dict]]:
-    manifest = json.loads((FIX / "manifest.json").read_text("utf-8"))
-    for m in manifest:
-        if hashlib.sha256((FIX / "files" / m["file"]).read_bytes()).hexdigest() != m["sha256"]:
-            raise SystemExit(f"{m['file']} differs from manifest.json: rebuild or restore it")
-    questions = [json.loads(line) for line in (FIX / "questions.jsonl").read_text("utf-8").splitlines()]
+def problems(manifest, questions, files: set[str], digest) -> list[str]:
+    """Everything wrong with a folder, all at once. `files`: the names in
+    files/; `digest(name)`: that file's sha256. Pure, so it is unit-tested."""
+    out: list[str] = []
+    if not isinstance(manifest, list) or not manifest:
+        return ["manifest.json: must be a non-empty list of objects"]
+    fmt: dict[str, str] = {}
+    for i, m in enumerate(manifest, 1):
+        where = f"manifest.json entry {i}"
+        if not isinstance(m, dict):
+            out.append(f"{where}: not an object")
+            continue
+        missing = [k for k in MANIFEST_KEYS if not isinstance(m.get(k), str) or not m[k].strip()]
+        if missing:
+            out.append(f"{where}: missing or empty {', '.join(missing)}")
+            continue
+        name = m["file"]
+        if name != Path(name).name or name.startswith("."):
+            out.append(f"{where}: file must be a plain name inside files/, got {name!r}")
+        elif name in fmt:
+            out.append(f"{where}: {name} is listed twice")
+        elif name not in files:
+            out.append(f"{where}: {name} is not in files/")
+        elif digest(name) != m["sha256"]:
+            out.append(f"{where}: {name} differs from its sha256: rebuild or restore it")
+        fmt.setdefault(name, m["format"])
+    for name in sorted(files - set(fmt)):
+        out.append(f"files/{name}: not in manifest.json")
+    ids: set[str] = set()
+    for i, q in enumerate(questions, 1):
+        where = f"questions.jsonl line {i}"
+        if not isinstance(q, dict):
+            out.append(f"{where}: not an object")
+            continue
+        missing = [k for k in QUESTION_KEYS if not isinstance(q.get(k), str) or not q[k].strip()]
+        if missing:
+            out.append(f"{where}: missing or empty {', '.join(missing)}")
+            continue
+        if q["id"] in ids:
+            out.append(f"{where}: id {q['id']!r} is used twice")
+        ids.add(q["id"])
+        if q["file"] not in fmt:
+            out.append(f"{where}: file {q['file']!r} is not in manifest.json")
+        elif q["format"] != fmt[q["file"]]:
+            out.append(f"{where}: format {q['format']!r}, but manifest.json says {fmt[q['file']]!r}")
+        if not norm(q["quote"]):
+            out.append(f"{where}: quote has no letters or digits, so it would match anything")
+    if not questions:
+        out.append("questions.jsonl: no questions")
+    return out
+
+
+def load(fix: Path = FIX) -> tuple[list[dict], list[dict]]:
+    """Read and check a folder: files/, manifest.json, questions.jsonl."""
+    for need in ("files", "manifest.json", "questions.jsonl"):
+        if not (fix / need).exists():
+            raise SystemExit(f"{fix}: {need} is missing (see the folder layout in README.md)")
+    try:
+        manifest = json.loads((fix / "manifest.json").read_text("utf-8"))
+        questions = [json.loads(line) for line in (fix / "questions.jsonl").read_text("utf-8").split("\n")
+                     if line.strip()]
+    except ValueError as e:
+        raise SystemExit(f"{fix}: manifest.json or questions.jsonl is not valid JSON: {e}") from None
+    files = {p.name for p in (fix / "files").iterdir()}
+    folders = sorted(name for name in files if not (fix / "files" / name).is_file())
+    if folders:
+        raise SystemExit("files/ must hold plain files only, not: " + ", ".join(folders))
+    found = problems(manifest, questions, files,
+                     lambda name: hashlib.sha256((fix / "files" / name).read_bytes()).hexdigest())
+    if found:
+        raise SystemExit("the folder is not usable:\n  " + "\n  ".join(found))
     return manifest, questions
+
+
+def fixture_sha256(fix: Path) -> str:
+    """Identifies the files and questions: compare only runs where it matches.
+    The files enter through their hashes in manifest.json."""
+    return hashlib.sha256((fix / "manifest.json").read_bytes()
+                          + (fix / "questions.jsonl").read_bytes()).hexdigest()
+
+
+def encoder_name(path: str, hub_name: str) -> str:
+    """The name the model folder gives itself, so arms with different encoders
+    do not share one label. A sentence-transformers export keeps it in the
+    README's model-index; a plain one may have _name_or_path. Without either
+    the label is a hash of the config: the folder's own name says nothing,
+    run.sh mounts every model at the same place."""
+    folder = Path(path)
+    if not any((folder / f).is_file() for f in ("modules.json", "config.json")):
+        return hub_name.rsplit("/", 1)[-1]   # database.local_model_or_hub loads the hub model then
+    readme = folder / "README.md"
+    if readme.is_file():
+        m = re.search(r"^model-index:\s*\n\s*-\s*name:\s*(\S+)", readme.read_text("utf-8", "replace"), re.M)
+        if m:
+            return m.group(1).strip("'\"")
+    config = folder / "config.json"
+    raw = config.read_bytes() if config.is_file() else (folder / "modules.json").read_bytes()
+    try:
+        name = json.loads(raw).get("_name_or_path") or ""
+    except (ValueError, AttributeError):
+        name = ""
+    if name and not name.startswith("/"):
+        return name.rsplit("/", 1)[-1]
+    return f"unnamed-{hashlib.sha256(raw).hexdigest()[:8]}"
+
+
+def inside_checkout(out: Path) -> bool:
+    out = out.resolve()
+    return out == REPO or REPO in out.parents
 
 
 def isolate():
@@ -61,10 +172,10 @@ async def grobid_alive(ds) -> bool:
         return False
 
 
-async def upload_all(ds, manifest) -> list[dict]:
+async def upload_all(ds, manifest, fix: Path = FIX) -> list[dict]:
     out = []
     for m in manifest:
-        r = await ds.upload_document(m["file"], (FIX / "files" / m["file"]).read_bytes(), USER)
+        r = await ds.upload_document(m["file"], (fix / "files" / m["file"]).read_bytes(), USER)
         if r.get("ocr_pending"):   # the upload route does this in the background
             r["ocr"] = await ds.ocr_and_embed(r["document_id"], USER)
             r["chunks"] = r["ocr"].get("chunks", 0)
@@ -83,11 +194,11 @@ def indexed_chunks(ds, client) -> dict[str, list[str]]:
     return out
 
 
-async def run(ds, client, manifest, questions) -> dict:
+async def run(ds, client, manifest, questions, fix: Path = FIX) -> dict:
     from mcp.context import current_user_email
     from mcp.tools.documents import search_user_docs
     from tool_result import lean_result, truncate_tool_result
-    uploads = await upload_all(ds, manifest)
+    uploads = await upload_all(ds, manifest, fix)
     chunks = indexed_chunks(ds, client)
     current_user_email.set(USER)
     per_query = {}
@@ -141,8 +252,13 @@ def main() -> None:
     ap.add_argument("--out", required=True, help="folder for <date>_<tag>.json and .md")
     ap.add_argument("--git-sha", default="unknown")
     ap.add_argument("--allow-no-grobid", action="store_true")
+    ap.add_argument("--fixtures", type=Path, help="another folder with files/, manifest.json and "
+                    "questions.jsonl (README.md); the scorecard then goes outside this checkout")
     a = ap.parse_args()
-    manifest, questions = load()
+    fix = a.fixtures or FIX
+    if a.fixtures and inside_checkout(Path(a.out)):
+        sys.exit("with --fixtures, --out must be outside this checkout: the scorecard describes your files")
+    manifest, questions = load(fix)
     ds, client = isolate()
     grobid = asyncio.run(grobid_alive(ds))
     if not grobid and not a.allow_no_grobid:
@@ -150,18 +266,19 @@ def main() -> None:
     import database
     if database.get_bge() is None:
         sys.exit("the encoder did not load")
-    result = asyncio.run(run(ds, client, manifest, questions))
+    result = asyncio.run(run(ds, client, manifest, questions, fix))
     now = datetime.now(timezone.utc)
     card = scorecard(result, questions, {
         "tag": a.tag, "generated_at": now.isoformat(), "git_sha": a.git_sha, "track": "docsearch",
-        "model": None, "encoder": "bge-base-en-v1.5", "grobid": grobid, "seed": 42,
-        "questions": len(questions),
-        "fixture_sha256": hashlib.sha256((FIX / "manifest.json").read_bytes()
-                                         + (FIX / "questions.jsonl").read_bytes()).hexdigest()})
+        "model": None, "encoder": encoder_name(database.BGE_MODEL_PATH, "BAAI/bge-base-en-v1.5"),
+        "grobid": grobid, "seed": 42, "questions": len(questions),
+        **({"fixtures": "outside"} if a.fixtures else {}),   # never the path: it can be private
+        "fixture_sha256": fixture_sha256(fix)})
     base = Path(a.out) / f"{now:%Y-%m-%d}_{a.tag}"
     base.with_suffix(".json").write_text(json.dumps(card, indent=1) + "\n", "utf-8")
     base.with_suffix(".md").write_text(markdown(card), "utf-8")
     print(markdown(card))
+    # File names go to the terminal only, never into the scorecard.
     print("not searchable:", ", ".join(u["file"] for u in result["uploads"] if not u["chunks"]))
 
 
