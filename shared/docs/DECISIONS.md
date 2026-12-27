@@ -8,6 +8,9 @@ Add a new section when a decision is non-obvious from code +
 commit messages alone. Don't add a section for things that
 self-document (renames, refactors, bug fixes).
 
+Decisions about Munin as a core for downstream editions have one file each in
+[`docs/adr/`](../../docs/adr/README.md).
+
 ---
 
 ## 2026-12: the API quota counts weighted tokens (input at 0.1)

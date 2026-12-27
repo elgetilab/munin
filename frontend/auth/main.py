@@ -246,6 +246,30 @@ def init_db():
             updated_at TEXT NOT NULL
         )
     """)
+    # Ids of deleted accounts. Data everywhere is keyed "u<id>", and SQLite
+    # hands the highest id out again once its row is gone, so a new account
+    # could take over a deleted one's data. The trigger records every deletion,
+    # whichever code path (or operator) runs it; _insert_user counts past them.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS retired_user_ids (
+            id INTEGER PRIMARY KEY,
+            retired_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS retire_user_id AFTER DELETE ON users
+        BEGIN
+            INSERT OR IGNORE INTO retired_user_ids (id, retired_at)
+            VALUES (OLD.id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+        END
+    """)
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS refuse_retired_user_id BEFORE INSERT ON users
+        WHEN EXISTS (SELECT 1 FROM retired_user_ids WHERE id = NEW.id)
+        BEGIN
+            SELECT RAISE(ABORT, 'user id belonged to a deleted account');
+        END
+    """)
     # Many-to-many membership. A user can belong to several groups;
     # users.research_group remains the *primary* group (single-valued
     # attribution: X-Munin-Group, contributors.yaml). This table is the
@@ -545,6 +569,37 @@ def migrate_user_key_v1() -> dict:
     return summary
 
 
+# Ids skipped once when an existing install first records deletions.
+RETIRED_ID_GAP = 1000
+
+
+def migrate_retired_user_ids_v1() -> dict:
+    """Skip a block of ids once, on an install that already has users.
+
+    Accounts deleted before retired_user_ids existed left no record, so the
+    next ids may have belonged to one of them. Reserving a block above the
+    highest id in use puts new accounts clear of all of those.
+    Gated by schema_migrations.name = 'retired_user_ids_v1'."""
+    summary = {"already_run": False, "reserved_up_to": None}
+    conn = get_db()
+    try:
+        if _migration_applied(conn, "retired_user_ids_v1"):
+            summary["already_run"] = True
+            return summary
+        top = conn.execute("SELECT MAX(id) AS n FROM users").fetchone()["n"]
+        if top:
+            summary["reserved_up_to"] = top + RETIRED_ID_GAP
+            conn.execute(
+                "INSERT OR IGNORE INTO retired_user_ids (id, retired_at) VALUES (?, ?)",
+                (summary["reserved_up_to"], datetime.now(timezone.utc).isoformat()),
+            )
+        _mark_migration(conn, "retired_user_ids_v1")
+        conn.commit()
+    finally:
+        conn.close()
+    return summary
+
+
 # ── User lookup + mutation helpers ────────────────────────────────────────
 
 def _ensure_identity(conn: sqlite3.Connection, user_id: int) -> str | None:
@@ -645,9 +700,12 @@ def _insert_user(conn: sqlite3.Connection, first_name: str,
                  username: str | None = None) -> int:
     now = datetime.now(timezone.utc).isoformat()
     cur = conn.execute(
-        "INSERT INTO users (first_name, last_name, role, research_group, "
+        # The id is chosen inside the INSERT, so two at once cannot collide.
+        "INSERT INTO users (id, first_name, last_name, role, research_group, "
         "username, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "VALUES (1 + MAX(COALESCE((SELECT MAX(id) FROM users), 0), "
+        "COALESCE((SELECT MAX(id) FROM retired_user_ids), 0)), "
+        "?, ?, ?, ?, ?, ?, ?)",
         (first_name, last_name, role, research_group, username, now, now),
     )
     user_id = cur.lastrowid
@@ -1349,6 +1407,7 @@ async def startup():
     migrate_group_members_v1()
     migrate_identity_email_v1()
     migrate_user_key_v1()
+    migrate_retired_user_ids_v1()
     seed_users_from_whitelist()
     seed_contributors_from_yaml()
 
