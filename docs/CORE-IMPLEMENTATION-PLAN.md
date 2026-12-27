@@ -201,7 +201,7 @@ extension, one case. CI builds and boots it.
 
 | Slice | CP | Size | Needs |
 |---|---|---|---|
-| **C1** Document record and one access check, owner only | 3 | M | A1, A2 |
+| **C1** Document record and one access check, owner only | 3 | M | A1, A2; B1 for the hook |
 | **C2** Separate document encoder, same model | 2 | S | A3 |
 | **C3** Parser, parsed text and positions | 4 | M | A3, C1 |
 | **C4** Compare encoders, chunking and keywords offline | 2 | S code, runs | C2, C3 |
@@ -213,12 +213,26 @@ extension, one case. CI builds and boots it.
 - New `documents` table. Today a document is only a folder and its Qdrant points; images,
   data files and failed extractions have no points and lose their project.
 - New `document_access.py`: who the caller is, the search filter, may read, may manage,
-  file path. Every path in the appendix goes through it. A test fails when another module
-  builds a document path or queries `user_docs` itself.
+  may be given to the model, file path. Every path in the appendix goes through it. A test
+  fails when another module builds a document path or queries `user_docs` itself.
+- "May be given to the model" is a right of its own and equals "may read" by default. A
+  hook can withhold a document that the user may open. It is asked on every call, and a
+  hook that fails or does not answer withholds. The right is in the interface from the
+  start; the hook follows once B1 is in.
+- The appendix marks the paths that ask for it. Each tells the model that a document is
+  withheld, so it does not say that there is none.
+- `view_attachment` asks twice: in the tool, and in `vision.py`, which reads the image
+  again for the next model call.
+- Files stay in a conversation's sandbox after the turn that attached them. Before each
+  run, inputs that are now withheld are removed.
 - Behaviour stays owner-only.
 
 *Done when:* list, search and open give identical results on a copied store, and a test
-with several users covers every path.
+with several users covers every path. For the model right: one user has two documents and a
+test hook withholds one. The user can list and open both. No marked path puts text or images
+of the withheld one into a model request, and the model is told that it is withheld.
+Withdrawing the right between two turns takes effect in the next call. A crashing hook
+withholds.
 
 **C2.** `DOC_ENCODER` and `get_doc_encoder()`, with the encoder's name stored and
 compared. `merge_state.py` and `backfill_user_docs.py` compare it too. The default stays
@@ -410,26 +424,32 @@ otherwise.
 ## Appendix: every path to a user document
 
 C1's test covers each row. "Folder" means the path is built from the caller's own key, so
-someone else's document id finds nothing.
+someone else's document id finds nothing. "Model" marks the paths that also ask whether the
+document may be given to the model.
 
-| Path | Where | Check today |
-|---|---|---|
-| Upload | `main.py:3081` | Caller; project owner checked |
-| Cancel upload | `main.py:3178` | Caller and upload id |
-| List | `main.py:3194`, `mcp/tools/documents.py:105` | Query filter and folder |
-| Delete | `main.py:3206`, `document_store.py:981` | Folder and query filter |
-| Search | `document_store.py:1037` | Query filter |
-| Project count and unfile | `document_store.py:495`, `:531` | Owner and project |
-| Attach text or image | `chat_service.py:520`, `:556`, `:665` | Folder |
-| Copy into the sandbox | `chat_service.py:403` | Folder at copy time, then by conversation |
-| `view_attachment` | `mcp/tools/documents.py:202`, `vision.py:322` | Folder |
-| `transcribe_equation` | `mcp/tools/equation.py:78` | Folder |
-| `source` with a document | `mcp/tools/source.py:841` | Folder |
-| OCR task | `document_store.py:812` | Key passed by the upload |
-| Artifact saved as document | `mcp/tools/artifacts.py:371` | Conversation owner; makes a new copy |
-| Sandbox files and bundle | `main.py:3057`, owner check at `:3008` | Conversation owner |
-| Weekly review job | `backend/review/munin_review/act.py:196` | Operator job, reads across owners |
-| Maintenance scripts | `backend/scripts/maintenance/` | Operator |
+| Path | Where | Check today | Model |
+|---|---|---|---|
+| Upload | `main.py:3081` | Caller; project owner checked | |
+| Cancel upload | `main.py:3178` | Caller and upload id | |
+| List | `main.py:3194`, `mcp/tools/documents.py:105` | Query filter and folder | |
+| Delete | `main.py:3206`, `document_store.py:981` | Folder and query filter | |
+| Search | `document_store.py:1037` | Query filter | yes |
+| Project count and unfile | `document_store.py:495`, `:531` | Owner and project | |
+| Attach text or image | `chat_service.py:520`, `:556`, `:665` | Folder | yes |
+| Copy into the sandbox | `chat_service.py:403` | Folder at copy time, then by conversation | yes |
+| `view_attachment` | `mcp/tools/documents.py:202`, `vision.py:322` | Folder | yes |
+| `transcribe_equation` | `mcp/tools/equation.py:78` | Folder | yes |
+| `source` with a document | `mcp/tools/source.py:841` | Folder | yes |
+| OCR task | `document_store.py:812` | Key passed by the upload | |
+| Artifact saved as document | `mcp/tools/artifacts.py:371` | Conversation owner; makes a new copy | |
+| Sandbox files and bundle | `main.py:3057`, owner check at `:3008` | Conversation owner | |
+| Weekly review job | `backend/review/munin_review/act.py:196` | Operator job, reads across owners | open |
+| Maintenance scripts | `backend/scripts/maintenance/` | Operator | |
+
+Listing gives the model names, not content, and marks withheld documents. The review job
+runs outside the service and copies files into test cases that a model reads later; C1
+settles how it asks.
 
 New in later slices: parsed text (C3), exact search and part reading (C7), the `search`
-tier (F5), connectors (G1), the document-search endpoint (G5).
+tier (F5), connectors (G1), the document-search endpoint (G5). Those that bring content to
+the model ask for the model right too.
