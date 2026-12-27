@@ -1,6 +1,6 @@
 # 0001: Editions pin a release tag; images are published and can be built locally
 
-- Status: **proposed**
+- Status: **accepted** 2026-12-27
 - Date: 2026-12-27
 - Slices: A2, B8
 

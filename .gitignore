@@ -85,3 +85,7 @@ CLAUDE.md
 /backend/docs/corpus-quality/R2-*.json
 /backend/docs/corpus-quality/DOI-SPOTCHECK-????-??-??.md
 /frontend/config/quotas.yml
+
+# Written by configure.sh and upgrade.sh: secrets, and people's addresses.
+/munin-peer.env
+/munin-user-map.json

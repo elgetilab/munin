@@ -1,0 +1,26 @@
+# Ready-made images for the backend, instead of building here. Append this file
+# to COMPOSE_FILE in .env and run scripts/upgrade.sh, which sets MUNIN_VERSION
+# to the release you checked out. Contents and licences: docs/IMAGES.md.
+#
+# Everything not listed (voice, guard, tunnel, llm-failover) is still built.
+# Needs Docker Compose 2.24 or newer (!reset).
+x-retrieval: &retrieval ghcr.io/elgetilab/munin-retrieval:${MUNIN_VERSION:?run scripts/upgrade.sh}
+
+services:
+  retrieval:
+    build: !reset null
+    image: *retrieval
+  pipeline-watcher:
+    image: *retrieval
+  pipeline-detect:
+    image: *retrieval
+  pipeline-reattribute:
+    image: *retrieval
+  seed:
+    image: *retrieval
+  sandbox:
+    build: !reset null
+    image: ghcr.io/elgetilab/munin-sandbox:${MUNIN_VERSION:?run scripts/upgrade.sh}
+  llm-claude:
+    build: !reset null
+    image: ghcr.io/elgetilab/munin-llm-claude:${MUNIN_VERSION:?run scripts/upgrade.sh}

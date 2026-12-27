@@ -31,6 +31,12 @@ SUBCOMMANDS
                            identity_email, -> "u<id>". Applied with the same
                            subcommands below.
 
+                           Works on a v1.0.0 auth DB too, before the new auth
+                           has started on it. scripts/upgrade.sh uses this.
+
+  pending DB               Count the users whose data is still keyed by an
+                           address. Prints a number.
+
   chats DB --map F         Rewrite user_email in every chats.db table that has
                            one (found by schema, so tables added later are
                            covered). Where user_email is part of a primary key
@@ -69,6 +75,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import urllib.error
 import urllib.request
 
 EXIT_OK, EXIT_ERROR, EXIT_REFUSED = 0, 1, 2
@@ -113,6 +120,12 @@ def cmd_plan(args) -> int:
     conn = sqlite3.connect(f"file:{args.auth_db}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
+    if "identity_email" not in cols and args.to_user_key:
+        # v1.0.0: no identity yet, and every address a user has is in user_emails.
+        emit({r["alias"]: r["identity"] for r in conn.execute(
+            "SELECT email AS alias, 'u' || user_id AS identity FROM user_emails "
+            "ORDER BY user_id, email")})
+        return EXIT_OK
     if "identity_email" not in cols:
         print("users.identity_email missing: deploy the auth change first",
               file=sys.stderr)
@@ -156,6 +169,28 @@ def _key_column(conn, table) -> str | None:
         if k in cols:
             return k
     return None
+
+
+def address_keys(conn) -> set[str]:
+    """Every address that some table still uses as its user key."""
+    found = set()
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                                 "AND name NOT LIKE 'sqlite_%'").fetchall():
+        key = None if table in SKIP_TABLES else _key_column(conn, table)
+        if key:
+            found |= {r[0] for r in conn.execute(
+                f'SELECT DISTINCT "{key}" FROM "{table}" WHERE "{key}" LIKE \'%@%\'')}
+    return found
+
+
+def cmd_pending(args) -> int:
+    if not os.path.exists(args.db):
+        print(0)
+        return EXIT_OK
+    conn = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
+    print(len(address_keys(conn)))
+    conn.close()
+    return EXIT_OK
 
 
 def _unique_sets(conn, table) -> list[list[str]]:
@@ -255,6 +290,8 @@ def rewrite_db(path: str, mapping: dict[str, str], apply: bool) -> tuple[dict, i
             conn.execute("ROLLBACK")
             report["error"] = f"{left} alias rows remain after rewrite; rolled back"
             return report, EXIT_ERROR
+        # Addresses with data but no account (deleted, or a script's own).
+        report["addresses_without_account"] = len(address_keys(conn) - set(mapping))
         if apply:
             conn.execute("COMMIT")
         else:
@@ -265,6 +302,10 @@ def rewrite_db(path: str, mapping: dict[str, str], apply: bool) -> tuple[dict, i
 
 
 def cmd_db(args) -> int:
+    if not os.path.exists(args.db):  # connect() would create an empty one
+        emit({"db": os.path.basename(args.db), "apply": args.apply, "tables": {},
+              "note": "no such database, nothing to move"})
+        return EXIT_OK
     report, rc = rewrite_db(args.db, load_map(args.map), args.apply)
     emit(report)
     return rc
@@ -325,6 +366,14 @@ def cmd_qdrant(args) -> int:
     mapping = load_map(args.map)
     coll = args.collection
     report = {"apply": args.apply, "collection": coll, "points": {}}
+    try:
+        _qdrant("POST", f"/collections/{coll}/points/count", {"exact": False})
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        report["note"] = "no such collection, nothing to move"
+        emit(report)
+        return EXIT_OK
     for alias, identity in mapping.items():
         flt = {"must": [{"key": "user_email", "match": {"value": alias}}]}
         n = _qdrant("POST", f"/collections/{coll}/points/count",
@@ -350,6 +399,7 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("plan"); s.add_argument("auth_db")
     s.add_argument("--to-user-key", action="store_true"); s.set_defaults(fn=cmd_plan)
+    s = sub.add_parser("pending"); s.add_argument("db"); s.set_defaults(fn=cmd_pending)
     for name in ("chats", "gateway"):
         s = sub.add_parser(name); s.add_argument("db")
         s.add_argument("--map", required=True); s.add_argument("--apply", action="store_true")

@@ -10,6 +10,8 @@ on:
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
+  # release.yml runs all of this on a tag before it publishes anything.
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -121,10 +123,28 @@ jobs:
         run: |
           pip install -r backend/benchmarks/requirements-ci.txt
           pytest backend/benchmarks/tests -q
-      - name: state merge tool tests (chats.db + user_docs; Qdrant part skips)
+      - name: state merge and user-key tools (chats.db + user_docs; Qdrant part skips)
         run: |
           pip install pytest aiosqlite -c backend/retrieval/constraints.txt
-          pytest backend/scripts/maintenance/tests/test_merge_state.py -q
+          pytest backend/scripts/maintenance/tests/test_merge_state.py backend/scripts/maintenance/tests/test_converge_emails.py -q
+
+  upgrade:
+    name: upgrade from the previous release, versions, public API list
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the old release comes from its tag
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python3 scripts/check_version.py
+      - name: A data set written by v1.0.0 survives scripts/upgrade.sh
+        run: |
+          pip install -r frontend/auth/requirements-dev.txt -c frontend/auth/constraints.txt
+          pip install -r frontend/gateway/requirements.txt -c frontend/gateway/constraints.txt
+          pip install pytest aiosqlite
+          pytest scripts/tests -q
 
   retrieval-tests:
     name: retrieval tests (hermetic tier, no network) [${{ matrix.os }}]
@@ -255,7 +275,7 @@ jobs:
   single-host-smoke:
     name: single-host smoke (one machine, both halves, against a stub LLM) [${{ matrix.os }}]
     # Not on PRs: builds the ~10 GB retrieval image. Weekly + on demand.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     # Pinned: ubuntu-latest moves to 26.04 on 2026-10-19. 24.04 is the
     # supported image; 26.04 runs alongside as an early warning and may fail
     # without failing the run.

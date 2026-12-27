@@ -33,6 +33,47 @@ Two more routes exist but are out-of-band for the UI:
   VPS hook service via the SSH tunnel. Token-auth, not session-auth;
   see `shared/docs/CONTRIBUTOR-INGEST.md` for the full contract.
 
+## 1a. What downstream editions can rely on
+
+Only the routes in this list are a public contract
+([ADR 0002](../../docs/adr/0002-public-contract.md)). Within a major version their paths,
+required fields and documented response fields stay; new optional fields may appear, so
+ignore unknown ones. Every other route in this file is for Munin's own UI and operations
+and can change in any release, with a changelog line. The identity headers in section 2,
+the error format in section 3 and the SSE events in section 5 belong to the contract as
+well.
+
+<!-- stable-routes: checked by scripts/tests/test_stable_routes.py -->
+```
+GET    /api/status
+GET    /api/system
+GET    /api/personas
+POST   /api/chat/completions
+GET    /api/chat/completions/resume
+POST   /api/chat/completions/{stream_id}/cancel
+GET    /api/chats
+GET    /api/chats/{conversation_id}
+PATCH  /api/chats/{conversation_id}
+DELETE /api/chats/{conversation_id}
+GET    /api/chats/{conversation_id}/artifacts
+GET    /api/chats/{conversation_id}/artifacts/{artifact_id}
+GET    /api/artifacts/{conversation_id}
+GET    /api/artifacts/{conversation_id}/{artifact_id}
+POST   /api/documents/upload
+GET    /api/documents
+DELETE /api/documents/{document_id}
+GET    /api/projects
+POST   /api/projects
+GET    /api/projects/{project_id}
+PATCH  /api/projects/{project_id}
+DELETE /api/projects/{project_id}
+GET    /api/profile
+PUT    /api/profile
+```
+
+Not part of it yet: the extension interface (`munin_ext`), which arrives with its own
+version number.
+
 ## 2. Authentication
 
 Forward-auth pattern: the backend never sees a session cookie or API key.
@@ -268,6 +309,7 @@ unauthenticated at `/api/system`; Caddy renders it into the docs pages as
 
 ```json
 {
+  "munin_version": "1.1.0",
   "backbone": {"slug": "sage-a1.5", "served_name": "sage-a1.5", "display": "Sage-A1.5",
                "developer": "...", "base": "...", "architecture": "...", "quantization": "...",
                "checkpoint": "cyankiwi/Sage-A1.5-AWQ-INT4", "revision": "<40-hex>",
@@ -290,6 +332,9 @@ unauthenticated at `/api/system`; Caddy renders it into the docs pages as
   "generated_at": "..."
 }
 ```
+
+`munin_version` is the release this backend runs (`retrieval/version.py`);
+between releases it ends in `-dev`.
 
 `backbone` is `{}` when no profile is active.
 
