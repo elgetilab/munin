@@ -39,6 +39,9 @@
 #                         engine test that only host-network clients reach)
 #   INSTANCE_GPU_UTIL     --gpu-memory-utilization (default: the profile's)
 #   INSTANCE_MAX_NUM_SEQS --max-num-seqs (default: the profile's single-GPU cap)
+#   INSTANCE_TP           2 = tensor-parallel over two GPUs with the profile's
+#                         TP=2 window and request cap, as production serves
+#                         (default: 1). Ask SLURM for two GPUs with it.
 #   INSTANCE_STATE_DIR    where health/state files go (default: /opt/munin/instances/<name>)
 #   MUNIN_MODEL_ENV_SH, MUNIN_MODELS_DIR, MUNIN_VLLM_VENV
 #                         staging overrides for a test start before promotion
@@ -54,6 +57,9 @@ set -e
 INSTANCE_NAME=${INSTANCE_NAME:-eval}
 INSTANCE_PORT=${INSTANCE_PORT:-8001}
 INSTANCE_HOST=${INSTANCE_HOST:-0.0.0.0}
+_HEALTH_HOST=${INSTANCE_HOST/#0.0.0.0/127.0.0.1}
+INSTANCE_TP=${INSTANCE_TP:-1}
+case "$INSTANCE_TP" in 1) _MODE=single ;; 2) _MODE=tp2 ;; *) echo "[ERROR] INSTANCE_TP must be 1 or 2"; exit 1 ;; esac
 INSTANCE_STATE_DIR=${INSTANCE_STATE_DIR:-/opt/munin/instances/$INSTANCE_NAME}
 
 # ------------------------------------------------------------------------------
@@ -74,10 +80,16 @@ if [ -z "${MUNIN_MODEL_PROFILE:-}" ]; then
 fi
 # The instance never inherits production's tokenizer dir.
 TOKENIZER_HOST_DIR=${TOKENIZER_HOST_DIR:-/opt/munin/data/models/tokenizer-$(basename "${MUNIN_MODEL_PROFILE%.env}")}
-MUNIN_VLLM_MODE=single munin_load_model_env "$MUNIN_MODEL_PROFILE" || exit 1
+MUNIN_VLLM_MODE=$_MODE munin_load_model_env "$MUNIN_MODEL_PROFILE" || exit 1
 
-INSTANCE_GPU_UTIL=${INSTANCE_GPU_UTIL:-$VLLM_GPU_MEM_UTIL}
-INSTANCE_MAX_NUM_SEQS=${INSTANCE_MAX_NUM_SEQS:-$VLLM_MAX_NUM_SEQS_SINGLE}
+if [ "$INSTANCE_TP" = 2 ]; then   # as start-vllm-service-tp2.sh
+    INSTANCE_GPU_UTIL=${INSTANCE_GPU_UTIL:-0.85}
+    INSTANCE_MAX_NUM_SEQS=${INSTANCE_MAX_NUM_SEQS:-$VLLM_MAX_NUM_SEQS_TP2}
+    export NCCL_P2P_LEVEL=PXB
+else
+    INSTANCE_GPU_UTIL=${INSTANCE_GPU_UTIL:-$VLLM_GPU_MEM_UTIL}
+    INSTANCE_MAX_NUM_SEQS=${INSTANCE_MAX_NUM_SEQS:-$VLLM_MAX_NUM_SEQS_SINGLE}
+fi
 
 # -r, not -f: cluster.env is root-only (mode 600) since the 2026-10 lockdown,
 # and under `set -e` sourcing it from a non-root test job aborted the start.
@@ -144,6 +156,7 @@ echo "Starting vLLM ($MODEL_NAME from $MODEL_PATH) on :$INSTANCE_PORT ..."
 vllm serve "$MODEL_PATH" \
     --host "$INSTANCE_HOST" \
     --port "$INSTANCE_PORT" \
+    --tensor-parallel-size "$INSTANCE_TP" \
     --gpu-memory-utilization "$INSTANCE_GPU_UTIL" \
     --max-model-len "$VLLM_MAX_MODEL_LEN" \
     --max-num-seqs "$INSTANCE_MAX_NUM_SEQS" \
@@ -167,7 +180,7 @@ while [ $ELAPSED -lt $TIMEOUT_SECONDS ]; do
         echo "failed" > "$INSTANCE_STATE_DIR/status"
         exit 1
     fi
-    if curl -sf "http://127.0.0.1:$INSTANCE_PORT/health" > /dev/null 2>&1; then
+    if curl -sf "http://$_HEALTH_HOST:$INSTANCE_PORT/health" > /dev/null 2>&1; then
         echo "[OK] $MODEL_NAME is ready on :$INSTANCE_PORT"
         break
     fi
@@ -187,7 +200,7 @@ fi
 echo "running" > "$INSTANCE_STATE_DIR/status"
 date > "$INSTANCE_STATE_DIR/started_at"
 echo ""
-echo "Instance '$INSTANCE_NAME' LIVE: http://127.0.0.1:$INSTANCE_PORT/v1  ($MODEL_NAME)"
+echo "Instance '$INSTANCE_NAME' LIVE: http://$_HEALTH_HOST:$INSTANCE_PORT/v1  ($MODEL_NAME)"
 
 CLEANUP_DONE=0
 cleanup() {
