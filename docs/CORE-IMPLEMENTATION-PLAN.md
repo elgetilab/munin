@@ -1,0 +1,401 @@
+# Core implementation plan
+
+How [CORE-PLAN.md](CORE-PLAN.md) gets built in this repo. Written 2026-12-27 against
+commit `061d5bc1`, after eight separate reviews of the plan against the code. Line
+numbers are from that commit. Decisions are in [adr/](adr/README.md); all of them are
+**proposed** until the owner accepts them.
+
+Status: nothing here is built yet.
+
+## Summary
+
+The plan fits the repo. Its goal, ground rules and most of its facts hold. Four things
+change how it is built:
+
+1. **Releases come first.** Upgrading from v1.0.0 is not safe today, and the extension
+   interface is a promise that needs a version to attach to.
+2. **Document work shares one foundation.** Search, parsing and sharing all change the
+   same stored data. The access check, the parsed text and the stored fields are
+   settled once, so documents are re-indexed once.
+3. **Model evals cannot gate every step.** The user-failure track only resolves large
+   changes. Exact comparisons of prompts, schemas and routes block a merge; model evals
+   advise ([ADR 0004](adr/0004-regression-evidence.md)).
+4. **Most items are several branches.** The 13 items (plus 0, 1a and 1b) become the
+   slices below.
+
+## What the review corrected
+
+| CORE-PLAN says | The code says |
+|---|---|
+| The served model is Qwen3.8; check that prefix caching works | Production runs Qwen4-35B-A3B. All three `qwen4-*.env` profiles set `--enable-prefix-caching`, and service logs show hit rates of 68 to 75% over all requests. The rate for follow-up turns alone is unknown. The prefill figures need measuring again. |
+| Skills are off unless `MUNIN_SKILLS=on` | True of the code default. Compose sets them on (`docker-compose.yml:367`). |
+| Run extensions before `verify_dispatch_registry()` and they are covered | That check compares names only. Argument validators (`mcp/executor.py:64`), disabled tools (`mcp/schemas.py:1461`) and the `tool_search` index are built at import. A tool added later runs without argument checks. |
+| Unmarked tools count as write, and writes need approval | Every plot and plan update would then ask. Three effect levels are needed ([ADR 0006](adr/0006-tool-effects-and-gate.md)). |
+| Move plan, sources and time behind the history | Several supported chat templates reject a second system message. This text has to go inside the new user message ([ADR 0009](adr/0009-prompt-layout.md)). |
+| Split the router from `get_bge()` | It also serves Notion search (`main.py:400`) and, without a corpus, paper and web ranking (`database.py:396`). Documents get their own encoder instead, and `get_bge()` stays as it is ([ADR 0011](adr/0011-document-encoder.md)). |
+| Derive the vector size and refuse a mismatch | Two different 768-dimension models pass a size check. The encoder's name has to be compared. |
+| Fix `_extract_pdf` | `source` uses it for paper full text (`mcp/tools/source.py:309`). Changing it in place changes paper answers. The same goes for `chunk_text`, used by `build_chunk_index.py`. |
+| 20 German and 20 English questions | One question is then worth 5 points. About 140 are needed. |
+| One "who may read" list for every path, delete included | A reader could then delete a shared file. Reading and managing are separate rights. |
+| Group sharing is a retrieval change | Retrieval never receives group membership. Auth and the gateway change too. |
+| `MUNIN_PACKS=science` | Lite wants literature tools without a corpus; other editions want neither. Two packs are needed ([ADR 0015](adr/0015-packs.md)). |
+| Split out the generic check "this link was never returned by a tool" | No such general check exists. There is one for artifact links and one for paper links. A general one would be new behaviour. |
+| The backend is mostly ready for embedding | True of retrieval. The gateway, blocking of users and the web UI's root paths are not. |
+| `munin_bench` as a released package | It has no packaging, and [RELEASE-PLAN.md](RELEASE-PLAN.md) decided against pip packages and published images. Editions run it from the pinned source tree. |
+| Core suites must pass for every edition | [REVIEW-LOOP-PLAN.md](agent-track/REVIEW-LOOP-PLAN.md) says the user-failure cases are not a CI gate. This holds for the deterministic suites only. |
+
+## Slices
+
+Size: S, M or L, by how much code and testing it takes, not by calendar time. One slice
+is one branch. "CP" is the CORE-PLAN item.
+
+### Phase A: ground to stand on
+
+| Slice | CP | Size | Needs |
+|---|---|---|---|
+| **A1** Account lifecycle hardening | new | S | |
+| **A2** Safe upgrade and release line | 12 | M | |
+| **A3** Document-search baseline | 0 | M | |
+| **A4** Baseline and noise reference on the current model | new | S code, long runs | |
+
+**A1.** Small fixes in `frontend/auth` and `frontend/gateway` that must exist before any
+access right refers to a user or group. The details are with the owner, not in this
+public file. *Done when:* the tests written for each fix pass and it is deployed.
+
+**A2.**
+- Moving from address keys to numeric user keys is automatic in auth
+  (`migrate_user_key_v1`), but chats, documents, keys and usage move only through
+  `scripts/maintenance/converge_emails.py`. INSTALL.md's upgrade step does not mention
+  it. Add one upgrade command that runs it for both sides, with a dry run, and have
+  retrieval report data that is still under old keys.
+- Add a `VERSION` file, shown in `/api/system`. Add an "Unreleased" section and a "For
+  downstream editions" section to CHANGELOG.md. Run CI on tags.
+- Give each store a schema version ([ADR 0003](adr/0003-migrations.md)).
+- Mark which parts of BACKEND-API.md are public contract
+  ([ADR 0002](adr/0002-public-contract.md)).
+
+*Done when:* CI upgrades a synthetic v1.0.0 data set and every user still sees their
+chats and documents.
+
+**A3.** New track `backend/benchmarks/munin_bench/docsearch/`.
+- It calls the real upload and search functions against an in-memory Qdrant and a
+  temporary folder, so it never touches production data. The review tried this and it
+  works.
+- About 60 German, 60 English and 20 cross-language questions over about 100 synthetic
+  files, tagged as exact term, paraphrase, file name or table.
+- The answer key is quoted text plus file and page, never chunk numbers, so scores
+  survive a new chunker.
+- Report Recall@5, Recall@10 and MRR per file and per passage, per format, and "answer
+  still visible after truncation". Tool results are cut to 8,000 characters
+  (`tool_result.py:36`), so a found passage can still be lost.
+- XLSX, PPTX and mail score zero today. That is the correct baseline.
+
+*Done when:* the scorecard is committed, with its copy in `docs/paper-kit/scorecards/`.
+
+**A4.** The user-failure noise reference has no run on Qwen4. Record two groups of three
+same-code runs, with `--no-egress`, in the evening replay window. Make `certify` fail
+when a required metric is missing; today that passes. *Done when:* `noise_reference.json`
+has a Qwen4 set.
+
+### Phase B: extensions and prompt
+
+| Slice | CP | Size | Needs |
+|---|---|---|---|
+| **B1** Extension loading | 1 | M | A2 |
+| **B2** Core prompt file and domain block, same output | 7 | S | |
+| **B3** Measure the prompt cache | 1a | S | a vLLM restart |
+| **B4** Cheap prompt stabilisers | 1a | S | B2, B3 baseline |
+| **B5** Changing context moves to the new message | 1a | M | B4, A4 |
+| **B6** Stable tools, larger trims | 1a | M | B3, A4 |
+| **B7** Outside test cases, configurable judge | 9 | S-M | |
+| **B8** Sample edition in CI | 12 | S | B1, B7 |
+
+**B1.** ([ADR 0005](adr/0005-extension-loading.md))
+- New `munin_ext.py`, the only module an extension may import.
+- `mcp/_dispatch.py` gets one `add_tool()` that rejects duplicates, honours
+  `MUNIN_DISABLED_TOOLS`, checks the schema and fills the catalog and the validators
+  together. The `tool_search` index is built on first use.
+- Startup order becomes core hooks, extensions, personas, verification. Personas load
+  first today, and one that gates an extension's tool would be skipped.
+- Tool lists that would misjudge an extension tool read its metadata instead:
+  `claim_audit.py:40`, the artifact lists in `chat_service.py` and `turn_results.py`, and
+  `artifactDisplay.ts:169` in the web UI.
+- An extension can mark a tool resident and add router examples. A tool the model must
+  first search for is often never used (TOFIX.md section 1).
+- `MUNIN_EXTENSIONS`, `MUNIN_DISABLED_TOOLS` and `MUNIN_SKILLS_PATH` pass through the
+  base compose file.
+
+*Done when:* a sample extension in `tests/` adds one tool and one hook with no other file
+changed; broken, duplicate and disabled ones behave as specified; and with no extensions
+the tool schemas and capabilities block are byte-identical to before.
+
+**B2.** The general rules are already identical in all three personas; `personas.py`
+splits at fixed markers. Store them once and join them at load.
+([ADR 0010](adr/0010-core-prompt.md)) *Done when:* the persona hashes in
+`test_persona_render.py` do not change.
+
+**B3.** Add `--enable-prompt-tokens-details` to the vLLM start scripts, keep
+`cached_tokens` in `usage_tracker.py`, and show the cached share per call on the
+dashboard, first call and later calls apart. A missing figure is "unknown", not zero.
+Collect a baseline before B4. This also answers the open question in the weighted-quota
+decision (DECISIONS.md, 2026-12).
+
+**B4.** Date instead of minute. Drop the handoff note when both profiles carry the same
+name. Keep memory in a fixed order. Remove advice to "switch personas", which users can
+no longer do (`capabilities.py:54` and two personas).
+
+**B5.** One builder returns the stable part and the per-turn part. The per-turn part goes
+into the new user message for the model only and is never saved. Move one block per
+commit: scripts, sources, artifacts, plan. Then put project, profile and memory after the
+persona. Token budgeting has to count the new part. *Done when:* the cached share of a
+normal follow-up turn is clearly above B3's baseline and the checks in ADR 0004 hold. If
+B3 shows little to gain, stop after B4.
+
+**B6.** Keep tools the conversation has actually called. The final round keeps the tool
+list and forbids calls, instead of dropping the list, which misses the cache on the
+longest prompt of the turn. Trimming frees a larger block once the limit is crossed.
+
+**B7.** `userfail` accepts an outside folder, id prefix, registered checks and
+categories, an output folder and a judge endpoint. The scorecard records the judge.
+Defaults stay. The review worker imports this schema (`review/munin_review/act.py`), so
+changes must stay compatible.
+
+**B8.** A small edition in `tests/`: Munin's source, an override compose file, one
+extension, one case. CI builds and boots it.
+
+### Phase C: documents that can be found
+
+| Slice | CP | Size | Needs |
+|---|---|---|---|
+| **C1** Document record and one access check, owner only | 3 | M | A1, A2 |
+| **C2** Separate document encoder, same model | 2 | S | A3 |
+| **C3** Parser, parsed text and positions | 4 | M | A3, C1 |
+| **C4** Compare encoders, chunking and keywords offline | 2 | S code, runs | C2, C3 |
+| **C5** New collection and re-index | 2 | M | C1, C4 |
+| **C6** OCR languages | 4 | S | C3 |
+| **C7** File-level results, exact search, reading in parts | 2 | M | C5 |
+
+**C1.** ([ADR 0014](adr/0014-document-access.md))
+- New `documents` table. Today a document is only a folder and its Qdrant points; images,
+  data files and failed extractions have no points and lose their project.
+- New `document_access.py`: who the caller is, the search filter, may read, may manage,
+  file path. Every path in the appendix goes through it. A test fails when another module
+  builds a document path or queries `user_docs` itself.
+- Behaviour stays owner-only.
+
+*Done when:* list, search and open give identical results on a copied store, and a test
+with several users covers every path.
+
+**C2.** `DOC_ENCODER` and `get_doc_encoder()`, with the encoder's name stored and
+compared. `merge_state.py` and `backfill_user_docs.py` compare it too. The default stays
+BGE-base. *Done when:* the A3 scores and the router's decisions on a fixed query set are
+identical.
+
+**C3.** ([ADR 0013](adr/0013-document-parsing.md))
+- New `docparse/` package: a file goes in; blocks with text, kind, page, heading, sheet
+  and cell range come out. PDF, DOCX, TXT and MD first.
+- It runs in a child process that can be killed, with memory, page and time limits.
+- Blocks are stored outside the document's folder, which must hold exactly one file, and
+  are deleted with the document.
+- `_extract_pdf` and `chunk_text` stay as they are for papers.
+- The numeric-table guard (`chat_service.py:559`) applies to plain text files only.
+  Otherwise a PDF with real table rows would vanish from the prompt.
+- Compare pdfplumber and liteparse on the A3 files. In a small trial each got one of two
+  tables wrong.
+- Add the new folder to the Dockerfile's `COPY` list. A missing one has broken startup
+  before.
+
+*Done when:* fixtures with ruled and borderless tables, and damaged, oversized and
+zip-bomb files behave as specified, and a test pins the paper path to the old function.
+
+**C4.** All arms run in memory on the A3 set, before production data is touched: today;
+with BGE's query instruction; with token-aware chunks; at least two multilingual
+encoders; each with and without keywords. Measure memory and upload time on CPU, because
+the retrieval container has no GPU. German text averaged about 3 characters per token in
+a small sample, so full German chunks probably exceed the encoder's 512 tokens and lose
+their end today. Chunk size and encoder are therefore separate arms. Reranking gets its
+own slice only if the right files are found but ranked too low.
+
+**C5.** ([ADR 0011](adr/0011-document-encoder.md),
+[ADR 0012](adr/0012-keyword-search.md))
+- New collection with dense and sparse vectors and the final set of stored fields,
+  including access and position, so C7 and D4 need no further re-index.
+- Build beside the old one, write to both meanwhile, compare counts per document, switch
+  by setting, keep the old one for rollback.
+- `conversation_id` and `project_id` exist only in Qdrant for older files. Copy them from
+  the old points; never rebuild from disk alone.
+- A search failure is reported as an error. Today it looks like "no results".
+
+*Done when:* German Recall@10 rises beyond its confidence interval, the lower bound of
+the paired English difference stays above -5 points, and routing and paper search are
+unchanged.
+
+**C6.** A language setting, German data in the image, and OCR for single scanned pages
+inside a normal PDF. The cache key gains language and version. Attachments and `source`
+read OCR text too; today only search does.
+
+**C7.** Three tools behind `tool_search`, all using C1's check. Search results carry the
+place, so answers can cite it.
+
+**First milestone, tagged as a release:** phases A, B and C. B5 and B6 may slip without
+blocking it.
+
+### Phase D: what a pilot needs
+
+| Slice | CP | Size | Needs |
+|---|---|---|---|
+| **D1** Time and size limits | 1b | M | B1 |
+| **D2** Effect marks on every tool | 1b | S | B1 |
+| **D3** Approve the exact action | 1b | L | D2 |
+| **D4** Groups and sharing rights | 3 | M | C1, C5 |
+| **D5** Sharing in the UI | 3 | M | D3, D4 |
+| **D6** Trusted host and blocking users | 8 | M | A1 |
+| **D7** One path, embedded UI | 8 | L | D6 |
+| **D8** Context from the host | 8 | S-M | B1, B5, D7 |
+| **D9** Product name | 8 | M | |
+
+- **D1** ([ADR 0008](adr/0008-tool-limits.md)): first move blocking work off the event
+  loop (citation lookups in `papers.py`, `source` evidence mode, `search_user_docs`). A
+  time limit cannot fire while the loop is blocked.
+- **D2**: also mark `compute` as unsafe to run in parallel. It shares the sandbox kernel
+  with `run_python` but lacks the mark.
+- **D3** ([ADR 0007](adr/0007-exact-action-approval.md)): **no extension that changes an
+  outside system ships before this.**
+- **D4** ([ADR 0014](adr/0014-document-access.md)): the full group list travels from auth
+  through Caddy and the gateway. It joins the headers stripped from clients. Rights are
+  read again on every tool call.
+- **D5** waits for D3, because a shared file can carry hidden instructions into another
+  user's chat.
+- **D6, D7** ([ADR 0016](adr/0016-embedded-mode.md)): the Playwright suite runs at `/`
+  and at `/munin/`. Embedded mode registers no service worker.
+- **D9** ([ADR 0017](adr/0017-product-name.md)): can run at any time. With default
+  settings the rendered prompts are byte-identical.
+
+### Phase E: science becomes optional
+
+| Slice | CP | Size | Needs |
+|---|---|---|---|
+| **E1** `MUNIN_PACKS`, switched off at run time | 6 | S | B1 |
+| **E2** Paper routes leave `main.py` | 6 | M | |
+| **E3** Primers, structures, BibTeX, labkit hints | 6 | M | E1 |
+| **E4** `search` tiers and `source` resolvers | 6 | L | E1 |
+| **E5** Split the answer checks | 6 | S-M | |
+| **E6** Hide matching UI | 6 | S | E1 |
+| **E7** Boot without packs in CI | 6 | M | E1, E6 |
+
+See [ADR 0015](adr/0015-packs.md). E1 is small and useful early, so take it right after B1
+if a downstream edition is waiting. E4 is the hard part: `source` reads web pages and
+uploads but is built on the paper modules. It needs the user-failure track and LitQA2. E7
+needs a test model that calls tools; `stub_llm.py` returns canned text only. Sci-Hub code
+moves into one file per side and stays off by default, as RELEASE-PLAN.md decided. The
+crawler reaches the container through the pipeline mount, not the image, so the mount
+goes too.
+
+### Phase F: more formats, and files out
+
+| Slice | CP | Size | Needs |
+|---|---|---|---|
+| **F1** XLSX, XLS, CSV searchable | 4 | M | C5 |
+| **F2** PPTX, EML, MSG and attachments | 4 | M | C5 |
+| **F3** Office tools in the sandbox | 5 | S-M | |
+| **F4** Word and Excel skills | 5 | S-M | F3 |
+| **F5** Uploads as a `search` tier | 2 | M | C7, E4 |
+
+- **F1**: `is_data_file` decides indexing, size limit, prompt text and API type at once.
+  Split it, or spreadsheets get pasted into prompts. Index names, headers and text, not
+  columns of numbers.
+- **F3, F4** ([ADR 0018](adr/0018-office-output.md)): skills cannot carry code, so the
+  checks live in a sandbox package, as `labkit` does.
+- **F5**: off by default, and never on for Deep Research without a separate choice,
+  because Deep Research uses the same `search`.
+
+### Phase G: connections and experiments
+
+| Slice | CP | Size | Needs |
+|---|---|---|---|
+| **G1** Folder connector, one audience per folder | 10 | M | C3, D4 |
+| **G2** SMB rights per file | 10 | M-L | G1 |
+| **G3** Mail connector | 10 | L | F2, G1 |
+| **G4** Checks for files, cited places and forbidden files | 9 | M | B7, F3 |
+| **G5** Scoped keys and a document-search endpoint | 11 | M | C5 |
+| **G6** Browser extension | 11 | M | G5 |
+| **G7** Science wording leaves the core prompt | 7 | S code, runs | B2 |
+| **G8** Router experiment | 13 | M, mostly runs | B5, B6 |
+
+- **G1** ([ADR 0019](adr/0019-connectors.md)): an unmounted share looks like an empty
+  folder, so deletions need a complete listing and a cap.
+- **G5, G6** ([ADR 0020](adr/0020-extension-credentials.md)).
+- **G8**: turning the router off sends every automatic turn to the chat profile, which is
+  not a fair arm. It needs a merged profile and cases that do not pin one. LitQA2 pins
+  `research` and the routing eval pins `chat`. On a tie, the router stays.
+
+## Checks before merging
+
+CORE-PLAN's four commands work and stay. Also run the CI jobs for the parts touched: auth,
+gateway, upload, web UI unit and browser tests, sandbox, compose, docs drift.
+
+| Change | Must pass | Advises |
+|---|---|---|
+| Any | Hermetic suite; snapshots unchanged at default settings, or the change named in the commit | |
+| Prompt, turn loop, tools | Snapshots | 5 to 10 runs per arm on the cases concerned (`deploy.sh measure`); one full 3 against 3 per milestone |
+| Document search | A3 scores against the previous scorecard | |
+| Encoder or router | Same router decisions on the fixed query set | Routing eval |
+| Paper search, `source`, `search` | Paper path pinned to its functions | LitQA2 |
+| Model or vLLM | `backbone_gates.py` first | Tool-reliability suite, benchmark tracks |
+
+## Fix on the way
+
+Found during the review, small, and each inside a slice above:
+
+- `compute` can run in parallel with `run_python` in the same kernel (D2).
+- The document list reports every stored XLSX or ZIP as "Text extraction failed" (C3).
+- A scanned PDF that search can find reads as empty when attached (C6).
+- A persona that gates a tool can leave the user without approval buttons (D3).
+- Lite shows the Sources and Knowledge pages for a corpus it does not have (E6).
+
+## Questions for the owner
+
+The first six affect the first milestone. Work follows the default unless decided
+otherwise.
+
+| # | Question | Default |
+|---|---|---|
+| 1 | Version of the first milestone? | v1.1.0 if one command upgrades v1.0.0 without loss, else v2.0.0 |
+| 2 | Keep "no published images or packages"? | Yes: editions pin a git tag and build locally |
+| 3 | May GPU evenings go to the Qwen4 baseline (A4)? | Yes, inside the replay window, `--no-egress` |
+| 4 | When may vLLM restart for the cache figures (B3)? | At the next planned restart |
+| 5 | Re-parse documents uploaded before C3? | Yes, by an operator command with a dry run |
+| 6 | Allow GPL or AGPL in newly shipped dependencies? | No. This rules out PyMuPDF and `extract-msg` |
+| 7 | Who may share with a group, and with everyone? | Members with their own groups; admins with everyone |
+| 8 | May a chat keep text quoted from a file whose right was revoked? | Yes, and the UI says so |
+| 9 | May shared or connector text reach a hosted model through review or fallback? | No |
+| 10 | Does blocking a user stop a running answer? | Yes, background turns and Deep Research included |
+| 11 | Must the host application share Munin's address? | Yes |
+| 12 | Does Lite keep the literature tools, primers and labkit? | Yes |
+
+## Appendix: every path to a user document
+
+C1's test covers each row. "Folder" means the path is built from the caller's own key, so
+someone else's document id finds nothing.
+
+| Path | Where | Check today |
+|---|---|---|
+| Upload | `main.py:3081` | Caller; project owner checked |
+| Cancel upload | `main.py:3178` | Caller and upload id |
+| List | `main.py:3194`, `mcp/tools/documents.py:105` | Query filter and folder |
+| Delete | `main.py:3206`, `document_store.py:981` | Folder and query filter |
+| Search | `document_store.py:1037` | Query filter |
+| Project count and unfile | `document_store.py:495`, `:531` | Owner and project |
+| Attach text or image | `chat_service.py:520`, `:556`, `:665` | Folder |
+| Copy into the sandbox | `chat_service.py:403` | Folder at copy time, then by conversation |
+| `view_attachment` | `mcp/tools/documents.py:202`, `vision.py:322` | Folder |
+| `transcribe_equation` | `mcp/tools/equation.py:78` | Folder |
+| `source` with a document | `mcp/tools/source.py:841` | Folder |
+| OCR task | `document_store.py:812` | Key passed by the upload |
+| Artifact saved as document | `mcp/tools/artifacts.py:371` | Conversation owner; makes a new copy |
+| Sandbox files and bundle | `main.py:3057`, owner check at `:3008` | Conversation owner |
+| Weekly review job | `backend/review/munin_review/act.py:196` | Operator job, reads across owners |
+| Maintenance scripts | `backend/scripts/maintenance/` | Operator |
+
+New in later slices: parsed text (C3), exact search and part reading (C7), the `search`
+tier (F5), connectors (G1), the document-search endpoint (G5).
