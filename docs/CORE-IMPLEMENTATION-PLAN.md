@@ -344,10 +344,16 @@ goes too.
 | Slice | CP | Size | Needs |
 |---|---|---|---|
 | **F1** XLSX, XLS, CSV searchable | 4 | M | C5 |
-| **F2** PPTX, EML, MSG and attachments | 4 | M | C5 |
+| **F2** PPTX, MSG and attachments | 4 | M | C5, F6 |
 | **F3** Office tools in the sandbox | 5 | S-M | |
 | **F4** Word and Excel skills | 5 | S-M | F3 |
 | **F5** Uploads as a `search` tier | 2 | M | C7, E4 |
+| **F6** EML searchable, without attachments | 4 | S | C5 |
+
+**Order, decided 2026-12-27:** F1 and F6 come directly after C5, ahead of phases D and E.
+On a set of 69 office questions, 22 have their answer in a spreadsheet or a mail, and all of
+them score 0 today. *Done when:* on such a set more than 90 percent of the answers in both
+formats are indexed, and no other format gets worse.
 
 - **F1**: `is_data_file` decides indexing, size limit, prompt text and API type at once.
   Split it, or spreadsheets get pasted into prompts. Index names, headers and text, not
@@ -363,7 +369,7 @@ goes too.
 |---|---|---|---|
 | **G1** Folder connector, one audience per folder | 10 | M | C3, D4 |
 | **G2** SMB rights per file | 10 | M-L | G1 |
-| **G3** Mail connector | 10 | L | F2, G1 |
+| **G3** Mail connector | 10 | L | F2, F6, G1 |
 | **G4** Checks for files, cited places and forbidden files | 9 | M | B7, F3 |
 | **G5** Scoped keys and a document-search endpoint | 11 | M | C5 |
 | **G6** Browser extension | 11 | M | G5 |
