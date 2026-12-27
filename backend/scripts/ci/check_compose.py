@@ -168,6 +168,27 @@ def _check_modes(root: str, files: list, scratch: str) -> None:
               need <= svcs and not (avoid & svcs) and not missing
               and "muninai" not in c.stdout,
               f"services {sorted(svcs)}, missing {missing[:3]}")
+        # The same install with ready-made images: nothing it covers is built,
+        # and no service is left on a local image that nothing would build.
+        overlays = [o for half, o in (("backend/docker/", "backend/docker/images.yml"),
+                                      ("frontend/", "frontend/images.yml"))
+                    if half + "docker-compose.yml" in _env_values(os.path.join(work, ".env"))["COMPOSE_FILE"]]
+        env = {**os.environ, "MUNIN_VERSION": "9.9.9",
+               "COMPOSE_FILE": ":".join([_env_values(os.path.join(work, ".env"))["COMPOSE_FILE"], *overlays])}
+        o = subprocess.run(["docker", "compose", "config", "--format", "json"],
+                           cwd=work, capture_output=True, text=True, env=env)
+        if o.returncode != 0:
+            check(f"{name}: resolves with ready-made images", False, o.stderr[-300:])
+        else:
+            withimg = json.loads(o.stdout)["services"]
+            built = {s for s, v in withimg.items() if v.get("build")}
+            local = {s for s, v in withimg.items()
+                     if not v.get("build") and v.get("image", "").endswith(":latest")}
+            check(f"{name}: resolves with ready-made images",
+                  set(withimg) == svcs and built <= {"webui-build", "tunnel", "knowledge-map"}
+                  and not local and any("ghcr.io/elgetilab/" in v.get("image", "")
+                                        and v["image"].endswith(":9.9.9") for v in withimg.values()),
+                  f"built {sorted(built)}, unbuilt local images {sorted(local)}")
         if name.startswith("all"):
             # Frontend services on the host network listen on fixed host
             # ports that compose does not publish, so it cannot see a clash

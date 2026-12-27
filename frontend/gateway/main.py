@@ -250,6 +250,11 @@ def get_db() -> sqlite3.Connection:
     return conn
 
 
+# Kept in PRAGMA user_version (0: before 1.1.0). Raise it with every schema
+# change, together with the migration in init_db.
+SCHEMA_VERSION = 1
+
+
 def init_db():
     conn = get_db()
     conn.executescript("""
@@ -313,6 +318,13 @@ def init_db():
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_group_time ON usage_log(group_id, timestamp)")
     munin_code.init_schema(conn)
     api_access.init_schema(conn)
+    found = conn.execute("PRAGMA user_version").fetchone()[0]
+    if found > SCHEMA_VERSION:
+        # A rollback. Migrations only add, so older code keeps working.
+        log.warning("gateway.db has schema %d, this version knows %d: a newer Munin wrote it",
+                    found, SCHEMA_VERSION)
+    elif found < SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
     conn.close()
 

@@ -193,11 +193,27 @@ upload page (`https://upload.<domain>`, or `http://localhost:8084` locally).
   a PDF is not in the corpus, and the crawler fall back to it. Whether that is
   legal and acceptable where you are is yours to decide.
 - **Every other setting** is documented in [`.env.example`](.env.example).
-- **Upgrading.** `git pull && docker compose up -d --build`. Versions are
-  pinned (image tags, and `constraints.txt` next to each `requirements.txt`),
-  so a rebuild reproduces the same software rather than pulling whatever is
-  newest. Do not re-run configure.sh on a live install: it generates new
-  secrets.
+- **Upgrading.** Get the new release, then run the upgrade script:
+
+  ```bash
+  git fetch --tags && git checkout v1.1.0
+  scripts/upgrade.sh --dry-run   # optional: what would move, changes nothing
+  scripts/upgrade.sh
+  ```
+
+  It builds the images, stops the services for a few minutes, backs up the
+  databases, moves data that older versions stored differently and starts
+  everything again. Do not skip it when coming from v1.0.0: a plain
+  `docker compose up --build` leaves people with empty accounts until the
+  script has run. For a split install run it on the frontend machine first; it
+  says what to do on the backend. Versions are pinned, so a rebuild reproduces
+  the same software. Do not re-run configure.sh on a live install: it generates
+  new secrets. What changed is in [CHANGELOG.md](CHANGELOG.md).
+- **Ready-made images.** From v1.1.0 on, releases come with images, so nothing
+  but the web UI is built on your machine. Add
+  `backend/docker/images.yml` and `frontend/images.yml` (the ones for the halves
+  you run) to the end of `COMPOSE_FILE` in `.env`, then run
+  `scripts/upgrade.sh`. What is in them: [docs/IMAGES.md](docs/IMAGES.md).
 - **Backups.** Everything stateful on the backend is under `.runtime/`
   (`knowledge/` holds Qdrant and Neo4j, `data/` the chats, papers and uploaded
   documents), plus Docker volumes. On the frontend: the `auth_data` (users,

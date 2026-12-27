@@ -5,7 +5,8 @@ commit `061d5bc1`, after eight separate reviews of the plan against the code. Li
 numbers are from that commit. Decisions are in [adr/](adr/README.md); all of them are
 **proposed** until the owner accepts them.
 
-Status 2026-12-27: A1 is built and deployed. Nothing else is built yet. Questions 1 to 3 below are answered.
+Status 2026-12-27: A1 is built and deployed. A2 is built (`varghele/core-a2-upgrade`); the
+image job has not run yet, because it runs on a release tag. Nothing else is built yet. Questions 1 to 3 below are answered.
 
 ## Summary
 
@@ -68,7 +69,7 @@ public file. *Done when:* the tests written for each fix pass and it is deployed
   `scripts/maintenance/converge_emails.py`. INSTALL.md's upgrade step does not mention
   it. Add one upgrade command that runs it for both sides, with a dry run, and have
   retrieval report data that is still under old keys.
-- Add a `VERSION` file, shown in `/api/system`. Add an "Unreleased" section and a "For
+- One version (`backend/retrieval/version.py`), shown in `/api/system`. Add an "Unreleased" section and a "For
   downstream editions" section to CHANGELOG.md. Run CI on tags.
 - Publish images for each release tag from CI, after a licence and content check
   ([ADR 0001](adr/0001-pinning-munin.md)). Compose can use them or build locally.

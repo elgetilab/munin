@@ -4548,6 +4548,13 @@ async def startup():
     try:
         await chat_store.init_db()
         logger.info("Chat store initialized at %s", chat_store.CHATS_DB_PATH)
+        by_address = await chat_store.users_keyed_by_address()
+        if by_address:
+            logger.warning(
+                "%d user(s) have chats stored under an e-mail address. After an "
+                "upgrade from v1.0.0, run scripts/upgrade.sh: until then these people "
+                "do not see them. Expected for scripts that send only an address.",
+                by_address)
     except Exception:
         logger.exception("Failed to initialize chat store")
 

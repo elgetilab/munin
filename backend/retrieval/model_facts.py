@@ -29,6 +29,8 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
+from version import VERSION
+
 CONFIG_DIR = os.getenv("MUNIN_CONFIG_DIR", "/app/config")
 ACTIVE_MODEL_ENV = os.getenv("MUNIN_ACTIVE_MODEL_ENV_PATH",
                              os.path.join(CONFIG_DIR, "active-model.env"))
@@ -441,6 +443,7 @@ def system_facts(*, served: Optional[bool], fallback: Optional[dict],
         if bb.get("served_name") in cat:
             cat[bb["served_name"]]["context_window"] = bb["context_window"]
     return {
+        "munin_version": VERSION,
         "backbone": bb,
         "serving": serving(live, bb.get("served_name")),
         "served": served,

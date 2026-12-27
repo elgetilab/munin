@@ -23,6 +23,9 @@ import aiosqlite
 
 logger = logging.getLogger(__name__)
 
+# Schema version of chats.db, kept in PRAGMA user_version (0: before 1.1.0).
+# Raise it with every schema change, together with the migration in init_db.
+SCHEMA_VERSION = 1
 CHATS_DB_PATH = os.getenv("CHATS_DB_PATH", "/data/chats.db")
 
 # How long a write waits for another process's lock (the eval instance or a
@@ -368,6 +371,15 @@ async def init_db() -> aiosqlite.Connection:
         "  AND conversation_id NOT IN (SELECT id FROM conversations)"
     )
 
+    cur = await _db.execute("PRAGMA user_version")
+    found = (await cur.fetchone())[0]
+    if found > SCHEMA_VERSION:
+        # A rollback. Migrations only add, so older code keeps working.
+        logger.warning("chats.db has schema %d, this version knows %d: a newer Munin "
+                       "wrote it. Do not run older versions for long.", found, SCHEMA_VERSION)
+    elif found < SCHEMA_VERSION:
+        await _db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
     await _db.commit()
     return _db
 
@@ -376,6 +388,17 @@ async def get_db() -> aiosqlite.Connection:
     if _db is None:
         return await init_db()
     return _db
+
+
+async def users_keyed_by_address() -> int:
+    """Users whose chats are still stored under an e-mail address, as every
+    install up to v1.0.0 did. scripts/upgrade.sh moves them to the account
+    number; until then those people see an empty account. Scripts and
+    benchmarks that send only an address count too."""
+    db = await get_db()
+    cur = await db.execute(
+        "SELECT COUNT(DISTINCT user_email) AS n FROM conversations WHERE user_email LIKE '%@%'")
+    return (await cur.fetchone())["n"]
 
 
 async def close_db() -> None:

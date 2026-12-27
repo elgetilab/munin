@@ -1,0 +1,14 @@
+# Ready-made images for the frontend, instead of building here. Append this
+# file to COMPOSE_FILE in .env and run scripts/upgrade.sh, which sets
+# MUNIN_VERSION. The web UI is still built here. See docs/IMAGES.md.
+# Needs Docker Compose 2.24 or newer (!reset).
+services:
+  munin-auth:
+    build: !reset null
+    image: ghcr.io/elgetilab/munin-auth:${MUNIN_VERSION:?run scripts/upgrade.sh}
+  api-gateway:
+    build: !reset null
+    image: ghcr.io/elgetilab/munin-gateway:${MUNIN_VERSION:?run scripts/upgrade.sh}
+  hook-service:
+    build: !reset null
+    image: ghcr.io/elgetilab/munin-upload:${MUNIN_VERSION:?run scripts/upgrade.sh}

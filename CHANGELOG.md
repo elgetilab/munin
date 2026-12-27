@@ -3,6 +3,57 @@
 All notable changes to this project are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Will be 1.1.0. **Upgrading from 1.0.0 needs `scripts/upgrade.sh`**, see
+[INSTALL.md](INSTALL.md) section 7: chats, uploads, API keys and usage move from e-mail
+addresses to account numbers. Without it people see an empty account.
+
+### Added
+
+- `scripts/upgrade.sh`: one command that builds, backs up, moves data and restarts, for
+  one machine and for split installs, with `--dry-run`.
+- Ready-made images for every release from 1.1.0 on ([docs/IMAGES.md](docs/IMAGES.md)).
+  Building locally keeps working and stays the default.
+- Voice mode (optional `voice` profile): dictation, read-aloud and calls, on CPU.
+- Lab analysis in the sandbox (`labkit`, EPR and Gaussian output), skills, primer design.
+- A source ledger and citation check: the model cites by source id, and references that
+  match no source are flagged.
+- Live preview for HTML artifacts, light mode, a reworked phone layout, a new settings
+  page, and people can manage their own e-mail addresses.
+- Claude as an optional model (`llm-claude` profile) and as a fallback when the local
+  model is down (`llm-failover`); a standby backend (`BACKEND_STANDBY_URL`).
+- Optional content safeguard (`guard` profile), in log mode by default.
+- Admin pages for API access, the weekly chat review and compute jobs. Reviews and
+  compute jobs need a SLURM cluster.
+- OpenAlex answers paper searches when Semantic Scholar fails.
+- `/api/system` reports what is running, including `munin_version`.
+
+### Changed
+
+- Data is stored per account number (`u<id>`), so an address can change without losing it.
+- The number of a deleted account is never used again.
+- The monthly API quota counts input tokens at a tenth (`input_weight` in `quotas.yml`).
+- The gateway keeps its last answer about a key's owner while the login service is down.
+
+### Removed
+
+- The standalone Deep Research page and its daemon. Deep Research lives in the chat.
+- The tools `invoke_agent`, `deep_research`, `remember` and `forget`.
+
+### For downstream editions
+
+- **Required step:** `scripts/upgrade.sh` instead of `docker compose up --build`.
+- **Contract:** the stable routes are listed in BACKEND-API.md section 1a. Everything
+  else may change between minor versions.
+- **Identity:** requests carry `X-Munin-User` (the account number). Code that keyed its
+  own data by `X-Munin-Email` should move to it; `X-Munin-Email` is the primary address.
+- **Settings that no longer exist:** `MUNIN_URL_RESEARCH`, `DEEPRESEARCH_ENABLED`.
+- **On by default now:** skills (`MUNIN_SKILLS=off` turns them off).
+- **Schema versions:** `chats.db` and `gateway.db` carry one in `PRAGMA user_version`,
+  now 1.
+- **Pinning:** use a release tag ([ADR 0001](docs/adr/0001-pinning-munin.md)).
+
 ## [1.0.0] - 2026-10-06
 
 First public release, accompanying the paper. It was planned as 0.9.0 and is
