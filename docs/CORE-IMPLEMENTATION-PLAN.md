@@ -5,8 +5,9 @@ commit `061d5bc1`, after eight separate reviews of the plan against the code. Li
 numbers are from that commit. Decisions are in [adr/](adr/README.md); all of them are
 **proposed** until the owner accepts them.
 
-Status 2026-12-27: A1 is built and deployed. A2 is built (`varghele/core-a2-upgrade`); the
-image job has not run yet, because it runs on a release tag. Nothing else is built yet. Questions 1 to 3 below are answered.
+Status 2026-12-27: A1 is built and deployed. A2 is built and merged; the
+image job has not run yet, because it runs on a release tag. A3 is built. Nothing else is
+built yet. Questions 1 to 3 below are answered.
 
 ## Summary
 
@@ -94,6 +95,16 @@ chats and documents.
 - XLSX, PPTX and mail score zero today. That is the correct baseline.
 
 *Done when:* the scorecard is committed, with its copy in `docs/paper-kit/scorecards/`.
+
+*Result (2026-12-27, `2026-12-27_docsearch-baseline`):* a passage with the answer is among
+the first five for 35 percent of the questions, and the model still sees it for 30 percent.
+- Cross-language search does not work: 0 of 19. German is well behind English (30 against
+  50 percent). This is what C2 to C5 have to change.
+- GROBID loses text in PDFs that are not papers: the opening paragraph and whole tables of
+  contracts, orders and rules (6 of 37 PDF answers). pypdf reads all six. C3 must not rely
+  on GROBID alone for uploads.
+- Five passages of 2,048 characters do not fit into the 8,000 character limit. That costs
+  5 points, and C7 can win them back without a new encoder.
 
 **A4.** The user-failure noise reference has no run on Qwen4. Record two groups of three
 same-code runs, with `--no-egress`. Preferred: serve the model as a SLURM job on the second

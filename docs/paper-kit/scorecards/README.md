@@ -1,6 +1,6 @@
 # Scorecards behind the headline claims
 
-124 committed scorecard JSONs, copied verbatim from
+125 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
@@ -188,6 +188,7 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-12-06_s8-rep2off.json` | Phase 3.2 round 2 control: test image `munin-retrieval:repair32b-test` (repair with candidate vetting), repair off, S8 x 3: 71/78, mean 0.910 | none yet |
 | `2026-12-06_s8-rep2on.json` | Same image with `MUNIN_RUN_REPAIR=on`: 73/78, mean 0.936. Paired vs `s8-rep2off`: 3 fail->pass, 1 pass->fail, p = 0.63 (both rounds 7/3) | none yet |
 | `2026-12-15_quant-qa-r2_toolreliability.json`, `..._quant-qb-r2_...`, `..._quant-qc-r2_...` | T11 over the Qwen4 4-bit quant trial's LitQA2 n=40 agentic run, `egress=off`, one GPU at 64k (`QWEN4-QUANT-TRIAL-PLAN.md`): AWQ 6.75 calls/q, error 0.026; RadixArk NVFP4 5.00, 0.015; Le-Labs abliterated NVFP4 7.28, 0.031; recovery 1.000 on all three. Most errors are the egress guard (web_fetch refused), not tool failures | none yet |
+| `2026-12-27_docsearch-baseline.json` | Document search over user uploads (`munin_bench/docsearch`), before the core rework: 100 invented files, 146 questions (63 German, 64 English, 19 cross-language), BGE-base, no language model involved. Right file in the first 5: 0.452 [0.377, 0.527]; passage with the answer in the first 5: 0.349 [0.274, 0.425]; still visible to the model after the 8,000 character cut: 0.295 [0.226, 0.363]. English 0.500, German 0.302, cross-language 0/19 (passage, first 5). XLSX, PPTX and mail are not indexed and score 0. Deterministic: a second run is identical per question | none yet |
 
 ## Cautions when regenerating figures
 
