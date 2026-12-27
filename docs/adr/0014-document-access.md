@@ -19,6 +19,8 @@ into chats on purpose.
   checked against SQL again, so a late update cannot leak. No readers means owner only.
 - The unit of sharing is a **collection** with one audience: users, groups or everyone.
   Projects stay private; they carry chats and instructions.
+- A right names a group by an id that is never reused, not by its slug, which can be
+  deleted and created again.
 - Readers search and open. Only the owner or an admin deletes or shares.
 - Auth sends the full group list as a header. If it cannot be determined, the user has no
   groups. Rights are read again on each tool call, so long turns notice a change.

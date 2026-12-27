@@ -5,7 +5,8 @@ commit `061d5bc1`, after eight separate reviews of the plan against the code. Li
 numbers are from that commit. Decisions are in [adr/](adr/README.md); all of them are
 **proposed** until the owner accepts them.
 
-Status: nothing here is built yet.
+Status 2026-12-27: A1 is built on `varghele/core-a1-accounts`, not deployed. Nothing else
+is built yet. Questions 1 to 3 below are answered.
 
 ## Summary
 
@@ -93,7 +94,10 @@ chats and documents.
 *Done when:* the scorecard is committed, with its copy in `docs/paper-kit/scorecards/`.
 
 **A4.** The user-failure noise reference has no run on Qwen4. Record two groups of three
-same-code runs, with `--no-egress`, in the evening replay window. Make `certify` fail
+same-code runs, with `--no-egress`. Preferred: serve the model as a SLURM job on the second
+node, so runs do not compete with users or wait for the evening window. First check that
+it matches production (weights, context window, sampling, vLLM version), because a noise
+reference from a different setup is not one. Otherwise use the evening replay window. Make `certify` fail
 when a required metric is missing; today that passes. *Done when:* `noise_reference.json`
 has a Qwen4 set.
 
@@ -360,9 +364,9 @@ otherwise.
 
 | # | Question | Default |
 |---|---|---|
-| 1 | Version of the first milestone? | v1.1.0 if one command upgrades v1.0.0 without loss, else v2.0.0 |
+| 1 | Version of the first milestone? | **Decided 2026-12-27:** v1.1.0 if one command upgrades v1.0.0 without loss, else v2.0.0 |
 | 2 | Keep "no published images or packages"? | Yes: editions pin a git tag and build locally |
-| 3 | May GPU evenings go to the Qwen4 baseline (A4)? | Yes, inside the replay window, `--no-egress` |
+| 3 | May GPU time go to the Qwen4 baseline (A4)? | **Decided 2026-12-27:** yes, and SLURM jobs on the second node may serve a model for it |
 | 4 | When may vLLM restart for the cache figures (B3)? | At the next planned restart |
 | 5 | Re-parse documents uploaded before C3? | Yes, by an operator command with a dry run |
 | 6 | Allow GPL or AGPL in newly shipped dependencies? | No. This rules out PyMuPDF and `extract-msg` |
