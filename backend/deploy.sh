@@ -31,6 +31,10 @@
 #                                     [--env MUNIN_FLAG=value ...] (instance-only feature flags)
 #                                     [--gpu-util 0.90] [--max-seqs 4] [--download]
 #                                     [--time 14-00:00:00] (SLURM limit, default 14 days)
+#                                     [--vllm-url http://HOST:PORT] (a vLLM started
+#                                     elsewhere, e.g. on the second node; no job here)
+#                                     [--serve tp2] (that vLLM runs the profile's TP=2
+#                                     window, as production does)
 #                                   - a SECOND backbone beside production: its own
 #                                     vLLM job on GPU 0 (or another instance's vLLM)
 #                                     and its own retrieval container, gated, never
@@ -2360,6 +2364,8 @@ _yaml_sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
 instance_render_compose() {
     # $1 name, $2 api_port, $3 vllm_port, $4 tokenizer_dir, $5 corpus (live|shadow), $6 out
     local name=$1 api_port=$2 vllm_port=$3 tok=$4 corpus=$5 out=$6
+    local url="http://host.docker.internal:$vllm_port" dir; dir=$(dirname "$out")
+    [ -s "$dir/vllm_url" ] && url=$(cat "$dir/vllm_url")
     {
         echo "# Rendered by deploy.sh instance up on $(date -u +%Y-%m-%dT%H:%M:%SZ). Do not edit; re-run instance up."
         echo "# extends the production retrieval service; only the keys below differ."
@@ -2376,7 +2382,15 @@ instance_render_compose() {
         echo "    volumes:"
         echo "      - $tok:/models/qwen:ro"
         echo "    environment:"
-        echo "      - VLLM_URL=http://host.docker.internal:$vllm_port"
+        echo "      - VLLM_URL=$url"
+        if [ -s "$dir/serve" ]; then
+            # The window this vLLM serves. Without --serve an instance keeps
+            # what compose resolves, as before.
+            echo "      - VLLM_MAX_MODEL_LEN=$VLLM_MAX_MODEL_LEN"
+            echo "      - VLLM_MAX_CONTEXT=$VLLM_MAX_CONTEXT"
+            echo "      - VLLM_MAX_NUM_SEQS=$VLLM_MAX_NUM_SEQS"
+            echo "      - VLLM_SERVE_PROFILE=$VLLM_SERVE_PROFILE"
+        fi
         echo "      - $(_yaml_sq "VLLM_MODEL_NAME=$MODEL_NAME")"
         echo "      - $(_yaml_sq "LLM_THINKING_MODE=$LLM_THINKING_MODE")"
         echo "      - $(_yaml_sq "LLM_REASONING_EFFORT=$LLM_REASONING_EFFORT")"
@@ -2433,7 +2447,7 @@ deploy_instance_extend() {
 
 deploy_instance_up() {
     local slug=$1; shift
-    local name="" vllm_port=8001 api_port=8082 corpus=live vllm_of="" gpu_util="" max_seqs="" do_download=0 time_limit=""
+    local name="" vllm_url="" serve="" vllm_port=8001 api_port=8082 corpus=live vllm_of="" gpu_util="" max_seqs="" do_download=0 time_limit=""
     local -a extra_env=()
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -2442,6 +2456,8 @@ deploy_instance_up() {
             --api-port) api_port=$2; shift 2 ;;
             --corpus) corpus=$2; shift 2 ;;
             --vllm) vllm_of=$2; shift 2 ;;
+            --vllm-url) vllm_url=${2%/}; shift 2 ;;
+            --serve) serve=$2; shift 2 ;;
             --gpu-util) gpu_util=$2; shift 2 ;;
             # vLLM --max-num-seqs for this instance (default: the profile's
             # single-GPU cap). An eval-only card can batch more than production.
@@ -2471,6 +2487,13 @@ deploy_instance_up() {
     if [ "$name" = "prod" ] || [ "$api_port" = "8080" ] || [ "$vllm_port" = "8000" ]; then
         echo "[ERROR] :8080 / :8000 / 'prod' are production; an instance never takes them"; exit 1
     fi
+    if [ -n "$vllm_url" ]; then
+        [[ "$vllm_url" =~ ^http://[A-Za-z0-9.-]+:[0-9]+$ ]] || { echo "[ERROR] --vllm-url: http://HOST:PORT"; exit 1; }
+        [ -z "$vllm_of" ] || { echo "[ERROR] --vllm and --vllm-url exclude each other"; exit 1; }
+        vllm_port=${vllm_url##*:}
+    fi
+    case "$serve" in ""|tp2) ;; *) echo "[ERROR] --serve tp2 (or leave it out)"; exit 1 ;; esac
+    [ -z "$serve" ] || [ -n "$vllm_url" ] || { echo "[ERROR] --serve goes with --vllm-url; a job started here uses one GPU"; exit 1; }
     local src; src=$(model_profile_src "$slug") || exit 1
     if [ "$DRY_RUN" != "1" ]; then
         need_file "$INSTANCE_SCRIPT"; need_file "$GATES_PY"   # installed by deploy.sh vllm
@@ -2478,7 +2501,10 @@ deploy_instance_up() {
     # shellcheck disable=SC1090
     source "$MODEL_ENV_SH"
     munin_validate_model_env "$src" || exit 1
-    TOKENIZER_HOST_DIR=""; munin_load_model_env "$src" || exit 1
+    # An instance's own job is always the one-GPU mode; without saying so the
+    # loader takes production's current mode, and a 65,536 instance budgeted
+    # for 262,144 whenever production ran TP=2.
+    TOKENIZER_HOST_DIR=""; MUNIN_VLLM_MODE="${serve:-single}" munin_load_model_env "$src" || exit 1
     local tok_dir="$MUNIN_ROOT/data/models/tokenizer-$MODEL_SLUG"
     local state="$INSTANCES_DIR/$name"
     # A dry run renders into a scratch dir so nothing under /opt/munin is touched.
@@ -2526,8 +2552,12 @@ deploy_instance_up() {
     done
     echo "[OK] tokenizer -> $tok_dir ($(sha256sum "$tok_src" | cut -c1-12))"
 
-    # vLLM: own job, or another instance's
+    # vLLM: own job, another instance's, or one already running elsewhere
     local job_out=""
+    # A name used before may carry another setup's leftovers.
+    run "rm -f $state/vllm_url $state/serve $state/vllm_of"
+    [ -z "$vllm_url" ] || echo "$vllm_url" > "$state/vllm_url"
+    [ -z "$serve" ] || echo "$serve" > "$state/serve"
     if [ -n "$vllm_of" ]; then
         [ -f "$INSTANCES_DIR/$vllm_of/vllm_port" ] || { echo "[ERROR] no instance '$vllm_of' to share vLLM with"; exit 1; }
         vllm_port=$(cat "$INSTANCES_DIR/$vllm_of/vllm_port")
@@ -2535,6 +2565,13 @@ deploy_instance_up() {
             || { echo "[ERROR] instance '$vllm_of' serves $(cat "$INSTANCES_DIR/$vllm_of/model_name"), not $MODEL_NAME"; exit 1; }
         run "echo $vllm_of > $state/vllm_of"
         echo "[instance] sharing vLLM of '$vllm_of' on :$vllm_port"
+    elif [ -n "$vllm_url" ]; then
+        run "install -m 0644 $src $MODEL_PROFILES_DST/$MODEL_SLUG.env"
+        run "rm -f $state/job_id $state/job_out"
+        if [ "$DRY_RUN" != "1" ]; then
+            curl -sf --max-time 5 "$vllm_url/health" > /dev/null 2>&1 || { echo "[ERROR] no vLLM answers at $vllm_url"; exit 1; }
+        fi
+        echo "[instance] using the vLLM at $vllm_url"
     else
         if curl -sf --max-time 3 "http://127.0.0.1:$vllm_port/health" > /dev/null 2>&1; then
             echo "[ERROR] something already answers on :$vllm_port"; exit 1
@@ -2605,9 +2642,11 @@ deploy_instance_gates() {
     [ -f "$state/profile" ] || { echo "[ERROR] no instance '$name'"; exit 1; }
     # shellcheck disable=SC1090
     source "$MODEL_ENV_SH"
-    TOKENIZER_HOST_DIR=$(cat "$state/tokenizer_dir"); munin_load_model_env "$(cat "$state/profile")" || exit 1
-    local vllm_port api_port job_out=""
+    local serve; serve=$(cat "$state/serve" 2>/dev/null || true)
+    TOKENIZER_HOST_DIR=$(cat "$state/tokenizer_dir"); MUNIN_VLLM_MODE="${serve:-single}" munin_load_model_env "$(cat "$state/profile")" || exit 1
+    local vllm_port api_port vllm_url job_out=""
     vllm_port=$(cat "$state/vllm_port"); api_port=$(cat "$state/api_port")
+    vllm_url=$(cat "$state/vllm_url" 2>/dev/null || echo "http://127.0.0.1:$vllm_port")
     [ -f "$state/job_out" ] && job_out=$(cat "$state/job_out")
     [ -z "$job_out" ] && [ -f "$state/vllm_of" ] && [ -f "$INSTANCES_DIR/$(cat "$state/vllm_of")/job_out" ] \
         && job_out=$(cat "$INSTANCES_DIR/$(cat "$state/vllm_of")/job_out")
@@ -2630,6 +2669,8 @@ print("MOUNTS:" + " ".join(sorted(t for t in set(pv) | set(iv) if pv.get(t) != i
 ' "$name" 2>/dev/null) || diffkeys="(compose config failed)"
     echo "  $diffkeys"
     local allowed="VLLM_URL VLLM_MODEL_NAME LLM_THINKING_MODE LLM_REASONING_EFFORT LLM_THINKING_BUDGET SAMPLING_DEFAULT SAMPLING_CODE MUNIN_INSTANCE PAPERS_COLLECTION CHUNKS_COLLECTION"
+    # the window of a --serve instance (may differ from what production has now)
+    [ -s "$state/serve" ] && allowed="$allowed VLLM_MAX_MODEL_LEN VLLM_MAX_CONTEXT VLLM_MAX_NUM_SEQS VLLM_SERVE_PROFILE"
     # plus the instance's own feature flags (instance up --env)
     [ -s "$state/extra_env" ] && allowed="$allowed $(cut -d= -f1 "$state/extra_env" | tr '\n' ' ')"
     local k bad=""
@@ -2644,12 +2685,12 @@ print("MOUNTS:" + " ".join(sorted(t for t in set(pv) | set(iv) if pv.get(t) != i
     # (environment only, never argv), as `verify` does.
     local gw_token
     gw_token=$(clusterenv_get MUNIN_GATEWAY_TOKEN | tr -d '"')
-    MUNIN_GATEWAY_TOKEN="$gw_token" python3 "$GATES_PY" --vllm "http://127.0.0.1:$vllm_port" --api "http://127.0.0.1:$api_port" \
+    MUNIN_GATEWAY_TOKEN="$gw_token" python3 "$GATES_PY" --vllm "$vllm_url" --api "http://127.0.0.1:$api_port" \
         --model "$MODEL_NAME" --thinking-mode "$LLM_THINKING_MODE" --reasoning-effort "$LLM_REASONING_EFFORT" \
-        --max-num-seqs "${INSTANCE_MAX_NUM_SEQS:-$VLLM_MAX_NUM_SEQS_SINGLE}" --max-model-len "$VLLM_MAX_MODEL_LEN" \
+        --max-num-seqs "${INSTANCE_MAX_NUM_SEQS:-$VLLM_MAX_NUM_SEQS}" --max-model-len "$VLLM_MAX_MODEL_LEN" \
         ${job_out:+--job-out "$job_out"} --tokenizer "$TOKENIZER_HOST_DIR/tokenizer.json" --checkpoint "$MODEL_PATH/${TOKENIZER_FILE:-tokenizer.json}" \
         --out "$state/gates.json" || { echo "[FAIL] gates failed for instance '$name' (see $state/gates.json)"; exit 1; }
-    echo "[OK] instance '$name' is up and gated: vLLM :$vllm_port, API :$api_port, $MODEL_NAME"
+    echo "[OK] instance '$name' is up and gated: vLLM $vllm_url, API :$api_port, $MODEL_NAME"
 }
 
 deploy_instance_refresh() {
@@ -2666,7 +2707,8 @@ deploy_instance_refresh() {
         echo "        Start it again: sudo $0 instance up $(basename "$(cat "$state/profile")" .env) --name $name"
         exit 1
     fi
-    TOKENIZER_HOST_DIR=$(cat "$state/tokenizer_dir"); munin_load_model_env "$(cat "$state/profile")" || exit 1
+    TOKENIZER_HOST_DIR=$(cat "$state/tokenizer_dir"); MUNIN_VLLM_MODE=$(cat "$state/serve" 2>/dev/null || echo single) \
+        munin_load_model_env "$(cat "$state/profile")" || exit 1
     instance_render_compose "$name" "$(cat "$state/api_port")" "$(cat "$state/vllm_port")" \
         "$(cat "$state/tokenizer_dir")" "$(cat "$state/corpus")" "$state/compose.yml"
     check_compose_project || exit 1
@@ -2735,7 +2777,7 @@ deploy_instance() {
         logs)  [ -n "${MODEL_ARGS[1]:-}" ] || { echo "Usage: sudo $0 instance logs <n> [docker logs args]"; exit 1; }
                docker logs "${MODEL_ARGS[@]:2}" "munin-retrieval-${MODEL_ARGS[1]}" ;;
         ls)    deploy_instance_ls ;;
-        *) echo "Usage: sudo $0 instance {up <slug> --name <n> [--vllm-port P] [--api-port P] [--corpus live|shadow] [--vllm <n>] [--gpu-util U] [--max-seqs N] [--time T] [--download] | extend <n> <time> | refresh <n> | down <n> | gates <n> | logs <n> | ls}"; exit 1 ;;
+        *) echo "Usage: sudo $0 instance {up <slug> --name <n> [--vllm-port P] [--api-port P] [--corpus live|shadow] [--vllm <n> | --vllm-url URL [--serve tp2]] [--gpu-util U] [--max-seqs N] [--time T] [--download] | extend <n> <time> | refresh <n> | down <n> | gates <n> | logs <n> | ls}"; exit 1 ;;
     esac
 }
 

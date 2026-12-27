@@ -160,8 +160,25 @@ def check_serving_exports() -> int:
     return failures
 
 
+def check_context_exports() -> int:
+    """The history ceiling follows the window for every caller, deploy.sh
+    included, and stays at 60000 on the historical 65536 window."""
+    prof = BACKEND / "config" / "models" / "qwen4-35b-a3b-nvfp4-abl.env"
+    failures = 0
+    for mode, want in (("tp2", "262144|256608"), ("single", "65536|60000")):
+        script = (f"source '{MODEL_ENV}' && MUNIN_VLLM_MODE={mode} munin_load_model_env '{prof}' >/dev/null 2>&1 && "
+                  "bash -c 'printf \"%s|%s\" \"$VLLM_MAX_MODEL_LEN\" \"$VLLM_MAX_CONTEXT\"'")
+        got = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                             env={"PATH": "/usr/bin:/bin", "MUNIN_ROOT": "/nonexistent"}).stdout
+        ok = got == want
+        failures += not ok
+        print(f"[{'PASS' if ok else 'FAIL'}] window|history ceiling {mode}: {got} (want {want})")
+    return failures
+
+
 def main() -> int:
-    failures = check_venv() + check_reasoning() + check_overrides() + check_serving_exports()
+    failures = (check_venv() + check_reasoning() + check_overrides() + check_serving_exports()
+                + check_context_exports())
     for profile in PROFILES:
         got = load(profile)
         ok = got["MODEL_NAME"] and got["VLLM_MODEL_NAME"] == got["MODEL_NAME"] == got["exported"]

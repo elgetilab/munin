@@ -70,7 +70,9 @@ def main() -> int:
     ap.add_argument("--with-reliability", action="store_true",
                     help="run the backend/eval behavioral QA registry (pong, ...)")
     ap.add_argument("--certify", action="store_true",
-                    help="check the written scorecard against certification_thresholds.json (re-cert gate)")
+                    help="check the written scorecard against certification_thresholds.json (re-cert gate); "
+                         "tracks not in this run are skipped, so the best result is PARTIAL. For the "
+                         "full gate run pipelines.certify on a scorecard with every track")
     ap.add_argument("--ablation-tag", default=None,
                     help="ablation_runs/<tag>/ for the ablation track (default: --tag)")
     ap.add_argument("--provenance", action="append", default=[], metavar="KEY=VALUE",
@@ -215,11 +217,11 @@ def main() -> int:
         import json as _json
         from .certify import certify as _certify
         thr = os.path.join(os.path.dirname(__file__), "..", "..", "certification_thresholds.json")
-        res = _certify({"meta": meta, "tasks": tasks}, _json.load(open(thr)))
+        res = _certify({"meta": meta, "tasks": tasks}, _json.load(open(thr)), partial=True)
         print("\n=== certification gate ===")
         for c in res["checks"]:
             print(f"  [{c['status']:4s}] {c['name']}")
-        print(f"OVERALL: {res['overall']} ({res['n_fail']} fail, {res['n_skip']} skipped)")
+        print(f"OVERALL: {res['overall']} ({res['n_fail']} fail, {res['n_missing']} missing, {res['n_skip']} skipped)")
         gate_fail = res["overall"] == "FAIL"
 
     print("commit it, then: python -m munin_bench.pipelines.compare <old>.json <new>.json")

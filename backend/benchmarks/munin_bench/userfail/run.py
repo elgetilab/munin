@@ -112,7 +112,12 @@ def stamps(base: str, container: str = "munin-retrieval") -> dict:
         b = facts.get("backbone") or {}
         out["model"] = {"served_name": b.get("served_name"), "display": b.get("display"),
                         "revision": (b.get("revision") or "")[:12] or None,
-                        "fallback_active": bool((facts.get("fallback") or {}).get("active"))}
+                        "fallback_active": bool((facts.get("fallback") or {}).get("active")),
+                        "context_window": b.get("context_window"),
+                        "thinking_budget": b.get("thinking_budget"),
+                        "vllm_version": b.get("vllm_version")}
+        s = facts.get("serving") or {}
+        out["serving"] = {k: s.get(k) for k in ("profile", "max_num_seqs", "max_output_tokens")}
         out["roles"] = facts.get("roles")
     except (httpx.HTTPError, ValueError):
         pass
@@ -208,7 +213,7 @@ def cmd_run(args) -> int:
                                          "started": datetime.now(timezone.utc).isoformat()}, indent=1))
     print(f"[run] {len(cases)} cases, {len(done)} already done, {len(todo)} to run")
 
-    quiet = None if args.quiet == "none" else tuple(args.quiet.split("-"))
+    quiet = None if args.quiet == "none" or args.always_on else tuple(args.quiet.split("-"))
 
     def one(c: Case):
         wait_quiet(quiet)
@@ -219,7 +224,7 @@ def cmd_run(args) -> int:
         started = datetime.now()
         r = replay(c, store, args.base, keep=args.keep,
                    egress="off" if args.no_egress else None, container=args.container)
-        if overlaps_stop(started, datetime.now()):
+        if not args.always_on and overlaps_stop(started, datetime.now()):
             r["infra"] = "overlapped the nightly vLLM stop"
         print(f"[run] {c.id} mech={'PASS' if r['mech_pass'] else 'FAIL'} "
               f"{time.monotonic() - t0:.0f}s {r['error'] or ''}", flush=True)
@@ -238,9 +243,9 @@ def cmd_judge(args) -> int:
     from .judge import cost_usd, judge_batch, judge_one, make_client
 
     store = store_dir()
-    cases = {c.id: c for c in load_cases(store)}
     out_dir = store / "runs" / args.tag
     recs = _jsonl(out_dir / "records.jsonl")
+    cases = {c.id: c for c in load_cases(store, list(recs))}   # only this run's cases
     judged_path = out_dir / "judged.jsonl"
     judged = _jsonl(judged_path)
     items = [(cases[i], r) for i, r in recs.items()
@@ -505,9 +510,9 @@ def cmd_compare(args) -> int:
 def cmd_recheck(args) -> int:
     """Re-run the mechanical checks on stored answers (after a checker fix), no replay."""
     store = store_dir()
-    cases = {c.id: c for c in load_cases(store)}
     rec_path = store / "runs" / args.tag / "records.jsonl"
     recs = _jsonl(rec_path)
+    cases = {c.id: c for c in load_cases(store, list(recs))}
     flips = []
     for i, r in recs.items():
         if i not in cases or infra_error(r):
@@ -550,6 +555,9 @@ def main(argv=None) -> int:
                    help="container behind --base, for the image stamp (a test arm)")
     r.add_argument("--wait-url", default=None,
                    help="wait before each case until this URL answers 200 (the backbone)")
+    r.add_argument("--always-on", action="store_true",
+                   help="the model server behind --base has no nightly stop (an instance on "
+                        "another node): run through the night and keep those cases")
     r.add_argument("--quiet", default="01:30-06:00",
                    help="local HH:MM-HH:MM in which no case starts ('none' to disable)")
     r.add_argument("--no-egress", action="store_true",

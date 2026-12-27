@@ -35,6 +35,8 @@ addresses to account numbers. Without it people see an empty account.
 - The number of a deleted account is never used again.
 - The monthly API quota counts input tokens at a tenth (`input_weight` in `quotas.yml`).
 - The gateway keeps its last answer about a key's owner while the login service is down.
+- Cluster installs: the limit for chat history follows the model's context window after
+  every deploy, not only after a restart of vLLM.
 
 ### Removed
 

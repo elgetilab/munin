@@ -51,7 +51,7 @@ MODEL_URL MODEL_REF_AUTHOR MODEL_REF_TITLE MODEL_REF_YEAR MODEL_REF_URL MODEL_RE
 # LLM_VISION is optional in a profile (blank: decided from VLLM_EXTRA_ARGS).
 MUNIN_MODEL_COMPOSE_EXPORTS="VLLM_MODEL_NAME LLM_THINKING_MODE LLM_REASONING_EFFORT LLM_THINKING_BUDGET \
 SAMPLING_DEFAULT SAMPLING_CODE VLLM_TOOL_PARSER VLLM_REASONING_PARSER VLLM_EXTRA_ARGS \
-VLLM_MAX_MODEL_LEN TOKENIZER_HOST_DIR LLM_VISION"
+VLLM_MAX_MODEL_LEN VLLM_MAX_CONTEXT TOKENIZER_HOST_DIR LLM_VISION"
 
 munin_model_env_file() {
     # Resolve an argument to a profile path: a path, or a slug under the
@@ -178,6 +178,15 @@ munin_load_model_env() {
         fi
     fi
     export VLLM_MAX_MODEL_LEN
+    # The history-trim ceiling goes with the window. Only the start scripts used
+    # to set it, so every `deploy.sh retrieval` on a 262,144 window fell back to
+    # compose's 60000 and chats lost their older history until the next 06:00
+    # start (found 2026-12-27). 65536 -> 60000 is the historical value.
+    if [ "$VLLM_MAX_MODEL_LEN" = 65536 ]; then
+        VLLM_MAX_CONTEXT=60000
+    else
+        VLLM_MAX_CONTEXT=$((VLLM_MAX_MODEL_LEN - 5536))
+    fi
     # Mode and concurrency for /api/system (retrieval's `serving` object).
     # No mode file means single, as schedule-vllm.sh assumes.
     if [ "$_mode" = "tp2" ]; then
