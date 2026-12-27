@@ -42,7 +42,7 @@ change how it is built:
 | `MUNIN_PACKS=science` | Lite wants literature tools without a corpus; other editions want neither. Two packs are needed ([ADR 0015](adr/0015-packs.md)). |
 | Split out the generic check "this link was never returned by a tool" | No such general check exists. There is one for artifact links and one for paper links. A general one would be new behaviour. |
 | The backend is mostly ready for embedding | True of retrieval. The gateway, blocking of users and the web UI's root paths are not. |
-| `munin_bench` as a released package | It has no packaging, and [RELEASE-PLAN.md](RELEASE-PLAN.md) decided against pip packages and published images. Editions run it from the pinned source tree. |
+| `munin_bench` as a released package | It has no packaging, and [RELEASE-PLAN.md](RELEASE-PLAN.md) decided against pip packages. Editions run it from the pinned source tree. |
 | Core suites must pass for every edition | [REVIEW-LOOP-PLAN.md](agent-track/REVIEW-LOOP-PLAN.md) says the user-failure cases are not a CI gate. This holds for the deterministic suites only. |
 
 ## Slices
@@ -71,6 +71,8 @@ public file. *Done when:* the tests written for each fix pass and it is deployed
   retrieval report data that is still under old keys.
 - Add a `VERSION` file, shown in `/api/system`. Add an "Unreleased" section and a "For
   downstream editions" section to CHANGELOG.md. Run CI on tags.
+- Publish images for each release tag from CI, after a licence and content check
+  ([ADR 0001](adr/0001-pinning-munin.md)). Compose can use them or build locally.
 - Give each store a schema version ([ADR 0003](adr/0003-migrations.md)).
 - Mark which parts of BACKEND-API.md are public contract
   ([ADR 0002](adr/0002-public-contract.md)).
@@ -365,7 +367,7 @@ otherwise.
 | # | Question | Default |
 |---|---|---|
 | 1 | Version of the first milestone? | **Decided 2026-12-27:** v1.1.0 if one command upgrades v1.0.0 without loss, else v2.0.0 |
-| 2 | Keep "no published images or packages"? | Yes: editions pin a git tag and build locally |
+| 2 | Publish images or packages? | **Decided 2026-12-27:** images from v1.1.0 on, no Python packages |
 | 3 | May GPU time go to the Qwen4 baseline (A4)? | **Decided 2026-12-27:** yes, and SLURM jobs on the second node may serve a model for it |
 | 4 | When may vLLM restart for the cache figures (B3)? | At the next planned restart |
 | 5 | Re-parse documents uploaded before C3? | Yes, by an operator command with a dry run |

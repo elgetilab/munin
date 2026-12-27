@@ -101,7 +101,7 @@ profiles booting.
 | Personal data in history | **Rewrite history** with `git-filter-repo` before the repo goes public. |
 | Compose defaults | **Neutral defaults.** The reference deployment's values move into its own `cluster.env` and VPS `.env`. Reverses the DECISIONS.md 2026-08 rule; record the reversal there. |
 | `backend/deploy.sh` | **Stays in the repo** as the reference deployment's tooling, referenced from the docs as an example, not documented as the install path. |
-| Images | **Users build their own** (`docker compose build`). No registry publishing. |
+| Images | **Users build their own** (`docker compose build`). No registry publishing. Changed 2026-12-27: images are published from v1.1.0 on, see [ADR 0001](adr/0001-pinning-munin.md). |
 | First release | **`v1.0.0`** (changed 2026-10-06; planned as `v0.9.0`). |
 | §5 questions | **Defaults accepted** for Q1 to Q5. |
 

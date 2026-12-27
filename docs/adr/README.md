@@ -10,7 +10,7 @@ record is not rewritten. A later one replaces it.
 
 | No. | Decision | Slices | Status |
 |---|---|---|---|
-| [0001](0001-pinning-munin.md) | Editions pin a git tag and build locally | A2, B8 | proposed |
+| [0001](0001-pinning-munin.md) | Editions pin a release tag; images are published and can be built locally | A2, B8 | proposed |
 | [0002](0002-public-contract.md) | A small, marked public contract | A2, B1 | proposed |
 | [0003](0003-migrations.md) | Versioned, forward-only migrations per store | A2, C5 | proposed |
 | [0004](0004-regression-evidence.md) | Exact checks block, model evals advise | all | proposed |

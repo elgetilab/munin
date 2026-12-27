@@ -12,7 +12,7 @@ Status: Part A DEPLOYED 2026-11-17. Part B LIVE 2026-11-17 15:28 UTC (c2476ba): 
   already split across aliases onto the identity (chats.db, gateway.db,
   user_docs, Qdrant `user_docs`). Dry run on 2026-11-17: 4 conversations,
   1 artifact, 3 proposed memories, 3 uploaded docs, 46 Qdrant points across
-  2 users (Matthias, Anna). Kirsten had nothing under her alias yet.
+  2 users. A third user with an alias had nothing under it yet.
 - Only admins can add addresses (Users tab).
 
 ## Part A: users add their own addresses
