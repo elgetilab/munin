@@ -1,0 +1,602 @@
+[
+ {
+  "file": "SOP_Liposomen_Extrusion_v3.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "613edc6e28ea8ff41c5170ba51b0ab9ff05e758aff01c882c86b21f5f5cfe3e1"
+ },
+ {
+  "file": "Betriebsanweisung_Fluorwasserstoff.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "0ed75cbe2def1124ccaaf60257746975532c5ca47d33bd0a19b4ef5f2edde600"
+ },
+ {
+  "file": "Mietvertrag_Gasflaschenlager.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "33e67c83ed1eae1492b3be7681db39e60f7136b9401baab31d2e525ec110021e"
+ },
+ {
+  "file": "Dienstreiseordnung_2025.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "0e242e9b206cc4da23d61dbf86520f1f66a01d8b019721ab2ea153995feb4d4f"
+ },
+ {
+  "file": "Protokoll_Institutsrat_2025-06-18.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "a6da694bb455a7dfd945fae81c7d2ab9df6bf2ef5a66479ae923c080d8b10f57"
+ },
+ {
+  "file": "Wartungsplan_Massenspektrometer.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "13c505630cbb5bc679f23046c8efa0a3fff1aee5d04960cb6c166840fc9314e3"
+ },
+ {
+  "file": "Praktikum_Skript_Titration.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "ccefea89571d848fd34493e4431891aff03d37b695748d341bb00a8977e7c2f3"
+ },
+ {
+  "file": "Pruefungsordnung_Master_Auszug.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "7b6b1ac56f937bf40c510513c83a2d18d7e18d3c503f77b3b4b41641c11fc192"
+ },
+ {
+  "file": "Datenschutz_Probandenstudie.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "286b0f5b1c3686ece8ea86afbba7743d01608e7ef2450df2a6f6681a1e665183"
+ },
+ {
+  "file": "Laborbuch_Proteinexpression.md",
+  "lang": "de",
+  "format": "md",
+  "sha256": "a8781e382d8a506abdb1971253bd25d8e4728f7f42106fc2aa0871ecb53d215f"
+ },
+ {
+  "file": "Netzlaufwerk_Anleitung.md",
+  "lang": "de",
+  "format": "md",
+  "sha256": "b36793b689185c57588960ae62fc3c1f18a138ec57b7d9e85f144e4f68f4288b"
+ },
+ {
+  "file": "Haushalt_Drittmittel_2025.xlsx",
+  "lang": "de",
+  "format": "xlsx",
+  "sha256": "f6dc19b5fedf3be4de8177d2fd9270c4e7f10d20ad6a2d0e4bee7687248a6146"
+ },
+ {
+  "file": "Chemikalienliste_Kuehlraum.xlsx",
+  "lang": "de",
+  "format": "xlsx",
+  "sha256": "c95da3012cf18cab5d7de35a5a761779d66074c216fd61f51052945decbaff62"
+ },
+ {
+  "file": "Folien_Sicherheitsunterweisung.pptx",
+  "lang": "de",
+  "format": "pptx",
+  "sha256": "10fca5c38306ef442480d1021e0bba4c0e7747d22f23be411eef489755871849"
+ },
+ {
+  "file": "Folien_Projektstart_Membranfusion.pptx",
+  "lang": "de",
+  "format": "pptx",
+  "sha256": "a7d15db665746a9c9ca1e8e0abc6c0b7d89d51d6f6091dd020e167e2d5a31749"
+ },
+ {
+  "file": "Mail_Angebot_Zentrifuge.eml",
+  "lang": "de",
+  "format": "eml",
+  "sha256": "b5ed9b50fef2584b46e5721ebac063138802d0329c2ccc0229be36e11530c8b0"
+ },
+ {
+  "file": "Scan_Pruefbericht_Abzug.pdf",
+  "lang": "de",
+  "format": "scan",
+  "sha256": "4d5e577bc8c6d9d09f84108a55dcf23de38b45c4bb5a559282a50343b99909c2"
+ },
+ {
+  "file": "Notizen_Messzeit_Neutronen.txt",
+  "lang": "de",
+  "format": "txt",
+  "sha256": "93e53abf0baa3dfc625a671ffda503ce7e481d4cb2116df4e2d1cd60344cb0bc"
+ },
+ {
+  "file": "Einarbeitung_Neue_Mitglieder.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "f3979db4bbee25f9ef537ce4d216cfccfefeb7b249e209e83640129e14c21c83"
+ },
+ {
+  "file": "Gutachten_Doktorarbeit_Entwurf.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "54e75dfff6d8d45e3ccc6aa355c8d4594388198b6b86ac4a43b2a6765f484053"
+ },
+ {
+  "file": "SOP_Cell_Culture_HEK.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "78cff279e96f4375b6fc1a1374215e0911914ec495e1c3adcb34b91710eac460"
+ },
+ {
+  "file": "Grant_Agreement_Annex_B.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "2f534ef9f413f921a986b63e1ba24f46666a6ef3da7bcdbd8935284e2fabcca8"
+ },
+ {
+  "file": "Confocal_Microscope_User_Guide.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "48578cb27cf47c8922134b7ce160a36a24051991ea1fcc7a5f39741be98ed462"
+ },
+ {
+  "file": "Collaboration_Agreement_Draft.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "3fef8e3a966862b2ed503c4788ffe56e38feef85909333b994d9e18f2acef082"
+ },
+ {
+  "file": "Review_Response_Letter.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "7e29113c5a52ba6911806468fa4fd687681fb2970b1ff88e37fc7395934aa5c1"
+ },
+ {
+  "file": "Cluster_Quickstart.md",
+  "lang": "en",
+  "format": "md",
+  "sha256": "a2e434ab1c65d1effabf6b05b91024efa890c84406b2ba12ea9342057ce5f72a"
+ },
+ {
+  "file": "Peptide_Synthesis_Notebook.md",
+  "lang": "en",
+  "format": "md",
+  "sha256": "32c4052f935531ab760120bf15953261491a37850686447b0da6a251733f834c"
+ },
+ {
+  "file": "Course_Handbook_Biophysics.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "2ac0952ff26fc50078eccdde9ff665dcb3e99bb6e7e768f72f62be1d9b505bde"
+ },
+ {
+  "file": "Freezer_Failure_Report.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "ecdbe73eecf57c2925da915aab65a2a6cdfa8e4cdc25232528a5eaf831dc1bed"
+ },
+ {
+  "file": "Data_Management_Plan.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "7f74da5d02849beca1391528314667146c697e0cf0a3448a7c787390cc90a3af"
+ },
+ {
+  "file": "Antibody_Stock.xlsx",
+  "lang": "en",
+  "format": "xlsx",
+  "sha256": "87661887322377a3200a32485a668f3f3e7cb85f08de832ddf4b63db51f619cb"
+ },
+ {
+  "file": "Publication_Costs.xlsx",
+  "lang": "en",
+  "format": "xlsx",
+  "sha256": "4210c07078f682e1fb87532ea9a1521a1ad3aefc3481318286b4afc1363f13f7"
+ },
+ {
+  "file": "Slides_Group_Retreat.pptx",
+  "lang": "en",
+  "format": "pptx",
+  "sha256": "64c3f36feb3528dc2b0d98c916360456c86829474812e9e495cad48dfbe9c4bc"
+ },
+ {
+  "file": "Slides_NMR_Introduction.pptx",
+  "lang": "en",
+  "format": "pptx",
+  "sha256": "f3d4f9516a07f035d7ec611ab3eb485cf4ea051a09d6ae26d8a9d01bfb42616d"
+ },
+ {
+  "file": "Mail_Visit_Guest_Speaker.eml",
+  "lang": "en",
+  "format": "eml",
+  "sha256": "b97383006257801e6fad615c1d18a76118f82a7bf8dae337b9912afbb6dbee6e"
+ },
+ {
+  "file": "Scan_Delivery_Note_Lipids.pdf",
+  "lang": "en",
+  "format": "scan",
+  "sha256": "859297572be7d071365f4db4f1fbe66b4fdb43c85f379b1507b9fde8d3181398"
+ },
+ {
+  "file": "Scan_Calibration_Certificate.pdf",
+  "lang": "en",
+  "format": "scan",
+  "sha256": "75e7b6680458f5d5704d064fcecb1bd83cc2411d07d4e2105e720747942bdfb0"
+ },
+ {
+  "file": "Buffer_Recipes.txt",
+  "lang": "en",
+  "format": "txt",
+  "sha256": "eb810908b0601d2812a5cbf64ee9ffba9f6fe9e719edc9ab51b2e1c0495edec8"
+ },
+ {
+  "file": "Safety_Liquid_Nitrogen.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "3742469025a1ab6a01132f8be120ff264fb40b90cbd6d896a7e8bbc387c959fb"
+ },
+ {
+  "file": "Student_Assistant_Contracts.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "817e6c01de4179f4bec5884e2345c416e5cbf19c9286524c5b6007b8f74f472c"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW10.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "765063490133b6d47bcb14e1e3245a39b4e1ee8d1663c1a86dbcb861f03fbda1"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW11.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "d0626a1b4d991db28f43353763414118d473b04a1c54b13faaa035fdf729904e"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW12.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "e2f8c249963cdc47321fae255dbaeef9cdb182abe6590bf90aaa42cfe0b134f9"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW13.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "c1e34cc9aca64774166867e42ec42e787bfcedd7fd34d6fe7961718b345af621"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW14.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "abc68127a0d131bef70adccf055dc10916ebf228468d440bf6dbd91fa784f7f5"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW15.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "fef713f17a41597d0642bf406d8ff2c6236e87c87cdf334037cbe38f6c25a24a"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW16.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "13321827b6a9306e83066103510756af6ca0ca0374baf5cc89a1f0469087c650"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW17.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "cba146f15b6c3bca79a90ea13595bdc2dedc3996c23bdcc67d95f8c3c835d211"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW18.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "1907467b7c4747c98e0307e9c0b5d7f657555ab2ef01de2e13371dc7067328e9"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW19.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "8ff0f4d16ee9a41808ef913b1b26520b83c7b2e2bbc726ab351c3301a09eb7d1"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW20.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "e8aea85a9a245c96aa02f5bfae80799ceb640cbec25544f5e11c15a89b3674e1"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW21.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "56b83914ee765e7fb6b78f814d2af55c0e063bf36ac2d100bd84c55d8a2cb593"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW22.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "b594f47e3fedbb572d55b008746ab4a3af4f3e9c4c4d79ecb3062a2e3a468a34"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW23.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "ccf8dfb740076ba2fe4b7de2401aca87973e977e748791fd087854652fabfdf6"
+ },
+ {
+  "file": "Gruppenbesprechung_2025-KW24.docx",
+  "lang": "de",
+  "format": "docx",
+  "sha256": "b80dda290d630412debed14f1fed1f65c7a2fee662fb94e4fa5f453703a8436e"
+ },
+ {
+  "file": "Bestellung_45-61040.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "86b2a4483a0f48b471e2c9d9094469a2cc334e543109411a1390af19bee3eab5"
+ },
+ {
+  "file": "Bestellung_45-61077.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "6ae8f39b0c7e58051275a5f01d58f308df24a9341c1c81eaf7201ff1a5cde2ac"
+ },
+ {
+  "file": "Bestellung_45-61114.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "b29f847872cb42262d883af34225aa43d858b81a8e5d54d059eafd938ced7476"
+ },
+ {
+  "file": "Bestellung_45-61151.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "ecec30eafdd9fd696b2efa1c1fedf0b46d2124e9de8c1d31cd5c8cb0b0e6b581"
+ },
+ {
+  "file": "Bestellung_45-61188.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "ff61a252e995d2788500cc00853e67939fc742e1847772d118a955d60f3d40d2"
+ },
+ {
+  "file": "Bestellung_45-61225.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "acabaea041dd6731b01366b2796e7ac0d325599cb5cf25801ee026ce24ba938f"
+ },
+ {
+  "file": "Bestellung_45-61262.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "7ce62c631577e3386a496553332c105a533088531b3f7fad2edbfd6d76ac0643"
+ },
+ {
+  "file": "Bestellung_45-61299.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "b88649e2cc2511ccd114d9f1de1d795053c0b2b50043d00ce34acd921fa51f6e"
+ },
+ {
+  "file": "Bestellung_45-61336.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "2abcea8723c3f4c5755988abb29116eee4a0c656b7bc1df8ee22a45ae7acd504"
+ },
+ {
+  "file": "Bestellung_45-61373.pdf",
+  "lang": "de",
+  "format": "pdf",
+  "sha256": "a11c88516d283f2e5ac3b1cc8cb8216ef76a65d85807fca07534ded055b45d53"
+ },
+ {
+  "file": "Inventar_Raum_301.xlsx",
+  "lang": "de",
+  "format": "xlsx",
+  "sha256": "424dc9c9d1510eb6007733e3877a484947dc1ffbc2fbec453992d5dcecfa194a"
+ },
+ {
+  "file": "Inventar_Raum_304.xlsx",
+  "lang": "de",
+  "format": "xlsx",
+  "sha256": "438706bec4e511d3ce0cdbefc65b1ca9ef4b9ac616a08bd2472bbf2389f95415"
+ },
+ {
+  "file": "Inventar_Raum_307.xlsx",
+  "lang": "de",
+  "format": "xlsx",
+  "sha256": "fc00d3b12b22d505247b82e948825df72e91358054ff0fbc4b2b98d43dc16abc"
+ },
+ {
+  "file": "Inventar_Raum_310.xlsx",
+  "lang": "de",
+  "format": "xlsx",
+  "sha256": "ef9ddb6d7ea14af57390229bada51fce47712b6ad3ba5f79b661c63eed82e20f"
+ },
+ {
+  "file": "Inventar_Raum_313.xlsx",
+  "lang": "de",
+  "format": "xlsx",
+  "sha256": "c4efb2d8d68bee099cecc09e9f04157d220994d7b2b4f136a40f7314b5ea2c50"
+ },
+ {
+  "file": "batch_record_LP-2201.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "9cac2e340eecced7b4d605bbc55c2298828d5b0ccf0afd26b9c4b767a2092f47"
+ },
+ {
+  "file": "batch_record_LP-2202.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "8a08f659387aef1f0fa7e0842907653f690b44aa09f187605b3f025a8cacf1a1"
+ },
+ {
+  "file": "batch_record_LP-2203.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "1198279e6a998d5c7aae968b633dae99eae8fc431ed84f60bbaee0d1ed69d4d9"
+ },
+ {
+  "file": "batch_record_LP-2204.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "e9e18c23890e53ed0a6386a9215d5ee66c3e92ef5df36f21e2f33fb4fb416539"
+ },
+ {
+  "file": "batch_record_LP-2205.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "6afcd4dc98e4b0a0711c6a45f34ada102986f0e7833f5b69e4a7e6a97bfafe7c"
+ },
+ {
+  "file": "batch_record_LP-2206.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "2633d48b7c6dcfc2e3d42dcc7a4e5cce0f5c04e65d082ac1cdb288a2f682eb74"
+ },
+ {
+  "file": "batch_record_LP-2207.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "3b01f09c480e73eb44c7c768a8ee851e5d1ce410abdeff0828a9053e4f56d863"
+ },
+ {
+  "file": "batch_record_LP-2208.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "18792c5675fd32b373f242f633fc0926db44ec6f0dc211c7341c37a75162a396"
+ },
+ {
+  "file": "batch_record_LP-2209.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "02f837f923e75bd1e6291b321896acde69c737780f3a597bff1cfc6c531b4264"
+ },
+ {
+  "file": "batch_record_LP-2210.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "fbc641e0e676b2add5cd0c625260f698cb3358dd7bbe9c3b0853f438f9e41b55"
+ },
+ {
+  "file": "batch_record_LP-2211.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "17b78c8a36872ca07563425e5976282bc3e93cc77d650f7c6af002edef4c93fb"
+ },
+ {
+  "file": "batch_record_LP-2212.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "f571f5bf8a61899ded260db0224e16e586392317e439e9dff571d6e0bfddf247"
+ },
+ {
+  "file": "batch_record_LP-2213.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "f759c0c49e9ff0f5f67bd1faa2621a82d26f667dc684579feb1ff220bb517b50"
+ },
+ {
+  "file": "batch_record_LP-2214.pdf",
+  "lang": "en",
+  "format": "pdf",
+  "sha256": "e927becd89eec2310f9bb4236f31ed9771cebfe8479dc29bf661c2b85f7af116"
+ },
+ {
+  "file": "weekly_report_2025-W30.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "4af873be0194f86ee32cf658304a50ceb5cfcdea2aa542fb38896baabba25c32"
+ },
+ {
+  "file": "weekly_report_2025-W31.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "ac9dcc7d7db130ed31b2c5a9aa0c7ba8ad28cf5fddb3c85d8030200bcc42797f"
+ },
+ {
+  "file": "weekly_report_2025-W32.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "4aaa35d7e8a46183d8a62305662fc7d43cc359b367a844b018b318504b5ee06a"
+ },
+ {
+  "file": "weekly_report_2025-W33.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "753db1ba5128248fb1f7c35dec03708ab27eb33ed851915e2f7bfb0df7316e04"
+ },
+ {
+  "file": "weekly_report_2025-W34.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "4b84044267536c8c779a2828ab328647523a1ca0575c66cee38c11c8180b27e7"
+ },
+ {
+  "file": "weekly_report_2025-W35.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "4ff823e4a2fe95d21d2d371ac0d925e5bb154ca4e6973937a4e6d9f72346a868"
+ },
+ {
+  "file": "weekly_report_2025-W36.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "114ceaa6807a920e61d58045967c2b010063cfd5f6584da95b21af9ffee3d707"
+ },
+ {
+  "file": "weekly_report_2025-W37.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "318c57c3e803d717b417b9c18d8585c179c56807189ed7b2fa7524cb13434c45"
+ },
+ {
+  "file": "weekly_report_2025-W38.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "a3759eff0cd2a567115b445063bb38896b3503c894d9a48e07c5a388258cd332"
+ },
+ {
+  "file": "weekly_report_2025-W39.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "b3fadb2b795aa1050d94afd879e7ab5bed68139716a49e8dafcd022939a1cfa4"
+ },
+ {
+  "file": "weekly_report_2025-W40.docx",
+  "lang": "en",
+  "format": "docx",
+  "sha256": "c2863d6d7814de280b4879748049a1222dd3e0ea69e13ba1f8fbd5880f256094"
+ },
+ {
+  "file": "seminar_notes_01.txt",
+  "lang": "en",
+  "format": "txt",
+  "sha256": "b7997234204b57c5a1250ca98a1e53adfbd5d20f5f70b6ff62d4bdc390b82f42"
+ },
+ {
+  "file": "seminar_notes_02.txt",
+  "lang": "en",
+  "format": "txt",
+  "sha256": "a4932a5d4a2d05be709885bde9600de075df886762e628b497a5ad4da8be5795"
+ },
+ {
+  "file": "seminar_notes_03.txt",
+  "lang": "en",
+  "format": "txt",
+  "sha256": "a6c0822c1d3a7164d68d4cf8d8b27545cbaa6136e710813875bb4f81715b8e2a"
+ },
+ {
+  "file": "seminar_notes_04.txt",
+  "lang": "en",
+  "format": "txt",
+  "sha256": "02078b37ae325fad01d053c5968436178e630aa7b2078e82c713e508d603c6ce"
+ },
+ {
+  "file": "seminar_notes_05.txt",
+  "lang": "en",
+  "format": "txt",
+  "sha256": "2f632e37c762ccf6ed32e702d31ad73684a1274feba89595bcf4e4de55774605"
+ }
+]

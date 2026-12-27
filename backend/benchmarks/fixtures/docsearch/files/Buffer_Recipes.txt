@@ -1,0 +1,31 @@
+Buffer recipes of the group
+
+All buffers are made with ultrapure water and filtered through 0.2 micrometres.
+
+Return each instrument to its idle state and sign out in the log. Report faults immediately, even when the instrument works again after a restart. Only the instrument team carries out repairs. Please do not open housings or change settings that are marked with red tape.
+
+Check before you start that all materials are present and not past their date. Write missing consumables on the list at the entrance. Clean the bench before and after use, and record every deviation from the described procedure in the notebook with the date and your initials.
+
+Label every tube with content, concentration, date and name. Unlabelled tubes are thrown away on Friday without asking. If you use a stock that belongs to someone else, agree on it first and refill it afterwards so that the next person does not have to wait.
+
+HB-7 is 20 mM HEPES, 150 mM sodium chloride and 0.5 mM EDTA at pH 7.4. It is the standard buffer for all vesicle work.
+
+Measurement data go to the server on the same day. The folder name holds the date, the instrument and your initials. Raw data are never changed, and analyses live in a separate subfolder. Images without a scale bar and tables without units count as incomplete.
+
+Plan enough controls. At least three independent preparations are needed before a result is shown in the group. Preparations from the same day and the same stock do not count as independent. Negative results are documented as carefully as positive ones.
+
+Pipettes are calibrated once a year, and the sticker shows the next date. Change tips after every step. Wipe up spilled liquid at once, even if it looks harmless. Gloves come off before you touch keyboards, door handles or telephones.
+
+Private files do not belong on work systems. Install software only from the catalogue. Updates run at night, so leave computers connected. Check external drives for malware before use. Access rights end automatically when a contract ends.
+
+Report accidents and near misses to the safety officer on the same day. Small injuries also belong in the first aid book, because later problems are otherwise not accepted by the insurance. The instructions are reviewed after each accident and changed if needed.
+
+Costs are assigned to the relevant cost centre. Invoices without an order number are returned to the sender. Quotations from several suppliers are needed before any larger purchase and are kept with the files. The administration checks a random selection every year.
+
+Phosphate must not be used together with calcium, because calcium phosphate precipitates and looks like aggregated vesicles in light scattering.
+
+An introduction at the workplace is required before anyone starts this kind of work. It is repeated every year and confirmed with a signature. The risk assessment is kept in the safety folder at the entrance of the laboratory and must be read by all users.
+
+Doors stay closed during work so that the ventilation can do its job. Visitors are never left alone. The last person to leave checks water, gas and power, closes the windows and switches on the monitoring system. A checklist hangs next to the door.
+
+Group work is welcome, but the submission must show who contributed what. All members should be able to explain the whole content. If difficulties arise within a group, talk to the supervisor early rather than shortly before the deadline.

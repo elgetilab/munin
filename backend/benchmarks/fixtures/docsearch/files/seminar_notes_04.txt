@@ -1,0 +1,23 @@
+Seminar notes 04: single-molecule imaging
+
+Notes from the seminar on single-molecule imaging, week 6 of term.
+
+In the discussion the speaker thinks most published step sizes are too large.
+
+Participants are expected to know the basics from the lecture. A short discussion at the beginning checks the preparation. Anyone who is not prepared cannot take part on that day and has to arrange another date with the supervisor.
+
+Group work is welcome, but the submission must show who contributed what. All members should be able to explain the whole content. If difficulties arise within a group, talk to the supervisor early rather than shortly before the deadline.
+
+All sources must be given in full. Mark literal quotations. State which tools were used, including language models. Attempts to deceive lead to a fail and are reported to the examination board. When in doubt, ask before you submit.
+
+Questions are answered in the weekly office hour. Other times are possible by arrangement. Announcements and changes appear on the course page, which should be read regularly. The most recently published version always applies.
+
+The assessment looks at clarity, correctness and care. Figures need axis labels, units and a caption. Every quantitative statement needs an estimate of its error. A description without interpretation is not sufficient. Shorter texts are welcome if they are complete.
+
+Private files do not belong on work systems. Install software only from the catalogue. Updates run at night, so leave computers connected. Check external drives for malware before use. Access rights end automatically when a contract ends.
+
+These rules apply to all staff and to guests unless something else has been agreed. Exceptions are granted by the management after a written request. There are no verbal side agreements. The current version is on the intranet, and older versions are no longer valid.
+
+Personal data are processed only as far as the stated purpose requires. Only the responsible offices have access. Data are not passed on to third parties. The data protection officer answers questions about stored data and accepts complaints in confidence.
+
+An introduction at the workplace is required before anyone starts this kind of work. It is repeated every year and confirmed with a signature. The risk assessment is kept in the safety folder at the entrance of the laboratory and must be read by all users.
