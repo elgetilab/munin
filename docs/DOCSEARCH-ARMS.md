@@ -19,11 +19,12 @@ and 34 arms were compared on it. The best of many arms looks better than it is. 
 3. **Multilingual encoders and keywords raise German Recall@10**, by 6 to 27 points; for three
    of the encoder arms without keywords the interval includes zero. The large encoders are not
    clearly better than the smallest one with keywords.
-4. **No arm robustly meets C5's criterion.** Two pass on paper, both with a large encoder, 512
+4. **On the first set no arm robustly meets C5's criterion.** Two pass on paper, both with a large encoder, 512
    tokens and no keywords (`arctic-l-t512`, `qwen3-0.6b-t512`): the lower English bound is -4.7,
    the limit is -5. They pass only because 13 of the 64 English questions are about files that are not
    indexed, which no arm can win or lose. On the other 51 the bound is -5.9 for both. This
-   set cannot settle the question.
+   set cannot settle the question. A second English set did: **the recommended arm meets the
+   criterion there** (see "The confirmation").
 5. **Reranking deserves its own slice.** In the recommended arm the answer stands on places 6
    to 50 for 29 of 146 questions.
 
@@ -45,23 +46,16 @@ Stored as a 32-bit file is part of the recommendation, not a detail. The model i
 bit; converted at each start it does not fit into Lite's worst moment (see "Cost on the CPU"). The
 vectors are identical either way. Without that step, e5-small is the encoder for Lite.
 
-**It does not meet C5's criterion as written**: the lower English bound is -7.8 and not above -5,
-and -9.8 on the indexed questions. The owner has to choose:
+**It meets C5's criterion on the second English set**, which was written afterwards for this
+purpose: +6.3 points on 317 new questions, exact lower bound +1.3, limit -5. See "The
+confirmation". On the first set alone it did not (lower bound -7.8), because 64 English questions
+were too few to tell.
 
-- **Ask more English questions first (recommended)**, about files that are indexed, written before
-  anyone looks at results. That also removes the bias of choosing on this set. How many decides how
-  much the answer is worth, see "How many English questions": about 350 are only a coin flip if
-  search in English is truly unchanged, and 700 are needed for a chance of 80 percent. So agree
-  beforehand what a miss means: "not shown", not "worse".
-- Take `arctic-l-t512` or `qwen3-0.6b-t512`. There is little reason to: they pass only through the
-  questions nobody can answer. They need about 2.2 GB more memory for the
-  first and 3.2 GB for the second, a 100-page upload takes 3 to 5 minutes on 4 fast cores, they
-  do not fit into Lite, and `arctic-l-t512` does not clearly raise what the model sees (+6.8, interval
-  -2.1 to +15.8).
-- Accept a wider limit.
-
-Also to decide in C5: whether the criterion counts indexed questions only. That is stricter, and it
-is what the search can influence.
+**The other serious choice is `bge-kw`**, keywords beside today's encoder and nothing else. It finds
+the English passage in the first ten more often than the recommended arm (4.5 points, 1.0 to 7.9). The
+recommended arm is still preferred, because the model sees the answer more often (+8.9 points, 5.2
+to 12.5), it works across languages (42 against 16 percent), it loses no German text, and uploads
+are embedded about eight times faster.
 
 If no new model is wanted, keywords beside today's BGE are the cheapest step: German +15.9
 (+4.8 to +28.6), and the old vectors can be copied into the new collection, but cross-language stays at 16 percent, and German text is
@@ -259,7 +253,7 @@ bounds in points:
 | qwen3-0.6b-t512 | +1.6 | +2.1 | -4.7 | **-5.9** |
 
 Of the other arms only `bge-instr` stays above -5 in English (-3.1 and -3.9), and its German
-bound is 0.0. So on indexed questions no arm passes.
+bound is 0.0. So on the indexed questions of the first set no arm passes.
 
 ## How many English questions
 
@@ -297,6 +291,42 @@ Written and committed before any search ran on the second English set (317 quest
 - **A miss means "not shown", not "worse".** Worse is only said if the whole interval is below zero.
 - **Also reported, without a vote:** Recall@5, what the model sees, the bound with whole files drawn,
   and German and cross-language results with the larger number of files.
+
+### Result
+
+**Passed on both counts.** The candidate wins 46 and loses 26 of the new questions.
+
+| arm | questions | n | won, lost | difference in R@10 | exact lower bound | whole files drawn |
+|---|---|---|---|---|---|---|
+| **granite-107m-t256-kw** | all | 317 | 46, 26 | +6.3 [+0.9, +11.7] | **+1.3** | +1.6 |
+| | indexed only | 251 | 46, 26 | +8.0 [+1.2, +14.7] | **+1.6** | +2.1 |
+| bge-kw | indexed only | 251 | 47, 11 | +14.3 [+8.8, +19.9] | +8.8 | +8.9 |
+| arctic-l-t512 | indexed only | 251 | 42, 12 | +12.0 [+6.8, +17.5] | +6.4 | +6.1 |
+| e5-small-t256-kw | indexed only | 251 | 43, 23 | +8.0 [+2.0, +14.3] | +1.6 | +2.2 |
+
+Percent, all 192 files in one index:
+
+| arm | R@10 new en | R@10 old en | R@10 de | R@10 cross | visible new en | visible de | visible all |
+|---|---|---|---|---|---|---|---|
+| today | 58.7 | 59.4 | 46.0 | 0.0 | 45.4 | 34.9 | 41.0 |
+| **granite-107m-t256-kw** | 65.0 | 56.2 | 63.5 | 42.1 | 60.6 | 58.7 | 57.9 |
+| bge-kw | 70.0 | 57.8 | 61.9 | 15.8 | 52.1 | 55.6 | 49.0 |
+| arctic-l-t512 | 68.1 | 64.1 | 60.3 | 52.6 | 42.3 | 39.7 | 41.5 |
+| e5-small-t256-kw | 65.0 | 50.0 | 73.0 | 15.8 | 60.9 | 66.7 | 58.1 |
+
+What this does and does not say:
+
+- The gain is in exact terms (+23 points on all 90 English ones). English paraphrases show no gain and may lose
+  (-3.5, -12.7 to +5.6, 142 questions). The large encoder is the one that gains there (+9.9).
+- The 64 old English questions go from 59.4 to 56.2 with the larger number of files (6 won, 8 lost, -14.1 to
+  +7.8). They had no vote, and are too few to say anything, but they do not repeat the gain.
+  Over all 381 English questions it is +4.7 (0.0 to +9.7).
+- German still gains 17.5 points (+4.8 to +30.2) when 92 English files are added, less than the 23.8 before.
+  There is no second German set, so the German numbers still come from the questions that chose the arm.
+- **bge-kw finds more English passages in the first ten**, by 4.5 points (1.0 to 7.9). Part of that is
+  the size: ten of its passages are about twice as much text. What reaches the model after the cut
+  is the other way round: +8.4 points for the recommended arm in English (4.5 to 12.3), +8.9 over all.
+- All files are invented, and search is exact here. Production is approximate.
 
 ## Choose on one half, measure on the other
 
@@ -478,8 +508,9 @@ an unnamed dense and a sparse vector with the IDF modifier, and the real access 
 
 ## Run it again
 
-The scorecards of eight arms are committed with this document. Their `git_sha` ends in `-dirty`,
-because they were made before the commit. All runs repeat exactly, question by question.
+The scorecards of these eight arms on the first set are committed (`docsearch-c4-*`), and of five on both
+sets (`docsearch-c4b-*`, the same options and `--both-sets`). All runs repeat exactly, question by
+question.
 
 ```bash
 export ARM_MODELS=/folder/with/the/models     # README of the track says how to fetch them

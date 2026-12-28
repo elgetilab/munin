@@ -345,12 +345,13 @@ Measured 2026-12-28, nothing in production changed. 34 arms, all numbers in
 - **Storing it in 32 bit is a step of C5.** Published in 16 bit and converted at each start, it is
   at Lite's 3 GB all the time in the worst moment and BGE questions take five times as long. From a
   32-bit file it fits (measured), with identical vectors. Without this step Lite needs e5-small.
-- **It misses C5's criterion:** the lower English bound is -7.8 and not above -5. Two large encoders
-  pass at -4.7, but only through questions about files that are not indexed: without those it is -5.9.
-  So no arm robustly passes. *Open for the owner:* more English questions before the switch
-  (recommended), a wider limit, or a large encoder, which has little support now. With no
-  true change about 350 indexed English questions pass in half of the cases and 700 in 80 percent.
-  Also open: whether the criterion counts indexed questions only.
+- **It meets C5's criterion**, on a second English set of 317 questions that was written after the
+  comparison, with the rule fixed before the first run: +6.3 points, exact lower bound +1.3, and +1.6
+  on indexed questions only. On the first set alone the bound was -7.8, too few questions. The gain is
+  in exact terms; English paraphrases do not gain and may lose a little.
+- **The simpler choice** is keywords beside today's encoder. It has 4.5 points more English
+  Recall@10, but the model sees fewer answers (-8.9), it stays at 16 percent across languages and
+  German text is still cut.
 - Chosen on one half of the questions and measured on the other, the gain stays: about +14 points,
   German +17 to +22, English about even.
 - Reranking: the answer stands on places 6 to 50 for 29 of 146 questions, so it deserves a slice. Its

@@ -42,9 +42,11 @@ tell two models of equal size apart.
   to 42, English 66 to 67.
 - **Recommended for C5:** that encoder, stored as a 32-bit file, chunks of at most 256 of its tokens, with
   keywords, on Lite too.
-- **It does not meet C5's criterion as written.** The lower bound for English is -7.8 points, the
-  limit is -5. Only two arms with large encoders pass, both at -4.7, and without the questions about
-  files that are not indexed they miss too (-5.9). The set has too few English questions to decide this.
+- **It meets C5's criterion** on a second English set of 317 questions, written after the comparison,
+  with the rule fixed first: +6.3 points, exact lower bound +1.3, limit -5. The first set had too few
+  English questions to decide this (lower bound -7.8).
+- Keywords beside BGE, without a new encoder, find 4.5 points more English passages in the first
+  ten, but the model sees 8.9 points fewer answers, and it does not work across languages.
 - Two encoders in memory: about 0.4 GB more for the recommended one. Measured at Lite's worst
   moment (3 GB, two parsers at their limit): it fits from a 32-bit file, as e5-small does. Converted from the
   published 16-bit file at each start it does not: the kernel keeps dropping and re-reading
