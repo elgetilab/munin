@@ -65,7 +65,7 @@ async def transcribe_equation(image_ref: str) -> dict:
         ``{"error": "..."}`` on any failure path - missing doc,
         wrong content type, vLLM unreachable, empty output, etc.
     """
-    import document_store  # lazy to avoid circular init
+    import document_access  # lazy to avoid circular init
 
     user_email = current_user_email.get()
     if not user_email:
@@ -75,7 +75,10 @@ async def transcribe_equation(image_ref: str) -> dict:
     if not isinstance(image_ref, str) or not image_ref.strip():
         return {"error": "image_ref must be a non-empty document_id string"}
 
-    path = document_store.get_document_file_path(user_email, image_ref)
+    try:
+        path = await document_access.model_path(user_email, image_ref)
+    except document_access.Withheld as w:
+        return w.as_result()
     if not path:
         return {"error": f"document not found: {image_ref!r}"}
 

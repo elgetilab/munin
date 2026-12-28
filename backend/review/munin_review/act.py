@@ -22,12 +22,15 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import importlib
 import json
 import logging
 import os
+import re
 import shutil
 import sys
+import urllib.request
 from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -193,26 +196,63 @@ def ask_claude(client, system: str, messages: list[dict], schema: dict) -> tuple
     return json.loads(text), cost, text
 
 
-def find_document(user_docs: Path, doc_id: str) -> Optional[Path]:
-    """user_docs/<owner>/<doc id>/<file>."""
-    if not doc_id.startswith("doc_") or "/" in doc_id:
+def chat_owner(conv: str) -> Optional[str]:
+    """The account key of a chat's owner, from chats.db (read-only)."""
+    import sqlite3
+    db = Path(os.environ.get("REVIEW_CHATS_DB", DEFAULT_CHATS_DB))
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
+        try:
+            hit = con.execute("SELECT user_email FROM conversations WHERE id = ?", (conv,)).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
         return None
-    for d in user_docs.glob(f"*/{doc_id}"):
-        files = [f for f in d.iterdir() if f.is_file()]
-        if files:
-            return files[0]
-    return None
+    return hit[0] if hit else None
+
+
+def usable_documents(base: str, owner: str) -> set[str]:
+    """The owner's documents that may be given to a language model now, as the
+    service says (backend/retrieval/document_access.py). A test case is read by
+    models later, so the job asks like every other path. Empty when the service
+    does not answer."""
+    try:
+        bench()     # puts munin_bench on the path
+        headers = importlib.import_module("munin_bench.gateway").gateway_headers()
+        req = urllib.request.Request(
+            f"{base}/mcp/call", method="POST",
+            data=json.dumps({"name": "list_documents", "arguments": {"limit": 200}}).encode(),
+            headers={"Content-Type": "application/json", "X-Munin-User": owner, **headers})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            docs = json.loads(r.read())["documents"]
+        return {d["document_id"] for d in docs if isinstance(d, dict) and not d.get("withheld")}
+    except Exception as e:  # no answer is a no
+        log.warning("act: the service did not say which documents may be used: %s", type(e).__name__)
+        return set()
+
+
+def find_document(user_docs: Path, doc_id: str, conv: str, base: str) -> Optional[Path]:
+    """The stored file of a document of the chat's owner, if a model may have
+    it: user_docs/<hash of the owner's key>/<doc id>/<file>."""
+    if not re.fullmatch(r"doc_[0-9a-f]{12}", doc_id):
+        return None
+    owner = chat_owner(conv)
+    if not owner or doc_id not in usable_documents(base, owner):
+        return None
+    folder = user_docs / hashlib.sha256(owner.strip().lower().encode()).hexdigest()[:16] / doc_id
+    files = sorted(f for f in folder.iterdir() if f.is_file()) if folder.is_dir() else []
+    return files[0] if files else None
 
 
 def build_case(draft: dict, case_id: str, week: str, fid: str, packet: dict, row: dict,
-               store: Path, user_docs: Path) -> tuple[Optional[dict], Optional[str]]:
+               store: Path, user_docs: Path, base: str) -> tuple[Optional[dict], Optional[str]]:
     """The model's draft -> the case JSON (attachments copied). (case, missing doc)."""
     c = draft["case"]
     turns = []
     for t in c["turns"]:
         att = []
         for doc in t.get("documents") or []:
-            src = find_document(user_docs, doc)
+            src = find_document(user_docs, doc, packet["conv"], base)
             if src is None:
                 return None, doc
             dst = store / "files" / case_id / src.name
@@ -301,7 +341,7 @@ def full_turns(packet: dict, db: Optional[Path] = None, focus: Optional[int] = N
 
 
 def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dict, row: dict,
-          case_id: str, truth: Optional[str] = None) -> dict:
+          case_id: str, truth: Optional[str] = None, *, base: str) -> dict:
     """Draft, copy attachments, validate (one retry with the error). `truth`
     is the operator's verified facts from the decision, if any. Returns the
     action record (without finding/at)."""
@@ -328,9 +368,9 @@ def draft(client, store: Path, user_docs: Path, week: str, fid: str, packet: dic
                     "full_text": FULL_TEXT_VERSION if (full or not has_cut_turn(packet)) else False,
                     **({"truth_used": True} if truth else {}),
                     "cost_usd": round(cost, 4)}
-        case, missing = build_case(obj, case_id, week, fid, packet, row, store, user_docs)
+        case, missing = build_case(obj, case_id, week, fid, packet, row, store, user_docs, base)
         if missing:
-            return {"step": "needs_attachment", "case_id": case_id, "detail": f"{missing} is no longer stored",
+            return {"step": "needs_attachment", "case_id": case_id, "detail": f"{missing} is no longer stored, or may not be given to a model now",
                     "cost_usd": round(cost, 4)}
         try:
             cases.parse_case(case, where=case_id, store=store)
@@ -581,7 +621,7 @@ def run_pass(out: Path, store: Path, user_docs: Path, *, client, base: str, api_
                 drafts += 1
                 case_id = next_case_id(wdir.name, acts_all)
                 res = draft(client, store, user_docs, wdir.name, fid, json.loads(ppath.read_text()), row, case_id,
-                            truth=d.get("truth"))
+                            truth=d.get("truth"), base=base)
                 record(wdir, fid, d, res)
                 acts_all.append({"case_id": case_id})
             elif step in STAGED and replay_ok:

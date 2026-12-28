@@ -30,6 +30,8 @@ addresses to account numbers. Without it people see an empty account.
   router examples without changing Munin ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 - Approval of single actions: an extension's tool that changes something outside Munin runs
   only after the user approved that exact call. Munin's own tools never ask.
+- An extension can keep single uploaded documents from language models. Their owner still
+  lists and deletes them ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 
@@ -37,6 +39,9 @@ addresses to account numbers. Without it people see an empty account.
 
 - Data is stored per account number (`u<id>`), so an address can change without losing it.
 - The number of a deleted account is never used again.
+- Every uploaded document has a record in `chats.db`. The first start adds the records for
+  existing documents in the background. Deleting a document id that was never yours now
+  returns 404.
 - The monthly API quota counts input tokens at a tenth (`input_weight` in `quotas.yml`).
 - The gateway keeps its last answer about a key's owner while the login service is down.
 - Cluster installs: the limit for chat history follows the model's context window after

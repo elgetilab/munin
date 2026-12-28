@@ -21,6 +21,7 @@ from typing import Optional
 
 import httpx
 
+import document_access
 import labkit_hints
 import results_outline
 import retype_check
@@ -248,9 +249,63 @@ def apply_edits(source: str, edits: list) -> tuple[str, dict]:
     return _apply_edits(source, edits, old_key="old", new_key="new")
 
 
+_INPUTS_UNCHECKED = {"error": "The code did not run: Munin could not check which input files "
+                              "may be used. Try again."}
+
+
+async def drop_withheld_inputs(conv_id: str) -> dict:
+    """Before code runs: take away the inputs a model may not see now, because
+    what code prints reaches the model (ADR 0014). Files stay in a chat's
+    sandbox after the turn that attached them. Returns fields for the tool's
+    result: nothing, ``inputs_note``, or ``error``, and then nothing may run.
+    Without a registered check there is no request at all."""
+    if not document_access.checks_registered():
+        return {}
+    try:
+        async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
+            url = f"{SANDBOX_URL}/inputs/{conv_id}"
+            r = await client.get(url)
+            r.raise_for_status()
+            inputs = r.json()["inputs"]
+            if not inputs:
+                return {}
+            # A file replaced by another of the same name can live on in the
+            # kernel's variables, so its document counts too.
+            status = await document_access.model_status(
+                current_user_email.get(),
+                [d for i in inputs for d in (i.get("document_id"), *i.get("earlier_ids", []))])
+            # One without an id was stored before ids were kept: nobody can be asked.
+            gone = [i["path"] for i in inputs if status.get(i.get("document_id")) != "ok"]
+            replaced = [i["path"] for i in inputs if i["path"] not in gone
+                        and any(status.get(d) != "ok" for d in i.get("earlier_ids", []))]
+            if not gone and not replaced:
+                return {}
+            r = await client.request("DELETE", url, json={"paths": gone})
+            r.raise_for_status()
+    except Exception as e:
+        logger.warning("checking the sandbox inputs of %s failed: %s", conv_id, e)
+        return dict(_INPUTS_UNCHECKED)
+    _retype.forget(conv_id)
+
+    def shown(paths: list) -> str:
+        more = f" and {len(paths) - 20} more" if len(paths) > 20 else ""
+        return ", ".join(f"inputs/{p}" for p in paths[:20]) + more
+    note = ""
+    if gone:
+        note += (f"Removed from inputs/ before this run: {shown(gone)}. They came from a document "
+                 "that is withheld or no longer available, or whose source is not known. ")
+    if replaced:
+        note += (f"Still there, but earlier files with the same name are withheld or no longer "
+                 f"available: {shown(replaced)}. ")
+    return {"inputs_note": note + "The kernel was restarted, so variables are gone. Tell the user."}
+
+
 async def _exec(conv_id: str, code: str, timeout_s: int) -> dict:
     """One run in the conversation's kernel: the raw sandbox payload, or an
     ``{"error": ...}`` without ``stderr`` when the sandbox itself failed."""
+    told = await drop_withheld_inputs(conv_id)
+    if told.get("error"):
+        return told
     try:
         async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
             r = await client.post(
@@ -259,13 +314,13 @@ async def _exec(conv_id: str, code: str, timeout_s: int) -> dict:
             )
     except httpx.RequestError as e:
         return {
-            "error": f"sandbox unreachable: {type(e).__name__}: {e}",
+            "error": f"sandbox unreachable: {type(e).__name__}: {e}", **told,
         }
     if r.status_code != 200:
         return {
-            "error": f"sandbox returned {r.status_code}: {r.text[:300]}",
+            "error": f"sandbox returned {r.status_code}: {r.text[:300]}", **told,
         }
-    return r.json()
+    return {**r.json(), **told}
 
 
 async def run_python(code: str, timeout_s: int = 30, repair: bool = True) -> dict:
@@ -294,6 +349,7 @@ async def run_python(code: str, timeout_s: int = 30, repair: bool = True) -> dic
     if "stderr" not in payload and payload.get("error"):
         return payload   # the sandbox failed, not the code
     repair_fields: dict = {}
+    inputs_note = payload.get("inputs_note")
     # Lazy: code_repair -> inner_loop -> chat_context -> vllm_client -> mcp is a cycle at import.
     import code_repair
     if repair and code_repair.repair_on() and code_repair.eligible(payload):
@@ -335,6 +391,8 @@ async def run_python(code: str, timeout_s: int = 30, repair: bool = True) -> dic
         except Exception as e:
             logger.warning("register_sandbox_artifact failed: %s", e)
     payload["conversation_id"] = conv_id
+    if inputs_note:   # a repaired run found nothing left to remove
+        payload["inputs_note"] = inputs_note
     _slim_artifacts(payload)
     await _outline_json(conv_id, payload)
     _remember_source(conv_id, code)
@@ -434,9 +492,10 @@ def _slim_artifacts(payload: dict) -> None:
         )
 
 
-async def put_input(conversation_id: str, filename: str, data: bytes) -> dict:
+async def put_input(conversation_id: str, filename: str, data: bytes, document_id: str) -> dict:
     """Hand an uploaded file to the conversation's sandbox as a read-only
-    input under ``inputs/``. A .zip is extracted into ``inputs/<name>/``.
+    input under ``inputs/``. ``document_id`` stays with it, so that
+    drop_withheld_inputs can ask about it later. A .zip is extracted into ``inputs/<name>/``.
     Returns ``{"paths": [...]}`` or ``{"error": ...}``."""
     if not conversation_id or conversation_id.startswith("ephemeral-"):
         return {"error": "the code sandbox is not available in temporary chats"}
@@ -444,7 +503,7 @@ async def put_input(conversation_id: str, filename: str, data: bytes) -> dict:
         async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
             r = await client.post(
                 f"{SANDBOX_URL}/inputs/{conversation_id}",
-                params={"name": filename}, content=data,
+                params={"name": filename, "document_id": document_id}, content=data,
             )
     except httpx.RequestError as e:
         return {"error": f"sandbox unreachable: {type(e).__name__}"}

@@ -1,0 +1,557 @@
+{
+ "Cara@Example.org": {
+  "list": {
+   "all": [
+    {
+     "chunks": 1,
+     "document_id": "doc_000000000009",
+     "filename": "cara.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-09T00:00:00Z"
+    }
+   ],
+   "chat": []
+  },
+  "open": {
+   "..": null,
+   "oc_000000000001": null,
+   "oc_000000000002": null,
+   "oc_000000000003": null,
+   "oc_000000000004": null,
+   "oc_000000000005": null,
+   "oc_000000000006": null,
+   "oc_000000000007": null,
+   "oc_000000000008": null,
+   "oc_000000000009": "b192c087920786c9/doc_000000000009/cara.txt",
+   "oc_00000000000a": null,
+   "oc_00000000000b": null,
+   "oc_00000000000c": null,
+   "oc_ffffffffffff": null
+  },
+  "project_count": 0,
+  "search": {
+   "all": {
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "zebra zebra enzyme of cara",
+      "document_id": "doc_000000000009",
+      "filename": "cara.txt",
+      "project_id": null,
+      "score": 0.6547
+     }
+    ],
+    "sources_used": [
+     "global"
+    ]
+   },
+   "chat": {
+    "results": [],
+    "sources_used": [
+     "global"
+    ]
+   },
+   "other project": {
+    "fallback_reason": "no results in project, searched user-global",
+    "project_id": "p-none",
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "zebra zebra enzyme of cara",
+      "document_id": "doc_000000000009",
+      "filename": "cara.txt",
+      "project_id": null,
+      "score": 0.6547
+     }
+    ],
+    "sources_used": [
+     "project",
+     "global"
+    ]
+   },
+   "project": {
+    "fallback_reason": "no results in project, searched user-global",
+    "project_id": "p-ann",
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "zebra zebra enzyme of cara",
+      "document_id": "doc_000000000009",
+      "filename": "cara.txt",
+      "project_id": null,
+      "score": 0.6547
+     }
+    ],
+    "sources_used": [
+     "project",
+     "global"
+    ]
+   },
+   "project only": {
+    "project_id": "p-none",
+    "results": [],
+    "sources_used": [
+     "project"
+    ]
+   }
+  }
+ },
+ "u1": {
+  "list": {
+   "all": [
+    {
+     "chunks": 1,
+     "document_id": "doc_000000000001",
+     "filename": "ann-paper.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-01T00:00:00Z"
+    },
+    {
+     "chunks": 0,
+     "document_id": "doc_000000000002",
+     "filename": "ann-gel.png",
+     "status": "stored",
+     "upload_time": "2023-11-14T22:13:22Z"
+    },
+    {
+     "chunks": 1,
+     "document_id": "doc_000000000003",
+     "filename": "ann-lost-file.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-03T00:00:00Z"
+    },
+    {
+     "chunks": 0,
+     "document_id": "doc_000000000004",
+     "filename": "ann-scan.pdf",
+     "status": "stored",
+     "upload_time": "2023-11-14T22:13:24Z"
+    },
+    {
+     "chunks": 1,
+     "document_id": "doc_000000000005",
+     "filename": "ann-old-project.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-05T00:00:00Z"
+    },
+    {
+     "chunks": 0,
+     "document_id": "doc_00000000000b",
+     "filename": "torn.txt",
+     "status": "stored",
+     "upload_time": "2023-11-14T22:13:31Z"
+    },
+    {
+     "chunks": 1,
+     "document_id": "doc_00000000000c",
+     "filename": "twice.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-12T00:00:00Z"
+    }
+   ],
+   "chat": [
+    {
+     "chunks": 1,
+     "document_id": "doc_000000000001",
+     "filename": "ann-paper.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-01T00:00:00Z"
+    }
+   ]
+  },
+  "open": {
+   "..": null,
+   "oc_000000000001": "bb82030dbc2bcaba/doc_000000000001/ann-paper.txt",
+   "oc_000000000002": "bb82030dbc2bcaba/doc_000000000002/ann-gel.png",
+   "oc_000000000003": null,
+   "oc_000000000004": "bb82030dbc2bcaba/doc_000000000004/ann-scan.pdf",
+   "oc_000000000005": "bb82030dbc2bcaba/doc_000000000005/ann-old-project.txt",
+   "oc_000000000006": null,
+   "oc_000000000007": null,
+   "oc_000000000008": null,
+   "oc_000000000009": null,
+   "oc_00000000000a": null,
+   "oc_00000000000b": "bb82030dbc2bcaba/doc_00000000000b/torn.txt",
+   "oc_00000000000c": "bb82030dbc2bcaba/doc_00000000000c/twice.txt",
+   "oc_ffffffffffff": null
+  },
+  "project_count": 1,
+  "search": {
+   "all": {
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "zebra enzyme kinetics measured by ann",
+      "document_id": "doc_000000000001",
+      "filename": "ann-paper.txt",
+      "project_id": "p-ann",
+      "score": 0.4714
+     },
+     {
+      "chunk_index": 0,
+      "content": "zebra held twice",
+      "document_id": "doc_00000000000c",
+      "filename": "twice.txt",
+      "project_id": null,
+      "score": 0.3333
+     },
+     {
+      "chunk_index": 0,
+      "content": "buffer recipe of ann without a file",
+      "document_id": "doc_000000000003",
+      "filename": "ann-lost-file.txt",
+      "project_id": null,
+      "score": 0.2182
+     },
+     {
+      "chunk_index": 0,
+      "content": "enzyme from a project that is gone",
+      "document_id": "doc_000000000005",
+      "filename": "ann-old-project.txt",
+      "project_id": "p-gone",
+      "score": 0.2182
+     }
+    ],
+    "sources_used": [
+     "global"
+    ]
+   },
+   "chat": {
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "zebra enzyme kinetics measured by ann",
+      "document_id": "doc_000000000001",
+      "filename": "ann-paper.txt",
+      "project_id": "p-ann",
+      "score": 0.4714
+     }
+    ],
+    "sources_used": [
+     "global"
+    ]
+   },
+   "other project": {
+    "fallback_reason": "no results in project, searched user-global",
+    "project_id": "p-none",
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "zebra enzyme kinetics measured by ann",
+      "document_id": "doc_000000000001",
+      "filename": "ann-paper.txt",
+      "project_id": "p-ann",
+      "score": 0.4714
+     },
+     {
+      "chunk_index": 0,
+      "content": "zebra held twice",
+      "document_id": "doc_00000000000c",
+      "filename": "twice.txt",
+      "project_id": null,
+      "score": 0.3333
+     },
+     {
+      "chunk_index": 0,
+      "content": "buffer recipe of ann without a file",
+      "document_id": "doc_000000000003",
+      "filename": "ann-lost-file.txt",
+      "project_id": null,
+      "score": 0.2182
+     },
+     {
+      "chunk_index": 0,
+      "content": "enzyme from a project that is gone",
+      "document_id": "doc_000000000005",
+      "filename": "ann-old-project.txt",
+      "project_id": "p-gone",
+      "score": 0.2182
+     }
+    ],
+    "sources_used": [
+     "project",
+     "global"
+    ]
+   },
+   "project": {
+    "project_id": "p-ann",
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "zebra enzyme kinetics measured by ann",
+      "document_id": "doc_000000000001",
+      "filename": "ann-paper.txt",
+      "project_id": "p-ann",
+      "score": 0.4714
+     }
+    ],
+    "sources_used": [
+     "project"
+    ]
+   },
+   "project only": {
+    "project_id": "p-none",
+    "results": [],
+    "sources_used": [
+     "project"
+    ]
+   }
+  }
+ },
+ "u2": {
+  "list": {
+   "all": [
+    {
+     "chunks": 1,
+     "document_id": "doc_000000000006",
+     "filename": "ben-notes.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-06T00:00:00Z"
+    },
+    {
+     "chunks": 0,
+     "document_id": "doc_000000000007",
+     "filename": "ben-plate.xlsx",
+     "status": "stored",
+     "upload_time": "2023-11-14T22:13:27Z"
+    },
+    {
+     "chunks": 1,
+     "document_id": "doc_000000000008",
+     "filename": "ben-forged.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-08T00:00:00Z"
+    },
+    {
+     "chunks": 1,
+     "document_id": "doc_00000000000b",
+     "filename": "torn.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-11T00:00:00Z"
+    },
+    {
+     "chunks": 1,
+     "document_id": "doc_00000000000c",
+     "filename": "twice.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-12T00:00:00Z"
+    }
+   ],
+   "chat": [
+    {
+     "chunks": 1,
+     "document_id": "doc_000000000008",
+     "filename": "ben-forged.txt",
+     "status": "embedded",
+     "upload_time": "2026-10-08T00:00:00Z"
+    }
+   ]
+  },
+  "open": {
+   "..": null,
+   "oc_000000000001": null,
+   "oc_000000000002": null,
+   "oc_000000000003": null,
+   "oc_000000000004": null,
+   "oc_000000000005": null,
+   "oc_000000000006": null,
+   "oc_000000000007": "6ca202c88e549dff/doc_000000000007/ben-plate.xlsx",
+   "oc_000000000008": "6ca202c88e549dff/doc_000000000008/ben-forged.txt",
+   "oc_000000000009": null,
+   "oc_00000000000a": null,
+   "oc_00000000000b": null,
+   "oc_00000000000c": "6ca202c88e549dff/doc_00000000000c/twice.txt",
+   "oc_ffffffffffff": null
+  },
+  "project_count": 1,
+  "search": {
+   "all": {
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "enzyme buffer torn apart",
+      "document_id": "doc_00000000000b",
+      "filename": "torn.txt",
+      "project_id": null,
+      "score": 0.5774
+     },
+     {
+      "chunk_index": 0,
+      "content": "zebra buffer notes of ben",
+      "document_id": "doc_000000000006",
+      "filename": "ben-notes.txt",
+      "project_id": null,
+      "score": 0.5164
+     },
+     {
+      "chunk_index": 0,
+      "content": "enzyme zebra forged by ben",
+      "document_id": "doc_000000000008",
+      "filename": "ben-forged.txt",
+      "project_id": "p-ann",
+      "score": 0.5164
+     },
+     {
+      "chunk_index": 0,
+      "content": "zebra held twice",
+      "document_id": "doc_00000000000c",
+      "filename": "twice.txt",
+      "project_id": null,
+      "score": 0.3333
+     }
+    ],
+    "sources_used": [
+     "global"
+    ]
+   },
+   "chat": {
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "enzyme zebra forged by ben",
+      "document_id": "doc_000000000008",
+      "filename": "ben-forged.txt",
+      "project_id": "p-ann",
+      "score": 0.5164
+     }
+    ],
+    "sources_used": [
+     "global"
+    ]
+   },
+   "other project": {
+    "fallback_reason": "no results in project, searched user-global",
+    "project_id": "p-none",
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "enzyme buffer torn apart",
+      "document_id": "doc_00000000000b",
+      "filename": "torn.txt",
+      "project_id": null,
+      "score": 0.5774
+     },
+     {
+      "chunk_index": 0,
+      "content": "zebra buffer notes of ben",
+      "document_id": "doc_000000000006",
+      "filename": "ben-notes.txt",
+      "project_id": null,
+      "score": 0.5164
+     },
+     {
+      "chunk_index": 0,
+      "content": "enzyme zebra forged by ben",
+      "document_id": "doc_000000000008",
+      "filename": "ben-forged.txt",
+      "project_id": "p-ann",
+      "score": 0.5164
+     },
+     {
+      "chunk_index": 0,
+      "content": "zebra held twice",
+      "document_id": "doc_00000000000c",
+      "filename": "twice.txt",
+      "project_id": null,
+      "score": 0.3333
+     }
+    ],
+    "sources_used": [
+     "project",
+     "global"
+    ]
+   },
+   "project": {
+    "project_id": "p-ann",
+    "results": [
+     {
+      "chunk_index": 0,
+      "content": "enzyme zebra forged by ben",
+      "document_id": "doc_000000000008",
+      "filename": "ben-forged.txt",
+      "project_id": "p-ann",
+      "score": 0.5164
+     }
+    ],
+    "sources_used": [
+     "project"
+    ]
+   },
+   "project only": {
+    "project_id": "p-none",
+    "results": [],
+    "sources_used": [
+     "project"
+    ]
+   }
+  }
+ },
+ "u9": {
+  "list": {
+   "all": [
+    {
+     "chunks": 0,
+     "document_id": "doc_00000000000a",
+     "filename": "ghost.txt",
+     "status": "stored",
+     "upload_time": "2023-11-14T22:13:30Z"
+    }
+   ],
+   "chat": []
+  },
+  "open": {
+   "..": null,
+   "oc_000000000001": null,
+   "oc_000000000002": null,
+   "oc_000000000003": null,
+   "oc_000000000004": null,
+   "oc_000000000005": null,
+   "oc_000000000006": null,
+   "oc_000000000007": null,
+   "oc_000000000008": null,
+   "oc_000000000009": null,
+   "oc_00000000000a": "553f26abeeebe4be/doc_00000000000a/ghost.txt",
+   "oc_00000000000b": null,
+   "oc_00000000000c": null,
+   "oc_ffffffffffff": null
+  },
+  "project_count": 0,
+  "search": {
+   "all": {
+    "results": [],
+    "sources_used": [
+     "global"
+    ]
+   },
+   "chat": {
+    "results": [],
+    "sources_used": [
+     "global"
+    ]
+   },
+   "other project": {
+    "fallback_reason": "no results in project or user-global",
+    "project_id": "p-none",
+    "results": [],
+    "sources_used": [
+     "project"
+    ]
+   },
+   "project": {
+    "fallback_reason": "no results in project or user-global",
+    "project_id": "p-ann",
+    "results": [],
+    "sources_used": [
+     "project"
+    ]
+   },
+   "project only": {
+    "project_id": "p-none",
+    "results": [],
+    "sources_used": [
+     "project"
+    ]
+   }
+  }
+ }
+}

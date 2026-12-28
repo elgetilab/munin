@@ -23,7 +23,14 @@ Endpoints:
   POST   /inputs/{cid}?name=f.csv    - store an uploaded input file (raw body;
                                        a .zip is extracted); mirrored read-only
                                        into /scratch/{cid}/inputs/
-  GET    /inputs/{cid}               - list the conversation's input files
+                                       ?document_id= is kept with the files
+  GET    /inputs/{cid}               - list the conversation's input files;
+                                       "earlier_ids" are the documents a file
+                                       replaced since the last removal
+  DELETE /inputs/{cid}               - remove the input files in {"paths": []},
+                                       which may be empty, and shut the kernel
+                                       down, which may still hold what it read
+                                       from them or from replaced files
   GET    /healthz                    - liveness check
 
 Kernels are spawned lazily on first /exec for a given conversation. Each
@@ -207,6 +214,10 @@ class ExecResponse(BaseModel):
     warnings: list[str] = []
     exec_seq: Optional[int] = None
     code_sha: Optional[str] = None
+
+
+class RemoveInputs(BaseModel):
+    paths: list[str]
 
 
 class LatexRequest(BaseModel):
@@ -501,7 +512,8 @@ async def get_bundle(conversation_id: str, ids: Optional[str] = Query(None)):
 @app.post("/inputs/{conversation_id}")
 async def put_input(conversation_id: str, request: Request,
                     name: str = Query(..., min_length=1, max_length=255),
-                    extract: bool = Query(True)) -> dict:
+                    extract: bool = Query(True),
+                    document_id: Optional[str] = Query(None, max_length=64)) -> dict:
     _require_cid(conversation_id)
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > INPUT_MAX_BYTES:
@@ -519,7 +531,7 @@ async def put_input(conversation_id: str, request: Request,
     os.makedirs(os.path.join(SCRATCH_ROOT, conversation_id), exist_ok=True)
     try:
         added = await run_in_threadpool(store.add_input, name, b"".join(chunks),
-                                        extract_zip=extract)
+                                        extract_zip=extract, document_id=document_id)
     except InputError as exc:
         raise HTTPException(status_code=413 if "larger" in str(exc) or "full" in str(exc)
                             or "exceed" in str(exc) else 400, detail=str(exc))
@@ -533,3 +545,12 @@ async def list_inputs(conversation_id: str) -> dict:
     store = await _store_for(conversation_id)
     store._reload_inputs()
     return {"inputs": store.inputs, "dir": "inputs"}
+
+
+@app.delete("/inputs/{conversation_id}")
+async def remove_inputs(conversation_id: str, body: RemoveInputs) -> dict:
+    _require_cid(conversation_id)
+    # The kernel first: it could still copy the files. The next run starts a new one.
+    await registry.shutdown(conversation_id)
+    store = await _store_for(conversation_id)
+    return {"removed": await run_in_threadpool(store.remove_inputs, body.paths)}

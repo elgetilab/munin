@@ -285,7 +285,7 @@ NO_VISION_NOTE = (
 )
 
 
-def build_view_attachment_followup(
+async def build_view_attachment_followup(
     tool_results: list[dict],
     user_email: str,
 ) -> Optional[dict]:
@@ -298,8 +298,11 @@ def build_view_attachment_followup(
     Returns ``None`` when there are no successful view_attachment
     calls in this batch, so the chat loop can skip injecting the
     message entirely.
+
+    Asks again whether the model may have each image: the tool only
+    scheduled it, and the right can be withdrawn at any time.
     """
-    import document_store  # lazy - same rationale as elsewhere
+    import document_access  # lazy - same rationale as elsewhere
 
     requests = _view_attachment_requests_from_results(tool_results)
     if not requests:
@@ -316,22 +319,27 @@ def build_view_attachment_followup(
         }
 
     data_urls: list[str] = []
+    notes: list[str] = []
+    documents = await document_access.for_model(user_email, [i for i, _ in requests])
     for doc_id, _filename in requests:
         if len(data_urls) >= MAX_IMAGES_PER_TURN:
             break
-        path = document_store.get_document_file_path(user_email, doc_id)
-        if not path:
+        doc = documents[doc_id]
+        if doc.status == "withheld":
+            notes.append(f"(view_attachment: {doc.filename}. {document_access.WITHHELD})")
+            continue
+        if not doc.path:
             continue
         try:
-            image_bytes, subtype = read_user_document_image(path)
+            image_bytes, subtype = read_user_document_image(doc.path)
             data_urls.append(_build_data_url(image_bytes, subtype))
         except VisionError:
             continue
     if not data_urls:
-        return None
+        return {"role": "user", "content": "\n".join(notes)} if notes else None
     return {
         "role": "user",
-        "content": multimodal_user_content(_VIEW_ATTACHMENT_LEADER, data_urls),
+        "content": multimodal_user_content("\n".join([*notes, _VIEW_ATTACHMENT_LEADER]), data_urls),
     }
 
 

@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Schema version of chats.db, kept in PRAGMA user_version (0: before 1.1.0).
 # Raise it with every schema change, together with the migration in init_db.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 CHATS_DB_PATH = os.getenv("CHATS_DB_PATH", "/data/chats.db")
 
 # How long a write waits for another process's lock (the eval instance or a
@@ -311,6 +311,22 @@ async def init_db() -> aiosqlite.Connection:
 
         CREATE INDEX IF NOT EXISTS idx_pending_actions_conversation
             ON pending_actions(conversation_id, status);
+
+        -- Schema 3: uploaded documents (document_access.py, ADR 0014).
+        CREATE TABLE IF NOT EXISTS documents (
+            id              TEXT PRIMARY KEY,   -- doc_<12 hex>
+            user_email      TEXT NOT NULL,      -- owner: the account key
+            filename        TEXT NOT NULL,
+            conversation_id TEXT,               -- as sent with the upload, never a reason for a right
+            project_id      TEXT,
+            created_at      TEXT NOT NULL,
+            updated_at      TEXT NOT NULL,
+            deleted_at      TEXT                -- set: gone for everybody. The row stays, so
+                                                -- nothing that still runs can bring it back
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_documents_user
+            ON documents(user_email, created_at DESC);
         """
     )
 

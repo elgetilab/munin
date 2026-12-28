@@ -34,10 +34,12 @@ from hooks import HookContext
 
 API_VERSION = _loader.API_VERSION
 ExtensionError = _loader.ExtensionError
+Document = _loader.Document
 
 __all__ = [
-    "API_VERSION", "Caller", "ExtensionError", "HookContext", "caller",
-    "register_hook", "register_router_example", "register_tool", "save_artifact",
+    "API_VERSION", "Caller", "Document", "ExtensionError", "HookContext", "caller",
+    "register_document_check", "register_hook", "register_router_example",
+    "register_tool", "save_artifact",
 ]
 
 
@@ -129,6 +131,24 @@ def register_hook(
     second after the approved call has run.
     """
     _loader.add_hook(kind, func, match_tools=match_tools)
+
+
+def register_document_check(
+    func: Callable[[str, list[Document]], Awaitable[dict[str, bool]]],
+) -> None:
+    """Add a check that can withhold uploaded documents from language models.
+
+    ``async def check(user_id: str, documents: list[Document]) -> dict[str, bool]``
+    says for each document id whether its text and images may be given to a
+    model now. Only ``True`` lets a document through. It is asked before every
+    such use and the answer is not kept, so it can change at any time. It can
+    only withhold: documents the user may not read never get here.
+
+    All checks together have 3 seconds, and all must agree. An exception, a
+    late answer, a missing id or any other value withholds. The user still sees
+    and manages the document; the model is told that it is withheld.
+    """
+    _loader.add_document_check(func)
 
 
 def register_router_example(query: str, profile: str) -> None:

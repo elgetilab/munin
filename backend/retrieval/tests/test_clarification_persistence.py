@@ -197,7 +197,7 @@ def _drive_stream_chat(capture: dict) -> list[dict]:
         patch.object(
             chat_service.vision,
             "build_view_attachment_followup",
-            lambda **kw: None,
+            AsyncMock(return_value=None),
         ),
         patch.object(
             chat_service,

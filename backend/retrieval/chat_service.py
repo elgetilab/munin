@@ -407,24 +407,22 @@ def _inline_cap_tokens() -> int:
     return max(2000, chat_context.turn_start_budget() // 2)
 
 
-async def _attach_to_sandbox(user_email: str, conversation_id: str, ephemeral: bool,
+async def _attach_to_sandbox(path: Optional[str], conversation_id: str, ephemeral: bool,
                              doc_id: str, filename: str) -> str:
     """Copy an attached file into the conversation's sandbox inputs and say
-    where code finds it. Never fails the turn: a problem becomes a note."""
-    if ephemeral or not conversation_id:
+    where code finds it. ``path`` is from document_access.for_model: what code
+    prints reaches the model. Never fails the turn: a problem becomes a note."""
+    if ephemeral or not conversation_id or not path:
         return ""
-    import document_store
     from mcp.tools import sandbox as sandbox_tool
 
-    path = document_store.get_document_file_path(user_email, doc_id)
-    if not path:
-        return ""
     try:
         with open(path, "rb") as f:
             data = f.read()
     except OSError:
         return "It could not be copied to the code sandbox."
-    res = await sandbox_tool.put_input(conversation_id, os.path.basename(path), data)
+    res = await sandbox_tool.put_input(conversation_id, os.path.basename(path), data,
+                                       document_id=doc_id)
     if res.get("error"):
         logger.warning("attaching %s to sandbox failed: %s", doc_id, res["error"])
         return f"It could not be copied to the code sandbox ({res['error']})."
@@ -438,6 +436,12 @@ async def _attach_to_sandbox(user_email: str, conversation_id: str, ephemeral: b
     shown = ", ".join(repr(p) for p in paths[:20])
     more = f" and {len(paths) - 20} more" if len(paths) > 20 else ""
     return f"It was unpacked for code under inputs/ (read-only): {shown}{more}.{reader}"
+
+
+def _withheld_block(filename: str) -> dict:
+    """In place of an attachment that may not be given to a model."""
+    import document_access
+    return vision.text_block(f"[Attached file: {filename}. {document_access.WITHHELD}]")
 
 
 async def _document_image_block(user_email: str, path: str, doc_id: str, filename: str,
@@ -492,7 +496,21 @@ async def _resolve_user_content_images(
     if not isinstance(content, list):
         return content, []
 
-    import document_store  # lazy to avoid any startup ordering snags
+    import document_access  # lazy to avoid any startup ordering snags
+    import document_store
+
+    # All attached documents in one question. One that is withheld has no path
+    # here, so nothing below can read it.
+    def _url(block: dict) -> str:
+        return (block.get("image_url") or {}).get("url") or ""
+
+    documents = await document_access.for_model(user_email, [
+        (b.get("document_id") or "") if b.get("type") == "document"
+        else _url(b).removeprefix("document:")
+        for b in content if isinstance(b, dict)
+        and (b.get("type") == "document"
+             or b.get("type") == "image_url" and _url(b).startswith("document:"))])
+    missing = document_access.ForModel("missing")
 
     resolved_blocks: list[dict] = []
     attachments: list[dict] = []
@@ -521,10 +539,20 @@ async def _resolve_user_content_images(
             # Every attached file is also handed to the code sandbox as a
             # read-only input, so code can parse it (instrument exports,
             # spreadsheets, zipped NMR experiments, or a .txt export).
+            doc = documents.get(doc_id, missing)
+            if doc.status == "withheld":
+                resolved_blocks.append(_withheld_block(filename))
+                attachments.append({
+                    "document_id": doc_id,
+                    "filename": filename,
+                    "content_type": block.get("content_type") or "application/octet-stream",
+                    "source": "document",
+                })
+                continue
+            stored_path = doc.path
             sandbox_note = await _attach_to_sandbox(
-                user_email, conversation_id, ephemeral, doc_id, filename
+                stored_path, conversation_id, ephemeral, doc_id, filename
             )
-            stored_path = document_store.get_document_file_path(user_email, doc_id)
             if (stored_path and os.path.splitext(stored_path)[1].lower()
                     in document_store.SUPPORTED_IMAGE_EXT):
                 # A photo or screenshot picked with the attach menu arrives as
@@ -560,7 +588,7 @@ async def _resolve_user_content_images(
                     "kind": "data",
                 })
                 continue
-            text = await document_store.get_document_text(user_email, doc_id)
+            text = await document_store.read_text(stored_path) if stored_path else None
             if text is None:
                 raise vision.VisionError(f"document not found: {doc_id!r}")
             if (sandbox_note and stored_path
@@ -634,7 +662,7 @@ async def _resolve_user_content_images(
                 f"at most {vision.MAX_IMAGES_PER_TURN} image attachments per turn"
             )
 
-        url = (block.get("image_url") or {}).get("url") or ""
+        url = _url(block)
         data_url: Optional[str] = None
         attachment_meta: Optional[dict] = None
 
@@ -666,10 +694,30 @@ async def _resolve_user_content_images(
                     # just won't be persistently referenceable.
                     logger.warning("inline image funnel failed: %s", exc)
             data_url = url  # already a valid data URL
+            new_id = (attachment_meta or {}).get("document_id")
+            if new_id and (document_access.checks_registered() or not vision.model_sees_images()):
+                # Stored, so it is a document now and the checks are asked.
+                documents.update(await document_access.for_model(user_email, [new_id]))
+                if document_access.checks_registered() and documents[new_id].status != "ok":
+                    resolved_blocks.append(_withheld_block(attachment_meta["filename"]))
+                    attachments.append(attachment_meta)
+                    continue
 
         elif url.startswith("document:"):
             doc_id = url[len("document:"):]
-            path = document_store.get_document_file_path(user_email, doc_id)
+            doc = documents.get(doc_id, missing)
+            if doc.status == "withheld":
+                subtype = vision._normalise_subtype(
+                    os.path.splitext(doc.filename)[1].lstrip(".").lower())
+                resolved_blocks.append(_withheld_block(doc.filename))
+                attachments.append({
+                    "document_id": doc_id,
+                    "filename": doc.filename,
+                    "content_type": f"image/{subtype}",
+                    "source": "document",
+                })
+                continue
+            path = doc.path
             if not path:
                 raise vision.VisionError(
                     f"document not found: {doc_id!r}"
@@ -695,7 +743,7 @@ async def _resolve_user_content_images(
             note = ""
             if attachment_meta and attachment_meta.get("document_id"):
                 note = await _attach_to_sandbox(
-                    user_email, conversation_id, ephemeral,
+                    documents.get(attachment_meta["document_id"], missing).path, conversation_id, ephemeral,
                     attachment_meta["document_id"], name,
                 )
             resolved_blocks.append(vision.text_block(
@@ -4218,7 +4266,7 @@ async def stream_chat_completion(
             # happens to do both ends up with run_python artifacts first
             # and re-viewed attachments second in the context.
             try:
-                view_followup = vision.build_view_attachment_followup(
+                view_followup = await vision.build_view_attachment_followup(
                     tool_results=results,
                     user_email=user_email,
                 )
