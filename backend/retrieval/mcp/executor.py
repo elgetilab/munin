@@ -13,8 +13,9 @@ unknown keys (the dispatcher already ignores them via
 ``arguments.get(...)``) so an over-eager model can't dead-end the turn
 on a harmless extra field.
 
-Validators compile once at module import; a malformed schema in
-``MCP_TOOLS`` raises ``SchemaError`` at startup with a useful pointer
+Validators of the core tools compile once at module import, those of an
+extension's tools when it registers them (``_dispatch.add_tool``); a malformed
+schema raises at startup with a useful pointer
 rather than failing the first user request that exercises it.
 """
 
@@ -25,11 +26,10 @@ import time
 import warnings
 
 from jsonschema import Draft202012Validator, ValidationError
-from jsonschema.exceptions import SchemaError
 
 from metrics import observe_tool
 
-from ._dispatch import get_dispatcher, verify_dispatch_registry  # noqa: F401
+from ._dispatch import compile_validator, get_dispatcher, verify_dispatch_registry  # noqa: F401
 # Importing the dispatchers module triggers every @register_tool
 # decorator at import time so the registry is populated before any
 # request lands. main.py calls verify_dispatch_registry() at startup
@@ -49,14 +49,7 @@ def _build_validators() -> dict[str, Draft202012Validator]:
         schema = meta.get("inputSchema")
         if not isinstance(schema, dict):
             continue
-        try:
-            Draft202012Validator.check_schema(schema)
-        except SchemaError as e:
-            raise RuntimeError(
-                f"MCP_TOOLS[{name!r}].inputSchema is not a valid "
-                f"Draft 2020-12 schema: {e.message}"
-            ) from e
-        out[name] = Draft202012Validator(schema)
+        out[name] = compile_validator(name, schema)
     return out
 
 

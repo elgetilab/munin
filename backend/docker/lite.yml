@@ -26,7 +26,8 @@ services:
       - llm-claude
     environment:
       - MUNIN_CORPUS=0
-      - MUNIN_DISABLED_TOOLS=paper_search,get_citations,get_references,get_author_papers,get_paper_pdf,check_papers_availability,browse_tag_papers,compile_latex
+      # Setting it replaces this list, so repeat these names and add yours.
+      - MUNIN_DISABLED_TOOLS=${MUNIN_DISABLED_TOOLS:-paper_search,get_citations,get_references,get_author_papers,get_paper_pdf,check_papers_availability,browse_tag_papers,compile_latex}
       - NEO4J_PASSWORD=
       # Rejects uploads with a 503, so the frontend keeps them queued in
       # complete/ for a backend that can ingest them.
@@ -62,6 +63,9 @@ services:
       args:
         INSTALL_TEX: "0"
     read_only: true
+    # Not the base file's volumes: the same paths are in RAM below, and Compose
+    # refuses a path that is mounted twice.
+    volumes: !reset []
     tmpfs:
       - /scratch:size=192m,mode=0711
       # The artifact store, uploaded inputs and run code live here since

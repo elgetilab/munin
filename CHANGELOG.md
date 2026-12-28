@@ -26,6 +26,8 @@ addresses to account numbers. Without it people see an empty account.
 - Optional content safeguard (`guard` profile), in log mode by default.
 - Admin pages for API access, the weekly chat review and compute jobs. Reviews and
   compute jobs need a SLURM cluster.
+- Extensions: a Python package named in `MUNIN_EXTENSIONS` can add tools, hooks and
+  router examples without changing Munin ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 

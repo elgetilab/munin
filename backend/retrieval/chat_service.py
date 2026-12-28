@@ -42,6 +42,7 @@ import project_store
 import memory_store
 import artifact_store
 import plan_store
+import tool_traits
 import stream_registry
 import capabilities as capabilities_module
 import vision
@@ -198,7 +199,8 @@ def replace_typed_text(content: Any, new_text: str) -> Any:
 # for the rest.
 MAX_DOC_INLINE_CHARS = 50_000
 
-# Tools whose results carry sandbox artifacts (same payload shape).
+# Tools that run code in the sandbox. Which tools list files in their result is
+# in tool_traits.py, since an extension's tool can do that too.
 SANDBOX_ARTIFACT_TOOLS = ("run_python", "edit_python", "compute", "compile_latex")
 
 # Over-tooling backstop: hard ceiling on the CUMULATIVE tool calls in one user
@@ -819,7 +821,7 @@ def _openai_tools_schema(persona: Optional[dict] = None) -> list[dict]:
     """
     resident = set(persona_module.resident_tools(persona)) if persona else set()
     unlocked = current_unlocked_tools.get() or set()
-    visible = CORE_TOOLS | resident | unlocked
+    visible = CORE_TOOLS | tool_traits.resident() | resident | unlocked
     # Phase 3.4e: with decides=model the main-loop model chooses delegation
     # itself and gets each agent tool's MODEL_NOTES. Fixed for the whole turn
     # (a fallback does not change it), so every call of the turn, and the
@@ -2232,17 +2234,6 @@ def _extract_urls(obj) -> set[str]:
     return found
 
 
-# Tools that hand back text the model wrote itself: code output, documents it
-# saved, memories, snippets of its earlier answers. An address in such a result
-# is not one that somebody else supplied.
-_MODEL_TEXT_TOOLS = frozenset({
-    "run_python", "edit_python", "compute", "calculate", "compile_latex",
-    "create_artifact", "update_artifact", "read_artifact", "list_artifacts",
-    "save_artifact_to_documents", "llm_summarize", "recall",
-    "search_past_conversations", "set_plan", "update_plan_item",
-})
-
-
 def _seed_search_urls(
     prior_messages: list,
     user_text: str,
@@ -2299,7 +2290,7 @@ def _record_tool_result_urls(
     results and URLs the tool merely echoed from its own arguments are
     skipped so an invented URL cannot whitelist itself, and so are tools
     that return the model's own text. No-op when the bucket is unbound."""
-    if bucket is None or tool in _MODEL_TEXT_TOOLS:
+    if bucket is None or tool_traits.returns_model_text(tool, result):
         return
     if isinstance(result, dict) and result.get("error"):
         return
@@ -3998,7 +3989,7 @@ async def stream_chat_completion(
                 # the same artifact list (before 2026-11 only run_python and
                 # compile_latex emitted this, so edited plots never reached
                 # the side panel live).
-                if res.get("name") in SANDBOX_ARTIFACT_TOOLS:
+                if tool_traits.lists_files(res.get("name")):
                     tool_result = res.get("result") or {}
                     for art in (tool_result.get("artifacts") or []):
                         registered_id = art.get("registered_artifact_id")
@@ -4029,8 +4020,7 @@ async def stream_chat_completion(
                 # so need the artifact_created event pushed to the frontend.
                 # Without a tool's name here its artifact is stored but never
                 # rendered, which looks like the widget is broken.
-                if res.get("name") in ("create_artifact", "show_protein",
-                                       "design_primers"):
+                if res.get("name") in tool_traits.RECORD_TOOLS:
                     tr = res.get("result") or {}
                     if isinstance(tr, dict) and not tr.get("error"):
                         yield _sse(
