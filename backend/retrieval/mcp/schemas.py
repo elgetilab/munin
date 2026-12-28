@@ -10,6 +10,7 @@ Each tool has:
 import os
 from urllib.parse import urlparse
 
+import doc_index
 import search_gather
 import site_config
 import skills
@@ -1457,6 +1458,11 @@ if skills.enabled():
 if search_gather.enabled():
     MCP_TOOLS["search"]["description"] += search_gather.SCHEMA_NOTE
     MCP_TOOLS["search"]["inputSchema"]["properties"].update(search_gather.SCHEMA_PROPS)
+
+# The newer document index finds words too. For the old one the text stays as it was.
+if doc_index.chosen()[0].keywords:
+    MCP_TOOLS["search_user_docs"]["description"] = MCP_TOOLS["search_user_docs"]["description"].replace(
+        "semantic search over BGE-base embeddings", "search by meaning and by exact words")
 
 # MUNIN_DISABLED_TOOLS removes tools a deployment cannot serve (no corpus, no
 # LaTeX), so the model is not offered them and tool_search cannot find them.

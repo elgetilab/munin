@@ -120,11 +120,23 @@ questions.jsonl    {"id": "v1", "group": "en", "type": "exact", "format": "md", 
 compare only runs with the same `fixture_sha256`. Five questions say little: see the
 limits below.
 
+## Another index of production
+
+`DOC_ENCODER` picks one of the indexes in `backend/retrieval/doc_index.py`, with the model
+from the folder that production uses:
+
+```bash
+backend/scripts/stage_doc_model.py /some/folder           # and a copy of bge-base beside it
+MODELS=/some/folder DOC_ENCODER=granite-107m backend/benchmarks/munin_bench/docsearch/run.sh <tag> --both-sets
+```
+
+In C5 this gave the same result for every question as the arm chosen in C4, on both sets.
+
 ## Arms
 
 For core slice C4 the track can also run with another encoder, other chunks or a keyword
-search. These are switches of the track only: production has none of them, and without
-options the track replaces nothing and tests what production does. Results and the
+search. These are switches of the track only. Without them the track replaces nothing and tests
+what production does with `DOC_ENCODER` (previous section). Results and the
 recommendation are in [docs/DOCSEARCH-ARMS.md](../../../../docs/DOCSEARCH-ARMS.md).
 
 ```bash
@@ -136,7 +148,7 @@ ARM_MODELS=/folder/with/models backend/benchmarks/munin_bench/docsearch/run.sh <
 |---|---|
 | `--encoder` | One of `arms.py`'s list, with the prefixes of its model card and the pooling of its own files. Needs `ARM_MODELS`. |
 | `--chunk-tokens N` | Chunks of at most N tokens of that encoder, cut at a paragraph, line, sentence or word. Without it: today's 2,048 characters. |
-| `--keywords` | A keyword vector beside the dense one, merged by rank ([ADR 0012](../../../../docs/adr/0012-keyword-search.md)). `keywords.py` holds the rules and the constants, which were fixed before the first run. |
+| `--keywords` | A keyword vector beside the dense one, merged by rank ([ADR 0012](../../../../docs/adr/0012-keyword-search.md)). The service's `doc_keywords.py` holds the rules and the constants, which were fixed before the first run. |
 | `--instruction` | BGE's own instruction before each question. |
 
 Every scorecard says which arm it is (`meta.arm`) and how much text the encoder never sees

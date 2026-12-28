@@ -600,6 +600,14 @@ deploy_models() {
         fi
     done
 
+    # The encoder of the newer document index is never fetched at run time.
+    if [ "$DRY_RUN" = "1" ]; then
+        echo "  [dry-run] would stage the document encoder into $MODELS_DIR"
+    elif ! "$REPO_DIR/scripts/stage_doc_model.py" "$MODELS_DIR"; then
+        echo "  [warn] the document encoder is not staged. Needed only for DOC_ENCODER or"
+        echo "         DOC_ENCODER_SECOND=granite-107m, see docs/ops/DOCUMENT-INDEX.md"
+    fi
+
     if [ -f "$BGE_LARGE_DIR/config.json" ]; then
         echo "  [OK] bge-large (live paper encoder) present"
         echo "[OK] models"
@@ -1853,6 +1861,14 @@ deploy_retrieval() {
     # running stack predates the project-name pin.
     check_compose_project || exit 1
     need_file "$REPO_DIR/retrieval"
+    # The service does not start without the model its settings name, so look before
+    # the running one is replaced.
+    case "$(clusterenv_get DOC_ENCODER) $(clusterenv_get DOC_ENCODER_SECOND)" in *granite-107m*)
+        if ! "$REPO_DIR/scripts/stage_doc_model.py" "$MODELS_DIR" --check; then
+            echo "[ERROR] cluster.env names a document index without its model. Run: sudo $REPO_DIR/deploy.sh models"
+            exit 1
+        fi ;;
+    esac
     run "install -d -m 0755 $MUNIN_RETRIEVAL"
 
     # Load the active backbone profile (exports VLLM_MODEL_NAME, thinking mode,

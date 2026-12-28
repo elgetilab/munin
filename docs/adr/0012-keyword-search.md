@@ -31,7 +31,7 @@ full-text search, with an English stemmer.
 
 ## Measured in C4 (2026-12-28)
 
-[DOCSEARCH-ARMS.md](../DOCSEARCH-ARMS.md) has all numbers, `docsearch/keywords.py` the rules.
+[DOCSEARCH-ARMS.md](../DOCSEARCH-ARMS.md) has all numbers, `doc_keywords.py` the rules.
 
 - **Effect,** averaged over 17 pairs of arms: German Recall@10 +8.5 points (+3.1 to +14.0), English
   +0.2 (-6.2 to +6.0), across languages -2.8 (-18.0 to +13.9). With today's encoder alone German
@@ -52,3 +52,13 @@ full-text search, with an English stemmer.
 - German compounds are not split and words are not stemmed. The dense list has to cover that.
 - Type, date and folder as filterable fields were not part of the measurement. The file name was
   used as a keyword field, not as a filter.
+
+## Built in C5 (2026-12-28)
+
+- The rules are in `backend/retrieval/doc_keywords.py` now, and the benchmark imports them.
+  Their version is part of the index description: a changed rule needs a new index.
+- The merge is the measured one, in our code. `score` in a search result is then the merged
+  value: it orders the hits of one answer and is no similarity.
+- File type, upload time and project are filterable. No folder is stored, because uploads have none.
+- When documents are withheld (ADR 0014), both lists go as deep as the search has to look, and
+  the check runs on the merged list.

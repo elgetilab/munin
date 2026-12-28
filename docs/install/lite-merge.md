@@ -16,7 +16,7 @@ document every option.
 |---|---|---|
 | `chats.db` rows | `merge_state.py db` | Source snapshotted and target backed up with the SQLite backup API; one transaction; refuses on schema mismatch, differing primary-key collisions, a message index slot already taken, or orphans; FTS checked before commit |
 | `user_docs/<user-hash>/<doc_id>/` | `merge_state.py files` | Never overwrites; sha256 per file; a doc id owned by another user is refused |
-| Qdrant `user_docs` points | `merge_state.py qdrant` | Vector config and encoder must match; differing point ids refused; a document already indexed under other point ids is refused, so chunks are never duplicated |
+| Qdrant `user_docs*` points | `merge_state.py qdrant` | Vector config, encoder, chunks and keywords must match (else see [DOCUMENT-INDEX.md](../ops/DOCUMENT-INDEX.md#moving-data-between-hosts)); differing point ids refused; a document already indexed under other point ids is refused, so chunks are never duplicated |
 
 Every step is a dry run until you add `--apply`, and a second run is a no-op.
 Reports print counts, ids and user hashes, never message text or addresses.
@@ -55,8 +55,8 @@ echo "{\"message\": \"Moving back to the cluster\", \"since\": \"$(date -u +%FT%
 $REPO/backend/scripts/maintenance/fetch_lite_state.sh --host $VPS --key $KEY --out $STAGE
 ```
 
-Check `$STAGE/manifest.json`: row counts, `user_docs.files`, and `qdrant_export.points`
-equal to `remote_points_count`.
+Check `$STAGE/manifest.json`: row counts, `user_docs.files`, and for each
+collection in `qdrant_exports` that `points` equals `remote_points_count`.
 
 **3. Stage on the cluster** inside the retrieval container's data mount.
 
@@ -76,6 +76,11 @@ $M db --source /data/merge/lite/chats.snapshot.db --target /data/chats.db \
 $M files --source-dir /data/merge/lite/user_docs --target-dir /data/user_docs
 $M qdrant --source /data/merge/lite/user_docs.points.jsonl
 ```
+
+If `$STAGE` holds a second export (`user_docs_granite_107m.points.jsonl`), import it too, with
+`--collection user_docs_granite_107m`. If Lite searches another index than the cluster, add
+`--create-collection`, and after step 5 run `reindex_user_docs.py`
+([DOCUMENT-INDEX.md](../ops/DOCUMENT-INDEX.md#moving-data-between-hosts)).
 
 In the `db` report, `external.attachment_refs_without_file_in_docs_dir` should be
 0. If anything is refused, read `conflict_samples` / `orphan_samples` before
@@ -123,6 +128,8 @@ docker exec munin-retrieval python -c "import sqlite3,sys; s=sqlite3.connect(sys
 ```
 
 ## The other direction: cluster to a standby Lite
+
+The export below is of `user_docs`; add `--collection` for another index.
 
 After a failover the standby Lite already holds an older copy, so scope the merge
 to what changed and let the later row win where both sides touched one:

@@ -12,7 +12,8 @@ Whose document it is, where the file lies and every call to the index are in
 document_access.py; reading a file is docparse. This module chunks, embeds and
 shapes results.
 
-Embedding model: database.get_doc_encoder() (DOC_ENCODER), cosine.
+What the index consists of (encoder, chunks, keywords, stored fields) is in
+doc_index.py. With a second index every document is written to both.
 """
 
 from __future__ import annotations
@@ -22,16 +23,19 @@ import io
 import logging
 import os
 import re
-import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
 import httpx
 
+import doc_chunks
+import doc_keywords
 import docparse
 import document_access
+from doc_chunks import Passage
+from doc_index import DocIndex
 from docparse import run as docparse_run
-from database import DOC_QUERY_PREFIX, get_doc_encoder
+from database import get_doc_encoder
 
 logger = logging.getLogger(__name__)
 
@@ -428,9 +432,8 @@ async def upload_document(
         }
 
     doc = await parsed(target_path)
-    chunks = await asyncio.to_thread(chunk_text, doc.index_text())
     about = _about(doc.header(), safe_filename)
-    if not chunks:
+    if not doc.index_text().strip():
         # A supported TEXT type that yields nothing is a defect, not a
         # property of the file, and it used to be indistinguishable from an
         # image upload: both returned status "stored" with no log line. Six
@@ -478,7 +481,7 @@ async def upload_document(
         return out
 
     qdrant = document_access.get_qdrant()
-    encoder = get_doc_encoder()
+    encoder = get_doc_encoder(document_access.WRITTEN[0].encoder)
     if qdrant is None or encoder is None:
         # File is saved; embedding will be unavailable until infra is ready.
         # Distinct from the branch above: the document is fine, the index is
@@ -498,16 +501,13 @@ async def upload_document(
             "upload_time": upload_time,
         }
 
-    await _embed_chunks(
-        chunks=chunks, user_email=user_email, document_id=document_id,
-        filename=safe_filename, upload_time=upload_time,
-        conversation_id=conversation_id, project_id=project_id,
-    )
+    n = await index_document(doc, user_email, document_id, safe_filename, upload_time,
+                             conversation_id, project_id)
 
     return {
         "document_id": document_id,
         "filename": safe_filename,
-        "chunks": len(chunks),
+        "chunks": n,
         "status": "embedded",
         **about,
         "upload_time": upload_time,
@@ -535,8 +535,15 @@ def _about(header: dict, filename: str) -> dict:
 EMBED_BATCH_SIZE = 4
 
 
-async def _embed_chunks(
-    chunks: list[str],
+def _passages(index: DocIndex, doc: docparse.Parsed) -> list[Passage]:
+    """A document cut as this index wants it. BLOCKING."""
+    if not index.chunk_tokens:
+        return [Passage(t) for t in chunk_text(doc.index_text())]
+    return doc_chunks.split(doc, get_doc_encoder(index.encoder).passage_tokenizer, index.chunk_tokens)
+
+
+async def index_document(
+    doc: docparse.Parsed,
     user_email: str,
     document_id: str,
     filename: str,
@@ -544,25 +551,62 @@ async def _embed_chunks(
     conversation_id: Optional[str] = None,
     project_id: Optional[str] = None,
     extra_payload: Optional[dict] = None,
+    indexes: Optional[tuple[DocIndex, ...]] = None,
+) -> int:
+    """Cut, encode and store one document in every index that is written, or in those
+    given. Returns the points in the first one, 0 too when the document was deleted
+    meanwhile.
+
+    Only the first may fail the caller. In a second index the document is then
+    missing until reindex_user_docs.py runs.
+    """
+    first, *others = indexes or document_access.WRITTEN
+    args = user_email, document_id, filename, upload_time, conversation_id, project_id, extra_payload
+    n = await _embed_chunks(await asyncio.to_thread(_passages, first, doc), *args, first, doc.parser)
+    for index in others:
+        try:
+            await _embed_chunks(await asyncio.to_thread(_passages, index, doc), *args, index, doc.parser)
+        except Exception:
+            logger.exception("%s is not in the index %s: run reindex_user_docs.py",
+                             document_id, index.collection)
+    return n
+
+
+async def _embed_chunks(
+    chunks: list[Passage],
+    user_email: str,
+    document_id: str,
+    filename: str,
+    upload_time: str,
+    conversation_id: Optional[str] = None,
+    project_id: Optional[str] = None,
+    extra_payload: Optional[dict] = None,
+    index: Optional[DocIndex] = None,
+    parser: Optional[int] = None,
 ) -> int:
     """Encode and upsert one document's chunks. Returns points written.
 
-    Shared by the upload path and the OCR follow-up so the two cannot drift in
-    payload shape; a difference there is invisible until a filter stops
-    matching. 0 too when the document was deleted meanwhile.
+    The only place that writes points, so upload, OCR and the maintenance scripts
+    cannot drift in payload shape; a difference there is invisible until a filter
+    stops matching. 0 too when the document was deleted meanwhile.
     """
-    encoder = get_doc_encoder()
+    index = index or document_access.WRITTEN[0]
+    encoder = get_doc_encoder(index.encoder)
     if document_access.get_qdrant() is None or encoder is None or not chunks:
         return 0
 
-    def build() -> list:
-        from qdrant_client.http import models as qm
+    def encode() -> list:
         vectors: list = []
         for start in range(0, len(chunks), EMBED_BATCH_SIZE):
-            batch = chunks[start:start + EMBED_BATCH_SIZE]
-            vectors.extend(encoder.encode(batch, show_progress_bar=False).tolist())
-        points = []
-        for i, (chunk, vec) in enumerate(zip(chunks, vectors)):
+            batch = [c.text for c in chunks[start:start + EMBED_BATCH_SIZE]]
+            vectors.extend(encoder.encode(batch, show_progress_bar=False))
+        return vectors
+
+    def points(vectors: list):
+        # One after the other: as Python numbers all vectors of a long document take
+        # eight times the memory.
+        from qdrant_client.http import models as qm
+        for i, (chunk, vector) in enumerate(zip(chunks, vectors)):
             payload = {
                 "user_email": user_email,
                 "conversation_id": conversation_id,
@@ -570,18 +614,37 @@ async def _embed_chunks(
                 "document_id": document_id,
                 "filename": filename,
                 "chunk_index": i,
-                "chunk_text": chunk,
+                "chunk_text": chunk.text,
                 "total_chunks": len(chunks),
                 "upload_time": upload_time,
             }
-            if extra_payload:
-                payload.update(extra_payload)
-            points.append(qm.PointStruct(id=str(uuid.uuid4()), vector=vec,
-                                         payload=payload))
-        return points
+            payload = (_fields(payload, chunk, parser) if index.schema > 1
+                       else {**payload, **(extra_payload or {})})
+            dense = vector.tolist()
+            yield qm.PointStruct(
+                id=document_access.point_id(user_email, document_id, i), payload=payload,
+                vector=dense if not index.keywords else {
+                    "": dense, doc_keywords.VECTOR: doc_keywords.passage_vector(chunk.text, filename)})
 
-    points = await asyncio.to_thread(build)
-    return await document_access.add_points(user_email, document_id, points)
+    vectors = await asyncio.to_thread(encode)
+    return await document_access.add_points(user_email, document_id, index, points(vectors), project_id)
+
+
+def _fields(payload: dict, chunk: Passage, parser: Optional[int]) -> dict:
+    """The stored fields of schema 2: those of schema 1 and
+
+    * ``type``: the ending of the file, to filter by;
+    * ``start``, ``end``: the place in the stored text, to read on from a hit;
+    * ``page``, ``page_end``, ``heading``, ``sheet``: to name the place in an answer;
+    * ``parser``: the version that read the text, so that a newer one is noticed.
+
+    What is not known is left out. Who may read a document is not here: that is
+    asked at every search (ADR 0014). A shared collection will be one more field,
+    and a field can be added without encoding anything again.
+    """
+    ending = os.path.splitext(payload["filename"])[1].lstrip(".").lower()
+    out = {**payload, "type": ending, "parser": parser, **chunk.place}
+    return {k: v for k, v in out.items() if v is not None}
 
 
 async def ocr_and_embed(
@@ -594,7 +657,7 @@ async def ocr_and_embed(
 
     Runs as a background task after the upload response has already gone out,
     so a scan that takes a minute of tesseract does not hold the request open.
-    Idempotent: a document that already has points is left alone, which makes
+    Idempotent: an index that already has the document is left alone, which makes
     it safe to call from both the upload path and the maintenance sweep, and
     safe to retry after a restart mid-OCR.
     """
@@ -602,7 +665,15 @@ async def ocr_and_embed(
     if not path or not path.lower().endswith(".pdf"):
         return {"document_id": document_id, "ocr": "skipped",
                 "reason": "not a stored pdf"}
-    if await asyncio.to_thread(document_access.count_points, user_email, document_id):
+    missing = []
+    for index in document_access.WRITTEN:
+        try:
+            if await asyncio.to_thread(document_access.count_points, user_email, document_id, index):
+                continue
+        except document_access.IndexFailed:
+            pass    # OCR takes a while, and writing it twice does no harm
+        missing.append(index)
+    if not missing:
         return {"document_id": document_id, "ocr": "skipped",
                 "reason": "already embedded"}
 
@@ -618,7 +689,6 @@ async def ocr_and_embed(
     # The copy lies in the cache now, and parsing the document finds it there.
     copied = await asyncio.to_thread(ocr_pdf, raw)
     doc = await parse_again(path) if copied else docparse.Parsed("ok")
-    chunks = await asyncio.to_thread(chunk_text, doc.index_text())
 
     try:
         mtime = os.path.getmtime(path)
@@ -627,15 +697,13 @@ async def ocr_and_embed(
     except OSError:
         upload_time = _iso_now()
 
-    n = await _embed_chunks(
-        chunks, user_email, document_id, filename, upload_time,
-        conversation_id, project_id, {"ocr": True},
-    )
+    n = await index_document(doc, user_email, document_id, filename, upload_time,
+                             conversation_id, project_id, {"ocr": True}, tuple(missing))
     if not n and not await document_access.may_read(user_email, document_id):
         # Deleted while OCR ran: the copy OCR wrote came after the deletion.
         await asyncio.to_thread(document_access.evict_ocr_cache, raw)
         return {"document_id": document_id, "ocr": "skipped", "reason": "deleted"}
-    if not chunks:
+    if not doc.index_text().strip():
         # OCR ran and still produced nothing: a blank scan, a photograph, or a
         # language the installed tesseract pack does not cover. Logged so it is
         # visible, and left as "stored" rather than retried forever.
@@ -668,28 +736,34 @@ async def read_later(
             break
     if doc.status == "ok" and not doc.blocks and path.lower().endswith(".pdf") and ocr_available():
         return await ocr_and_embed(document_id, user_email, conversation_id, project_id)
-    chunks = await asyncio.to_thread(chunk_text, doc.index_text())
-    n = await _embed_chunks(chunks, user_email, document_id, os.path.basename(path), _iso_now(),
-                            conversation_id, project_id)
+    n = await index_document(doc, user_email, document_id, os.path.basename(path), _iso_now(),
+                             conversation_id, project_id)
     logger.info("read later: %s %s, %d chunks", document_id, doc.status, n)
     return {"document_id": document_id, "read": doc.status, "chunks": n}
 
 
-async def list_documents(
+async def inventory(
     user_email: str, conversation_id: Optional[str] = None
-) -> list[dict]:
-    docs = await asyncio.to_thread(_list_documents, user_email, conversation_id)
+) -> tuple[list[dict], bool]:
+    """The user's documents, and whether the index answered. If not, those that exist only
+    there are missing, and "stored" does not mean that a document cannot be searched."""
+    docs, answered = await asyncio.to_thread(_list_documents, user_email, conversation_id)
     readable = set(await document_access.drop_unreadable(
         user_email, [d["document_id"] for d in docs]))
-    return [d for d in docs if d["document_id"] in readable]
+    return [d for d in docs if d["document_id"] in readable], answered
 
 
-def _list_documents(user_email: str, conversation_id: Optional[str]) -> list[dict]:
+async def list_documents(user_email: str, conversation_id: Optional[str] = None) -> list[dict]:
+    return (await inventory(user_email, conversation_id))[0]
+
+
+def _list_documents(user_email: str, conversation_id: Optional[str]) -> tuple[list[dict], bool]:
     disk_docs = document_access.scan_folder(user_email)
     headers = document_access.parsed_headers(user_email)
 
     qdrant_docs: dict[str, dict] = {}
-    if document_access.get_qdrant() is not None:
+    answered = document_access.get_qdrant() is not None
+    if answered:
         try:
             where = document_access.search_filter(user_email, conversation_id=conversation_id)
             for payload in document_access.scroll_points(where):
@@ -710,7 +784,8 @@ def _list_documents(user_email: str, conversation_id: Optional[str]) -> list[dic
                     entry["chunks"], payload.get("total_chunks", 0)
                 )
         except Exception as e:
-            logger.warning("Failed to scroll user_docs: %s", e)
+            answered = False
+            logger.warning("Failed to scroll the document index: %s", e)
 
     documents: list[dict] = []
     seen_ids: set[str] = set()
@@ -741,12 +816,18 @@ def _list_documents(user_email: str, conversation_id: Optional[str]) -> list[dic
                 d["reason"] = "no_text_layer" if name.lower().endswith(".pdf") else "no_text_extracted"
 
     documents.sort(key=lambda d: d.get("upload_time") or "", reverse=True)
-    return documents
+    return documents, answered
 
 
 # ==============================================================================
 # Search
 # ==============================================================================
+
+SEARCH_FAILED = (
+    "The uploaded documents could not be searched because of a technical problem. This does not mean "
+    "that nothing was found: tell the user that the search failed, and that they can try again."
+)
+
 
 async def search_user_docs(
     query: str,
@@ -757,8 +838,12 @@ async def search_user_docs(
     project_fallback: bool = True,
 ) -> dict:
     """
-    Semantic search over the user's uploaded documents (Qdrant
-    collection ``user_docs``).
+    Search over the user's uploaded documents, by meaning and, if the index
+    has them, by keywords (doc_index.py). ``score`` only orders the hits of one
+    answer: its scale depends on the index.
+
+    When the search could not be done, ``error`` says so. Empty results without
+    it mean that nothing was found.
 
     Project scoping (§21):
       * ``project_id=None`` (default) means the caller is not inside a
@@ -775,20 +860,23 @@ async def search_user_docs(
     ``withheld`` and ``note`` say so. If the project search found only such
     passages, that is the answer: other documents do not stand in for them.
     """
-    encoder = get_doc_encoder()
-    if document_access.get_qdrant() is None or encoder is None or not query:
+    if not query:
         return {"results": [], "sources_used": []}
+    index = document_access.WRITTEN[0]
 
     try:
+        encoder = get_doc_encoder(index.encoder)
+        if document_access.get_qdrant() is None or encoder is None:
+            raise document_access.IndexFailed("no index or no encoder")
         # Withheld passages must not push out the others, so look further then.
         limit = max(50, 5 * top_k) if document_access.checks_registered() else top_k
 
         def _query(with_project: Optional[str]) -> list[dict]:
-            vector = encoder.encode(DOC_QUERY_PREFIX + query).tolist()
+            vector = encoder.encode(index.query_prefix + query).tolist()
             where = document_access.search_filter(
                 user_email, conversation_id=conversation_id, project_id=with_project)
             out = []
-            for hit in document_access.query_points(vector, where, limit):
+            for hit in document_access.query_points(query, vector, where, limit):
                 payload = hit.payload or {}
                 out.append({
                     "score": float(hit.score),
@@ -853,6 +941,6 @@ async def search_user_docs(
         # No project context - straight user-global search.
         results, told = await _run(None)
         return {**told, "results": results, "sources_used": ["global"]}
-    except Exception as e:
+    except Exception:
         logger.exception("search_user_docs failed")
-        return {"results": [], "sources_used": [], "error": str(e)}
+        return {"results": [], "sources_used": [], "error": SEARCH_FAILED}

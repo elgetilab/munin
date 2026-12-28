@@ -1,22 +1,20 @@
 """The arms of core slice C4: other encoders, chunks and keywords, switched on
-inside the track only. Production has no such switch. An arm replaces the few
-functions it differs in and leaves the rest of the upload and search code as it
-is; without options nothing is replaced.
+inside the track only. An arm is an index of its own (doc_index.DocIndex) with a
+model from another folder; the upload and search code is production's. Without
+options nothing is replaced, and DOC_ENCODER says what is tested.
 """
 from __future__ import annotations
 
 import os
-from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import chunks as ch
-from . import keywords as kw
+import doc_chunks
+from doc_index import DocIndex
 
 BGE_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 QWEN_INSTRUCTION = ("Instruct: Given a web search query, retrieve relevant passages that answer the query\n"
                     "Query:")
-SPARSE = "terms"   # name of the keyword vector beside the unnamed dense one
 
 
 @dataclass(frozen=True)
@@ -73,6 +71,7 @@ class PrefixEncoder:
 
     def __init__(self, model, passage: str) -> None:
         self.model, self.passage = model, passage
+        self.tokenizer = self.passage_tokenizer = model.tokenizer
 
     def encode(self, x, **kwargs):
         if isinstance(x, list):
@@ -102,67 +101,26 @@ def store_32bit(name: str, folder: str, out: str) -> None:
     load(name, folder).save(str(Path(out) / ENCODERS[name].repo.rsplit("/", 1)[-1]))
 
 
-def apply(arm: Arm, ds, client) -> object:
-    """Switch the arm on in this process. Returns the sentence-transformers model."""
+def room_left(arm: Arm, tokenizer) -> int:
+    """The passage prefix takes its tokens from the text."""
+    e = ENCODERS[arm.encoder]
+    count = lambda t: len(doc_chunks.token_spans(tokenizer, t, special=True))   # noqa: E731
+    return min(arm.chunk_tokens, e.max_tokens) - count(e.passage) + count("")
+
+
+def apply(arm: Arm, ds) -> object:
+    """Switch the arm on in this process. Returns its encoder."""
     import database
     import document_access as da
     e = ENCODERS[arm.encoder]
     if arm.encoder == "bge-base":
-        model = database.get_doc_encoder()
+        model = database.get_bge()
         if model is None:
             raise SystemExit("the encoder did not load")
     else:
-        model = load(arm.encoder, os.environ.get("ARM_MODELS", "/arm-models"))
-        wrapped = PrefixEncoder(model, e.passage)
-        ds.get_doc_encoder = lambda: wrapped
-        da.DOC_ENCODERS[arm.encoder] = {"dim": e.dim, "query_prefix": e.query}
-        da.DOC_ENCODER = arm.encoder
-    if arm.query_prefix:
-        ds.DOC_QUERY_PREFIX = arm.query_prefix
-    da.INDEX = {**da.INDEX, "encoder": arm.encoder, "query_prefix": arm.query_prefix}
-    if arm.chunk_tokens:
-        size = min(arm.chunk_tokens, e.max_tokens)
-        limit = ch.room(model.tokenizer, size, e.passage)
-        ds.chunk_text = lambda text: ch.chunk_tokens(text, model.tokenizer, limit)
-    if arm.keywords:
-        _add_keywords(ds, da, client, e.dim)
+        model = PrefixEncoder(load(arm.encoder, os.environ.get("ARM_MODELS", "/arm-models")), e.passage)
+    ds.get_doc_encoder = lambda name: model
+    da.WRITTEN = (DocIndex(
+        "user_docs_arm", arm.encoder, e.dim, arm.query_prefix,
+        room_left(arm, model.tokenizer) if arm.chunk_tokens else 0, int(arm.keywords), schema=2),)
     return model
-
-
-def create_collection(client, name: str, dim: int, metadata: dict) -> None:
-    """The document collection with a keyword vector beside the dense one."""
-    from qdrant_client.http import models as qm
-    client.create_collection(
-        name, vectors_config=qm.VectorParams(size=dim, distance=qm.Distance.COSINE),
-        sparse_vectors_config={SPARSE: qm.SparseVectorParams(modifier=qm.Modifier.IDF)}, metadata=metadata)
-
-
-def keyword_points(client, name: str, query: str, where, limit: int) -> list:
-    vector = kw.query_vector(query)
-    if vector is None:
-        return []
-    return client.query_points(name, query=vector, using=SPARSE, query_filter=where,
-                               limit=limit, with_payload=True).points
-
-
-def _add_keywords(ds, da, client, dim: int) -> None:
-    # Searches go through da.get_qdrant(), so server_check.py can put a server in its place.
-    create_collection(client, da.USER_DOCS_COLLECTION, dim, da.INDEX)
-    question: ContextVar[str] = ContextVar("question")
-    search, add, dense = ds.search_user_docs, da.add_points, da.query_points
-
-    async def search_user_docs(query, *args, **kwargs):
-        question.set(query)   # query_points gets the vector only
-        return await search(query, *args, **kwargs)
-
-    async def add_points(user, doc_id, points):
-        for p in points:
-            p.vector = {"": p.vector, SPARSE: kw.passage_vector(p.payload["chunk_text"], p.payload["filename"])}
-        return await add(user, doc_id, points)
-
-    def query_points(vector, where, limit):
-        depth = max(kw.DEPTH, limit)
-        return kw.merge(dense(vector, where, depth),
-                        keyword_points(da.get_qdrant(), da.USER_DOCS_COLLECTION, question.get(), where, depth), limit)
-
-    ds.search_user_docs, da.add_points, da.query_points = search_user_docs, add_points, query_points

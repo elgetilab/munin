@@ -289,7 +289,7 @@ identical.
 Built 2026-12-28: the collection's metadata keeps encoder, query prefix and schema version,
 and a mismatch stops the start. An index without them counts as BGE-base and gets them at
 the next start. The A3 track gives the same result for every question; the router still uses
-`get_bge()`, which did not change. C4 and C5 add encoders to `DOC_ENCODERS` in `database.py`.
+`get_bge()`, which did not change. Since C5 the indexes are listed in `doc_index.py`.
 
 **C3.** ([ADR 0013](adr/0013-document-parsing.md))
 - New `docparse/` package: a file goes in; blocks with text, kind, page, heading, sheet
@@ -371,6 +371,26 @@ Measured 2026-12-28, nothing in production changed. 34 arms, all numbers in
 *Done when:* German Recall@10 rises beyond its confidence interval, the lower bound of
 the paired English difference stays above -5 points, and routing and paper search are
 unchanged.
+Built 2026-12-28, **not switched on** (as built: end of ADR 0011; moving and going back:
+[DOCUMENT-INDEX.md](ops/DOCUMENT-INDEX.md)).
+- Through the production path the new index gives, for every question of both committed sets,
+  the result of the C4 arm. So C4's numbers hold: German Recall@10 46 to 70 percent, and on the second
+  set English +6.3 points, lower bound +1.3. With default settings every question equals today's.
+- The whole way was walked on a throwaway Qdrant v1.16.3 with two invented users: filled by the
+  code of `main`, upgraded, migrated during uploads and deletions, checked, switched, switched back, and back to
+  the old code. No deleted document stayed and no foreign passage came up.
+- Migration of 500 invented text documents with 16,161 old points on 4 cores: 15.5 minutes, 31,228 new
+  points, 1.0 GB for the script beside 0.95 GB for the service (0.57 without
+  the new encoder), 2.06 GB at the peak. In the 3 GB of Lite no room is left for two parsers then, so
+  Lite runs it in a container of its own.
+- In Lite's worst moment (C4's measurement, repeated) the service fits as in C4: a question takes 5 ms
+  in the new encoder and 22 in BGE.
+- A review then broke it on purpose, with failed writes, kills between two batches and hand-moved data. What
+  it found is corrected and tested: a document without a file could lose its last copy, or
+  arrive cut, while `--check` was content. While both indexes are written an upload takes about a third
+  longer; with the new one alone, less than a third of today's time.
+- **Open:** the move itself, on both hosts. The time depends on the real documents. English paraphrases
+  can get worse (C4). What users notice after the switch is not measured.
 
 **C6.** A language setting, German data in the image, and OCR for single scanned pages
 inside a normal PDF. The cache key gains language and version. Attachments and `source`

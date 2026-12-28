@@ -10,6 +10,7 @@ import shutil
 import sys
 import threading
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,31 +26,31 @@ REPO = Path(__file__).resolve().parents[3]
 def test_the_index_keeps_its_encoder_and_refuses_another():
     async def body():
         def kept():
-            return DA.get_qdrant().get_collection(DA.USER_DOCS_COLLECTION).config.metadata
+            return DA.get_qdrant().get_collection(DA.WRITTEN[0].collection).config.metadata
         assert kept() == {"encoder": "bge-base", "query_prefix": "", "schema": 1}
-        assert DA.ensure_collection() and kept() == DA.INDEX
+        assert DA.ensure_collection() and kept() == DA.WRITTEN[0].metadata
         before = await t.snapshot()
         for other in ({"encoder": "same-width"}, {"query_prefix": "query: "}, {"schema": 2}):
-            with patch.object(DA, "INDEX", {**DA.INDEX, **other}):
+            with patch.object(DA, "WRITTEN", (replace(DA.WRITTEN[0], **other),)):
                 try:
                     DA.ensure_collection()
                 except DA.WrongIndex as e:
                     assert "DOC_ENCODER" in str(e)
                 else:
                     raise AssertionError(f"{other} was accepted")
-            assert kept() == DA.INDEX and await t.snapshot() == before
+            assert kept() == DA.WRITTEN[0].metadata and await t.snapshot() == before
     t.run(body)
 
 
 def test_an_index_from_before_the_name_was_kept_gets_it():
     async def body():
-        client, name = DA.get_qdrant(), DA.USER_DOCS_COLLECTION
+        client, name = DA.get_qdrant(), DA.WRITTEN[0].collection
         info = client.get_collection(name)
         real, writes = client.get_collection, []
         info.config.metadata = None
         with patch.object(client, "get_collection", lambda n: info), \
              patch.object(client, "update_collection", lambda n, metadata: writes.append((n, metadata))):
-            with patch.object(DA, "INDEX", {**DA.INDEX, "encoder": "other"}):
+            with patch.object(DA, "WRITTEN", (replace(DA.WRITTEN[0], encoder="other"),)):
                 try:
                     DA.ensure_collection()
                 except DA.WrongIndex:
@@ -57,7 +58,7 @@ def test_an_index_from_before_the_name_was_kept_gets_it():
                 else:
                     raise AssertionError("an old index was taken for one of the new encoder")
             assert not writes
-            assert DA.ensure_collection() and writes == [(name, DA.INDEX)]
+            assert DA.ensure_collection() and writes == [(name, DA.WRITTEN[0].metadata)]
         assert client.get_collection == real
     t.run(body)
 
@@ -400,7 +401,7 @@ def test_delete_while_the_document_is_embedded():
         encoder = t.Encoder()
         pause = Pause(encoder.encode, before=True)
         encoder.encode = pause
-        with patch.object(DS, "get_doc_encoder", lambda: encoder):
+        with patch.object(DS, "get_doc_encoder", lambda name: encoder):
             task = asyncio.create_task(DS.upload_document("late.txt", b"late zebra", ANN))
             await pause.wait()
             [row] = [r for r in await t.rows() if r["filename"] == "late.txt"]
@@ -443,7 +444,7 @@ def test_an_unreadable_database_is_an_error_and_not_a_guess():
 
 UNASKED = "file_path|scan_folder|query_points|scroll_points|count_points|add_points|load_parsed|save_parsed|parsed_headers"
 RULES = {
-    "the collection's name": re.compile(r"""["']user_docs["']|USER_DOCS_COLLECTION"""),
+    "the collection's name": re.compile(r"""["']user_docs(_granite\w*)?["']|WRITTEN\[\d\]\.collection"""),
     "the folder": re.compile(r"USER_DOCS_DIR|/user_docs(_parsed)?\b|(document_access|\bDA)\.PARSED_DIR|USER_DOCS_PARSED_DIR"),
     "the folder's name": re.compile(r"user_hash\(|_email_hash|sha256\((owner|user|e?mail)"),
     "a private part of document_access": re.compile(r"(document_access|\bDA)\._"),
@@ -458,6 +459,8 @@ RULES = {
 # Who may, and why.
 EXCEPTIONS = {
     "backend/retrieval/document_access.py": "it is the module",
+    "backend/retrieval/doc_index.py": "describes the indexes",
+    "backend/scripts/maintenance/reindex_user_docs.py": "compares and fills the indexes of all users",
     "backend/scripts/maintenance/merge_state.py": "merges two whole stores",
     "backend/scripts/maintenance/converge_emails.py": "renames the folders and keys of moved accounts",
     "backend/scripts/maintenance/fetch_lite_state.sh": "copies a whole store",

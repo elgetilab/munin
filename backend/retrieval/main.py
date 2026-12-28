@@ -866,6 +866,7 @@ async def api_status():
         # deploy (and any eval run) can assert the encoder/collection pair
         # instead of trusting cluster.env to be right.
         "paper_space": database.paper_space(),
+        "document_index": document_access.in_use(),
         "timestamp": datetime.utcnow().isoformat() + "Z",
     }
 
@@ -3200,10 +3201,10 @@ async def api_list_documents(
 ):
     """List the authenticated user's uploaded documents."""
     user_email = _require_user_email(request)
-    docs = await document_store.list_documents(
+    docs, answered = await document_store.inventory(
         user_email=user_email, conversation_id=conversation_id
     )
-    return {"documents": docs}
+    return {"documents": docs, "index_available": answered}
 
 
 @app.delete("/api/documents/{document_id}")
@@ -4586,6 +4587,13 @@ async def startup():
     qdrant = get_qdrant()
     neo4j = get_neo4j()
 
+    # The document index and its encoders. Before the chat store, like all that can stop
+    # the start: every document search would be noise, or every upload would fail.
+    document_access.ensure_collection()
+    for index in document_access.WRITTEN:
+        database.get_doc_encoder(index.encoder)
+    logger.info("Document index: %s", document_access.in_use())
+
     # Spawn the SSE stream-registry janitor (P1 #10). Drops streams
     # that have been done > 60s so the in-memory log doesn't grow
     # unbounded.
@@ -4604,14 +4612,6 @@ async def startup():
                 by_address)
     except Exception:
         logger.exception("Failed to initialize chat store")
-
-    # Ensure the Qdrant user_docs collection exists (best-effort)
-    try:
-        document_access.ensure_collection()
-    except document_access.WrongIndex:
-        raise   # do not start: every document search would be noise
-    except Exception as e:
-        logger.warning("Failed to ensure user_docs collection: %s", e)
 
     # Records for documents from before the table. The start does not wait: a
     # document without a record belongs to whoever it belonged to before.

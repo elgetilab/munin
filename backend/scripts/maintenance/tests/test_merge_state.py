@@ -490,7 +490,7 @@ def test_qdrant_export_merge_idempotent_and_conflicts(tmp_path, capsys):
         assert run(capsys, *args, "--on-conflict", "keep-target")[0] == 0
         M._q(QURL, "PATCH", f"/collections/{tgt_c}", {"metadata": {"encoder": "other"}})
         code, rep = run(capsys, *args, "--on-conflict", "keep-target", "--apply")
-        assert code == 2 and "encoder differs" in rep["refused"]
+        assert code == 2 and "index differs" in rep["refused"]
 
         # Into a target without the collection.
         new_c = f"t_new_{tag}"
@@ -500,8 +500,31 @@ def test_qdrant_export_merge_idempotent_and_conflicts(tmp_path, capsys):
         code, rep = run(capsys, "qdrant", "--url", QURL, "--collection", new_c,
                         "--source", str(export), "--apply", "--create-collection")
         assert code == 0 and rep["target_points_after"] == 12
+
+        # An index with keywords comes over whole: its sparse vectors, what it says
+        # about itself, and what is filtered by.
+        kw, copy = f"t_kw_{tag}", f"t_kwcopy_{tag}"
+        about = {"encoder": "granite-107m", "query_prefix": "", "schema": 2, "chunk_tokens": 256, "keywords": 1}
+        M._q(QURL, "PUT", f"/collections/{kw}", {
+            "vectors": {"size": 8, "distance": "Cosine"}, "metadata": about,
+            "sparse_vectors": {"terms": {"modifier": "idf"}}})
+        M._q(QURL, "PUT", f"/collections/{kw}/index?wait=true",
+             {"field_name": "upload_time", "field_schema": "datetime"})
+        M._q(QURL, "PUT", f"/collections/{kw}/points?wait=true", {"points": [
+            {**p, "vector": {"": p["vector"], "terms": {"indices": [7], "values": [1.5]}}} for p in lite]})
+        assert M.main(["qdrant-export", "--url", QURL, "--collection", kw, "--out", str(export)]) == 0
+        into_copy = ["qdrant", "--url", QURL, "--collection", copy, "--source", str(export), "--apply"]
+        code, rep = run(capsys, *into_copy, "--create-collection")
+        assert code == 0 and rep["target_points_after"] == 12 and rep["replan_after_write"] == "no-op"
+        a, b = (M._collection_info(QURL, c) for c in (kw, copy))
+        assert a["config"]["params"] == b["config"]["params"] and b["config"]["metadata"] == about
+        assert b["payload_schema"]["upload_time"]["data_type"] == "datetime"
+        # Other chunks with the same encoder are another index.
+        M._q(QURL, "PATCH", f"/collections/{copy}", {"metadata": {"chunk_tokens": 512}})
+        code, rep = run(capsys, *into_copy)
+        assert code == 2 and "index differs" in rep["refused"]
     finally:
-        for c in (src_c, tgt_c, f"t_new_{tag}"):
+        for c in (src_c, tgt_c, f"t_new_{tag}", f"t_kw_{tag}", f"t_kwcopy_{tag}"):
             try:
                 M._q(QURL, "DELETE", f"/collections/{c}")
             except RuntimeError:

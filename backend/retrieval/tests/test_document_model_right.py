@@ -109,6 +109,12 @@ def as_user(cid=None, user=ANN):
         current_conversation_id.reset(tokens[1])
 
 
+async def put_into_p1(n):
+    async with t.chat_store.write_txn() as db:
+        await db.execute("UPDATE documents SET project_id = 'p1' WHERE id = ?", (doc(n),))
+    await DS._embed_chunks([DS.Passage(f"zebra {SECRET}")], ANN, doc(n), "secret.txt", "t", project_id="p1")
+
+
 def run(body, *, check=True):
     async def go():
         for n, (name, data, _) in FILES.items():
@@ -116,7 +122,7 @@ def run(body, *, check=True):
                 _, path = await DA.new_document(ANN, name)
             Path(path).write_bytes(data)
             if name.endswith(".txt"):
-                assert await DS._embed_chunks([data.decode()], ANN, doc(n), name, "2026-11-01T00:00:00Z")
+                assert await DS._embed_chunks([DS.Passage(data.decode())], ANN, doc(n), name, "2026-11-01T00:00:00Z")
         t.use_check(check)
         withhold_ext.WITHHELD.update(CLOSED)
         with patch.object(vision, "model_sees_images", lambda: True), sandbox_service() as box:
@@ -199,12 +205,12 @@ def test_list_and_search():
         assert found["note"].endswith(DA.WITHHELD)
 
         # Many withheld passages do not push out the others.
-        await DS._embed_chunks([f"zebra {SECRET} {i}" for i in range(30)], ANN, doc(21), "secret.txt", "t")
+        await DS._embed_chunks([DS.Passage(f"zebra {SECRET} {i}") for i in range(30)], ANN, doc(21), "secret.txt", "t")
         found = await DS.search_user_docs("zebra", ANN, top_k=3)
         assert [h["document_id"] for h in found["results"]] == [doc(22)]
 
         # A project in which everything is withheld is not answered from elsewhere.
-        await DS._embed_chunks([f"zebra {SECRET}"], ANN, doc(21), "secret.txt", "t", project_id="p1")
+        await put_into_p1(21)
         found = await DS.search_user_docs("zebra", ANN, project_id="p1")
         assert (found["results"], found["sources_used"]) == ([], ["project"]) and found["withheld"]
     run(body)
@@ -310,7 +316,7 @@ def test_a_check_is_not_asked_without_the_project_when_the_index_fails():
             raise ConnectionError("index down")
 
     async def body(box):
-        await DS._embed_chunks([f"zebra {SECRET}"], ANN, doc(21), "secret.txt", "t", project_id="p1")
+        await put_into_p1(21)
         async with t.chat_store.write_txn() as db:
             await db.execute("DELETE FROM documents WHERE id != ?", (doc(24),))
         DA._delete_points(ANN, doc(22))
@@ -469,7 +475,7 @@ def test_without_a_check_nothing_is_asked_or_added():
         cid = (await t.chat_store.create_conversation(user_email=ANN, persona="chat", title="t"))["id"]
         limits = []
         real = DA.query_points
-        with as_user(cid), patch.object(DA, "query_points", lambda v, w, limit: limits.append(limit) or real(v, w, limit)):
+        with as_user(cid), patch.object(DA, "query_points", lambda q, v, w, limit: limits.append(limit) or real(q, v, w, limit)):
             blocks, _ = await resolve(attached(21, 23, 25), cid)
             box.requests.clear()
             run_ = await sandbox.run_python("print(1)")

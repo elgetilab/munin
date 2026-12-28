@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 backfill_user_docs.py — re-embed uploaded documents that are on disk but
-missing from the `user_docs` Qdrant collection.
+missing from the search index. With a second index (DOC_ENCODER_SECOND) they go into
+both; to fill or compare two indexes use reindex_user_docs.py.
 
 WHY. `upload_document` writes the file to disk first and embeds second, and
 until 2026-09-01 an extraction that produced nothing returned status "stored"
@@ -12,17 +13,16 @@ to `search_user_docs`, silent everywhere. Six documents belonging to one user
 sat that way for three months. The extractor is fixed; this recovers what was
 lost while it was broken, and stays useful for the next extraction gap.
 
-Idempotent. A document that already has points in `user_docs` is skipped, so
+Idempotent. A document that already has points in the searched index is skipped, so
 re-running costs one scroll and nothing else.
 
 TWO LIMITS, both inherent rather than incidental:
 
-  * `conversation_id` and `project_id` are NOT recoverable. They were only ever
-    written into the Qdrant payload, never to disk, so a backfilled document
-    comes back user-global. `search_user_docs` falls back from project to
-    user-global, so a recovered document filed in a project is still found,
-    just not preferred inside that project. Re-uploading is the only way to
-    restore project scope.
+  * `conversation_id` and `project_id` come from the document's record. For a document
+    from before the records (2026-12) without points they are NOT recoverable: they were
+    only in the Qdrant payload, never on disk, so it comes back user-global. `search_user_docs`
+    falls back from project to user-global, so such a document is still found, just not
+    preferred inside its project. Re-uploading is the only way to restore project scope.
   * A user's email is recovered by hashing every email in the index and
     matching it against the directory name (the directory is
     sha256(email)[:16], one-way). A user whose every document failed to embed
@@ -130,58 +130,31 @@ async def _candidates(embedded: set[str], only_hash: str | None) -> list[dict]:
                 "bytes": os.path.getsize(path),
                 "status": doc.status,
                 "text": text,
-                "chunks": DS.chunk_text(text),
+                "doc": doc,
                 "path": path,
             })
     return out
 
 
 async def _embed(row: dict, user_email: str) -> int:
-    """Upsert one document's chunks. Returns the number of points written."""
-    import uuid
-    from qdrant_client.http import models as qm
-
-    encoder = DS.get_doc_encoder()
+    """Index one document. Returns the number of points written."""
+    encoder = DS.get_doc_encoder(DA.WRITTEN[0].encoder)
     DA.ensure_collection()   # raises when the index was built with another encoder
     if DA.get_qdrant() is None or encoder is None:
         raise SystemExit("Qdrant or the encoder unavailable; refusing to write")
-
-    chunks = row["chunks"]
-    vectors = encoder.encode(chunks, show_progress_bar=False).tolist()
     # Upload time is taken from the FILE, not from now: the document was
     # uploaded when the user uploaded it, and list_documents sorts on this.
     try:
-        from datetime import datetime, timezone
-        mtime = os.path.getmtime(row["path"])
-        upload_time = (datetime.fromtimestamp(mtime, tz=timezone.utc)
-                       .isoformat().replace("+00:00", "Z"))
+        upload_time = DA._iso(os.path.getmtime(row["path"]))
     except OSError:
         upload_time = DS._iso_now()
-
-    points = [
-        qm.PointStruct(
-            id=str(uuid.uuid4()),
-            vector=vec,
-            payload={
-                "user_email": user_email,
-                # Unrecoverable, see the module docstring. Explicit None rather
-                # than omitted so the payload shape matches a fresh upload.
-                "conversation_id": None,
-                "project_id": None,
-                "document_id": row["document_id"],
-                "filename": row["filename"],
-                "chunk_index": i,
-                "chunk_text": chunk,
-                "total_chunks": len(chunks),
-                "upload_time": upload_time,
-                # Marks a recovered document, so a future audit can tell these
-                # apart from documents that embedded correctly on upload.
-                "backfilled": True,
-            },
-        )
-        for i, (chunk, vec) in enumerate(zip(chunks, vectors))
-    ]
-    return await DA.add_points(user_email, row["document_id"], points)
+    record = (await DA._rows([row["document_id"]])).get(row["document_id"]) or {}
+    return await DS.index_document(
+        row["doc"], user_email, row["document_id"], row["filename"], upload_time,
+        record.get("conversation_id"), record.get("project_id"),
+        # Marks a recovered document, so a future audit can tell these
+        # apart from documents that embedded correctly on upload.
+        {"backfilled": True})
 
 
 def _prune_ocr_cache(dry_run: bool) -> None:
@@ -266,9 +239,9 @@ async def main() -> int:
     # service's next start. They are not to be indexed again.
     rows = [r for r in rows if r["user_hash"] not in emails
             or await DA.may_read(emails[r["user_hash"]], r["document_id"])]
-    recoverable = [r for r in rows if r["chunks"] and r["user_hash"] in emails]
-    unresolved = [r for r in rows if r["chunks"] and r["user_hash"] not in emails]
-    empty = [r for r in rows if not r["chunks"]]
+    recoverable = [r for r in rows if r["text"].strip() and r["user_hash"] in emails]
+    unresolved = [r for r in rows if r["text"].strip() and r["user_hash"] not in emails]
+    empty = [r for r in rows if not r["text"].strip()]
 
     print(f"\nunembedded text documents on disk: {len(rows)}")
     print(f"  recoverable:              {len(recoverable)}")
@@ -290,13 +263,13 @@ async def main() -> int:
               f"bytes={r['bytes']} — {hint}")
     for r in unresolved:
         print(f"    [no-email] {r['user_hash']}/{r['document_id']} {r['ext']} "
-              f"chunks={len(r['chunks'])} — pass --email for this user")
+              f"chars={len(r['text'])}: pass --email for this user")
 
     written = 0
     for r in recoverable:
         email = emails[r["user_hash"]]
         label = (f"{r['user_hash']}/{r['document_id']} {r['ext']} "
-                 f"chars={len(r['text'])} chunks={len(r['chunks'])}")
+                 f"chars={len(r['text'])}")
         if args.dry_run:
             print(f"    [would embed] {label}")
             continue

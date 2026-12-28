@@ -47,6 +47,8 @@ SUBCOMMANDS
   files                   Copy user_docs/<user-hash>/<doc_id>/<file> trees with
                           collision checks (sha256 per file). Never overwrites.
 
+  qdrant-collections      Names of the document collections. There can be two
+                          (docs/ops/DOCUMENT-INDEX.md).
   qdrant-export           Scroll a collection (vectors + payloads) to JSONL.
   qdrant                  Upsert an export into a target collection after
                           checking point-id collisions and documents already
@@ -964,10 +966,15 @@ def _scroll(base: str, coll: str, with_vector: Any = True, flt: Optional[dict] =
 
 
 def _built_with(metadata: Optional[dict]) -> dict:
-    """Encoder and query prefix of an index. One without them is from before they
-    were kept (document_access.FIRST_ENCODER)."""
-    m = metadata or {}
-    return {"encoder": m.get("encoder", "bge-base"), "query_prefix": m.get("query_prefix", "")}
+    """What an index says about itself (doc_index.py in the service). One without
+    that is the first one, from before it was kept."""
+    return {"encoder": "bge-base", "query_prefix": "", "schema": 1, **(metadata or {})}
+
+
+def cmd_qdrant_collections(a: argparse.Namespace) -> int:
+    names = [c["name"] for c in _q(_qurl(a), "GET", "/collections")["result"]["collections"]]
+    print("\n".join(sorted(n for n in names if n.startswith("user_docs"))))
+    return EXIT_OK
 
 
 def cmd_qdrant_export(a: argparse.Namespace) -> int:
@@ -981,7 +988,10 @@ def cmd_qdrant_export(a: argparse.Namespace) -> int:
     try:
         meta = {"_meta": {"collection": a.collection,
                           "vectors": info["config"]["params"]["vectors"],
+                          "sparse_vectors": info["config"]["params"].get("sparse_vectors"),
                           "metadata": info["config"].get("metadata") or {},
+                          "payload_indexes": {k: v["data_type"] for k, v in
+                                              (info.get("payload_schema") or {}).items()},
                           "points_count": info.get("points_count"),
                           "exported_at": utc_stamp(), "since": a.since}}
         out.write(json.dumps(meta) + "\n")
@@ -1036,8 +1046,9 @@ def cmd_qdrant(a: argparse.Namespace) -> int:
         tgt_enc = _built_with(info["config"].get("metadata"))
         if src_enc != tgt_enc:
             # Equal widths do not make vectors comparable.
-            report["refused"] = (f"encoder differs: source {src_enc} target {tgt_enc}. Copy the files "
-                                 "and index them on the target (backfill_user_docs.py)")
+            report["refused"] = (f"index differs: source {src_enc} target {tgt_enc}. Import it into a "
+                                 "collection of its own name and run reindex_user_docs.py "
+                                 "(docs/ops/DOCUMENT-INDEX.md)")
             emit(report, a.report)
             return EXIT_REFUSED
 
@@ -1109,12 +1120,14 @@ def cmd_qdrant(a: argparse.Namespace) -> int:
         return EXIT_OK
     if info is None:
         _q(base, "PUT", f"/collections/{a.collection}",
-           {"vectors": src_vec, "metadata": meta.get("metadata") or {}})
+           {"vectors": src_vec, "metadata": meta.get("metadata") or {},
+            **({"sparse_vectors": meta["sparse_vectors"]} if meta.get("sparse_vectors") else {})})
         report["created_collection"] = True
-    for field_name in ("user_email", "conversation_id", "document_id"):
+    fields = {f: "keyword" for f in ("user_email", "conversation_id", "document_id")}
+    for field_name, kind in {**fields, **(meta.get("payload_indexes") or {})}.items():
         # Same indexes document_access.ensure_collection creates; idempotent.
         _q(base, "PUT", f"/collections/{a.collection}/index?wait=true",
-           {"field_name": field_name, "field_schema": "keyword"})
+           {"field_name": field_name, "field_schema": kind})
     for i in range(0, len(todo), 64):
         batch = [{"id": p["id"], "vector": p["vector"], "payload": p.get("payload") or {}}
                  for p in todo[i:i + 64]]
@@ -1165,6 +1178,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     f.add_argument("--report")
     f.add_argument("--apply", action="store_true")
 
+    c = sub.add_parser("qdrant-collections", help="names of the document collections")
+    c.add_argument("--url", help="default http://$QDRANT_HOST:$QDRANT_PORT")
+
     e = sub.add_parser("qdrant-export", help="scroll a collection to JSONL")
     e.add_argument("--url", help="default http://$QDRANT_HOST:$QDRANT_PORT")
     e.add_argument("--collection", default="user_docs")
@@ -1191,6 +1207,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 print(json.dumps(info))
             return EXIT_OK
         return {"db": cmd_db, "files": cmd_files, "qdrant-export": cmd_qdrant_export,
+                "qdrant-collections": cmd_qdrant_collections,
                 "qdrant": cmd_qdrant}[a.cmd](a)
     except Exception as exc:  # noqa: BLE001 - one place turns errors into exit 1
         note(f"error: {exc}")

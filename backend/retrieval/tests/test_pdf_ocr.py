@@ -86,8 +86,8 @@ def _patched(tmpdir, *, qdrant=None, bge=None, extract="", ocr_text=None,
         DA.OCR_CACHE_DIR = os.path.join(tmpdir, "ocr")
         os.makedirs(DA.OCR_CACHE_DIR, exist_ok=True)
     DA.get_qdrant = lambda: qdrant
-    DS.get_doc_encoder = lambda: bge
-    DA.ensure_collection = lambda: True
+    DS.get_doc_encoder = lambda name: bge
+    DA.ensure_collection = lambda *_: True
 
     async def _parse(path, ext, *_):
         text = ocr_text if path.endswith("_ocr.pdf") else extract

@@ -113,7 +113,7 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
     except (TypeError, ValueError):
         limit = _LIST_LIMIT_DEFAULT
 
-    docs = await document_store.list_documents(user_email=user_email)
+    docs, answered = await document_store.inventory(user_email=user_email)
     total = len(docs)
     page = docs[:limit]
     status = (await document_access.model_status(user_email, [d.get("document_id") for d in page])
@@ -158,7 +158,13 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
             ext = os.path.splitext(d.get("filename") or "")[1].lower()
             kinds["text" if ext in docparse.EXTENSIONS else "image" if ext in _IMAGE_EXTS else "data"].append(d)
     notes = []
-    if kinds["text"]:
+    if not answered:
+        out["note_index"] = (
+            "The search index gives no answer right now. So it is not known which of these files can be "
+            "searched, whatever their status says, and documents that exist only in the index are missing "
+            "here. Tell the user that this list may be incomplete for a technical reason."
+        )
+    elif kinds["text"]:
         names = ", ".join(sorted(f"{d.get('filename') or '?'}: {_why_unsearchable(d)}" for d in kinds["text"])[:5])
         notes.append(
             f"{len(kinds['text'])} text document(s) are stored but NOT embedded, "
@@ -187,7 +193,7 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
             f"({', '.join(hidden[:5])}). It was left out when the file was read. Tell the user when "
             f"they ask about the file."
         )
-    if total == 0:
+    if total == 0 and answered:
         # Say what an empty result MEANS. The store being genuinely empty and
         # the tool being unable to see it are different situations, and the
         # model has no other way to tell them apart.
