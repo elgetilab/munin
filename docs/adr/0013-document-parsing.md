@@ -2,7 +2,7 @@
 
 - Status: **proposed**
 - Date: 2026-12-27
-- Slices: C3, C6, F1, F2
+- Slices: C3, C6, F1, F2, F6
 
 ## Context
 

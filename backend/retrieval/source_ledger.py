@@ -196,6 +196,11 @@ class Ledger:
             d = norm_doi(m.group(0))
             self.add("paper", "doi:" + d, {"doi": d, "source_type": "user"}, turn)
 
+    def web_urls(self) -> set[str]:
+        """Addresses of the web pages and papers tools found."""
+        return {e.record["url"] for e in self.entries.values()
+                if e.kind != "artifact" and isinstance(e.record.get("url"), str)}
+
     def artifact_id(self, art: dict, turn: int = 0) -> Optional[str]:
         aid = art.get("registered_artifact_id") or art.get("id")
         if not aid:

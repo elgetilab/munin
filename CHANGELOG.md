@@ -38,6 +38,12 @@ addresses to account numbers. Without it people see an empty account.
 - Cluster installs: the limit for chat history follows the model's context window after
   every deploy, not only after a restart of vLLM.
 
+- Replies show images only from Munin itself; an outside image is a link. A link that
+  neither the user nor a search brought in shows its full address and asks before it opens.
+- `source` opens a web address only when the user wrote it or a tool found it, as
+  `web_fetch` does.
+- The chat page has a Content-Security-Policy (`frontend/caddy/chat-csp.caddy`).
+
 ### Removed
 
 - The standalone Deep Research page and its daemon. Deep Research lives in the chat.
@@ -51,6 +57,10 @@ addresses to account numbers. Without it people see an empty account.
 - **Identity:** requests carry `X-Munin-User` (the account number). Code that keyed its
   own data by `X-Munin-Email` should move to it; `X-Munin-Email` is the primary address.
 - **Settings that no longer exist:** `MUNIN_URL_RESEARCH`, `DEEPRESEARCH_ENABLED`.
+- **Content-Security-Policy:** an edition whose chat page loads anything from another host,
+  or signs in on a host other than `auth.<domain>`, has to add it to
+  `frontend/caddy/chat-csp.caddy`. A deployment with its own web server should send the
+  same policy.
 - **On by default now:** skills (`MUNIN_SKILLS=off` turns them off).
 - **Schema versions:** `chats.db` and `gateway.db` carry one in `PRAGMA user_version`,
   now 1.

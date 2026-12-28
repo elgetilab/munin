@@ -634,6 +634,26 @@ def _is_canonical_reference_url(url: str) -> bool:
         return False
 
 
+def unknown_address(url) -> Optional[str]:
+    """Why the model may not request this address, or None when it may.
+
+    An address is known when the user wrote it or a tool found it
+    (`current_search_urls`), or when it is a paper's identifier. None in the
+    ContextVar means the gate is not wired (standalone tests, direct tool
+    calls by an API client). Every tool that requests an address the model
+    names asks here, before any request.
+    """
+    allow = current_search_urls.get()
+    if allow is None or (isinstance(url, str) and url in allow) or _is_canonical_reference_url(url):
+        return None
+    return (
+        "URL not from any prior tool result in this conversation. "
+        "Only fetch a URL that a prior tool result returned; to "
+        "find one, call `search` first. Do not invent URLs from "
+        "prior knowledge."
+    )
+
+
 def looks_like_bot_check(content: str) -> bool:
     """True when the extracted text is an anti-bot interstitial rather than
     the page. Deliberately requires BOTH a marker and a very short extract:
@@ -775,20 +795,9 @@ async def web_fetch_content(
     # AND from URLs in user-message content, then updated in place by
     # `web_search` and by the executor, which records the URLs in every
     # tool result as it returns (`chat_service._record_tool_result_urls`).
-    # `None` means the gate is unwired (standalone tests,
-    # back-compat) and gating is skipped.
-    allow = current_search_urls.get()
-    if (allow is not None and isinstance(url, str) and url not in allow
-            and not _is_canonical_reference_url(url)):
-        return {
-            "error": (
-                "URL not from any prior tool result in this conversation. "
-                "Only fetch a URL that a prior tool result returned; to "
-                "find one, call `search` first. Do not invent URLs from "
-                "prior knowledge."
-            ),
-            "url": url,
-        }
+    refused = unknown_address(url)
+    if refused:
+        return {"error": refused, "url": url}
 
     # PMC is served through NCBI's API, not scraped: the HTML page returns an
     # anti-bot interstitial to us, while efetch returns the same article.

@@ -81,7 +81,9 @@ test.describe('HTML preview', () => {
   });
 
   test('a page that sends its own frame elsewhere is put back', async ({ page }) => {
-    await page.route('https://example.org/**', route => route.fulfill({ contentType: 'text/html', body: '<p id="away">elsewhere</p>' }));
+    // The app's own policy (frame-src) stops the request itself.
+    const reached: string[] = [];
+    await page.route('https://example.org/**', route => { reached.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body: '<p id="away">elsewhere</p>' }); });
     await withDocument(page, 'a-nav', 'Mover', 'text/html',
       '<button id="go" onclick="location.href = \'https://example.org/\'">go</button>');
     await page.goto('/');
@@ -89,6 +91,7 @@ test.describe('HTML preview', () => {
     await frameOf(page).locator('#go').click();
     await expect(page.getByText('This page tried to open another address inside the preview, so it was reloaded.')).toBeVisible();
     await expect(frameOf(page).locator('#go')).toBeVisible();
+    expect(reached).toEqual([]);
   });
 
   test('a Chart.js page draws with the bundled copy', async ({ page }) => {

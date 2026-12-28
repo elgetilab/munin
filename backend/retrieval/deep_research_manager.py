@@ -26,6 +26,7 @@ from typing import Any, Optional
 
 import deep_research_agent as _dr
 import research_store
+from mcp.context import current_search_urls
 from usage_tracker import (aggregate_totals, current_model_tally,
                            current_usage_aggregator, primary_model)
 
@@ -88,6 +89,9 @@ async def _run(job_id: str, question: str, depth: str,
     model_tally: dict[str, int] = {}
     current_usage_aggregator.set(usage_agg)
     current_model_tally.set(model_tally)
+    # The job's own list of known addresses. A resumed job starts outside a
+    # chat turn, where none is bound and `source` would not check.
+    current_search_urls.set(set(current_search_urls.get() or ()))
 
     async def _progress(event: str, data: dict) -> None:
         # Every agent milestone becomes a render-ready event in the durable log.

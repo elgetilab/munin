@@ -2,6 +2,21 @@
  "note": "Same-code userfail runs for compare's run-level noise. Each set holds groups (the replicate tags of one arm) that ran identical retrieval code; the spread of group means within a set is the batch noise, the spread within a group the replicate noise. A singleton set adds replicate noise only. Add every new A/A or same-image pair here.",
  "sets": [
   {
+   "image": "16c6a8157f03 (main 58dfd6f4, Qwen4-35B-A3B, 256k)",
+   "groups": [
+    [
+     "2026-12-27_full-a4g1-r1",
+     "2026-12-27_full-a4g1-r2",
+     "2026-12-27_full-a4g1-r3"
+    ],
+    [
+     "2026-12-27_full-a4g2-r1",
+     "2026-12-27_full-a4g2-r2",
+     "2026-12-27_full-a4g2-r3"
+    ]
+   ]
+  },
+  {
    "image": "785d245c4fdf (main a95c7e5)",
    "groups": [
     [

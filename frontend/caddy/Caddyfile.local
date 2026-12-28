@@ -139,6 +139,8 @@
 	handle {
 		import local-auth
 		root * /srv/static/chat
+		# VITE_AUTH_BASE, for a page opened as 127.0.0.1.
+		import chat-csp.caddy http://localhost
 		try_files {path} /index.html
 		file_server
 	}

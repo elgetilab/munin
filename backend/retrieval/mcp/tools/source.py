@@ -639,6 +639,10 @@ async def _fetch_and_extract_web(url: str, tr: AgentTrace) -> dict:
     if not P.may_fetch(P.NET_WEB):
         return {"outcome": "out_of_scope", "reason": "web egress off",
                 "ref_resolved": {"url": url}}
+    from mcp.tools.web import unknown_address
+    refused = unknown_address(url)
+    if refused:
+        return {"outcome": "unresolved", "reason": refused, "ref_resolved": {"url": url}}
     text, title, status = await _fetch_web_text(url)
     if not text or len(text) < _WEB_MIN_TEXT_CHARS:
         reason = {

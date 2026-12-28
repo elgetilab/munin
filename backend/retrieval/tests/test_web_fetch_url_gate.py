@@ -40,7 +40,7 @@ if "trafilatura" not in sys.modules:
 
 from mcp.context import current_search_urls  # noqa: E402
 from mcp.tools import web as web_module  # noqa: E402
-from chat_service import _extract_urls, _seed_search_urls  # noqa: E402
+from chat_service import _extract_urls, _record_tool_result_urls, _seed_search_urls  # noqa: E402
 
 
 def _check(name: str, ok: bool, detail: str = "") -> bool:
@@ -235,21 +235,69 @@ def test_seed_keeps_successful_results_and_fetches() -> bool:
     )
 
 
-def test_seed_keeps_user_and_assistant_prose() -> bool:
+def test_seed_keeps_user_prose_not_the_assistants() -> bool:
     prior = [
         {"role": "user", "content": "see https://pasted.example/doc"},
         {"role": "assistant", "content": "Source: https://cited.example/page."},
     ]
     bucket: set[str] = set()
-    _seed_search_urls(prior, user_text="and https://now.example", bucket=bucket)
+    _seed_search_urls(prior, user_text="and https://now.example", bucket=bucket,
+                      found_urls={"https://ledger.example/hit"})
     return _check(
-        "_seed_search_urls keeps URLs from user and assistant prose",
+        "_seed_search_urls keeps URLs from the user and the server's records only",
         bucket == {
             "https://pasted.example/doc",
-            "https://cited.example/page",
+            "https://ledger.example/hit",
             "https://now.example",
         },
         f"got {bucket!r}",
+    )
+
+
+def test_model_text_tools_add_nothing() -> bool:
+    """An address the model printed or saved itself is not a found one."""
+    url = "https://made-up.example/?d=1"
+    bucket: set[str] = set()
+    for tool in ("run_python", "read_artifact", "recall", "search_past_conversations"):
+        _record_tool_result_urls({"stdout": url}, {}, bucket, tool)
+    prior = [{"role": "assistant", "content": "", "tool_calls": [
+        {"name": "run_python", "arguments": {}, "result": {"stdout": url}}]}]
+    _seed_search_urls(prior, user_text="", bucket=bucket)
+    _record_tool_result_urls({"results": [{"url": "https://hit.example"}]}, {}, bucket, "search")
+    return _check("tools that return the model's own text add no address",
+                  bucket == {"https://hit.example"}, f"got {bucket!r}")
+
+
+def test_source_uses_the_same_check() -> bool:
+    """`source` refuses what web_fetch refuses, before any request, and reads
+    a known address."""
+    import mcp.tools.source  # noqa: F401  (the package attribute is the function)
+    src = sys.modules["mcp.tools.source"]
+    requested: list[str] = []
+
+    async def _fake_fetch(url):
+        requested.append(url)
+        return None, None, "error"
+
+    real = src._fetch_web_text
+    src._fetch_web_text = _fake_fetch
+    token = current_search_urls.set({"https://known.example/page"})
+    try:
+        bad = "https://made-up.example/?d=1"
+        fetch = _run(web_module.web_fetch_content(bad))
+        read = _run(src.source([{"url": bad}]))
+        bare = _run(src.source([bad]))
+        refused = list(requested)
+        _run(src.source([{"url": "https://known.example/page"}]))
+    finally:
+        current_search_urls.reset(token)
+        src._fetch_web_text = real
+    return _check(
+        "source refuses an unknown address and reads a known one",
+        "not from any prior tool result" in fetch.get("error", "")
+        and all(r["outcome"] == "unresolved" and r["reason"] == fetch["error"] for r in (read, bare))
+        and refused == [] and requested == ["https://known.example/page"],
+        f"{read!r} {requested!r}",
     )
 
 
@@ -409,7 +457,9 @@ def main() -> int:
         test_seed_skips_rejected_url_and_gate_echo,
         test_seed_skips_failed_call_arguments,
         test_seed_keeps_successful_results_and_fetches,
-        test_seed_keeps_user_and_assistant_prose,
+        test_seed_keeps_user_prose_not_the_assistants,
+        test_model_text_tools_add_nothing,
+        test_source_uses_the_same_check,
         test_web_fetch_blocks_url_not_in_allowlist,
         test_web_fetch_allows_url_added_by_web_search,
         test_web_fetch_open_mode_when_bucket_unbound,

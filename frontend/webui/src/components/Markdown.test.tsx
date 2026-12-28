@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useChatStore } from '../stores/chatStore';
 import { Markdown } from './Markdown';
 
 /**
@@ -66,9 +67,9 @@ describe('Markdown — dangerous URL schemes are stripped', () => {
   });
 
   it('an image gets a white backing, so transparent plots read in both themes', () => {
-    renderMd('![A plot](https://example.org/plot.png)');
+    renderMd('![A plot](/api/artifacts/c1/a1)');
     const img = screen.getByRole('img', { name: 'A plot' });
-    expect(img).toHaveAttribute('src', 'https://example.org/plot.png');
+    expect(img).toHaveAttribute('src', '/api/artifacts/c1/a1');
     expect(img).toHaveClass('bg-white', 'max-w-full');
   });
 });
@@ -418,5 +419,46 @@ describe('Markdown — LaTeX-style delimiters render via KaTeX', () => {
     expect(container.querySelector('.katex')).not.toBeNull();
     expect(container.textContent).not.toContain('\\(');
     expect(container.textContent).not.toContain('\\)');
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────
+// Nothing leaves without the user
+// ────────────────────────────────────────────────────────────────────
+
+describe('Markdown: outside addresses', () => {
+  afterEach(() => { vi.restoreAllMocks(); useChatStore.setState({ messages: [] }); });
+
+  it('an outside image is a link, not a request', () => {
+    const { container } = renderMd('![chart](https://example.org/p.png?d=secret) ![x](//example.org/q.png)');
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Image: chart' })).toHaveAttribute('href', 'https://example.org/p.png?d=secret');
+  });
+
+  it('a link nobody brought in shows its full address and asks', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderMd('[the report](https://example.org/r?d=secret)');
+    const click = () => fireEvent.click(screen.getByRole('link', { name: 'the report' }));
+    expect(click()).toBe(false);   // default prevented
+    expect(screen.getByTestId('open-link-address')).toHaveTextContent('https://example.org/r?d=secret');
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    click();
+    fireEvent.click(screen.getByRole('button', { name: 'Open in new tab' }));
+    expect(open).toHaveBeenCalledWith('https://example.org/r?d=secret', '_blank', 'noopener,noreferrer');
+  });
+
+  it('middle click asks too', () => {
+    renderMd('[x](https://example.org/r)');
+    fireEvent(screen.getByRole('link', { name: 'x' }), new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  it('a link the user wrote opens as before', () => {
+    useChatStore.setState({ messages: [{ id: 'u', role: 'user', content: 'read https://example.org/r' }] as never });
+    renderMd('[x](https://example.org/r)');
+    fireEvent.click(screen.getByRole('link', { name: 'x' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });

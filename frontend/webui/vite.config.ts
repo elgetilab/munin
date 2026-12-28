@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { createReadStream, readFileSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -52,7 +52,21 @@ function vadAssets(): Plugin {
   }
 }
 
+/**
+ * `vite preview` (the browser tests) sends the policy Caddy sends, from the same
+ * file, so a page part it would block fails a test. The image build has no caddy/
+ * folder and never runs the preview server.
+ */
+function chatPolicy(): Record<string, string> {
+  const file = join(root, '../caddy/chat-csp.caddy')
+  if (!existsSync(file)) return {}
+  const policy = /^header Content-Security-Policy "(.+)"$/m.exec(readFileSync(file, 'utf8'))?.[1]
+  if (!policy) throw new Error('caddy/chat-csp.caddy: no policy found')
+  return { 'Content-Security-Policy': policy.replaceAll('{args[0]}', 'http://auth.localhost') }
+}
+
 export default defineConfig({
+  preview: { headers: chatPolicy() },
   plugins: [react(), tailwindcss(), vadAssets()],
   build: {
     outDir: '../static/chat',

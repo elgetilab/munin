@@ -58,7 +58,7 @@ is one branch. "CP" is the CORE-PLAN item.
 | **A1** Account lifecycle hardening | new | S | |
 | **A2** Safe upgrade and release line | 12 | M | |
 | **A3** Document-search baseline | 0 | M | |
-| **A4** Baseline and noise reference on the current model | new | S code, long runs | |
+| **A4** Baseline and noise reference on the current model (done) | new | S code, long runs | |
 
 **A1.** Small fixes in `frontend/auth` and `frontend/gateway` that must exist before any
 access right refers to a user or group. The details are with the owner, not in this
@@ -125,7 +125,15 @@ build, same arguments (two GPUs, 262,144 window, 8 requests), a KV cache of 2.13
 against 2.14M, 193 against 187 tokens per second. It takes both GPUs; one GPU only
 allows a 65,536 window. A test instance uses it with
 `deploy.sh instance up <slug> --name <n> --vllm-url URL --serve tp2`, and
-`benchmarks/scripts/noise_reference.sh` drives the six runs. The runs are still open.
+`benchmarks/scripts/noise_reference.sh` drives the six runs.
+
+*Result (2026-12-27, `2026-12-27_full-a4g1-r1` to `a4g2-r3`):* done, all 111 cases in every
+run, no infrastructure errors.
+- The two groups pass 35.7 and 34.0 cases on average; single runs range from 31 to 38. The
+  comparison calls that "within noise", as it should for identical code.
+- With this set, three runs against three must differ by about 8 passed cases before the
+  difference counts, or by about 23 of 349 rubric points. One run against one says little.
+- With only two Qwen4 groups, the drift between batches still rests on the older sets.
 
 Found on the way: only the vLLM start scripts set `VLLM_MAX_CONTEXT`. After every
 `deploy.sh retrieval` on the large window, chats kept 60,000 tokens of context instead of
@@ -344,10 +352,16 @@ goes too.
 | Slice | CP | Size | Needs |
 |---|---|---|---|
 | **F1** XLSX, XLS, CSV searchable | 4 | M | C5 |
-| **F2** PPTX, EML, MSG and attachments | 4 | M | C5 |
+| **F2** PPTX, MSG and attachments | 4 | M | C5, F6 |
 | **F3** Office tools in the sandbox | 5 | S-M | |
 | **F4** Word and Excel skills | 5 | S-M | F3 |
 | **F5** Uploads as a `search` tier | 2 | M | C7, E4 |
+| **F6** EML searchable, without attachments | 4 | S | C5 |
+
+**Order, decided 2026-12-27:** F1 and F6 come directly after C5, ahead of phases D and E.
+On a set of 69 office questions, 22 have their answer in a spreadsheet or a mail, and all of
+them score 0 today. *Done when:* on such a set more than 90 percent of the answers in both
+formats are indexed, and no other format gets worse.
 
 - **F1**: `is_data_file` decides indexing, size limit, prompt text and API type at once.
   Split it, or spreadsheets get pasted into prompts. Index names, headers and text, not
@@ -363,7 +377,7 @@ goes too.
 |---|---|---|---|
 | **G1** Folder connector, one audience per folder | 10 | M | C3, D4 |
 | **G2** SMB rights per file | 10 | M-L | G1 |
-| **G3** Mail connector | 10 | L | F2, G1 |
+| **G3** Mail connector | 10 | L | F2, F6, G1 |
 | **G4** Checks for files, cited places and forbidden files | 9 | M | B7, F3 |
 | **G5** Scoped keys and a document-search endpoint | 11 | M | C5 |
 | **G6** Browser extension | 11 | M | G5 |

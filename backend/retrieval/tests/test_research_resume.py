@@ -129,6 +129,19 @@ async def test_maintenance_refuses_new_jobs(_bob_conv) -> bool:
     return _check("start during maintenance -> 503", r.status_code == 503, r.text)
 
 
+async def test_read_urls(bob_conv) -> bool:
+    """Later turns may open the pages a job read, and nothing it only wrote."""
+    page = "https://example.org/read"
+    for event in ({"type": "tool_result", "outcome": "resolved", "ref": {"url": page}},
+                  {"type": "tool_result", "outcome": "extraction_failed", "ref": {"url": "https://example.org/failed"}},
+                  {"type": "tool_result", "outcome": "resolved", "ref": {"doi": "10.1000/x"}},
+                  {"type": "tool_result", "summary": "a search"},
+                  {"type": "note", "claim": "https://example.org/written"}):
+        await research_store.append_event(BOB_JOB, {"t": 0, **event})
+    got = await research_store.read_urls(bob_conv)
+    return _check("read_urls returns the pages a job read", got == {page}, repr(got))
+
+
 def test_checkpoint_path_guard() -> bool:
     return (_check("checkpoint path refuses traversal", dr._checkpoint_path("../x") is None)
             and _check("checkpoint path refuses non-minted ids", dr._checkpoint_path("dr_x") is None)
@@ -143,7 +156,7 @@ async def _main() -> int:
         for t in (test_checkpoint_path_guard, test_traversal_id_rejected,
                   test_other_users_job_not_taken, test_running_job_not_restarted,
                   test_owner_can_resume, test_foreign_conversation_rejected,
-                  test_fresh_start_still_works, test_maintenance_refuses_new_jobs):
+                  test_fresh_start_still_works, test_maintenance_refuses_new_jobs, test_read_urls):
             try:
                 r = t() if t is test_checkpoint_path_guard else await t(bob_conv)
                 results.append(r)

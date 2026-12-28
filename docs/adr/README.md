@@ -22,7 +22,7 @@ record is not rewritten. A later one replaces it.
 | [0010](0010-core-prompt.md) | One core prompt file plus a domain block | B2, G7 | proposed |
 | [0011](0011-document-encoder.md) | Documents get their own encoder and a new collection | C2, C4, C5 | proposed |
 | [0012](0012-keyword-search.md) | Keyword search in Qdrant, beside the vectors | C4, C5 | proposed |
-| [0013](0013-document-parsing.md) | Uploads get their own parser, in a separate process | C3, C6, F1, F2 | proposed |
+| [0013](0013-document-parsing.md) | Uploads get their own parser, in a separate process | C3, C6, F1, F2, F6 | proposed |
 | [0014](0014-document-access.md) | Rights live in SQL, with a copy in the search index | C1, C5, D4, D5 | proposed |
 | [0015](0015-packs.md) | Two packs, corpus and science, on the internal registry | E1 to E7 | proposed |
 | [0016](0016-embedded-mode.md) | The host proxies one path to the gateway | D6 to D8 | proposed |
