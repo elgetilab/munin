@@ -74,7 +74,7 @@ def main() -> int:
     manifest = [m for m in manifest if m["file"] in keep]
     questions = [q for q in questions if q["file"] in keep]
     ds, client = run.isolate()
-    ds.get_bge = lambda: ToyEncoder()
+    ds.get_doc_encoder = lambda: ToyEncoder()
     result = asyncio.run(run.run(ds, client, manifest, questions))
     fix = own_folder()
     own_manifest, own_questions = run.load(fix)
@@ -82,7 +82,8 @@ def main() -> int:
     import database
     own_client = QdrantClient(":memory:")   # a second empty index, so the two runs do not mix
     database._qdrant = own_client
-    ds.get_qdrant = lambda: own_client
+    import document_access
+    document_access.get_qdrant = lambda: own_client
     own = asyncio.run(run.run(ds, own_client, own_manifest, own_questions, fix))
     rows = list(result["per_query"].values())
     mean = {k: sum(r[k] for r in rows) / len(rows) for k in rows[0]}
@@ -97,7 +98,7 @@ def main() -> int:
         "another folder: all 3 files uploaded and searchable": [u["chunks"] > 0 for u in own["uploads"]] == [True] * 3,
         "another folder: its 5 question ids are scored as given": list(own["per_query"]) == [q[0] for q in OWN_QUESTIONS],
         "another folder: every answer is in the index": all(r["indexed"] == 1.0 for r in own["per_query"].values()),
-        "another folder: only its own files are in the index": set(run.indexed_chunks(ds, own_client)) == set(OWN),
+        "another folder: only its own files are in the index": set(run.indexed_chunks(own_client)) == set(OWN),
     }
     for name, ok in checks.items():
         print(("[PASS] " if ok else "[FAIL] ") + name)

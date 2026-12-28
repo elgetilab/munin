@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import database  # noqa: E402
+import document_access  # noqa: E402
 import document_store  # noqa: E402
 import tool_traits  # noqa: E402
 from mcp import executor  # noqa: E402
@@ -182,8 +183,8 @@ def test_lookups_do_not_block_the_event_loop():
          patch.object(papers, "_paper_lookup_crossref", none), \
          patch.object(database, "get_qdrant", lambda: b), \
          patch.object(database, "get_paper_encoder", lambda: b), \
-         patch.object(document_store, "get_qdrant", lambda: b), \
-         patch.object(document_store, "get_bge", lambda: b):
+         patch.object(document_access, "get_qdrant", lambda: b), \
+         patch.object(document_store, "get_doc_encoder", lambda: b):
         current_user_email.set("u1")
         for name, call in calls.items():
             t0 = time.monotonic()

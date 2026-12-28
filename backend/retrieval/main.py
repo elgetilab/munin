@@ -95,6 +95,7 @@ import chat_store
 import personas as persona_module
 import chat_service
 import skills
+import document_access
 import document_store
 from upload_tracker import UploadTracker
 import user_profile_store
@@ -2856,7 +2857,7 @@ async def api_get_project(project_id: str, request: Request):
     # Document count comes from Qdrant rather than project_store so
     # the store module stays Qdrant-free.
     try:
-        proj["document_count"] = document_store.count_project_documents(
+        proj["document_count"] = await document_store.count_project_documents(
             user_email, project_id
         )
     except Exception:
@@ -2900,14 +2901,14 @@ async def api_delete_project(project_id: str, request: Request):
     ok = await project_store.delete_project(project_id, user_email)
     if not ok:
         raise _error_404("Project not found")
-    # Sweep user_docs for any points that were filed into this project
+    # Sweep the documents for any that were filed into this project
     # and clear their project_id payload so search treats them as
     # user-global again. project_store already unfiled the
     # conversations SQL rows before we got here.
     try:
-        document_store.unfile_project_documents(user_email, project_id)
+        await document_access.unfile_project(user_email, project_id)
     except Exception as e:
-        logger.warning("unfile_project_documents %s: %s", project_id, e)
+        logger.warning("unfiling the documents of %s: %s", project_id, e)
     return {"deleted": True}
 
 
@@ -3141,9 +3142,7 @@ async def api_upload_document(
         )
         if upload_id:
             if upload_tracker.is_cancelled(user_email, upload_id):
-                await document_store.delete_document(
-                    result["document_id"], user_email
-                )
+                await document_access.delete(user_email, result["document_id"])
                 return JSONResponse(
                     status_code=409,
                     content={"error": {"message": "Upload was cancelled"}},
@@ -3189,7 +3188,7 @@ async def api_cancel_upload(request: Request, upload_id: str):
     document_id = upload_tracker.cancel(user_email, upload_id)
     deleted = False
     if document_id:
-        deleted = await document_store.delete_document(document_id, user_email)
+        deleted = await document_access.delete(user_email, document_id)
     return {"cancelled": True, "deleted": deleted}
 
 
@@ -3207,9 +3206,9 @@ async def api_list_documents(
 
 @app.delete("/api/documents/{document_id}")
 async def api_delete_document(document_id: str, request: Request):
-    """Delete a document and all of its embeddings."""
+    """Delete a document and all of its embeddings. 404 if the user never had it."""
     user_email = _require_user_email(request)
-    deleted = await document_store.delete_document(document_id, user_email)
+    deleted = await document_access.delete(user_email, document_id)
     if not deleted:
         raise _error_404("Document not found")
     return {"deleted": True}
@@ -4564,6 +4563,8 @@ async def startup():
         logger.info(
             "Loaded %d personas from %s", len(loaded), persona_module.PERSONAS_DIR
         )
+    except persona_module.CorePromptError:
+        raise  # do not start: the model would run with half a prompt
     except Exception:
         logger.exception("Failed to load personas")
 
@@ -4604,9 +4605,15 @@ async def startup():
 
     # Ensure the Qdrant user_docs collection exists (best-effort)
     try:
-        document_store.ensure_collection()
+        document_access.ensure_collection()
+    except document_access.WrongIndex:
+        raise   # do not start: every document search would be noise
     except Exception as e:
         logger.warning("Failed to ensure user_docs collection: %s", e)
+
+    # Records for documents from before the table. The start does not wait: a
+    # document without a record belongs to whoever it belonged to before.
+    app.state.documents_backfill = document_access.start_backfill()
 
     # §28 Sprint B: payload indexes on the `papers` collection so
     # contributor/topic filters on paper_search don't do full scans.

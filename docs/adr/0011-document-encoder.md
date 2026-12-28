@@ -1,6 +1,6 @@
 # 0011: Documents get their own encoder and a new collection
 
-- Status: **proposed**
+- Status: **accepted** (C2 built; C4 and C5 follow)
 - Date: 2026-12-27
 - Slices: C2, C4, C5
 

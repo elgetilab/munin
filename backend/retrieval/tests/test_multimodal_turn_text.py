@@ -53,6 +53,7 @@ sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import chat_service  # noqa: E402
+import document_access  # noqa: E402
 import router as router_module  # noqa: E402
 from chat_service import stream_chat_completion  # noqa: E402
 
@@ -226,7 +227,10 @@ def _drive(
             None,
         )
 
-    async def _fake_get_document_text(user_email: str, document_id: str):
+    async def _fake_for_model(user_email: str, ids: Any) -> dict:
+        return {i: document_access.ForModel("ok", i, "/stored/doc.txt") for i in ids}
+
+    async def _fake_read_text(path: str):
         return doc_text
 
     async def _fake_upload_document(**kwargs: Any) -> dict:
@@ -292,14 +296,15 @@ def _drive(
             AsyncMock(return_value=None),
         ),
         patch.object(
-            chat_service.vision, "build_view_attachment_followup", lambda **kw: None
+            chat_service.vision, "build_view_attachment_followup", AsyncMock(return_value=None)
         ),
         patch.object(
             chat_service,
             "audit_artifact_urls_in_content",
             lambda content, tcs, known=None: (content, []),
         ),
-        patch("document_store.get_document_text", _fake_get_document_text),
+        patch.object(document_access, "for_model", _fake_for_model),
+        patch("document_store.read_text", _fake_read_text),
         patch("document_store.upload_document", _fake_upload_document),
         # Post-turn fire-and-forget work. Both reach the real chats.db, which
         # does not exist on a host run, and _maybe_precompact outlives

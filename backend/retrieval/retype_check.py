@@ -257,6 +257,11 @@ class RetypeState:
             self._fired.pop(old, None)
         return len(new)
 
+    def forget(self, conv_id: str) -> None:
+        """An input was taken away: no hint may repeat its numbers."""
+        self._cols.pop(conv_id, None)
+        self._fired.pop(conv_id, None)
+
     def new_turn(self, conv_id: str) -> None:
         """A new user message: each (file, column) may fire again once."""
         self._fired.pop(conv_id, None)

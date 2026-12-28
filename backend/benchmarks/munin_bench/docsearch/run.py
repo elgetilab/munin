@@ -152,13 +152,17 @@ def isolate():
     tmp = tempfile.mkdtemp(prefix="docsearch-")
     os.environ["USER_DOCS_DIR"] = os.path.join(tmp, "user_docs")
     os.environ["USER_DOCS_OCR_CACHE_DIR"] = os.path.join(tmp, "ocr")
+    os.environ["CHATS_DB_PATH"] = os.path.join(tmp, "chats.db")   # document records
     os.environ["QDRANT_HOST"] = "disabled.invalid"
+    import chat_store
     import database
+    import document_access as da
     import document_store as ds
     client = QdrantClient(":memory:")
     database._qdrant = client
-    ds.get_qdrant = lambda: client
-    if not ds.USER_DOCS_DIR.startswith(tmp) or database.get_qdrant() is not client:
+    da.get_qdrant = lambda: client
+    if not (da.USER_DOCS_DIR.startswith(tmp) and chat_store.CHATS_DB_PATH.startswith(tmp)
+            and database.get_qdrant() is client):
         raise SystemExit("could not isolate the document store, refusing to run")
     return ds, client
 
@@ -184,13 +188,13 @@ async def upload_all(ds, manifest, fix: Path = FIX) -> list[dict]:
     return out
 
 
-def indexed_chunks(ds, client) -> dict[str, list[str]]:
+def indexed_chunks(client) -> dict[str, list[str]]:
+    import document_access as da
     out: dict[str, list[str]] = {}
-    if not client.collection_exists(ds.USER_DOCS_COLLECTION):
+    if not client.collection_exists(da.USER_DOCS_COLLECTION):
         return out
-    points, _ = client.scroll(ds.USER_DOCS_COLLECTION, limit=100_000, with_payload=True)
-    for p in points:
-        out.setdefault(p.payload["filename"], []).append(p.payload["chunk_text"])
+    for p in da.scroll_points():
+        out.setdefault(p["filename"], []).append(p["chunk_text"])
     return out
 
 
@@ -199,7 +203,7 @@ async def run(ds, client, manifest, questions, fix: Path = FIX) -> dict:
     from mcp.tools.documents import search_user_docs
     from tool_result import lean_result, truncate_tool_result
     uploads = await upload_all(ds, manifest, fix)
-    chunks = indexed_chunks(ds, client)
+    chunks = indexed_chunks(client)
     current_user_email.set(USER)
     per_query = {}
     for q in questions:
@@ -210,6 +214,8 @@ async def run(ds, client, manifest, questions, fix: Path = FIX) -> dict:
         per_query[q["id"]] = score_one(q, ranked["results"], truncate_tool_result(
                                            lean_result("search_user_docs", answer)),
                                        chunks.get(q["file"], []))
+    import chat_store
+    await chat_store.close_db()   # its thread would keep the process alive
     return {"uploads": uploads, "per_query": per_query,
             "passages": sum(len(c) for c in chunks.values())}
 
@@ -264,7 +270,7 @@ def main() -> None:
     if not grobid and not a.allow_no_grobid:
         sys.exit("GROBID does not answer. Production uses it for PDFs; --allow-no-grobid runs without.")
     import database
-    if database.get_bge() is None:
+    if database.get_doc_encoder() is None:
         sys.exit("the encoder did not load")
     result = asyncio.run(run(ds, client, manifest, questions, fix))
     now = datetime.now(timezone.utc)

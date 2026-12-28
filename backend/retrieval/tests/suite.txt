@@ -20,6 +20,8 @@
 #   runner `pytest`: the file needs pytest fixtures or parametrize, so it is
 #   run with `python -m pytest` when pytest is importable. Without pytest
 #   (the production image) it runs under plain python and SKIPs what it can't.
+#   A file of test functions that never runs them itself needs it too, or it
+#   would pass without a single test; run_suite.py refuses such a file.
 #
 test_action_flow.py                      hermetic
 test_action_gate.py                      hermetic
@@ -63,6 +65,8 @@ test_disconnect_cleanup.py               hermetic
 test_design_primers.py                   hermetic
 test_dispatch_registry.py                hermetic
 test_document_attachment.py              hermetic
+test_document_access.py                  hermetic
+test_document_model_right.py             hermetic
 test_document_id_guard.py                hermetic
 test_docsearch_bench.py                  hermetic
 test_docx_extraction.py                  hermetic
@@ -73,14 +77,14 @@ test_model_facts.py                      hermetic        pytest
 test_script_index.py                     hermetic
 test_executor_outcome_classification.py  hermetic
 test_fts_query_escape.py                 hermetic
-test_gateway_token_guard.py              hermetic
+test_gateway_token_guard.py              hermetic  pytest
 test_hooks.py                            hermetic
 test_lab_plumbing.py                     hermetic
 test_legacy_dr_routes.py                 hermetic
 test_llm_endpoint_config.py              hermetic        pytest
 test_llm_fallback_status.py              hermetic
-test_llm_headers.py                      hermetic
-test_local_model_or_hub.py               hermetic
+test_llm_headers.py                      hermetic  pytest
+test_local_model_or_hub.py               hermetic  pytest
 test_logging_config.py                   hermetic
 test_maintenance_flag.py                 hermetic
 test_memory_proposals.py                 hermetic
@@ -94,10 +98,11 @@ test_paper_search_merge.py               hermetic,live
 test_paper_space.py                      hermetic
 test_pdf_ocr.py                          hermetic
 test_pdf_path_resolution.py              hermetic
+test_persona_core_prompt.py              hermetic        pytest
 test_persona_handoff.py                  hermetic
 test_persona_max_turns.py                hermetic
 test_persona_prompt_split.py             hermetic
-test_persona_render.py                   hermetic
+test_persona_render.py                   hermetic  pytest
 test_persona_tool_error_rule.py          hermetic
 test_phantom_artifact_audit.py           hermetic
 test_phantom_paper_audit.py              hermetic
@@ -133,7 +138,7 @@ test_search_relevance.py                 hermetic
 test_search_replace_edits.py             hermetic
 test_self_description.py                 hermetic
 test_show_protein.py                     hermetic
-test_site_config.py                      hermetic
+test_site_config.py                      hermetic  pytest
 test_source_evidence.py                  hermetic,live
 test_source_robustness.py                hermetic
 test_stop_hook_event_order.py            hermetic
@@ -158,7 +163,7 @@ test_upload_cancel.py                    hermetic
 test_upload_doi_hint.py                  hermetic
 test_url_guard.py                        hermetic
 test_usage_models.py                     hermetic        pytest
-test_user_key.py                         hermetic
+test_user_key.py                         hermetic  pytest
 test_usage_tracking.py                   hermetic
 test_vision_synthesis.py                 hermetic
 test_vllm_maintenance_window.py          hermetic

@@ -12,7 +12,8 @@ import inspect
 import logging
 import os
 import re
-from typing import Optional
+from dataclasses import dataclass
+from typing import Awaitable, Callable, Optional
 
 import tool_traits
 
@@ -32,6 +33,22 @@ _loaded: list[str] = []
 
 class ExtensionError(RuntimeError):
     """An extension that cannot be used. The message names it and says why."""
+
+
+@dataclass(frozen=True)
+class Document:
+    """An uploaded document, as a document check sees it. ``owner_id`` is an
+    account key. ``conversation_id`` and ``project_id`` are None when the
+    document was uploaded outside a chat or project, or when it is not known."""
+    id: str
+    filename: str
+    owner_id: str
+    conversation_id: Optional[str] = None
+    project_id: Optional[str] = None
+
+
+# Asked by document_access before a document goes to a model. All must agree.
+document_checks: list[Callable[[str, list[Document]], Awaitable[dict]]] = []
 
 
 def _fail(why: str) -> ExtensionError:
@@ -115,6 +132,13 @@ def add_hook(kind, func, *, match_tools) -> None:
         hooks.register(kind, match_tools=match_tools)(func)
     except (TypeError, ValueError, AttributeError) as e:
         raise _fail(f"hook: {e}") from e
+
+
+def add_document_check(func) -> None:
+    _need_register("register_document_check")
+    if not inspect.iscoroutinefunction(func):
+        raise _fail("a document check must be an async function")
+    document_checks.append(func)
 
 
 def add_router_example(query, profile) -> None:

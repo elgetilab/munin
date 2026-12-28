@@ -1,6 +1,6 @@
 # 0014: Rights live in SQL, with a copy in the search index
 
-- Status: **proposed**
+- Status: **accepted** 2026-12-28. C1 is built; C5, D4 and D5 follow.
 - Date: 2026-12-27
 - Slices: C1, C5, D4, D5
 
@@ -29,6 +29,23 @@ find, but whose text must not go to any language model.
   Collections marked restricted store a reference instead of the text, and those chats
   stay out of review and hosted fallback.
 
+### Records and documents without one (C1)
+
+- A document with a record is judged by the record. One without is judged as before the
+  table existed: it belongs to the key whose folder holds it or whose key is on its index
+  points. This second rule stays for good, so nothing depends on the backfill being
+  finished, and files added by an older version or by an operator keep working.
+- The backfill runs beside the service at every start. It takes the owner only from the
+  folder and the key on the points, which the server wrote. Attachments, chat ids and file
+  names come from a client and are never a reason. If folder and points name different
+  users, or an owner is unknown, there is no record and the second rule goes on.
+- A deleted document keeps its row, without file name, chat and project. So nothing that
+  still runs, such as the backfill, OCR or embedding, can bring it back. The mark is set
+  first; content that could not be removed is removed at the next start.
+- Older code ignores the table, so going back works. The next start of the newer version
+  adds what is missing.
+- If `chats.db` cannot be read, the check raises. A guess could show a deleted document.
+
 ### May be given to the model
 
 - This is a right of its own. It covers text and images, and every model: the served one,
@@ -39,12 +56,18 @@ find, but whose text must not go to any language model.
   to a document the user may not read. If several hooks are registered, all must agree.
 - The hook is asked on every call and its answer is not kept, because it can change at any
   time. It takes a list of documents, so one search asks once.
-- If the hook fails, runs out of time or gives anything but a clear yes, the document is
-  withheld.
+- If the hook fails, runs out of time (3 seconds for all hooks together) or gives anything
+  but a clear yes, the document is withheld. The same holds if Munin cannot look up the chat
+  and project of a document without a record: the hook could not tell that from "none".
 - Every path that brings a document's text or images to the model asks: attaching, search,
   `source`, `view_attachment`, `transcribe_equation`, and the copy into the sandbox, since
   the output of `run_python` reaches the model.
-- Before code runs, sandbox inputs whose right is gone are removed.
+- Before code runs, sandbox inputs whose right is gone are removed and the kernel is
+  restarted, because variables read from them are still loaded. That includes a file that
+  another one of the same name has replaced. An input whose document is not known is removed
+  too. If this cannot be checked, the code does not run.
+- The weekly review job copies a document into a test case only if the service, asked as the
+  owner of the chat, lists it without the withheld mark. Without an answer the case waits.
 - Listing, opening and managing by the user do not ask.
 - The model is told that a document is withheld, without any of its content, so it does not
   say that there is none.
@@ -66,4 +89,8 @@ find, but whose text must not go to any language model.
 - Auth, Caddy, gateway and retrieval change together in D4.
 - C1 changes no behaviour, so it can land long before sharing does.
 - The model right is in C1's interface from the start. Its hook needs B1.
+- What earlier code wrote into other sandbox files stays, like text in the chat. So do the
+  rows that `compute` was given (`data.csv`). Within a
+  turn, text and images already sent are sent again until the turn ends.
+- Search names withheld documents that matched, without passage or score.
 - A slow hook slows every document call, so it gets a short time limit.

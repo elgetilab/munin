@@ -5,6 +5,11 @@ Personas are defined as JSON files in PERSONAS_DIR (one per persona id). The
 frontend expects a simplified public shape (id, name, description, icon_url,
 tags, capabilities, prompt_suggestions). Internally we also keep the raw
 vLLM sampling params and system prompt.
+
+The general rules are the same for every persona and live once, in
+core_prompt.txt beside this file. A persona file carries only its own part
+(`params.domain`), which is joined into the core when the file is loaded. A file
+with a complete `params.system` is used as it is.
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ import os
 from typing import Any, Optional, Union
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 import site_config
 
@@ -64,7 +69,10 @@ class _Params(BaseModel):
     persona that doesn't set `top_k` still works."""
     model_config = ConfigDict(extra="forbid")
 
+    # The prompt: either complete (`system`), or only this persona's own part
+    # (`domain`), which load_personas() joins into the core prompt.
     system: Optional[str] = None
+    domain: Optional[str] = Field(default=None, min_length=1)
     # Which of the backbone's sampling sets this persona uses (database.
     # SAMPLING_PROFILE: "default" or "code"). The five numeric keys below are
     # now an ESCAPE HATCH that overrides the model profile key-by-key; since
@@ -95,6 +103,16 @@ class _Params(BaseModel):
     # ``load_personas`` so a typo (`delegate_to_persoona`) is caught
     # at boot rather than at first user gating attempt.
     plan_approval: Optional[list[str]] = None
+
+    @model_validator(mode="after")
+    def _one_prompt(self) -> "_Params":
+        if self.domain is not None:
+            if self.system is not None:
+                raise ValueError("set either system (complete prompt) or domain, not both")
+            for marker in (_FRAGMENT_START_AFTER, _FRAGMENT_END_BEFORE):
+                if marker in self.domain:
+                    raise ValueError(f"domain contains {marker!r}, which belongs to the core prompt")
+        return self
 
 
 class _Meta(BaseModel):
@@ -181,10 +199,67 @@ def render_persona_text(text: str, placeholders: Optional[dict] = None) -> str:
     return text
 
 
+class CorePromptError(RuntimeError):
+    """core_prompt.txt is missing or damaged. Stops the start: without it the
+    model would run with half a prompt."""
+
+
+# Beside the code, not in PERSONAS_DIR, so a deployment with its own persona
+# directory gets the core rules, and fixes to them, with the image.
+CORE_PROMPT_PATH = os.path.join(os.path.dirname(__file__), "core_prompt.txt")
+_DOMAIN_SLOT = "{{DOMAIN}}"
+# What a whole core prompt contains, each once and in this order. The last line
+# is in the list so that a file cut off anywhere is noticed.
+_CORE_LANDMARKS = (
+    "=== CORE RULES ===",
+    "=== END CORE RULES ===",
+    "=== OUTPUT STYLE ===",
+    "=== END OUTPUT STYLE ===",
+    _DOMAIN_SLOT,
+    "=== TASK PLANNING ===",
+    "=== END TASK PLANNING ===",
+    "=== DISCOVERING TOOLS ===",
+    "=== DEEP RESEARCH (BACKGROUND REPORTS) ===",
+    "=== END DEEP RESEARCH ===",
+)
+
+
+def load_core_prompt(placeholders: Optional[dict] = None) -> str:
+    """Read, check and render the core prompt. Raises CorePromptError."""
+    try:
+        with open(CORE_PROMPT_PATH, "r", encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as e:
+        raise CorePromptError(f"Cannot read the core prompt {CORE_PROMPT_PATH}: {e}") from e
+    pos = -1
+    for landmark in _CORE_LANDMARKS:
+        found = text.find(landmark)
+        if text.count(landmark) != 1 or found < pos:
+            raise CorePromptError(
+                f"The core prompt {CORE_PROMPT_PATH} is damaged: {landmark!r} is "
+                "missing, repeated or out of order. Restore the file from the release."
+            )
+        pos = found
+    for key, value in (placeholders or persona_placeholders()).items():
+        text = text.replace(key, value)
+    return text
+
+
+def join_core_prompt(data: dict, core: str) -> dict:
+    """Turn `params.domain` into the complete `params.system`, in place, so the
+    rest of the code only ever sees complete prompts."""
+    params = data.get("params") or {}
+    if params.get("domain") is not None:
+        params["system"] = core.replace(_DOMAIN_SLOT, params.pop("domain"))
+    return data
+
+
 def load_personas() -> dict[str, dict]:
-    """(Re)load all persona JSON files from disk. Returns the internal map."""
+    """(Re)load all persona JSON files from disk. Returns the internal map.
+    Raises CorePromptError when the core prompt is missing or damaged."""
     global _personas
     _personas = {}
+    core = load_core_prompt()
 
     if not os.path.isdir(PERSONAS_DIR):
         logger.warning("Personas dir not found: %s", PERSONAS_DIR)
@@ -216,6 +291,7 @@ def load_personas() -> dict[str, dict]:
         except ValidationError as e:
             logger.error("Persona %s failed validation, skipping: %s", entry, e)
             continue
+        join_core_prompt(data, core)
         # P2 #24 Phase 2: cross-check plan_approval entries against
         # the live MCP tool registry so a typo
         # ('delegate_to_persoona') surfaces at boot rather than at

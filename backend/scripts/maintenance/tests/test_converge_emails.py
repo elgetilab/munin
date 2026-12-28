@@ -55,6 +55,8 @@ def chats(tmp_path):
     # user_profiles: both exist, identity newer, identity kept.
     c.executemany("INSERT INTO user_profiles (user_email, about_me, created_at, updated_at) "
                   "VALUES (?, ?, 't', ?)", [(ALIAS, "old", "2026-01"), (IDENT, "new", "2026-02")])
+    c.execute("INSERT INTO documents (id, user_email, filename, created_at, updated_at) "
+              "VALUES ('doc_00000000000a', ?, 'a.pdf', 't', 't')", (ALIAS,))
     c.commit()
     c.close()
     return str(db)
@@ -79,6 +81,7 @@ def test_apply_moves_and_resolves_key_clashes(chats, mapfile, capsys):
     assert C.main(["chats", chats, "--map", mapfile, "--apply"]) == 0
     rep = json.loads(capsys.readouterr().out)
     assert rows(chats, "SELECT COUNT(*) FROM conversations WHERE user_email=?", IDENT) == [(3,)]
+    assert rows(chats, "SELECT id, user_email FROM documents") == [("doc_00000000000a", IDENT)]
     assert dict(rows(chats, "SELECT key, value FROM user_memory WHERE user_email=?", IDENT)) == {
         "lab": "alias-val", "tz": "CET"}
     assert rows(chats, "SELECT about_me FROM user_profiles") == [("new",)]

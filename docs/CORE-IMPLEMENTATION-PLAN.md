@@ -190,6 +190,13 @@ the tool schemas and capabilities block are byte-identical to before.
 splits at fixed markers. Store them once and join them at load.
 ([ADR 0010](adr/0010-core-prompt.md)) *Done when:* the persona hashes in
 `test_persona_render.py` do not change.
+Built 2026-12-28: `backend/retrieval/core_prompt.txt` holds the core rules and ships in the
+image; a persona file holds `params.domain`, or a complete `params.system` as before. The
+nine pairs the router can compose are byte-identical to before. A missing or damaged core
+file stops the start. Retrieval and the persona files must be deployed together. Found
+on the way: six test files, `test_persona_render.py` among them, were imported in CI but
+never run, and its hashes were out of date. They run now, and `run_suite.py` refuses such a
+file.
 
 **B3.** Add `--enable-prompt-tokens-details` to the vLLM start scripts, keep
 `cached_tokens` in `usage_tracker.py`, and show the cached share per call on the
@@ -216,6 +223,12 @@ longest prompt of the turn. Trimming frees a larger block once the limit is cros
 categories, an output folder and a judge endpoint. The scorecard records the judge.
 Defaults stay. The review worker imports this schema (`review/munin_review/act.py`), so
 changes must stay compatible.
+Built 2026-12-28; how to use it: [benchmarks README](../backend/benchmarks/README.md),
+"Your own cases". The other judge is any server with the OpenAI chat API, so private data
+can stay in house. One run has one judge, and `compare` refuses scorecards from different
+judges, as [ADR 0004](adr/0004-regression-evidence.md) asks. Outside ids need their own
+prefix, never `uf` or `gr`. `compare`'s noise reference holds only for Munin's own cases
+and the default judge, and is refused for others.
 
 **B8.** A small edition in `tests/`: Munin's source, an override compose file, one
 extension, one case. CI builds and boots it.
@@ -239,7 +252,12 @@ noise. The rate will fall, not reach zero, so this does not replace A5 or D3.
 | **C6** OCR languages | 4 | S | C3 |
 | **C7** File-level results, exact search, reading in parts | 2 | M | C5 |
 
-**C1.** ([ADR 0014](adr/0014-document-access.md))
+**C1.** ([ADR 0014](adr/0014-document-access.md)) Built 2026-12-28. A document without a
+record is judged as before, by its folder and index points, so nothing depends on the
+backfill (5000 synthetic documents with 100,000 passages: under a second). The
+document-search scores are identical per question to the code before. The hook is
+`munin_ext.register_document_check` ([EXTENSIONS.md](EXTENSIONS.md)). Deploy the sandbox
+before or with retrieval once an extension uses it.
 - New `documents` table. Today a document is only a folder and its Qdrant points; images,
   data files and failed extractions have no points and lose their project.
 - New `document_access.py`: who the caller is, the search filter, may read, may manage,
@@ -268,6 +286,10 @@ withholds.
 compared. `merge_state.py` and `backfill_user_docs.py` compare it too. The default stays
 BGE-base. *Done when:* the A3 scores and the router's decisions on a fixed query set are
 identical.
+Built 2026-12-28: the collection's metadata keeps encoder, query prefix and schema version,
+and a mismatch stops the start. An index without them counts as BGE-base and gets them at
+the next start. The A3 track gives the same result for every question; the router still uses
+`get_bge()`, which did not change. C4 and C5 add encoders to `DOC_ENCODERS` in `database.py`.
 
 **C3.** ([ADR 0013](adr/0013-document-parsing.md))
 - New `docparse/` package: a file goes in; blocks with text, kind, page, heading, sheet
@@ -472,32 +494,40 @@ otherwise.
 
 ## Appendix: every path to a user document
 
-C1's test covers each row. "Folder" means the path is built from the caller's own key, so
-someone else's document id finds nothing. "Model" marks the paths that also ask whether the
-document may be given to the model.
+As built with C1. `document_access.py` is the only module that builds a path or asks the
+index, and a test fails for any other. Paths are under `backend/retrieval/` unless they
+say otherwise. "Model" marks the paths that also ask whether the
+document may be given to the model. There is no route that opens a stored file for the user.
 
-| Path | Where | Check today | Model |
+| Path | Where | Call in `document_access.py` | Model |
 |---|---|---|---|
-| Upload | `main.py:3081` | Caller; project owner checked | |
-| Cancel upload | `main.py:3178` | Caller and upload id | |
-| List | `main.py:3194`, `mcp/tools/documents.py:105` | Query filter and folder | |
-| Delete | `main.py:3206`, `document_store.py:981` | Folder and query filter | |
-| Search | `document_store.py:1037` | Query filter | yes |
-| Project count and unfile | `document_store.py:495`, `:531` | Owner and project | |
-| Attach text or image | `chat_service.py:520`, `:556`, `:665` | Folder | yes |
-| Copy into the sandbox | `chat_service.py:403` | Folder at copy time, then by conversation | yes |
-| `view_attachment` | `mcp/tools/documents.py:202`, `vision.py:322` | Folder | yes |
-| `transcribe_equation` | `mcp/tools/equation.py:78` | Folder | yes |
-| `source` with a document | `mcp/tools/source.py:841` | Folder | yes |
-| OCR task | `document_store.py:812` | Key passed by the upload | |
-| Artifact saved as document | `mcp/tools/artifacts.py:371` | Conversation owner; makes a new copy | |
-| Sandbox files and bundle | `main.py:3057`, owner check at `:3008` | Conversation owner | |
-| Weekly review job | `backend/review/munin_review/act.py:196` | Operator job, reads across owners | open |
-| Maintenance scripts | `backend/scripts/maintenance/` | Operator | |
+| Upload | `main.py` route, `document_store.upload_document` | `new_document` writes the record, then the folder; `add_points` | |
+| Cancel upload | `main.py` route | `delete` | |
+| List for the user | `document_store.list_documents` | `scan_folder`, `scroll_points`, `drop_unreadable` | |
+| List for the model | `mcp/tools/documents.py` `list_documents` | the same, then `model_status` for the page shown | marks |
+| Delete | `main.py` route | `delete` | |
+| Search | `document_store.search_user_docs` | `query_points`, then `model_status` for all hits | yes |
+| Project count, unfile | `document_store.count_project_documents`, `main.py` route | `scroll_points` and `drop_unreadable`; `unfile_project` | |
+| Attach text, image, data file, `document:` image | `chat_service._resolve_user_content_images` | one `for_model` for all blocks | yes |
+| Pasted image | the same | stored, then `for_model` for the new id | yes |
+| Copy into the sandbox, reader hint, retyping hint | `chat_service._attach_to_sandbox` | gets the path from the row above, sends the document id along | yes |
+| Before code runs | `mcp/tools/sandbox.py` `drop_withheld_inputs`, used by `run_python`, `edit_python`, `compute`, `compile_latex` | `model_status` for the inputs and the files they replaced | yes |
+| `view_attachment` | `mcp/tools/documents.py` | `model_path` | yes |
+| Its image, read again | `vision.build_view_attachment_followup` | `for_model` for all ids | yes |
+| `transcribe_equation` | `mcp/tools/equation.py` | `model_path` | yes |
+| `source` with a document | `mcp/tools/source.py` `_fetch_user_document` | `model_path`, then the text of that file | yes |
+| `compute` with rows extracted from a document | `mcp/tools/compute_agent.py` `_handle_withheld` | `model_status` for `provenance.document_id` | yes |
+| OCR task | `document_store.ocr_and_embed` | `file_path`, `add_points` | |
+| OCR cache | `document_store.ocr_pdf_to_text` | `ocr_cache_path`: found only by the hash of bytes one already has | |
+| Artifact saved as document | `mcp/tools/artifacts.py` | through `upload_document`; the result has id and name only | |
+| Sandbox files and bundle | `main.py` routes | none: owner of the chat, for the user | |
+| Start | `main.py` | `ensure_collection`, `start_backfill` | |
+| Weekly review job | `backend/review/munin_review/act.py` `find_document` | asks the service, see below | yes |
+| Scripts | `backend/scripts/maintenance/` | exceptions in the test; `backfill_user_docs.py` skips deleted records | |
 
 Listing gives the model names, not content, and marks withheld documents. The review job
-runs outside the service and copies files into test cases that a model reads later; C1
-settles how it asks.
+runs outside the service. It asks the service as the owner of the chat and copies only what
+is listed without the withheld mark; without an answer the case waits.
 
 New in later slices: parsed text (C3), exact search and part reading (C7), the `search`
 tier (F5), connectors (G1), the document-search endpoint (G5). Those that bring content to

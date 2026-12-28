@@ -27,7 +27,7 @@ Read from the code, not yet tried on a running instance:
   unreachable Qdrant fails at query time, not at startup.
 - `get_neo4j()` (`database.py:479`) returns `None` when `NEO4J_PASSWORD` is
   unset or the connection fails.
-- `document_store.ensure_collection()` and the payload-index creation are in
+- `document_access.ensure_collection()` and the payload-index creation are in
   try/except; `verify_paper_space()` (`database.py:431`) only raises on an
   encoder/collection dimension mismatch, a missing collection just warns.
 - `verify_dispatch_registry()` (`main.py:~4313`) raises unguarded, but it

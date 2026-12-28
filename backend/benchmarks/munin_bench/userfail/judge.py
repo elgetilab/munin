@@ -1,9 +1,12 @@
-"""Claude judge for rubric-tier cases (pinned model, Message Batches API).
+"""Judge for rubric-tier cases: Claude by default (pinned model, Message Batches API).
+
+With ``run judge --judge-url`` an OpenAI-compatible server grades instead
+(OutsideJudge), with the same prompt, and nothing is sent to Anthropic.
 
 Only the case's turns, verified truth, rubric, Munin's final answer, the
 run's tool outcomes (code runs with a short error/output tail) and the
 images the user attached (scaled down; decided 2026-12-15 so photo cases are
-graded on what the photos show, not on which tool opened them) go to the API. The judge returns a per-criterion verdict as structured JSON; a case
+graded on what the photos show, not on which tool opened them) go to the judge. The judge returns a per-criterion verdict as structured JSON; a case
 passes the judge when every criterion passes.
 """
 
@@ -12,10 +15,13 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 JUDGE_MODEL = "claude-opus-5-5"
 JUDGE_EFFORT = "high"
@@ -260,7 +266,7 @@ def parse_verdict(msg, n_criteria: int) -> dict:
 
 
 def judge_batch(client, items: list[tuple], poll_s: int = 60, log=print,
-                batch_id: Optional[str] = None) -> dict[str, dict]:
+                batch_id: Optional[str] = None, store: Optional[Path] = None) -> dict[str, dict]:
     """items: [(case, rec)] -> {case_id: verdict}. Blocks until the batch ends.
 
     batch_id collects an already submitted batch instead of creating one (for
@@ -275,7 +281,7 @@ def judge_batch(client, items: list[tuple], poll_s: int = 60, log=print,
         batch = client.messages.batches.retrieve(batch_id)
     else:
         batch = client.messages.batches.create(requests=[
-            Request(custom_id=c.id, params=MessageCreateParamsNonStreaming(**request_params(c, r)))
+            Request(custom_id=c.id, params=MessageCreateParamsNonStreaming(**request_params(c, r, store)))
             for c, r in items])
     log(f"[judge] batch {batch.id}: {len(items)} requests")
     while True:
@@ -297,9 +303,9 @@ def judge_batch(client, items: list[tuple], poll_s: int = 60, log=print,
     return out
 
 
-def judge_one(client, case, rec: dict) -> dict:
+def judge_one(client, case, rec: dict, store: Optional[Path] = None) -> dict:
     """Synchronous retry for one case, with server-side refusal fallback."""
-    params = request_params(case, rec)
+    params = request_params(case, rec, store)
     msg = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"],
                                       fallbacks="default", **params)
     return parse_verdict(msg, len(case.rubric))
@@ -331,3 +337,71 @@ def make_client(api_key: Optional[str] = None):
     headers = {"Accept-Encoding": "gzip, deflate"}
     return anthropic.Anthropic(api_key=api_key, default_headers=headers) if api_key \
         else anthropic.Anthropic(default_headers=headers)
+
+
+def claude_record(client) -> dict:
+    """Which judge ``client`` is, for the scorecard. The SDK follows
+    ANTHROPIC_BASE_URL, so the address is read from the client; only whether it
+    is Anthropic's own is kept."""
+    own = urlsplit(str(client.base_url)).hostname == "api.anthropic.com"
+    return {"model": JUDGE_MODEL, "effort": JUDGE_EFFORT, "endpoint": "anthropic" if own else "custom"}
+
+
+# -- a judge the operator runs ----------------------------------------------------
+
+class JudgeError(RuntimeError):
+    """No usable verdict. The text never holds the address, the key or the reply."""
+
+
+@dataclass
+class OutsideJudge:
+    """An OpenAI-compatible server (vLLM and most others) as the judge."""
+    url: str          # without /v1
+    model: str
+
+    def record(self) -> dict:
+        return {"model": self.model, "endpoint": "custom"}
+
+    def grade(self, case, rec: dict, store: Optional[Path] = None) -> dict:
+        import httpx
+
+        parts = []
+        for b in image_blocks(case, store):
+            if b["type"] == "image":
+                src = b["source"]
+                b = {"type": "image_url",
+                     "image_url": {"url": f"data:{src['media_type']};base64,{src['data']}"}}
+            parts.append(b)
+        prompt = build_prompt(case, rec)
+        body = {"model": self.model, "max_tokens": 16000,
+                "messages": [{"role": "system", "content": SYSTEM},
+                             {"role": "user", "content": parts + [{"type": "text", "text": prompt}]
+                              if parts else prompt}],
+                "response_format": {"type": "json_schema",
+                                    "json_schema": {"name": "verdict", "schema": SCHEMA, "strict": True}}}
+        # Its own variable: ANTHROPIC_API_KEY must not go to another server.
+        key = os.environ.get("MUNIN_JUDGE_API_KEY", "").strip()
+        try:
+            r = httpx.post(f"{self.url}/v1/chat/completions", json=body, timeout=600,
+                           headers={"Authorization": f"Bearer {key}"} if key else {})
+        except Exception as exc:   # the message can hold the address or the key: name the type only
+            raise JudgeError(type(exc).__name__) from None
+        if r.status_code != 200:
+            raise JudgeError(f"HTTP {r.status_code}")
+        try:
+            data = r.json()
+            verdict = json.loads(data["choices"][0]["message"]["content"])
+            rows = sorted(verdict["criteria"], key=lambda c: c["index"])
+            # Not every server enforces the schema: a "false" string must not
+            # count as a pass, nor may numbering from 0 shift the verdicts.
+            if ([c["index"] for c in rows] != list(range(1, len(case.rubric) + 1))
+                    or not all(isinstance(c["pass"], bool) for c in rows)):
+                raise ValueError
+            usage = data.get("usage") or {}
+            return {"pass": all(c["pass"] for c in rows),
+                    "criteria": [{"index": c["index"], "pass": c["pass"], "reason": str(c.get("reason", ""))}
+                                 for c in rows],
+                    "summary": str(verdict.get("summary", "")),
+                    "usage": {"input": usage.get("prompt_tokens", 0), "output": usage.get("completion_tokens", 0)}}
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            raise JudgeError("the reply is not a verdict in the requested format") from None

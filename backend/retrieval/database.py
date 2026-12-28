@@ -37,6 +37,16 @@ BGE_LARGE_MODEL_PATH = os.getenv("BGE_LARGE_MODEL_PATH", "/models/bge-large")
 _BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 PAPER_QUERY_PREFIX = _BGE_QUERY_INSTRUCTION if PAPER_ENCODER == "bge-large" else ""
 
+# Encoder of uploaded documents (ADR 0011). Named apart from get_bge(), whose other
+# users (router, Notion, ranking without a corpus) have thresholds tuned to it.
+# The index keeps this name and refuses another encoder, also one of equal width
+# (document_access.ensure_collection), so a new encoder needs a new index.
+DOC_ENCODERS = {"bge-base": {"dim": 768, "query_prefix": ""}}
+DOC_ENCODER = os.getenv("DOC_ENCODER") or "bge-base"
+if DOC_ENCODER not in DOC_ENCODERS:
+    raise RuntimeError(f"DOC_ENCODER={DOC_ENCODER} is not one of: {', '.join(DOC_ENCODERS)}")
+DOC_QUERY_PREFIX = DOC_ENCODERS[DOC_ENCODER]["query_prefix"]   # questions only
+
 # MUNIN_CORPUS=0 runs with no shared paper corpus, on a host too small for one
 # (backend/docker/lite.yml). Only BGE-base loads, and it also ranks web and
 # Semantic Scholar hits, which have no corpus scores to stay comparable with.
@@ -450,6 +460,11 @@ def get_bge():
         except Exception:
             logger.exception("Failed to load BGE")
     return _bge
+
+
+def get_doc_encoder():
+    """Encoder of uploaded documents, selected by DOC_ENCODER."""
+    return get_bge()   # the only choice so far, and one copy in memory
 
 
 def is_specter_loaded() -> bool:

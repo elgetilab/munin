@@ -87,18 +87,21 @@ class _SlowBGE:
 
 def _with_store(run) -> None:
     DS = importlib.import_module("document_store")
-    saved = {n: getattr(DS, n) for n in ("USER_DOCS_DIR", "get_qdrant", "get_bge", "ensure_collection")}
+    DA = importlib.import_module("document_access")
+    saved = [(DS, "get_doc_encoder", DS.get_doc_encoder)] + [
+        (DA, n, getattr(DA, n)) for n in ("USER_DOCS_DIR", "get_qdrant", "ensure_collection")]
     qdrant, bge = _FakeQdrant(), _SlowBGE()
     with tempfile.TemporaryDirectory() as tmp:
-        DS.USER_DOCS_DIR = tmp
-        DS.get_qdrant = lambda: qdrant
-        DS.get_bge = lambda: bge
-        DS.ensure_collection = lambda: None
+        DA.USER_DOCS_DIR = tmp
+        DA.get_qdrant = lambda: qdrant
+        DS.get_doc_encoder = lambda: bge
+        DA.ensure_collection = lambda: None
         try:
             run(DS, qdrant, bge)
         finally:
-            for n, v in saved.items():
-                setattr(DS, n, v)
+            for module, n, v in saved:
+                setattr(module, n, v)
+            asyncio.run(DA.chat_store.close_db())   # its thread would keep the process alive
 
 
 def test_upload_leaves_the_event_loop_free() -> None:
@@ -175,14 +178,14 @@ def test_cancel_routes() -> None:
         return {"document_id": f"doc_{uuid.uuid4().hex[:12]}", "filename": filename,
                 "chunks": 1, "status": "embedded", "upload_time": "t"}
 
-    async def fake_delete(document_id, user_email):
+    async def fake_delete(user_email, document_id):
         deleted.append(document_id)
         return True
 
-    saved = (main.document_store.upload_document, main.document_store.delete_document,
+    saved = (main.document_store.upload_document, main.document_access.delete,
              main._require_user_email, main.upload_tracker)
     main.document_store.upload_document = fake_upload
-    main.document_store.delete_document = fake_delete
+    main.document_access.delete = fake_delete
     main._require_user_email = lambda request: USER
     main.upload_tracker = UploadTracker()
 
@@ -229,7 +232,7 @@ def test_cancel_routes() -> None:
     try:
         asyncio.run(run())
     finally:
-        (main.document_store.upload_document, main.document_store.delete_document,
+        (main.document_store.upload_document, main.document_access.delete,
          main._require_user_email, main.upload_tracker) = saved
 
 

@@ -131,6 +131,23 @@ def _err_signature(error: Optional[str], stderr: str) -> str:
     return hashlib.sha1(("|".join(head + tail)).encode()).hexdigest()[:12]
 
 
+async def _handle_withheld(data_handle: Optional[str]) -> bool:
+    """Whether the rows behind a handle came from an uploaded document that a
+    model may not have now. The code's output reaches the model."""
+    import document_access
+    if not data_handle or not document_access.checks_registered():
+        return False
+    try:
+        with open(os.path.join(EXTRACT_DIR, f"{data_handle}.json")) as f:
+            doc_id = (json.load(f).get("provenance") or {}).get("document_id")
+    except (OSError, ValueError, AttributeError):
+        return False   # _data_prelude cannot read it either
+    if not doc_id:
+        return False   # from a paper or a search
+    status = await document_access.model_status(document_access.caller(), [doc_id])
+    return status.get(doc_id) != "ok"
+
+
 def _data_prelude(data_handle: Optional[str], tr: AgentTrace) -> str:
     """Materialise an extract handle's rows into data.csv INSIDE the sandbox.
     Handle-not-payload: the model never held the rows; the agent writes them."""
@@ -169,6 +186,12 @@ async def compute(spec: str, data_handle: Optional[str] = None,
     tr = AgentTrace("compute", language=language, budget=budget,
                     data_handle=data_handle)
 
+    if await _handle_withheld(data_handle):
+        from document_access import WITHHELD
+        env = {"error": WITHHELD, "withheld": True}
+        env["trace"] = tr.finish(outcome="withheld")
+        return env
+
     # Deterministic routing (D20): non-python never touches the python sandbox.
     if language != "python":
         try:
@@ -194,6 +217,7 @@ async def compute(spec: str, data_handle: Optional[str] = None,
     timeout = BUDGET_TIMEOUTS[budget]
     errors: list[dict] = []
     seen: set[str] = set()
+    told: dict = {}
     code = await _vllm_code(_CODE_RULES, f"Task: {spec}")
     tr.llm(1)
 
@@ -214,6 +238,8 @@ async def compute(spec: str, data_handle: Optional[str] = None,
             continue
 
         payload = await run_python(prelude + code, timeout_s=timeout, repair=False)
+        if payload.get("inputs_note"):   # only the first run that finds them removes them
+            told = {"inputs_note": payload["inputs_note"]}
         if payload.get("error") and not payload.get("artifacts") and "stderr" not in payload:
             # Top-level failure (sandbox unreachable / ephemeral refusal): not a
             # code error, no point repairing.
@@ -245,14 +271,15 @@ async def compute(spec: str, data_handle: Optional[str] = None,
         env = {"code": code, "language": "python", "verify_level": "executed",
                "ran": True, "has_figure": has_fig, "artifacts": arts,
                "stdout": (payload.get("stdout") or "")[-1000:],
-               "attempts": attempt, "errors": errors}
+               "attempts": attempt, "errors": errors, **told}
         env["trace"] = tr.finish(outcome="resolved", verify_level="executed",
                                  attempts=attempt, has_figure=has_fig)
         return env
 
     # Repair budget exhausted or stuck.
     env = {"code": code, "language": "python", "verify_level": "failed",
-           "ran": False, "artifacts": [], "attempts": len(errors), "errors": errors}
+           "ran": False, "artifacts": [], "attempts": len(errors), "errors": errors,
+           **told}
     env["trace"] = tr.finish(outcome="extraction_failed",
                              reason="repair budget exhausted", attempts=len(errors))
     return env

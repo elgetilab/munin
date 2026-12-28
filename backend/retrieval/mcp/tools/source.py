@@ -842,22 +842,25 @@ async def _fetch_user_document(doc_id: str, tr: AgentTrace) -> dict:
     """An upload of the current user, read like a paper (Phase 2.3: a long
     attachment is outlined in the prompt and read here, in this agent's own
     context, instead of sitting in the main conversation)."""
+    import document_access
     import document_store
-    from mcp.context import current_user_email
-    user_email = current_user_email.get()
+    user_email = document_access.caller()
     ref_resolved = {"document_id": doc_id}
     if not user_email:
         return {"outcome": "unresolved", "reason": "no user context for an uploaded document",
                 "ref_resolved": ref_resolved}
-    text = await document_store.get_document_text(user_email, doc_id)
+    try:
+        path = await document_access.model_path(user_email, doc_id)
+    except document_access.Withheld as w:
+        return {"outcome": "withheld", "reason": document_access.WITHHELD,
+                "ref_resolved": {**ref_resolved, "title": w.filename}}
+    text = await document_store.read_text(path) if path else None
     if not text or not text.strip():
         return {"outcome": "extraction_failed" if text is not None else "unresolved",
                 "reason": ("no extractable text in this document" if text is not None
                            else "no uploaded document with this id"),
                 "ref_resolved": ref_resolved}
-    path = document_store.get_document_file_path(user_email, doc_id) or ""
-    if path:
-        ref_resolved["title"] = os.path.basename(path)
+    ref_resolved["title"] = os.path.basename(path)
     tr.source(ref_resolved)
     return {"outcome": "resolved", "read_depth": "full_text", "ref_resolved": ref_resolved,
             "abstract": "", "full_text": text,

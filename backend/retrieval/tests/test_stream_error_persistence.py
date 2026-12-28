@@ -437,7 +437,7 @@ def _drive_stream_chat(
         patch.object(
             chat_service.vision,
             "build_view_attachment_followup",
-            lambda **kw: None,
+            AsyncMock(return_value=None),
         ),
         patch.object(
             chat_service,
@@ -834,7 +834,7 @@ def _drive_stream_chat_disconnect_after(
         patch.object(
             chat_service.vision,
             "build_view_attachment_followup",
-            lambda **kw: None,
+            AsyncMock(return_value=None),
         ),
         patch.object(
             chat_service,
@@ -1224,7 +1224,7 @@ def test_unhandled_exception_in_assemble_context_persists_marker() -> bool:
         patch.object(
             chat_service.vision,
             "build_view_attachment_followup",
-            lambda **kw: None,
+            AsyncMock(return_value=None),
         ),
         patch.object(
             chat_service,
@@ -1375,7 +1375,7 @@ def test_audit_exception_after_loop_still_persists() -> bool:
         patch.object(
             chat_service.vision,
             "build_view_attachment_followup",
-            lambda **kw: None,
+            AsyncMock(return_value=None),
         ),
         patch.object(
             chat_service, "audit_artifact_urls_in_content", _raises_on_audit

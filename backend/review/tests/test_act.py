@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import http.server
 import json
+import sqlite3
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -82,7 +86,8 @@ MORNING = dt.datetime(2026, 12, 15, 10, 0, tzinfo=TZ)
 
 def run(env, client, now=MORNING, **kw):
     kw.setdefault("src", env.out.parent / "no-src")   # hermetic: never the deployed snapshot
-    return act.run_pass(env.out, env.store, env.docs, client=client, base="http://x", api_key=None,
+    kw.setdefault("base", "http://x")
+    return act.run_pass(env.out, env.store, env.docs, client=client, api_key=None,
                         now=now, window="19:00-01:30", **kw)
 
 
@@ -170,20 +175,76 @@ def test_rejection_and_redecision(env):
     assert actions(env)[-1]["step"] == "drafted" and actions(env)[-1]["case_id"] == "uf-r2026W50_2"
 
 
-def test_attachments_are_copied_or_the_case_stops(env):
-    (env.docs / "owner" / "doc_aaaa").mkdir(parents=True)
-    (env.docs / "owner" / "doc_aaaa" / "paper.pdf").write_bytes(b"%PDF")
-    case = {**GOOD_CASE, "turns": [{"text": "question", "documents": ["doc_aaaa"]}]}
-    week(env.out, "2026-W50", [row(), row(turn=9)], [dec(), dec("abcd1234:9")], {"abcd1234": packet(doc="doc_aaaa")})
-    missing = {**GOOD_CASE, "turns": [{"text": "q", "documents": ["doc_gone"]}]}
-    run(env, FakeClaude({"keep": True, "reject_reason": "", "case": case},
-                        {"keep": True, "reject_reason": "", "case": missing}))
+PAPER, HIDDEN, FOREIGN, GONE = ("doc_0000000000a%d" % n for n in range(4))
+
+
+class Service(http.server.BaseHTTPRequestHandler):
+    """The retrieval service as far as the worker asks it which documents it may use."""
+    asked: list = []
+    status = 200
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.asked.append((self.path, self.headers["X-Munin-User"], body))
+        self.send_response(self.status)
+        self.end_headers()
+        self.wfile.write(json.dumps({"documents": [
+            {"document_id": PAPER}, {"document_id": HIDDEN, "withheld": True}, {"document_id": GONE}]}).encode())
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def service():
+    server = http.server.HTTPServer(("127.0.0.1", 0), Service)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    Service.asked, Service.status = [], 200
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_attachments_are_copied_or_the_case_stops(env, service, monkeypatch):
+    """Only what the service lists for the chat's owner, without the withheld mark,
+    and only from that owner's folder."""
+    db = env.out.parent / "chats.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE conversations (id TEXT, user_email TEXT)")
+    con.execute("INSERT INTO conversations VALUES ('abcd1234-0000', 'Ann@Example.org')")
+    con.commit()
+    con.close()
+    monkeypatch.setenv("REVIEW_CHATS_DB", str(db))
+    for owner, doc in (("ann@example.org", PAPER), ("ann@example.org", HIDDEN), ("other", FOREIGN), ("other", GONE)):
+        folder = env.docs / hashlib.sha256(owner.encode()).hexdigest()[:16] / doc
+        folder.mkdir(parents=True)
+        (folder / "paper.pdf").write_bytes(b"%PDF " + doc.encode())
+
+    def case(doc):
+        return {"keep": True, "reject_reason": "", "case": {
+            **GOOD_CASE, "turns": [{"text": "question", "documents": [doc]}]}}
+    wanted = {5: PAPER, 7: HIDDEN, 9: FOREIGN, 11: GONE, 13: "../x"}
+    week(env.out, "2026-W50", [row(turn=n) for n in wanted], [dec(f"abcd1234:{n}") for n in wanted],
+         {"abcd1234": packet(doc=PAPER)})
+    run(env, FakeClaude(*map(case, wanted.values())), base=service)
     steps = {a["finding"]: a for a in actions(env)}
     assert steps["abcd1234:5"]["step"] == "drafted"
-    assert (env.store / "files" / "uf-r2026W50_1" / "paper.pdf").read_bytes() == b"%PDF"
+    assert (env.store / "files" / "uf-r2026W50_1" / "paper.pdf").read_bytes() == b"%PDF " + PAPER.encode()
     staged = json.loads((env.store / "staging" / "review" / "uf-r2026W50_1.json").read_text())
     assert staged["turns"][0]["attachments"] == ["files/uf-r2026W50_1/paper.pdf"]
-    assert steps["abcd1234:9"]["step"] == "needs_attachment" and "doc_gone" in steps["abcd1234:9"]["detail"]
+    for n, doc in list(wanted.items())[1:]:
+        assert steps[f"abcd1234:{n}"]["step"] == "needs_attachment" and doc in steps[f"abcd1234:{n}"]["detail"]
+    assert Service.asked[0] == ("/mcp/call", "Ann@Example.org",
+                                {"name": "list_documents", "arguments": {"limit": 200}})
+    assert [p.name for p in (env.store / "files").rglob("*") if p.is_file()] == ["paper.pdf"]
+
+    # No answer is a no.
+    Service.status = 503
+    assert act.find_document(env.docs, PAPER, "abcd1234-0000", service) is None
+    assert act.find_document(env.docs, PAPER, "abcd1234-0000", "http://127.0.0.1:1") is None
+    Service.status = 200
+    assert act.find_document(env.docs, PAPER, "another chat", service) is None
+    assert act.find_document(env.docs, PAPER, "abcd1234-0000", service)
 
 
 def test_no_key_is_recorded_once(env):

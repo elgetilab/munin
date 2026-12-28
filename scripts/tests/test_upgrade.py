@@ -27,6 +27,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD = "v1.0.0"
+D1, D2, D3 = "doc_000000000001", "doc_000000000002", "doc_000000000003"
 ANN, ANN_ALT, BEN, GONE = "ann@lab.example", "ann@uni.example", "ben@lab.example", "gone@lab.example"
 
 
@@ -117,8 +118,8 @@ class Install:
                      "WHITELIST_PATH": str(tmp / "none.csv"), "CONTRIBUTORS_PATH": str(tmp / "none.yml")}
         self.gateway = {"DB_PATH": str(self.data / "gateway.db"), "SECRET_KEY": "x", "MUNIN_DOMAIN": "lab.example"}
         self.chats = {"CHATS_DB_PATH": str(self.data / "chats.db"), "USER_DOCS_DIR": str(self.data / "user_docs")}
-        self.qdrant = Qdrant([{"user_email": ANN, "document_id": "d1"}, {"user_email": ANN_ALT, "document_id": "d2"},
-                              {"user_email": BEN, "document_id": "d3"}])
+        self.qdrant = Qdrant([{"user_email": ANN, "document_id": D1}, {"user_email": ANN_ALT, "document_id": D2},
+                              {"user_email": BEN, "document_id": D3}])
         self.seed(old)
         self.log = tmp / "docker.log"
         self.set(services)
@@ -162,7 +163,7 @@ class Install:
                     await cs.add_message(c["id"] if isinstance(c, dict) else c, "user", "membrane question by " + m)
                 await cs.close_db()
             asyncio.run(go())""")
-        for m, d in ((ANN, "d1"), (ANN_ALT, "d2"), (BEN, "d3")):
+        for m, d in ((ANN, D1), (ANN_ALT, D2), (BEN, D3)):
             p = self.data / "user_docs" / h(m) / d; p.mkdir(parents=True); (p / "f.txt").write_text(d)
 
     def upgrade(self, *args, ok=True):
@@ -190,6 +191,28 @@ class Install:
                 print(json.dumps(sorted(msgs))); await cs.close_db()
             asyncio.run(go())"""))
 
+    def start_retrieval(self):
+        """The first start of the new backend: it adds the document records.
+        Returns {document id: owner}."""
+        return json.loads(py(ROOT / "backend/retrieval", self.chats, f"""
+            import asyncio, json, sys, types
+            class Index:
+                def scroll(self, **k):
+                    return [types.SimpleNamespace(payload=p) for p in {self.qdrant.points!r}], None
+            sys.modules["database"] = types.SimpleNamespace(
+                get_qdrant=Index, DOC_ENCODER="bge-base", DOC_QUERY_PREFIX="",
+                DOC_ENCODERS={{"bge-base": {{"dim": 768, "query_prefix": ""}}}})
+            import chat_store as cs, document_access as da
+            da.ensure_collection = lambda: True
+            async def go():
+                await cs.init_db()
+                await da.backfill()
+                rows = await (await cs.get_db()).execute_fetchall("SELECT id, user_email FROM documents")
+                for i, key in map(tuple, rows):
+                    assert await da.file_path(key, i), i
+                print(json.dumps(dict(map(tuple, rows)))); await cs.close_db()
+            asyncio.run(go())"""))
+
     def docs_of(self, key):
         return sorted(p.name for p in (self.data / "user_docs" / h(key)).glob("*"))
 
@@ -202,8 +225,8 @@ def install(tmp_path, old_tree):
 def assert_moved(i):
     assert i.chats_of("u1") == [f"membrane question by {ANN}", f"membrane question by {ANN_ALT}"]
     assert i.chats_of("u2") == [f"membrane question by {BEN}"]
-    assert i.docs_of("u1") == ["d1", "d2"] and i.docs_of("u2") == ["d3"]
-    assert {(p["user_email"], p["document_id"]) for p in i.qdrant.points} == {("u1", "d1"), ("u1", "d2"), ("u2", "d3")}
+    assert i.docs_of("u1") == [D1, D2] and i.docs_of("u2") == [D3]
+    assert {(p["user_email"], p["document_id"]) for p in i.qdrant.points} == {("u1", D1), ("u1", D2), ("u2", D3)}
 
 
 def assert_gateway_moved(i):
@@ -218,6 +241,7 @@ def test_one_machine(install):
     out = install.upgrade("--yes")
     assert_moved(install)
     assert_gateway_moved(install)
+    assert install.start_retrieval() == {D1: "u1", D2: "u1", D3: "u2"}
     # Data of an address without an account stays where it was, and is reported.
     assert install.chats_of(GONE) == [f"membrane question by {GONE}"]
     assert '"addresses_without_account": 1' in out

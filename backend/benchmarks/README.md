@@ -172,6 +172,55 @@ per pair of runs: same model with a new harness measures the harness, and the
 same harness with a new model measures the model. Mechanical-tier cases mostly
 measure the harness; rubric-tier cases mostly measure the model.
 
+### Your own cases
+
+The same runner takes cases, checks and a judge from outside Munin:
+
+```bash
+OWN="--cases /srv/my-cases --id-prefix acme --checks /srv/my_checks.py --out /srv/my-results"
+$UF validate $OWN
+$UF run   --tag t1 $OWN
+export MUNIN_JUDGE_API_KEY=...        # only if the judge needs a key
+$UF judge --tag t1 $OWN --judge-url http://localhost:8000 --judge-model my-model
+$UF score --tag t1 $OWN               # -> /srv/my-results/scorecards/t1.json
+```
+
+- **`--cases`**: a folder with `cases/*.json` and the attachments under
+  `files/<case id>/`. Files in `cases/` may have any name; only the id inside
+  reaches a scorecard, so keep names of people and customers out of the ids.
+- **`--id-prefix acme`**: every id must look like `acme-...`. Required with
+  `--cases`; `uf` and `gr` are taken by Munin's own cases, so an id never names
+  two cases.
+- **`--out`**: answers and verdicts go to `runs/`, scorecards to `scorecards/`.
+  Required with `--cases` for every step except `validate`.
+- **`--checks`**: one Python file. It is run, so name only code you trust.
+  Nothing in the case folder is run on its own. Give the option in every step,
+  or the cases are refused as unknown.
+- **`--judge-url`**: a server with the OpenAI chat API and JSON schema output,
+  for example vLLM. Without it the cases and answers go to Claude at Anthropic,
+  so set it for data that must stay in house. The model must read images if
+  cases have any. A case without a usable verdict stays open, and the next
+  `judge` tries it again.
+
+```python
+from munin_bench.userfail.checks import register_category, register_check
+
+register_category("wrong_part")
+
+@register_check("names_part", needs=("part",))      # {"type": "names_part", "part": "6204"}
+def names_part(params, record):
+    ok = params["part"] in record["turns"][-1]["answer"]
+    return ok, "" if ok else "part not named"
+```
+
+What a record holds is described in `munin_bench/userfail/checks.py`.
+
+The scorecard names the judge: model, and `anthropic` or `custom` as the
+endpoint, never the address. A run has one judge, and `compare` refuses
+scorecards from different judges. Its noise reference was measured with
+Munin's own cases and the default judge, so for anything else `compare` asks for
+`--no-noise` or your own `--noise` file.
+
 ## Layout
 
 ```

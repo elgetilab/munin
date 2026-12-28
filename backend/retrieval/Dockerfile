@@ -63,6 +63,9 @@ COPY *.py ./
 # routing silently falls back to the pin. Ship it explicitly.
 COPY router_examples.json ./
 
+# The core prompt every persona is joined into. Retrieval does not start without it.
+COPY core_prompt.txt ./
+
 # Copy MCP module
 COPY mcp /app/mcp/
 

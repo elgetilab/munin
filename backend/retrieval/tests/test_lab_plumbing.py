@@ -30,6 +30,7 @@ _TMP = tempfile.mkdtemp(prefix="munin-test-lab-")
 os.environ["USER_DOCS_DIR"] = os.path.join(_TMP, "user_docs")
 
 import chat_service as cs  # noqa: E402
+import document_access  # noqa: E402
 import document_store  # noqa: E402
 import vision  # noqa: E402
 from mcp.tools import sandbox  # noqa: E402
@@ -48,23 +49,26 @@ def _resolve(content, *, stored_name, data=b"x", put_result=None, doc_text="", e
         f.write(data)
     calls = []
 
-    async def fake_put(cid, name, payload):
+    async def fake_put(cid, name, payload, document_id):
         calls.append((cid, name, payload))
         return put_result if put_result is not None else {"paths": [f"inputs/{name}"]}
 
-    async def fake_text(user_email, document_id):
+    async def fake_text(path):
         return doc_text
 
-    saved = (document_store.get_document_file_path, document_store.get_document_text,
+    async def fake_for_model(user_email, ids):
+        return {i: document_access.ForModel("ok", stored_name, stored) for i in ids}
+
+    saved = (document_access.for_model, document_store.read_text,
              sandbox.put_input)
-    document_store.get_document_file_path = lambda user_email, doc_id: stored
-    document_store.get_document_text = fake_text
+    document_access.for_model = fake_for_model
+    document_store.read_text = fake_text
     sandbox.put_input = fake_put
     try:
         blocks, atts = asyncio.run(cs._resolve_user_content_images(
             content=content, user_email="u@x", conversation_id="conv-1", ephemeral=ephemeral))
     finally:
-        (document_store.get_document_file_path, document_store.get_document_text,
+        (document_access.for_model, document_store.read_text,
          sandbox.put_input) = saved
     return blocks, atts, calls
 
@@ -82,7 +86,8 @@ def test_upload_stores_a_data_file_without_embedding():
         filename="plate reader.xlsx", file_bytes=b"PK\x03\x04fake", user_email="u@x"))
     assert res["status"] == "stored" and res["kind"] == "data" and res["chunks"] == 0
     assert res["size_bytes"] == 8
-    path = document_store.get_document_file_path("u@x", res["document_id"])
+    path = asyncio.run(document_access.file_path("u@x", res["document_id"]))
+    asyncio.run(document_access.chat_store.close_db())   # its thread would keep the process alive
     assert path and open(path, "rb").read() == b"PK\x03\x04fake"
 
 
@@ -133,7 +138,7 @@ def test_temporary_chat_does_not_touch_the_sandbox():
 
 
 def test_put_input_refuses_temporary_chats_without_a_request():
-    res = asyncio.run(sandbox.put_input("ephemeral-abc", "x.csv", b"1"))
+    res = asyncio.run(sandbox.put_input("ephemeral-abc", "x.csv", b"1", None))
     assert "temporary" in res["error"]
 
 
@@ -206,7 +211,7 @@ def test_text_only_model_gets_a_note_instead_of_an_attached_image():
                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}}]
     calls = []
 
-    async def fake_put(cid, name, payload):
+    async def fake_put(cid, name, payload, document_id):
         calls.append(name)
         return {"paths": [f"inputs/{name}"]}
 
@@ -219,6 +224,7 @@ def test_text_only_model_gets_a_note_instead_of_an_attached_image():
     finally:
         sandbox.put_input = saved_put
         _restore_env(saved_env)
+        asyncio.run(document_access.chat_store.close_db())
     assert not any(b.get("type") == "image_url" for b in blocks)
     joined = _text_of(blocks)
     assert "cannot view images" in joined and "inputs/pasted-" in joined

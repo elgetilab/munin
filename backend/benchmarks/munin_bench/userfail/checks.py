@@ -8,9 +8,15 @@ Checks look at the final turn unless their docstring says otherwise.
 
 from __future__ import annotations
 
+import functools
+import importlib.util
 import re
+import sys
 import urllib.request
+from pathlib import Path
 from typing import Callable, Optional
+
+from .cases import CHECKS, CaseError, register_category, valid_name  # noqa: F401  (for check files)
 
 ERROR_MARKERS = re.compile(
     r"stream interrupted|vLLM (returned|produced|unreachable)|Traceback \(most recent call last\)"
@@ -61,6 +67,40 @@ def check(name: str):
         _REGISTRY[name] = fn
         return fn
     return deco
+
+
+def register_check(name: str, needs: tuple[str, ...] = ()):
+    """Decorator for a check from outside Munin: fn(params, record) -> (passed,
+    detail). ``needs`` names the parameters a case must give."""
+    if valid_name(name) in CHECKS:
+        raise CaseError(f"check {name} exists already")
+
+    def deco(fn: Check) -> Check:
+        @functools.wraps(fn)
+        def guarded(c, rec):
+            # An exception would end the whole run; `recheck` repairs the result
+            # once the check is fixed.
+            try:
+                ok, detail = fn(c, rec)
+                return bool(ok), str(detail)
+            except Exception as exc:
+                print(f"[checks] {name} raised {type(exc).__name__}, counted as failed", file=sys.stderr)
+                return False, f"check raised {type(exc).__name__}: {exc}"[:200]
+        CHECKS[name] = tuple(needs)
+        _REGISTRY[name] = guarded
+        return fn
+    return deco
+
+
+def load_check_file(path: Path) -> None:
+    """Run the one Python file the operator named. Its folder is not put on
+    sys.path, so nothing next to it can be imported by accident."""
+    spec = importlib.util.spec_from_file_location("munin_userfail_outside_checks", path)
+    if spec is None or spec.loader is None:
+        raise CaseError("the check file must be a .py file")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module    # dataclasses look their module up there
+    spec.loader.exec_module(module)
 
 
 def _final(rec: dict) -> dict:

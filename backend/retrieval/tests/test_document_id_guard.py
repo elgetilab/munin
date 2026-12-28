@@ -21,7 +21,8 @@ from pathlib import Path
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import document_store as DS  # noqa: E402
+import chat_store  # noqa: E402
+import document_access as DA  # noqa: E402
 
 ALICE = "alice@example.org"
 BOB = "bob@example.org"
@@ -35,30 +36,31 @@ def _check(name: str, ok: bool, detail: str = "") -> bool:
 
 def main() -> int:
     tmp = tempfile.mkdtemp(prefix="munin-test-docid-")
-    DS.USER_DOCS_DIR = tmp
-    DS.get_qdrant = lambda: None  # no vector store in this test
+    DA.USER_DOCS_DIR = tmp
+    DA.get_qdrant = lambda: None  # no vector store in this test
 
-    alice_doc = os.path.join(tmp, DS._email_hash(ALICE), "doc_0000000000a0")
-    bob_dir = os.path.join(tmp, DS._email_hash(BOB), BOB_DOC)
+    alice_doc = os.path.join(tmp, DA.user_hash(ALICE), "doc_0000000000a0")
+    bob_dir = os.path.join(tmp, DA.user_hash(BOB), BOB_DOC)
     for d, name in ((alice_doc, "a.txt"), (bob_dir, "secret.txt")):
         os.makedirs(d)
         Path(d, name).write_text("x")
 
     results = []
-    for bad in ("..", ".", "../..", f"../{DS._email_hash(BOB)}/{BOB_DOC}", "", None):
-        deleted = asyncio.run(DS.delete_document(bad, ALICE))
-        results.append(_check(f"delete_document({bad!r}) refused", deleted is False))
+    for bad in ("..", ".", "../..", f"../{DA.user_hash(BOB)}/{BOB_DOC}", "", None):
+        deleted = asyncio.run(DA.delete(ALICE, bad))
+        results.append(_check(f"delete({bad!r}) refused", deleted is False))
     results.append(_check("other users' files survive", os.path.isfile(Path(bob_dir, "secret.txt"))))
     results.append(_check("caller's own files survive", os.path.isfile(Path(alice_doc, "a.txt"))))
 
-    cross = DS.get_document_file_path(ALICE, f"../{DS._email_hash(BOB)}/{BOB_DOC}")
+    cross = asyncio.run(DA.file_path(ALICE, f"../{DA.user_hash(BOB)}/{BOB_DOC}"))
     results.append(_check("cross-user path lookup refused", cross is None, str(cross)))
     results.append(_check("own document still resolves",
-                          DS.get_document_file_path(ALICE, "doc_0000000000a0") is not None))
+                          asyncio.run(DA.file_path(ALICE, "doc_0000000000a0")) is not None))
     results.append(_check("own document still deletes",
-                          asyncio.run(DS.delete_document("doc_0000000000a0", ALICE)) is True
+                          asyncio.run(DA.delete(ALICE, "doc_0000000000a0")) is True
                           and not os.path.exists(alice_doc)))
 
+    asyncio.run(chat_store.close_db())   # its thread would keep the process alive
     passed = sum(results)
     print(f"\n{passed}/{len(results)} passed")
     return 0 if passed == len(results) else 1
