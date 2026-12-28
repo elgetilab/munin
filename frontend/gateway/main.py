@@ -1595,6 +1595,11 @@ async def proxy_api(request: Request, path: str):
             # resolve_auth, never from the request.
             "X-Munin-Auth-Source": source,
         }
+        # API requests are never saved as conversations, on /api as on /v1:
+        # api.<domain> proxies every path, and an API key that names a
+        # persona on /api/chat/completions would otherwise create a chat.
+        if source == "api_key":
+            headers["X-Munin-Ephemeral"] = "true"
         content_type = request.headers.get("Content-Type")
         if content_type:
             headers["Content-Type"] = content_type

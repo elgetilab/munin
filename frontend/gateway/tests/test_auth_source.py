@@ -49,3 +49,13 @@ def test_a_used_up_quota_blocks_no_click(client, gw_env, seen, monkeypatch):
     for path in ("/api/chats/c1/actions", "/api/chats/c1/actions/act_1/approve/x", "/api/chats/c1/pin"):
         assert client.post(path, headers=BROWSER).status_code == 429, path
     assert len(seen) == 2
+
+
+@pytest.mark.parametrize("who, expected", [(BROWSER, []), (BEARER, ["true"])])
+@pytest.mark.parametrize("claimed", [None, "false"])
+def test_an_api_key_chat_on_api_is_never_saved(client, seen, who, expected, claimed):
+    # /v1 always marks requests ephemeral; /api/chat/completions with a key
+    # must too, or a persona in the body saves a conversation.
+    headers = {**who, **({"X-Munin-Ephemeral": claimed} if claimed else {})}
+    client.post("/api/chat/completions", headers=headers, json={"persona": "munin", "messages": []})
+    assert seen[-1].headers.get_list("X-Munin-Ephemeral") == expected
