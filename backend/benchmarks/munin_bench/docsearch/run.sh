@@ -35,7 +35,7 @@ arm_models=()
 [ -z "${ARM_MODELS:-}" ] || arm_models=(-v "$(cd "$ARM_MODELS" && pwd):/arm-models:ro")
 OUT=${OUT:-$REPO/backend/benchmarks/scorecards}
 sha=$(git -C "$REPO" rev-parse --short HEAD)
-[ -z "$(git -C "$REPO" status --porcelain -- backend/retrieval backend/benchmarks/munin_bench/docsearch backend/benchmarks/fixtures/docsearch)" ] || sha="$sha-dirty"
+[ -z "$(git -C "$REPO" status --porcelain -- backend/retrieval backend/benchmarks/munin_bench/docsearch backend/benchmarks/fixtures/docsearch backend/benchmarks/fixtures/docsearch_en2)" ] || sha="$sha-dirty"
 docker run --rm --network "${NETWORK:-munin-network}" --cpus 8 --memory 8g \
     -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
     -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/repo/backend/retrieval:/repo/backend/benchmarks \

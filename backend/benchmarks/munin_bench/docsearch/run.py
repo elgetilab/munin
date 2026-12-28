@@ -29,6 +29,7 @@ from .chunks import cut_report
 from .score import norm, score_one, slices
 
 FIX = Path(__file__).resolve().parents[2] / "fixtures" / "docsearch"
+FIX2 = FIX.with_name("docsearch_en2")   # more English files and questions, for confirming a choice
 REPO = Path(__file__).resolve().parents[4]
 USER = "u1"
 DEPTH = 50   # passages ranked; far more than the model ever asks for
@@ -108,6 +109,21 @@ def load(fix: Path = FIX) -> tuple[list[dict], list[dict]]:
     if found:
         raise SystemExit("the folder is not usable:\n  " + "\n  ".join(found))
     return manifest, questions
+
+
+def joined(into: Path) -> Path:
+    """Both committed sets as one folder, so that all files compete in one
+    index. The second set's questions get the group "en2": a choice made on the
+    first set is confirmed on them alone."""
+    (into / "files").mkdir()
+    parts = [load(fix) for fix in (FIX, FIX2)]
+    for fix, (manifest, _) in zip((FIX, FIX2), parts):
+        for m in manifest:
+            (into / "files" / m["file"]).symlink_to(fix / "files" / m["file"])
+    (into / "manifest.json").write_text(json.dumps(parts[0][0] + parts[1][0]), "utf-8")
+    questions = parts[0][1] + [{**q, "group": q["group"] + "2"} for q in parts[1][1]]
+    (into / "questions.jsonl").write_text("".join(json.dumps(q) + "\n" for q in questions), "utf-8")
+    return into
 
 
 def fixture_sha256(fix: Path) -> str:
@@ -270,6 +286,8 @@ def main() -> None:
     ap.add_argument("--allow-no-grobid", action="store_true")
     ap.add_argument("--fixtures", type=Path, help="another folder with files/, manifest.json and "
                     "questions.jsonl (README.md); the scorecard then goes outside this checkout")
+    ap.add_argument("--both-sets", action="store_true", help="the committed files and questions together "
+                    "with the second English set (README.md)")
     g = ap.add_argument_group("arms", "for comparisons (README.md, \"Arms\"); without them the track tests "
                               "what production does")
     g.add_argument("--encoder", choices=list(arms.ENCODERS), default="bge-base")
@@ -282,7 +300,9 @@ def main() -> None:
     if a.chunk_tokens and a.chunk_tokens < 64:
         ap.error("--chunk-tokens: at least 64")
     arm = arms.Arm(a.encoder, a.chunk_tokens, a.keywords, a.instruction)
-    fix = a.fixtures or FIX
+    if a.fixtures and a.both_sets:
+        ap.error("--fixtures or --both-sets, not both")
+    fix = joined(Path(tempfile.mkdtemp(prefix="docsearch-sets-"))) if a.both_sets else a.fixtures or FIX
     if a.fixtures and inside_checkout(Path(a.out)):
         sys.exit("with --fixtures, --out must be outside this checkout: the scorecard describes your files")
     manifest, questions = load(fix)

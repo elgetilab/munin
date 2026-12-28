@@ -113,3 +113,30 @@ def test_each_quote_is_in_its_file_and_in_no_other(new, docs):
 def test_plain_punctuation():
     for p in (FIX / "source").iterdir():
         assert not set("\u2013\u2014") & set(p.read_text("utf-8")), p.name
+
+
+def test_both_sets_join_into_one_folder(tmp_path, new, old):
+    manifest, questions = run.load(run.joined(tmp_path))   # load checks it like any other folder
+    assert len(manifest) == len(new[0]) + len(old[0]) and len(questions) == len(new[1]) + len(old[1])
+    assert {q["id"] for q in questions if q["group"] == "en2"} == {q["id"] for q in new[1]}
+
+
+def test_report_judges_the_new_questions_alone():
+    from munin_bench.docsearch import compare_arms as ca
+    questions = [{"id": f"{g}{i}", "group": g, "type": "exact", "format": "md", "file": f"{g}{i // 5}"}
+                 for g in ("de", "en", "en2") for i in range(100)]
+    row = lambda v: {m: float(v) for m in (ca.MAIN, "passage_recall@5", "file_recall@10", "passage_mrr", "visible", "indexed")}   # noqa: E731
+    card = lambda tag, bad: {"tag": tag, "meta": {"arm": {}, "passages": 1}, "pq": {   # noqa: E731
+        q["id"]: {**row(q["id"] not in bad), "indexed": 1.0} for q in questions}}
+    ca_effect, ca.effect = ca.effect, lambda *a: None
+    try:
+        text = ca.report(card("today", []), [card("worse", [f"en2{i}" for i in range(10)])], questions)
+    finally:
+        ca.effect = ca_effect
+    part = text.split("### The second English set alone")[1].split("###")[0]
+    assert part.count("| no |") == 2 and "| 0, 10 |" in part
+    # Ten lost questions in two whole files are less certain than ten in ten files.
+    q2 = [q for q in questions if q["group"] == "en2"]
+    today, clumped = card("t", []), card("c", [f"en2{i}" for i in range(10)])
+    spread = card("s", [f"en2{i}" for i in range(0, 100, 10)])
+    assert ca.by_file_low(clumped, today, q2) < ca.by_file_low(spread, today, q2) < 0

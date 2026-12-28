@@ -23,6 +23,22 @@ survive a new chunker. To change something, edit `source` and run `build.py` (it
 lists the packages). That changes the hashes and breaks comparison with older scorecards:
 compare only runs with the same `fixture_sha256`.
 
+### The second English set
+
+`fixtures/docsearch_en2` has 92 more English files and 317 questions. It was written after C4's
+arms had been compared on the first set, by someone who had not seen the results, so that a choice
+made on the first set can be confirmed on questions it was not made on.
+
+```bash
+backend/benchmarks/munin_bench/docsearch/run.sh <tag> --both-sets   # 192 files in one index
+python -m munin_bench.docsearch.compare_arms --both-sets --today T.json ARM.json ...
+python -m munin_bench.docsearch.build docsearch_en2                 # after a change of its source
+```
+
+Its questions are the group `en2` there. A scorecard of both sets has its own `fixture_sha256`
+and cannot be compared with one of the first set. Once an arm has been changed because of this
+set, it can no longer confirm anything.
+
 ## The numbers
 
 | Metric | Question it answers |

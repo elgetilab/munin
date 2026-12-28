@@ -281,6 +281,23 @@ because those questions dilute the changes.
 
 `compare_arms --power N WON LOST` calculates this for other numbers.
 
+## The confirmation, fixed before its first run
+
+Written and committed before any search ran on the second English set (317 questions, 92 files,
+`fixtures/docsearch_en2`). Its author did not know the arms or their results.
+
+- **Setup:** both sets in one index, 192 files. Each arm against today, on the same questions.
+- **The candidate** is `granite-107m-t256-kw`, with the constants as they are. `arctic-l-t512`,
+  `e5-small-t256-kw` and `bge-kw` run beside it for comparison. They are not a second chance: if one
+  of them looks better here, that is a new guess and not a confirmed result.
+- **Criterion, unchanged:** the exact lower bound of the paired difference in English Recall@10 is
+  above -5 points. It is judged on the new questions alone, since the old ones chose the arm.
+- **Counted twice:** on all 317, as the criterion is written, and on those in indexed files, which is
+  stricter. Passing both is a pass. Failing both is a miss. If they disagree, the owner decides.
+- **A miss means "not shown", not "worse".** Worse is only said if the whole interval is below zero.
+- **Also reported, without a vote:** Recall@5, what the model sees, the bound with whole files drawn,
+  and German and cross-language results with the larger number of files.
+
 ## Choose on one half, measure on the other
 
 The arm with the best Recall@10 is chosen on a random half of the questions and compared with today on

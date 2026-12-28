@@ -11,12 +11,13 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
 from ..metrics.bootstrap import paired_bootstrap
-from .run import FIX, load
+from .run import FIX, joined, load
 from .score import slices
 
 MAIN = "passage_recall@10"   # C5's Recall@10, for the passage that holds the answer
@@ -48,6 +49,17 @@ def exact_low(n: int, won: float, lost: float) -> float:
     step[[0, 1, 2]] = lost / n, 1 - (won + lost) / n, won / n
     total = np.fft.irfft(np.fft.rfft(step) ** n, 2 * n + 1)   # index = sum + n
     return (int(np.searchsorted(np.cumsum(total), 0.025)) - n) / n
+
+
+def by_file_low(arm: dict, ref: dict, questions: list[dict], draws: int = 20_000, seed: int = 42) -> float:
+    """The lower bound when whole files are drawn instead of single questions:
+    questions about one file are not independent of each other."""
+    groups: dict[str, list[float]] = {}
+    for q in questions:
+        groups.setdefault(q["file"], []).append(arm["pq"][q["id"]][MAIN] - ref["pq"][q["id"]][MAIN])
+    total, size = (np.array([f(v) for v in groups.values()]) for f in (sum, len))
+    pick = np.random.default_rng(seed).integers(0, len(size), (draws, len(size)))
+    return float(np.percentile(total[pick].sum(1) / size[pick].sum(1), 2.5))
 
 
 def meets_c5(arm: dict, ref: dict, by: dict[str, list[str]]) -> bool:
@@ -180,6 +192,20 @@ def report(today: dict, arms: list[dict], questions: list[dict], before: dict | 
         out += ["### Lower bounds of C5 in R@10, points, exact", "",
                 "A question whose file is not indexed is 0 in every arm. It cannot be lost and pulls the bound to zero.", "",
                 _table(["arm", "de, all", "de, indexed only", "en, all", "en, indexed only"], rows)]
+    if "group=en2" in by:
+        rows = []
+        for a in arms:
+            new = [q for q in questions if q["group"] == "en2"]
+            read_now = [q for q in new if today["pq"][q["id"]]["indexed"] or a["pq"][q["id"]]["indexed"]]
+            for name, part in (("all", new), ("indexed only", read_now)):
+                ids = [q["id"] for q in part]
+                low = exact_low(len(ids), *won_lost(a, today, ids))
+                rows.append([a["tag"], name, len(ids), _moved(a, today, ids), _pts(diff(a, today, ids)),
+                             f"{100 * low:+.1f}", f"{100 * by_file_low(a, today, part):+.1f}",
+                             "yes" if low > EN_FLOOR else "no"])
+        out += ["### The second English set alone, difference in R@10, points", "",
+                _table(["arm", "questions", "n", "won, lost", "95 percent interval", "lower bound, exact",
+                        "lower bound, whole files drawn", "above -5"], rows)]
     more = (("passage_recall@5", "R@5"), ("passage_mrr", "MRR"), ("visible", "visible"))
     out += [f"### The first places and what the model sees, by language, difference to {today['tag']}", "",
             _table(["arm", *(f"{short} {g[6:]}" for _, short in more for g in groups if g != "group=cross")],
@@ -233,6 +259,7 @@ def main() -> None:
                     "questions WON are truly won and LOST are lost")
     ap.add_argument("--before", help="an older scorecard, to see what was lost since and what comes back")
     ap.add_argument("--fixtures", type=Path, default=FIX)
+    ap.add_argument("--both-sets", action="store_true", help="for scorecards of run.py --both-sets")
     ap.add_argument("arms", nargs="*")
     a = ap.parse_args()
     if a.power:
@@ -248,7 +275,9 @@ def main() -> None:
     for c in [*arms, *([before] if before else [])]:
         if c["meta"]["fixture_sha256"] != today["meta"]["fixture_sha256"]:
             raise SystemExit(f"{c['tag']}: other files or questions than {today['tag']}")
-    print(report(today, arms, load(a.fixtures)[1], before))
+    with tempfile.TemporaryDirectory() as tmp:
+        questions = load(joined(Path(tmp)) if a.both_sets else a.fixtures)[1]
+    print(report(today, arms, questions, before))
 
 
 if __name__ == "__main__":
