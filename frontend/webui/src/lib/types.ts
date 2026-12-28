@@ -56,6 +56,44 @@ export interface Conversation {
   summary: string | null;
   messages: Message[];
   active_stream?: ActiveStreamInfo | null;
+  // Calls that need the user's approval; absent on an older server.
+  actions?: Action[] | null;
+  actions_poll?: boolean;
+}
+
+// ── Actions: calls the user approves one by one ──────────────────────────────
+
+export type ActionStatus =
+  | 'pending' | 'running' | 'done' | 'failed' | 'changed' | 'unknown'
+  | 'rejected' | 'expired' | 'withdrawn';
+
+/** One stored call of a tool that changes something outside Munin. The texts
+ *  are ready to show, and can come from the model or from outside: show them
+ *  as plain text only, never as Markdown, HTML or a link. */
+export interface Action {
+  id: string;
+  /** The answer the card belongs to. */
+  message_id: string;
+  tool_call_id: string;
+  tool: string;
+  status: ActionStatus;
+  target: string;
+  /** null when there is no value. */
+  old_text: string | null;
+  new_text: string | null;
+  arguments_text: string;
+  result_text: string | null;
+  error: string | null;
+  created_at: string;
+  expires_at: string;
+  decided_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ActionList {
+  actions: Action[];
+  /** True while an action runs or its result is on its way to the chat. */
+  poll: boolean;
 }
 
 export interface Message {
@@ -229,7 +267,9 @@ export type SSEEvent =
   | { type: 'answer_revised'; data: { content: string; notes?: { checked?: number; corrected?: number; unverified?: number } } }
   | { type: 'plan_updated'; data: Plan }
   | { type: 'plan_approval_required'; data: PlanApprovalRequired }
-  | { type: 'error'; data: { message: string } }
+  | { type: 'action_pending'; data: { actions: Action[] } }
+  // `code` is set when the server refused the request and named a reason.
+  | { type: 'error'; data: { message: string; code?: string } }
   // Synthetic, client-side only (background turns): a resume GET got
   // 410 — the stream is evicted or truncated. The turn's outcome is
   // already persisted server-side, so the consumer reloads the

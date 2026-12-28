@@ -1514,6 +1514,9 @@ munin_code.register(app, sys.modules[__name__])
 api_access.register(app, sys.modules[__name__])
 
 
+_ACTION_RE = re.compile(r"chats/[^/]+/actions/[^/]+/(approve|reject)")
+
+
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def proxy_api(request: Request, path: str):
     # The path here is decoded, and httpx resolves "." and ".." on the way
@@ -1555,10 +1558,12 @@ async def proxy_api(request: Request, path: str):
     # - Chat completions from the browser (browser chat is free). An API key
     #   can reach /api/chat/completions too (api.<domain> proxies every path),
     #   and that is metered API use, so the quota applies to it.
+    # - Approve and Reject from the browser: a click, not metered use
     EXEMPT_PREFIXES = ("status", "personas", "sources", "deepresearch/queue", "announcement", "chats", "profile", "artifacts", "bundles", "projects")
     is_exempt = (
         (request.method == "GET" and any(path.startswith(p) for p in EXEMPT_PREFIXES))
         or (path.startswith("chat/completions") and source != "api_key")
+        or (source == "browser" and _ACTION_RE.fullmatch(path) is not None)
     )
     # chat/completions skips rate limiting but should still be logged
     should_log = not is_exempt or path.startswith("chat/completions")
@@ -1586,6 +1591,9 @@ async def proxy_api(request: Request, path: str):
             "X-Munin-User": header_safe(caller.key),
             "X-Munin-Email": header_safe(caller.email),
             "X-Munin-Name": header_safe(caller.name),
+            # Retrieval lets only a browser approve an action. From
+            # resolve_auth, never from the request.
+            "X-Munin-Auth-Source": source,
         }
         content_type = request.headers.get("Content-Type")
         if content_type:

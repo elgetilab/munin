@@ -92,6 +92,12 @@ mcp_tool_duration_seconds = Histogram(
     buckets=_TOOL_BUCKETS,
 )
 
+actions_total = Counter(
+    "munin_actions_total",
+    "Calls of external tools by what became of them (action_store.py).",
+    labelnames=("tool", "event"),
+)
+
 chat_turns_total = Counter(
     "munin_chat_turns_total",
     "Chat turns completed, by persona and terminal reason.",
@@ -155,6 +161,10 @@ def observe_vllm_tokens(purpose: str, prompt: int, completion: int) -> None:
 def observe_tool(name: str, outcome: str, duration: float) -> None:
     mcp_tool_total.labels(name=name, outcome=outcome).inc()
     mcp_tool_duration_seconds.labels(name=name).observe(duration)
+
+
+def observe_action(tool: str, event: str) -> None:
+    actions_total.labels(tool=tool, event=event).inc()
 
 
 def observe_turn(persona: Optional[str], terminal_reason: str) -> None:

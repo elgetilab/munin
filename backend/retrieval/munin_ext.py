@@ -55,6 +55,8 @@ def register_tool(
     produces_artifact: bool = False,
     backs_claims: Iterable[str] = (),
     returns_model_text: bool = False,
+    preview: Optional[Callable[[dict], Awaitable[dict]]] = None,
+    recognises_repeats: bool = False,
 ) -> None:
     """Add a tool. Only valid while ``register()`` runs.
 
@@ -66,8 +68,10 @@ def register_tool(
     ``{"error": "..."}`` for a failure the model should react to.
     ``effect``: ``"read"``; ``"workspace"``, which changes only the user's own
     chat, artifacts, documents or sandbox; or ``"external"``, anything else.
-    In API 1.0 the effect is recorded but NOT enforced: an external tool runs
-    without asking anyone, so do not ship one yet.
+    An external tool runs only after the user approved the exact call, and only
+    in a saved chat. Its handler returns ``{"error": "..."}`` only when nothing
+    was changed; when it cannot tell, it raises, and the user is told that the
+    outcome is unknown.
     ``timeout_s``: after this many seconds the call is cancelled and the model
     gets an error. It only works if the handler does not block: run blocking
     code with ``asyncio.to_thread``. That code then runs on to its own end.
@@ -84,12 +88,23 @@ def register_tool(
     read. Without it such a sentence gets a note.
     ``returns_model_text``: the result repeats text the model wrote earlier.
     Web addresses in it then do not count as found.
+    ``preview``: required for an external tool, not allowed for others.
+    ``async def preview(args: dict) -> dict`` returns exactly ``target`` (text,
+    1 to 500 characters), ``old`` and ``new`` (any JSON value or None, each at
+    most 20,000 characters as JSON). The user sees all three. It only reads. It
+    runs again after the approval, and the action runs only if nothing differs,
+    so leave out times and other values that change by themselves. Return
+    ``{"error": "..."}`` to refuse the call. It has 30 seconds.
+    ``recognises_repeats``: the target makes one change of the same action sent
+    twice, because the handler sends it ``caller().action_id`` as the key. Such
+    an action is tried a second time when its outcome is unknown.
     """
     _loader.add_tool(
         name, description=description, input_schema=input_schema, handler=handler,
         effect=effect, timeout_s=timeout_s, max_output=max_output, resident=resident,
         parallel_safe=parallel_safe, produces_artifact=produces_artifact,
-        backs_claims=backs_claims, returns_model_text=returns_model_text)
+        backs_claims=backs_claims, returns_model_text=returns_model_text,
+        preview=preview, recognises_repeats=recognises_repeats)
 
 
 def register_hook(
@@ -109,7 +124,9 @@ def register_hook(
     ``conversation_id``, ``persona_id`` and ``emit_sse``; rely on nothing else.
 
     An exception in a hook is logged and the turn goes on, and calls made
-    directly to ``/mcp`` skip hooks. A hook is therefore not a safety gate.
+    directly to ``/mcp`` skip hooks. A hook is therefore not a safety gate. For
+    an external tool the first kind runs when the call is proposed and the
+    second after the approved call has run.
     """
     _loader.add_hook(kind, func, match_tools=match_tools)
 
@@ -122,9 +139,11 @@ def register_router_example(query: str, profile: str) -> None:
 @dataclass(frozen=True)
 class Caller:
     """Who the running tool call is for. ``user_id`` is the account key data is
-    stored under (``u<number>``), not an e-mail address."""
+    stored under (``u<number>``), not an e-mail address. ``action_id`` names the
+    approved action while its handler runs and is None otherwise."""
     user_id: Optional[str]
     conversation_id: Optional[str]
+    action_id: Optional[str] = None
 
 
 def caller() -> Caller:

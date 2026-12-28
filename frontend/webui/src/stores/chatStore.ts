@@ -37,13 +37,20 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
 import {
+  ActionError,
+  approveAction,
   cancelChat,
+  fetchActions,
+  fetchArtifacts,
   fetchChat,
   readActiveStream,
+  rejectAction,
   resumeChat,
   streamChat,
 } from '../lib/api';
 import type {
+  Action,
+  ActionList,
   ArtifactCreatedEvent,
   ArtifactSummary,
   ArtifactUpdatedEvent,
@@ -161,6 +168,15 @@ interface ChatState {
   loadFailed: boolean;
   artifacts: ArtifactSummary[];
   lastArtifactEvent: ArtifactCreatedEvent | ArtifactUpdatedEvent | null;
+  // The open chat's calls that needed the user's approval, decided or not.
+  actions: Action[];
+  // An approved action runs, or the chat still has to be read again after it.
+  // The server takes no message for the chat meanwhile.
+  actionsPoll: boolean;
+  // The action whose Approve or Reject request is under way.
+  decidingAction: string | null;
+  // A message the server refused before it was stored; the composer takes it back.
+  unsent: MessageContent | null;
   /**
    * Per-store throttle target (characters/sec) for revealing the
    * final answer. See `DEFAULT_CHARS_PER_SEC`. Tests set this to
@@ -171,7 +187,13 @@ interface ChatState {
 
   // Actions
   setArtifacts: (next: ArtifactSummary[]) => void;
-  loadConversation: (id: string) => Promise<Conversation | null>;
+  // `refresh` reads the open chat again in the background: the result is
+  // dropped if the user has moved on to another chat or a turn streams.
+  loadConversation: (id: string, opts?: { refresh?: boolean }) => Promise<Conversation | null>;
+  applyActionList: (conversationId: string, list: ActionList) => void;
+  /** Approve or reject one action. Resolves to what to tell the user when it
+   *  did not work and the action still waits, else null. */
+  decideAction: (conversationId: string, actionId: string, decision: 'approve' | 'reject') => Promise<string | null>;
   clearConversation: () => void;
   sendMessage: (
     content: string,
@@ -237,6 +259,77 @@ function _snapshotToolCalls(tcs: ToolCall[]): ToolCall[] {
 }
 
 
+// ── Actions waiting for approval ───────────────────────────────────
+
+// Counts every change to the action list. A GET that was sent before the last
+// change is out of date when it arrives, and is asked for again.
+let _actionsEpoch = 0;
+let _pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+function _isStreaming(): boolean {
+  const { phase } = useChatStore.getState().streaming;
+  return phase === 'thinking' || phase === 'tool_call' || phase === 'generating';
+}
+
+function _stopActionPolling(): void {
+  if (_pollTimer !== null) clearTimeout(_pollTimer);
+  _pollTimer = null;
+}
+
+/** Ask for the chat's actions until the server says nothing runs any more. */
+function _pollActions(cid: string): void {
+  _stopActionPolling();
+  const started = Date.now();
+  const next = (ms: number) => {
+    const timer = setTimeout(async () => {
+      await _refreshActions(cid);
+      // Unless the poll ended, or another chat's took its place, meanwhile.
+      if (_pollTimer === timer) next(Date.now() - started > 30_000 ? 5000 : 2000);
+    }, ms);
+    _pollTimer = timer;
+  };
+  next(1000);
+}
+
+async function _refreshActions(cid: string): Promise<void> {
+  try {
+    let epoch: number;
+    let list: ActionList;
+    do {
+      epoch = _actionsEpoch;
+      list = await fetchActions(cid);
+    } while (epoch !== _actionsEpoch && useChatStore.getState().conversationId === cid);
+    useChatStore.getState().applyActionList(cid, list);
+  } catch (e) {
+    // The chat is gone, so there is nothing to wait for. After any other
+    // failure a running poll asks again.
+    const store = useChatStore;
+    if (e instanceof ActionError && e.code === 'not_found' && store.getState().conversationId === cid) {
+      _stopActionPolling();
+      store.setState({ actionsPoll: false });
+    }
+  }
+}
+
+/** Read the chat again after an action: the server may have added the result
+ *  and started a turn, which loadConversation attaches to. */
+async function _reloadAfterAction(cid: string): Promise<void> {
+  const store = useChatStore;
+  if (!_isStreaming()) {
+    // Stop leaves the phase at 'done', where loadConversation would not attach.
+    store.setState({ streaming: INITIAL_STREAMING });
+    await store.getState().loadConversation(cid, { refresh: true });
+  }
+  if (store.getState().conversationId !== cid) return;
+  // Set by the load when another action already runs; then the poll goes on.
+  if (_pollTimer === null) store.setState({ actionsPoll: false });
+  try {
+    const res = await fetchArtifacts(cid);
+    if (store.getState().conversationId === cid) store.getState().setArtifacts(res.artifacts);
+  } catch { /* the list stays as it was */ }
+}
+
+
 // ── Store implementation ───────────────────────────────────────────
 
 export const useChatStore = create<ChatState>()(
@@ -250,6 +343,10 @@ export const useChatStore = create<ChatState>()(
     loadFailed: false,
     artifacts: [],
     lastArtifactEvent: null,
+    actions: [],
+    actionsPoll: false,
+    decidingAction: null,
+    unsent: null,
     charsPerSec: DEFAULT_CHARS_PER_SEC,
 
     setArtifacts: (next) =>
@@ -257,13 +354,65 @@ export const useChatStore = create<ChatState>()(
         state.artifacts = next;
       }),
 
-    loadConversation: async (id: string) => {
+    applyActionList: (cid, list) => {
+      if (get().conversationId !== cid) return;
+      _actionsEpoch++;
+      const ended = get().actionsPoll && !list.poll;
+      set(state => {
+        state.actions = list.actions;
+        // Once it ended, this stays on until the chat has been read again.
+        if (list.poll) state.actionsPoll = true;
+      });
+      if (list.poll) {
+        if (_pollTimer === null) _pollActions(cid);
+      } else if (ended && _pollTimer !== null) {
+        _stopActionPolling();
+        void _reloadAfterAction(cid);
+      }
+    },
+
+    decideAction: async (cid, actionId, decision) => {
+      // A second click, or one on another card, while a request is under way.
+      if (get().decidingAction !== null) return null;
+      set(state => { state.decidingAction = actionId; });
+      try {
+        const list = await (decision === 'approve' ? approveAction : rejectAction)(cid, actionId);
+        get().applyActionList(cid, list);
+        if (!list.poll && get().conversationId === cid) await _reloadAfterAction(cid);
+        return null;
+      } catch (e) {
+        // The card may be out of date, or the request arrived and only its
+        // answer was lost: the server's list says which.
+        await _refreshActions(cid);
+        const waits = get().actions.some(a => a.id === actionId && a.status === 'pending');
+        if (!waits) {
+          if (get().conversationId === cid && !get().actionsPoll) await _reloadAfterAction(cid);
+          return null;
+        }
+        if (e instanceof ActionError && e.code === 'action_running' && !get().actionsPoll) {
+          // It ended before the list was asked for, so no poll will notice.
+          await _reloadAfterAction(cid);
+          return 'Another action was still running. It has finished, so you can try again.';
+        }
+        return e instanceof ActionError ? e.message : 'Could not reach Munin. Try again.';
+      } finally {
+        set(state => {
+          if (state.decidingAction === actionId) state.decidingAction = null;
+        });
+      }
+    },
+
+    loadConversation: async (id: string, opts) => {
+      const epoch = _actionsEpoch;
+      // Whether what comes back is about a chat the user has left meanwhile.
+      const outdated = () => !!opts?.refresh && (get().conversationId !== id || _isStreaming());
       set(state => {
         state.error = null;
         state.loadFailed = false;
       });
       try {
         const chat = await fetchChat(id);
+        if (outdated()) return null;
         // P2 #24 Phase 1: backend embeds the current plan under
         // `chat.plan` (null if no plan). Attach the snapshot to
         // the most recent assistant message whose tool_calls
@@ -294,12 +443,25 @@ export const useChatStore = create<ChatState>()(
             }
           }
         }
+        const switched = get().conversationId !== chat.id;
+        // The list changed while this was on its way: what is there is newer.
+        const takeActions = switched || epoch === _actionsEpoch;
         set(state => {
           state.messages = messagesIn;
           state.conversationId = chat.id;
           state.conversationPersona = chat.persona || null;
           state.conversationTitle = chat.title || null;
+          if (switched) state.decidingAction = null;
+          if (takeActions) {
+            state.actions = chat.actions ?? [];
+            state.actionsPoll = !!chat.actions_poll;
+          }
         });
+        if (takeActions) {
+          _actionsEpoch++;
+          if (chat.actions_poll) _pollActions(chat.id);
+          else _stopActionPolling();
+        }
         // Background turns: the server says a stream is still
         // generating for this conversation — re-attach and watch it
         // live. lastEventId is deliberately omitted: the transcript
@@ -325,16 +487,24 @@ export const useChatStore = create<ChatState>()(
         }
         return chat;
       } catch (e) {
+        if (outdated()) return null;
         set(state => {
-          state.error = e instanceof Error ? e.message : 'Failed to load conversation';
-          state.loadFailed = true;
+          state.error = opts?.refresh
+            ? 'The chat could not be updated. Reload the page to see what is new.'
+            : e instanceof Error ? e.message : 'Failed to load conversation';
+          state.loadFailed = !opts?.refresh;
         });
         return null;
       }
     },
 
-    clearConversation: () =>
+    clearConversation: () => {
+      _stopActionPolling();
+      _actionsEpoch++;
       set(state => {
+        state.actions = [];
+        state.actionsPoll = false;
+        state.decidingAction = null;
         state.messages = [];
         state.conversationId = null;
         state.conversationPersona = null;
@@ -344,7 +514,8 @@ export const useChatStore = create<ChatState>()(
         state.loadFailed = false;
         state.artifacts = [];
         state.lastArtifactEvent = null;
-      }),
+      });
+    },
 
     sendMessage: async (
       content,
@@ -365,12 +536,15 @@ export const useChatStore = create<ChatState>()(
       // The stand-in id of this turn's user message, swapped for the saved
       // one when `done` brings it.
       let sentUserId: string | null = null;
+      // What a Retry or Edit takes away, to put back if the server refuses it.
+      let replaced: Message[] = [];
       if (!resumeOpts) {
         if (replaceFrom) {
-          set(state => {
-            const at = state.messages.findIndex(m => m.id === replaceFrom);
-            if (at >= 0) state.messages.splice(at);
-          });
+          const at = get().messages.findIndex(m => m.id === replaceFrom);
+          if (at >= 0) {
+            replaced = get().messages.slice(at);
+            set(state => { state.messages.splice(at); });
+          }
         }
         const userMessage: Message = {
           id: `temp-${Date.now()}`,
@@ -422,6 +596,13 @@ export const useChatStore = create<ChatState>()(
       // message that closes the turn — that's the bubble the
       // PlanCard renders above.
       let planSnapshot: Plan | null = null;
+      // The chat this turn belongs to, for its actions.
+      let turnChatId: string | null = ephemeral ? null : get().conversationId;
+      // The user's message withdrew the actions that still waited.
+      const refreshWithdrawn = () => {
+        if (resumeOpts || !turnChatId) return;
+        if (get().actions.some(a => a.status === 'pending')) void _refreshActions(turnChatId);
+      };
       let thinkingText = '';
       let contentText = '';
       // All of the turn's text, narration put back in front of the answer,
@@ -512,6 +693,12 @@ export const useChatStore = create<ChatState>()(
         // answer, an older server): put the narration back the same way, so
         // the bubble matches what a reload shows.
         const finalContent = event.data.narration_in_log === true ? contentText : takeAllText();
+        if (event.data.finish_reason === 'action_approval') {
+          // The server sent the last step's text again as the answer; it kept
+          // it only there.
+          const step = toolCalls.findLast(t => t.step_text?.trim());
+          if (step && contentText.startsWith(step.step_text!.trim())) delete step.step_text;
+        }
         const assistantMessage: Message = {
           id: savedIds.assistant ?? `msg-${Date.now()}`,
           role: 'assistant',
@@ -542,7 +729,11 @@ export const useChatStore = create<ChatState>()(
             const sent = state.messages.find(m => m.id === sentUserId);
             if (sent) sent.id = savedIds.user;
           }
-          state.messages.push(assistantMessage);
+          // The chat may have been read after the answer was saved but before
+          // its stream ended; then the answer is there already.
+          const saved = state.messages.findIndex(m => m.id === assistantMessage.id);
+          if (saved >= 0) state.messages[saved] = assistantMessage;
+          else state.messages.push(assistantMessage);
           state.streaming = INITIAL_STREAMING;
         });
       };
@@ -640,6 +831,8 @@ export const useChatStore = create<ChatState>()(
                 state.streaming.streamId = event.data.stream_id;
               }
             });
+            if (!ephemeral) turnChatId = event.data.id;
+            refreshWithdrawn();
             break;
           case 'rag_context':
             ragCtx = event.data;
@@ -801,6 +994,24 @@ export const useChatStore = create<ChatState>()(
               };
             });
             break;
+          case 'action_pending': {
+            // Calls of this turn that wait for the user. The cards show under
+            // the answer once `done` brings its saved id. A replay may repeat
+            // the event, and must not undo what was decided since.
+            const { actions } = event.data;
+            if (get().conversationId !== turnChatId) break;
+            _actionsEpoch++;
+            set(state => {
+              const known = new Set(state.actions.map(a => a.id));
+              state.actions.push(...actions.filter(a => !known.has(a.id)));
+            });
+            break;
+          }
+          case 'plan_approval_required':
+            // Without this a persona that gates a tool shows no buttons when
+            // the plan itself was made without requires_approval.
+            planSnapshot = event.data.plan ?? planSnapshot;
+            break;
           case 'plan_updated':
             // P2 #24 Phase 1: backend confirmed a set_plan or
             // update_plan_item call landed. Latch the freshest
@@ -858,6 +1069,24 @@ export const useChatStore = create<ChatState>()(
             // into `streaming` after we replace it with the
             // interrupted bubble below.
             stopPacer();
+            if (event.data.code === 'action_running') {
+              // Refused before anything was stored: the transcript goes back
+              // to what it was and the text to the composer. The poll reads
+              // the chat again when the action has ended.
+              const cid = get().conversationId;
+              set(state => {
+                const at = state.messages.findIndex(m => m.id === sentUserId);
+                if (at >= 0) state.messages.splice(at, 1, ...replaced);
+                // A Retry sends a saved message again: that one is back already.
+                if (replaced[0]?.content !== content) state.unsent = multimodalContent ?? content;
+                state.error = event.data.message;
+                state.loadFailed = false;
+                state.streaming = INITIAL_STREAMING;
+                if (cid === turnChatId) state.actionsPoll = true;
+              });
+              if (cid && cid === turnChatId) _pollActions(cid);
+              break;
+            }
             // Save-always parity with the backend (chat 3951063c,
             // 2026-05-08): append a Message carrying whatever
             // partial state we accumulated, with the same
@@ -869,6 +1098,8 @@ export const useChatStore = create<ChatState>()(
             // phase !== 'error'). The error banner still shows
             // for top-level visibility; the bubble preserves the
             // partial content + marker inline.
+            // A refused message may mean that an action was decided elsewhere.
+            refreshWithdrawn();
             const reason = (event.data.message || '').trim() || 'vLLM stream error';
             const marker = `_(stream interrupted: ${reason})_`;
             const sofar = takeAllText();
@@ -1097,6 +1328,10 @@ export function _resetChatStoreForTests(): void {
     loadFailed: false,
     artifacts: [],
     lastArtifactEvent: null,
+    actions: [],
+    actionsPoll: false,
+    decidingAction: null,
+    unsent: null,
     // Tests assert on streaming.content synchronously after dispatching
     // 'token' events, so disable the pacer by default. Individual tests
     // that exercise the pacer can override to 60 (or any finite rate).
@@ -1104,4 +1339,5 @@ export function _resetChatStoreForTests(): void {
   });
   _abortController?.abort();
   _abortController = null;
+  _stopActionPolling();
 }

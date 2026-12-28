@@ -153,6 +153,14 @@ app.include_router(munin_code_router)
 from jobs_routes import router as jobs_router  # noqa: E402
 app.include_router(jobs_router)
 
+# Proposed actions of external tools: see, approve, reject (ADR 0007).
+import action_routes  # noqa: E402
+import action_runner  # noqa: E402
+import action_store  # noqa: E402
+import turn_runner  # noqa: E402
+from action_routes import router as action_router  # noqa: E402
+app.include_router(action_router)
+
 # Expose Prometheus /metrics on the same FastAPI app (P1 #12). Caddy
 # only proxies /api/* and /paper/* externally, so /metrics is naturally
 # cluster-internal — no auth, scraped by a Prometheus running inside
@@ -943,6 +951,9 @@ async def api_get_chat(conversation_id: str, request: Request):
     frontend can re-render the inline PlanCard on transcript reload
     without a second HTTP call."""
     user_email = _require_user_email(request)
+    # Read before the messages: a turn that starts while they are read must
+    # leave actions_poll true, or the client would not look again.
+    busy = action_runner.is_busy(user_email, conversation_id)
     conversation = await chat_store.get_conversation(
         conversation_id, user_email
     )
@@ -969,6 +980,9 @@ async def api_get_chat(conversation_id: str, request: Request):
         if active is not None
         else None
     )
+    actions = action_store.view_list(
+        await action_store.sweep(conversation_id, user_email, busy=busy), busy=busy)
+    conversation["actions"], conversation["actions_poll"] = actions["actions"], actions["poll"]
     return conversation
 
 
@@ -1932,10 +1946,20 @@ async def api_chat_completions(request: Request):
             )
         if await chat_store.get_conversation(conversation_id, user_email) is None:
             raise _error_404("Conversation not found")
-        if await chat_store.delete_messages_from(conversation_id, replace_from) is None:
+
+    # The user moves on: actions still waiting for approval are withdrawn, and
+    # the replaced messages go, in one step. Limited to this user's own rows.
+    if not ephemeral and conversation_id:
+        try:
+            await action_store.user_moves_on(
+                conversation_id, user_email, replace_from,
+                lambda: action_runner.is_busy(user_email, conversation_id))
+        except action_store.ActionRunning:
+            raise action_routes.fail(409, "action_running", action_routes.ACTION_RUNNING)
+        except action_store.MessageNotFound:
             raise _error_404("Message not found in this conversation")
-        if skills.enabled():  # MUNIN_SKILLS: the dropped turns' bodies may be needed again
-            skills.forget(conversation_id)
+    if replace_from is not None and skills.enabled():
+        skills.forget(conversation_id)  # the dropped turns' bodies may be needed again
 
     # P1 #10: the listener and the work are decoupled via a Stream in
     # the registry. The chat_service generator runs as its own task,
@@ -1946,40 +1970,18 @@ async def api_chat_completions(request: Request):
     # still gets its answer persisted. A WiFi blip or browser refresh
     # resumes the in-flight turn via GET /api/chat/completions/resume;
     # explicit cancellation is POST /api/chat/completions/{id}/cancel.
-    stream = stream_registry_module.Stream(
+    stream = turn_runner.start_turn(
         user_email=user_email,
         conversation_id=conversation_id,
-    )
-    stream_registry_module.registry.register(stream)
-
-    async def _run_chat_into_log() -> None:
-        try:
-            async for event_dict in chat_service.stream_chat_completion(
-                user_email=user_email,
-                persona_id=persona_id,
-                conversation_id=conversation_id,
-                user_message=user_message,
-                rag_config=rag_config,
-                ephemeral=ephemeral,
-                prior_messages=prior_messages,
-                project=project_for_request,
-                file_into_project_id=body_project_id if not conversation_id else None,
-                query_tags=query_tags,
-                cancel_event=stream.cancel_event,
-                stream_id=stream.stream_id,
-                voice=voice,
-            ):
-                stream.record(event_dict["event"], event_dict["data"])
-        except Exception:
-            logger.exception(
-                "stream %s runner crashed", stream.stream_id
-            )
-        finally:
-            stream.mark_done()
-
-    stream.runner_task = asyncio.create_task(_run_chat_into_log())
-    stream.grace_task = asyncio.create_task(
-        stream_registry_module._grace_timer(stream)
+        persona_id=persona_id,
+        user_message=user_message,
+        rag_config=rag_config,
+        ephemeral=ephemeral,
+        prior_messages=prior_messages,
+        project=project_for_request,
+        file_into_project_id=body_project_id if not conversation_id else None,
+        query_tags=query_tags,
+        voice=voice,
     )
 
     return EventSourceResponse(

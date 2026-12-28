@@ -30,9 +30,11 @@ import os
 import re
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, AsyncIterator, Optional
 
+import action_store
 import chat_store
 import chat_context
 import personas as persona_module
@@ -70,11 +72,14 @@ import claim_audit
 import source_ledger
 import skills
 import handoff_hints
+from mcp import action_gate
 from mcp.schemas import MCP_TOOLS, CORE_TOOLS, MODEL_NOTES
 from mcp.executor import execute_mcp_tool, partition_by_concurrency_safety
 import hooks as hooks_module
 from mcp.tools import clarification as clarification_tool
 from mcp.context import (
+    ActionScope,
+    current_action_scope,
     current_user_email,
     current_conversation_id,
     current_project_id,
@@ -2004,11 +2009,16 @@ async def _run_tool_calls(
     tool_calls: list[dict],
     persona_id: Optional[str] = None,
     skip_results: Optional[dict[str, dict]] = None,
+    scope: Optional[ActionScope] = None,
 ) -> list[dict]:
     """Execute all tool calls for a turn, preserving declared order.
 
     ``skip_results`` maps tool-call ids to a synthetic result returned
     instead of running the call (verbatim reruns, see _repeated_call_skips).
+
+    ``scope`` lets calls of external tools wait for the user's approval
+    (mcp/action_gate.py); they are then in ``scope.held``. Without it they are
+    refused.
 
     Concurrency-safe tools (paper_search, web_search, calculate, ...)
     fan out via asyncio.gather. Unsafe tools (``is_concurrency_safe:
@@ -2081,11 +2091,17 @@ async def _run_tool_calls(
                 "result": pre_result,
                 "duration_ms": duration_ms,
             }
+        asked = current_action_scope.set(replace(scope, call_id=tc["id"]) if scope else None)
         try:
             result = await execute_mcp_tool(name, tc["arguments"])
         except Exception as e:
             result = {"error": f"tool execution failed: {e}"}
+        finally:
+            current_action_scope.reset(asked)
         duration_ms = int((time.monotonic() - started) * 1000)
+        if scope and any(h.call_id == tc["id"] for h in scope.held):
+            # Nothing ran: postToolUse hooks see the call after it has.
+            return {"id": tc["id"], "name": name, "result": result, "duration_ms": duration_ms}
         # P2 #23 postToolUse: hooks chain; each non-None return
         # replaces the result for the next hook in the chain. Useful
         # for audit logs (return None, observe only) and output
@@ -2129,6 +2145,26 @@ async def _run_tool_calls(
 
 
 _ALLOWED_TAG_KINDS = {"topic", "group", "contributor"}
+
+
+def _asked_line(tool: str) -> str:
+    return f"Asked for your approval to run {tool}."
+
+
+def _drop_held(content: str, tool_calls: list[dict], held: list,
+               why: str = "the turn was stopped before you were asked.") -> str:
+    """The user is not asked after all: the calls' results say so, and the
+    returned answer no longer says that they were asked."""
+    ids = {h.call_id for h in held}
+    for tc in tool_calls:
+        if tc.get("id") in ids and (tc.get("result") or {}).get("status") == action_gate.AWAITING:
+            tc["result"] = {"error": f"Not run: {why}"}
+    for h in held:
+        content = content.replace(_asked_line(h.tool), "", 1)
+    if not held:
+        return content
+    # A step without text would leave an empty message in the chat.
+    return content.rstrip() or f"_(Not run: {why})_"
 
 
 def _normalize_query_tags(raw) -> Optional[list[dict]]:
@@ -2894,6 +2930,7 @@ async def stream_chat_completion(
     cancel_event: Optional[asyncio.Event] = None,
     stream_id: Optional[str] = None,
     voice: bool = False,
+    saved_message: Optional[dict] = None,
 ) -> AsyncIterator[dict]:
     """
     Orchestrate a single /api/chat/completions request. Yields SSE events.
@@ -2914,6 +2951,10 @@ async def stream_chat_completion(
     wrap-up, before auto-title) to skip work no one's waiting for, and
     use it to proactively cancel the in-flight tool runner task so a
     long ``run_python`` doesn't keep a vLLM slot held after cancel.
+
+    ``saved_message`` starts the turn from a stored result message
+    (action_store.py) instead of something the user typed: it is not stored
+    again, not routed, and nothing in it counts as the user's words.
     """
 
     def _cancelled() -> bool:
@@ -2960,6 +3001,11 @@ async def stream_chat_completion(
     # conversation id we haven't got yet, and it would inline an attached
     # document's whole body, which is not what the user asked.
     typed_text = content_text(user_message.get("content", ""))
+    if saved_message:
+        # The turn goes on where the proposing one stopped, as the same profile.
+        _proposer = persona_module.get_persona(saved_message.get("persona") or "")
+        if _proposer is not None:
+            persona, persona_id = _proposer, saved_message["persona"]
     # Nothing typed (an attachment sent with an empty composer) means nothing
     # to route on, so skip the embed call entirely and stay on the pin.
     if ROUTER_ENABLED and typed_text:
@@ -3221,7 +3267,7 @@ async def stream_chat_completion(
     # metadata for the chat_store row. Text-only content passes through
     # as-is. Errors are surfaced as an SSE error frame and the stream
     # terminates so the frontend can show the 400-style reason.
-    raw_content = user_message.get("content", "")
+    raw_content = user_message.get("content", "") if saved_message is None else ""
     try:
         resolved_content, user_attachments = await _resolve_user_content_images(
             content=raw_content,
@@ -3239,13 +3285,24 @@ async def stream_chat_completion(
     # RESOLVED, not raw: this deliberately includes an attached document's
     # inlined body so the document stays searchable and survives a reload.
     # `typed_text` above is the other half of the pair, see content_text().
-    persisted_text = content_text(resolved_content)
+    persisted_text = (content_text(resolved_content) if saved_message is None
+                      else saved_message["content"])
 
     # --- 4. Persist the user message ---
     # The ids the saved rows got, returned in `done` so the client can name
     # them later (Retry and Edit send `replace_from`).
     saved_ids: dict[str, str] = {}
-    if not ephemeral:
+    # Calls the user approved and the server ran since the last answer. They
+    # count as earlier calls of this chat, and as reason to say it is done.
+    told_calls: list[dict] = []
+    if saved_message is not None:
+        saved_ids["user"] = saved_message["id"]
+        told_calls = saved_message.get("tool_calls") or []
+        conversation["messages"] = [
+            m for m in conversation["messages"]
+            if m["index_in_conversation"] < saved_message["index_in_conversation"]]
+        new_msg = {"role": "user", "content": chat_context._augment_with_attachments(saved_message)}
+    elif not ephemeral:
         _saved_user = await chat_store.add_message(
             conversation_id=conversation["id"],
             role="user",
@@ -3255,6 +3312,7 @@ async def stream_chat_completion(
         )
         if _saved_user:  # a test stub may return nothing
             saved_ids["user"] = _saved_user["id"]
+            await action_store.withdraw_pending(conversation["id"], user_email)
         # Reload so the new message is part of the context assembly.
         conversation = await chat_store.get_conversation(conversation["id"], user_email)
         assert conversation is not None
@@ -3291,14 +3349,16 @@ async def stream_chat_completion(
             found_urls |= await research_store.read_urls(conversation["id"])
         except Exception:
             logger.exception("research addresses not loaded; the model has to search for them again")
+    # A result message's calls are earlier calls, though it is this turn's input.
+    earlier_messages = (conversation.get("messages") or []) + ([saved_message] if saved_message else [])
     _seed_search_urls(
-        conversation.get("messages") or [],
+        earlier_messages,
         persisted_text,
         current_search_urls.get(),
         found_urls,
     )
     # Artifact URLs earlier turns' tools produced, for the phantom-URL audits.
-    prior_artifact_urls = _conversation_artifact_urls(conversation.get("messages"))
+    prior_artifact_urls = _conversation_artifact_urls(earlier_messages)
     # The retyping hint fires at most once per file and column per turn.
     if not ephemeral and conversation.get("id"):
         try:
@@ -3313,6 +3373,9 @@ async def stream_chat_completion(
     # Hand-off hints (MUNIN_HANDOFF_HINTS, off by default): web_search URLs
     # seen this turn and the ones already hinted.
     handoff_turn = handoff_hints.TurnHandoffs()
+    # Set for a saved chat only: there an external tool can ask the user.
+    action_scope = None if ephemeral else ActionScope(
+        user_key=user_email, conversation_id=conversation["id"], held=[])
     if skills.enabled():
         new_msg = skills.apply_turn_start(
             new_msg, conversation.get("id"), user_attachments, typed_text,
@@ -3420,6 +3483,9 @@ async def stream_chat_completion(
         nudge_answer: Optional[str] = None
         nudge_content_before = ""
         nudge_done = False
+        # The lines that say what the user is asked to approve; set when the turn
+        # ends with calls held for approval.
+        asked_lines: list[str] = []
         # The answer: text of the final step (no tool calls) plus the wrap-up.
         # Text of steps that called tools is narration, kept on the step's
         # first tool call as step_text (TURN-RESULTS-PLAN.md).
@@ -3645,7 +3711,7 @@ async def stream_chat_completion(
                 # (claim_audit.py; chat review 2026-12). No length cap: the
                 # claim often opens a long answer.
                 claim_trigger = "artifact" in claim_audit.claimed_actions(
-                    acc.content, final_tool_calls)
+                    acc.content, told_calls + final_tool_calls)
                 if phantom_trigger or prose_trigger or repeat_trigger or claim_trigger:
                     trigger_label = (
                         "phantom_url" if phantom_trigger
@@ -3914,6 +3980,7 @@ async def stream_chat_completion(
                         tool_calls,
                         persona_id=persona_id,
                         skip_results=repeat_skips,
+                        scope=action_scope,
                     )
                 finally:
                     # put_nowait is sync — safe to call after CancelledError
@@ -4057,6 +4124,19 @@ async def stream_chat_completion(
                                 "base_version": tr.get("base_version"),
                             },
                         )
+
+            if action_scope and action_scope.held:
+                # The turn ends here, as for ask_clarification: the model goes on
+                # when it knows what became of the calls. The step's text is the
+                # answer, sent again because the client moved it into the log.
+                hit_turn_cap = False
+                asked_lines = [_asked_line(h.tool) for h in action_scope.held]
+                answer_raw = (nudge_answer if nudge_round else acc.content) or ""
+                answer_raw = (answer_raw.rstrip() + "\n\n" + "\n".join(asked_lines)).lstrip()
+                if nudge_round:
+                    final_content = nudge_content_before
+                yield _sse("token", {"content": answer_raw})
+                break
 
             # This step's text was written before its tool calls: narration,
             # not the answer. Results replaced by these calls collapse.
@@ -4245,7 +4325,8 @@ async def stream_chat_completion(
                 finish_reason = wrap_acc.finish_reason or finish_reason
             if not final_content.strip():
                 final_content = f"_({chat_context.CONTEXT_FULL_MESSAGE})_"
-        elif (hit_turn_cap or not last_turn_content) and not had_stream_error and not nudge_done:
+        elif ((hit_turn_cap or not last_turn_content) and not had_stream_error
+              and not nudge_done and not asked_lines):
             wrap_up_messages = list(messages) + [
                 {
                     "role": "user",
@@ -4310,6 +4391,8 @@ async def stream_chat_completion(
         # everything up to the break, as before.
         narration_in_log, _ = turn_results.answer_and_narration(
             [(e.get("id"), e.get("step_text") or "") for e in final_tool_calls], answer_raw)
+        if asked_lines:
+            narration_in_log = True   # the client has moved the steps' text there
         if had_stream_error or _cancelled():
             narration_in_log = False
         if narration_in_log:
@@ -4347,7 +4430,7 @@ async def stream_chat_completion(
         if not had_stream_error and not _cancelled() and citecheck.mode() != "off":
             _, _ungrounded_pre, _ = audit_citation_claims_in_content(
                 final_content, final_tool_calls,
-                conversation_grounding_text(conversation) + _ledger_grounding,
+                conversation_grounding_text({"messages": earlier_messages}) + _ledger_grounding,
             )
             final_content, _cite_notes = await citecheck.run(final_content, _ungrounded_pre)
             observe_citecheck(_cite_notes)
@@ -4397,7 +4480,7 @@ async def stream_chat_completion(
         final_content, _ungrounded_cites, _grounded_cites = (
             audit_citation_claims_in_content(
                 final_content, final_tool_calls,
-                conversation_grounding_text(conversation) + _ledger_grounding,
+                conversation_grounding_text({"messages": earlier_messages}) + _ledger_grounding,
             )
         )
         if _ungrounded_cites:
@@ -4411,7 +4494,7 @@ async def stream_chat_completion(
         # that did it, gets a note (claim_audit.py). The artifact class had
         # one forced retry in the loop above; this is what is left after it.
         if not had_stream_error and not _cancelled():
-            _claims = claim_audit.claimed_actions(final_content, final_tool_calls)
+            _claims = claim_audit.claimed_actions(final_content, told_calls + final_tool_calls)
             if _claims:
                 logger.warning("unbacked action claims in reply: %s", _claims)
                 final_content = claim_audit.annotate(final_content, _claims)
@@ -4426,8 +4509,14 @@ async def stream_chat_completion(
             except Exception:
                 logger.exception("source ledger save failed")
 
+        asked_user = False
         if not ephemeral:
-            _saved_reply = await chat_store.add_message(
+            if asked_lines and _cancelled():
+                # Stopped before the user was asked, so nobody is asked.
+                final_content = _drop_held(final_content, final_tool_calls, action_scope.held)
+            elif asked_lines:
+                asked_user = True
+            _reply = dict(
                 conversation_id=conversation["id"],
                 role="assistant",
                 content=final_content,
@@ -4436,9 +4525,27 @@ async def stream_chat_completion(
                 rag_context=rag_context,
                 persona=persona_id,
             )
+            _actions: list[dict] = []
+            _asked = None
+            if asked_user:
+                _asked = await action_store.save_answer(
+                    action_scope.held, user_key=user_email, asked_by=saved_ids.get("user"), message=_reply)
+            if _asked:
+                _saved_reply, _actions = _asked
+            else:
+                if asked_user:
+                    # A newer message of the user arrived while this turn ran.
+                    asked_user = False
+                    final_content = _reply["content"] = _drop_held(
+                        final_content, final_tool_calls, action_scope.held,
+                        "you wrote something else before you were asked.")
+                    yield _sse("answer_revised", {"content": final_content})
+                _saved_reply = await chat_store.add_message(**_reply)
             if _saved_reply:  # a test stub may return nothing
                 saved_ids["assistant"] = _saved_reply["id"]
             assistant_persisted = True
+            if _actions:
+                yield _sse("action_pending", {"actions": [action_store.view(r) for r in _actions]})
 
         # --- 7. Auto-title on untitled conversations ---
         # Relaxed from ``is_new and not title`` to just ``not title`` so
@@ -4450,7 +4557,8 @@ async def stream_chat_completion(
         # and no assistant response was ever generated, so the title is
         # still empty. Without this fix, auto-title was permanently
         # skipped for that conversation.
-        if not ephemeral and not conversation.get("title") and not _cancelled():
+        if (not ephemeral and saved_message is None and not conversation.get("title")
+                and not _cancelled()):
             try:
                 # typed_text, not the raw content (a list on an attachment
                 # turn, which generate_title .strip()s) and not persisted_text
@@ -4480,7 +4588,10 @@ async def stream_chat_completion(
         # P1 #12: classify terminal reason. Precedence matters because
         # multiple flags can be true at once — cancellation trumps
         # stream errors trumps turn-cap trumps the clean done path.
-        if _cancelled():
+        if asked_user:
+            terminal_reason = "awaiting_approval"
+            finish_reason = "action_approval"
+        elif _cancelled():
             terminal_reason = "cancelled"
         elif had_stream_error:
             terminal_reason = "stream_error"
@@ -4489,7 +4600,7 @@ async def stream_chat_completion(
         else:
             terminal_reason = "done"
         # A skill body counts as had only once its turn has run through.
-        if skills.enabled() and terminal_reason in ("done", "max_turns"):
+        if skills.enabled() and terminal_reason in ("done", "max_turns", "awaiting_approval"):
             skills.commit(skills_turn, conversation.get("id"))
 
         # P2 #23/#25: fire stop hooks BEFORE yielding `done`. The
@@ -4617,6 +4728,8 @@ async def stream_chat_completion(
                     _marker_reason = "client disconnected before completion"
                 else:
                     _marker_reason = "server error during stream"
+                if action_scope is not None:
+                    final_content = _drop_held(final_content, final_tool_calls, action_scope.held)
                 marker_content = apply_stream_error_marker(
                     _clean_final_content(final_content),
                     _marker_reason,

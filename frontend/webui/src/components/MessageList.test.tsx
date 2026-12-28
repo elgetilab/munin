@@ -4,7 +4,8 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw-server';
 import { MessageList } from './MessageList';
 import { detectPhase } from '../lib/streamPhase';
-import type { Message } from '../lib/types';
+import type { Action, Message } from '../lib/types';
+import { useChatStore, _resetChatStoreForTests } from '../stores/chatStore';
 
 // Mock heavy child components to keep tests focused on MessageList logic
 vi.mock('./FeatherVortex', () => ({
@@ -716,5 +717,62 @@ describe('MessageList Continue', () => {
     expect(button.className).toContain('pointer-coarse:min-h-9');
     fireEvent.click(button);
     expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MessageList actions', () => {
+  const action = (id: string, message_id: string, status = 'pending') => ({
+    id, message_id, status, tool_call_id: id, tool: 'update_stock', target: `part ${id}`, old_text: '3', new_text: '5',
+    arguments_text: '{}', result_text: null, error: null, created_at: '', expires_at: '2026-12-29T10:00:00Z', decided_at: null, finished_at: null,
+  }) as Action;
+  const messages = [
+    { id: 'u1', role: 'user', content: 'change it', created_at: '' },
+    { id: 'a1', role: 'assistant', content: 'Asked for your approval.', created_at: '' },
+  ] as Message[];
+  const outcome = {
+    id: 'r1', role: 'user', content: '[From Munin, not typed by the user]\nupdate_stock: done', created_at: '',
+    tool_calls: [{ name: 'update_stock', arguments: {} }, { name: 'update_stock', arguments: {} }, { name: 'send_note', arguments: {} }],
+  } as Message;
+
+  beforeEach(() => { _resetChatStoreForTests(); });
+
+  it('puts one card per action under its answer', () => {
+    useChatStore.setState({ actions: [action('x', 'a1'), action('y', 'a1'), action('z', 'elsewhere')] });
+    render(<MessageList messages={messages} streaming={makeStreaming()} conversationId="c1" />);
+    const cards = screen.getAllByTestId('action-card');
+    expect(cards.map(c => c.closest('[data-message-id]')?.getAttribute('data-message-id'))).toEqual(['a1', 'a1']);
+    expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /all/i })).not.toBeInTheDocument();
+  });
+
+  it.each(['streaming', 'running'])('takes no decision, Edit or Retry while %s', (why) => {
+    useChatStore.setState({ actions: [action('x', 'a1')], actionsPoll: why === 'running' });
+    render(<MessageList messages={messages} streaming={makeStreaming({ phase: why === 'streaming' ? 'thinking' : 'idle' })} conversationId="c1" onResend={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Edit message' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  });
+
+  it('shows a result message as one line, with no bubble, Edit or Retry after it', () => {
+    const reply = { id: 'a2', role: 'assistant', content: 'It is now 5.', created_at: '' } as Message;
+    render(<MessageList messages={[outcome, reply]} streaming={makeStreaming()} conversationId="c1" onResend={() => {}} />);
+    expect(screen.getByTestId('action-result-message')).toHaveTextContent('Munin was told the outcome: update_stock, send_note');
+    expect(screen.queryByText(/From Munin/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit message' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  });
+
+  it('gives the newest plan card its buttons when the latest answer waits for them', () => {
+    const plan_snapshot = {
+      conversation_id: 'c1', items: [{ id: 's1', title: 'Do it', status: 'pending' }],
+      requires_approval: false, approved_at: null, approval_mode: 'each', created_at: '', updated_at: '',
+    } as Message['plan_snapshot'];
+    const planned = { ...messages[1], plan_snapshot };
+    const waiting = { id: 'a2', role: 'assistant', content: 'Waiting.', created_at: '', tool_calls: [{ name: 'run_python', arguments: {}, result: { status: 'awaiting_user_approval' } }] } as Message;
+    const { rerender } = render(<MessageList messages={[messages[0], planned]} streaming={makeStreaming()} conversationId="c1" />);
+    expect(screen.queryByRole('button', { name: 'Approve plan' })).not.toBeInTheDocument();
+    rerender(<MessageList messages={[messages[0], planned, waiting]} streaming={makeStreaming()} conversationId="c1" />);
+    expect(screen.getAllByRole('button', { name: 'Approve plan' })).toHaveLength(1);
   });
 });

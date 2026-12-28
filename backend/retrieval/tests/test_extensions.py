@@ -234,6 +234,36 @@ def test_startup_order():
     assert at == sorted(at), dict(zip(marks, at))
 
 
+def test_external_tools_need_a_preview():
+    _broken("""
+        def register(): tool(effect="external")
+    """, "preview")
+    _broken("""
+        def p(args): return {}
+        def register(): tool(effect="external", preview=p)
+    """, "preview")
+    _broken("""
+        async def p(args): return {}
+        def register(): tool(preview=p)
+    """, "preview")
+    _broken("""
+        def register(): tool(effect="workspace", recognises_repeats=True)
+    """, "recognises_repeats")
+
+
+def test_an_external_tool_is_registered_and_does_not_run():
+    _ok(_run("""
+        loader.load_all()
+        verify_dispatch_registry()
+        assert MCP_TOOLS["update_stock"]["is_concurrency_safe"] is False
+        assert tool_traits.acts_outside("update_stock") and tool_traits.get("update_stock").preview
+        import stock_ext
+        out = run(execute_mcp_tool("update_stock", {"part_no": "A-100", "stock": 1}))
+        assert out["action_refused"] and not stock_ext.CALLS, out
+        print("OK")
+    """, "stock_ext"))
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

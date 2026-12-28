@@ -103,6 +103,13 @@ def test_a_successful_writer_backs_a_document_claim(calls):
     assert ca.claimed_actions(CLAIM, calls) == []
 
 
+def test_a_call_that_waits_for_approval_backs_nothing():
+    call = {"name": "update_artifact", "result": {"status": "awaiting_action_approval"}}
+    text = "Done. The updated report is now in the side panel (version 4)."
+    assert ca.claimed_actions(text, [call])
+    assert not ca.claimed_actions(text, [{**call, "result": {"id": "a", "version": 4}}])
+
+
 def test_read_claims_need_a_successful_read():
     assert ca.claimed_actions(READ_CLAIM, [{"name": "web_fetch", "result": {"error": "403"}}]) == ["read"]
     assert ca.claimed_actions(READ_CLAIM, [{"name": "web_fetch", "result": {"text": "..."}}]) == []

@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import tool_traits  # noqa: E402
 from mcp import executor  # noqa: E402, F401  (populates the registry)
 from mcp._dispatch import register_tool, _REGISTRY  # noqa: E402
 from mcp.executor import execute_mcp_tool  # noqa: E402
@@ -35,6 +36,10 @@ from metrics import mcp_tool_total  # noqa: E402
 
 PROBE_NAME = "__probe_outcome_classifier__"
 PROBE_NAME_VERR = "__probe_validation_error_path__"
+# Without an effect mark a tool is taken for one that acts outside Munin.
+for _name in (PROBE_NAME, PROBE_NAME_VERR, "__probe_raising_dispatcher__"):
+    tool_traits._EXTENSION_TOOLS[_name] = tool_traits.Traits(
+        extension="t", effect="read", timeout_s=60, max_output=1000)
 
 
 def _register_probe(name: str, payload):

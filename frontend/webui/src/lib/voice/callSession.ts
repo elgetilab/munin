@@ -36,7 +36,7 @@ export const HOLD_INTERVAL_MS = 8000;
 /** How long a transcript waits for the chat's running turn to end. */
 export const BUSY_WAIT_MS = 5000;
 const BUSY_POLL_MS = 100;
-export const BUSY_MESSAGE = 'Munin is still answering in the chat. Speak again when it is done.';
+export const BUSY_MESSAGE = 'Munin is still busy in the chat. Speak again when it is done.';
 
 export const HOLDING_LINES: Record<'de' | 'en', string[]> = {
   de: ['Einen Moment, ich schaue nach.', 'Ich suche gerade in der Literatur.', 'Ich bin noch dabei.'],

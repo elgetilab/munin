@@ -254,6 +254,7 @@ def _conversation(st: Stratum, cid: str, msgs: list, lo: str, hi: str, user: str
     signals as [{turn, kind, detail}]."""
     sig: list[dict] = []
     last_user = None
+    told: list = []         # calls the user approved and the server ran for the next reply
     in_window = [m for m in msgs if lo <= (m[4] or "")[:19] < hi]
     if not in_window:
         return sig
@@ -261,7 +262,13 @@ def _conversation(st: Stratum, cid: str, msgs: list, lo: str, hi: str, user: str
     st.conversations.add(cid)
     for pos, (idx, role, content, raw_calls, at, _att) in enumerate(msgs):
         inside = lo <= (at or "")[:19] < hi
+        if role == "user" and raw_calls:
+            # The outcome of approved actions, written by the server: no user
+            # turn, and nothing for the next reply to be compared with.
+            last_user, told = None, signals.parse_tool_calls(raw_calls)
+            continue
         if role == "user":
+            told = []
             last_user = (idx, content or "", at)
             if not inside:
                 continue
@@ -299,7 +306,7 @@ def _conversation(st: Stratum, cid: str, msgs: list, lo: str, hi: str, user: str
         calls = signals.parse_tool_calls(raw_calls)
         # The live audit's detector over the stored reply: catches claims made
         # before the audit annotated them (a note already present wins).
-        for k in signals.claims(content or "", calls):
+        for k in signals.claims(content or "", told + calls):
             st.claims_detected += 1
             if k not in noted:
                 sig.append({"turn": idx, "kind": k})

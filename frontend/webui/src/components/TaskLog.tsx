@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import type { ToolCall, RagContext } from '../lib/types';
 import { doiUrl } from '../lib/doi';
 import { BookIcon, ChevronRightIcon, FolderIcon, PageIcon, SearchIcon } from './ui/icons';
-import { activityLine } from '../lib/activity';
+import { activityLine, isHeldResult } from '../lib/activity';
 import { artifactRefsOfCall } from '../lib/artifactDisplay';
 import { mayOpenArtifact } from '../lib/artifactDraft';
 import { useUiStore } from '../stores/uiStore';
@@ -138,6 +138,7 @@ function isFailedResult(result: unknown): boolean {
 function formatResult(result: unknown): string {
   if (!result) return '';
   if (isFailedResult(result)) return 'failed';
+  if (isHeldResult(result)) return 'asked for approval';
   if (typeof result === 'object' && result !== null) {
     const r = result as Record<string, unknown>;
     if (Array.isArray(r.papers)) return plural(r.papers.length, 'paper');

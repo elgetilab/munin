@@ -289,3 +289,26 @@ describe('PlanCard look', () => {
     expect(revoke.className).toContain('pointer-coarse:min-h-9');
   });
 });
+
+describe('PlanCard for a tool the persona gates', () => {
+  const plan = makePlan({ requires_approval: false });
+
+  it('has buttons only when a call waits for the approval', () => {
+    const { rerender } = render(<PlanCard plan={plan} conversationId="c1" />);
+    expect(screen.queryByRole('button', { name: 'Approve plan' })).not.toBeInTheDocument();
+    rerender(<PlanCard plan={plan} conversationId="c1" awaitingApproval />);
+    expect(screen.getByRole('button', { name: 'Approve plan' })).toBeEnabled();
+    rerender(<PlanCard plan={{ ...plan, approved_at: '2026-01-01T00:00:00Z' }} conversationId="c1" awaitingApproval />);
+    expect(screen.queryByRole('button', { name: 'Approve plan' })).not.toBeInTheDocument();
+  });
+
+  it('waits while the chat takes no message', () => {
+    render(<PlanCard plan={plan} conversationId="c1" awaitingApproval disabled />);
+    for (const b of screen.getAllByRole('button')) expect(b).toBeDisabled();
+  });
+
+  it('offers Revoke after "Approve all", also when it is loaded again', () => {
+    render(<PlanCard plan={{ ...plan, ...AUTO }} conversationId="c1" />);
+    expect(screen.getByRole('button', { name: 'Revoke' })).toBeEnabled();
+  });
+});

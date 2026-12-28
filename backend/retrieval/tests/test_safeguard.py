@@ -375,14 +375,14 @@ async def test_deep_research_allows_an_ordinary_question(monkeypatch):
 def test_guard_check_precedes_the_replace_from_delete():
     """A blocked turn must not first destroy the conversation it refuses.
 
-    `replace_from` (Retry and Edit) calls delete_messages_from, which is
+    `replace_from` (Retry and Edit) deletes messages in user_moves_on, which is
     irreversible. If the guard check ran after it, an edit-and-retry whose new
     text is blocked under enforcement would drop the earlier turns and then
     refuse, losing them. Checked as source order because the two live in the
     same function and nothing else distinguishes them at runtime."""
     src = (Path(__file__).resolve().parent.parent / "main.py").read_text()
     guard = src.index("guard_policy = await safeguard.policy_for(request)")
-    delete = src.index("delete_messages_from(conversation_id, replace_from)")
+    delete = src.index("action_store.user_moves_on(")
     assert guard < delete, (
         "the safeguard check moved after the replace_from delete; a blocked "
         "edit-and-retry would now destroy the replaced turns before refusing")

@@ -80,7 +80,7 @@ export function UserMessage({ content, onEdit, dropsLaterTurns }: {
             <button
               type="button"
               onClick={send}
-              disabled={!text.trim() || text.trim() === content.trim()}
+              disabled={!onEdit || !text.trim() || text.trim() === content.trim()}
               className="px-3 py-1.5 text-sm font-medium rounded-lg bg-accent text-bg-primary enabled:hover:bg-accent-hover disabled:bg-bg-secondary disabled:text-text-secondary disabled:cursor-not-allowed cursor-pointer"
             >
               Send

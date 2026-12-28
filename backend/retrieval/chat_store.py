@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Schema version of chats.db, kept in PRAGMA user_version (0: before 1.1.0).
 # Raise it with every schema change, together with the migration in init_db.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 CHATS_DB_PATH = os.getenv("CHATS_DB_PATH", "/data/chats.db")
 
 # How long a write waits for another process's lock (the eval instance or a
@@ -281,6 +281,36 @@ async def init_db() -> aiosqlite.Connection:
             PRIMARY KEY (artifact_id, version),
             FOREIGN KEY (artifact_id) REFERENCES artifacts(id) ON DELETE CASCADE
         );
+
+        -- Schema 2: calls of external tools that need the user's approval
+        -- (action_store.py, ADR 0007).
+        CREATE TABLE IF NOT EXISTS pending_actions (
+            id                TEXT PRIMARY KEY,
+            user_email        TEXT NOT NULL,
+            conversation_id   TEXT NOT NULL,
+            message_id        TEXT NOT NULL,     -- the answer with the card
+            position          INTEGER NOT NULL,
+            tool_call_id      TEXT NOT NULL,
+            tool              TEXT NOT NULL,
+            persona           TEXT,              -- routed profile of that turn
+            arguments         TEXT NOT NULL,     -- canonical JSON
+            args_hash         TEXT NOT NULL,
+            preview           TEXT NOT NULL,     -- canonical JSON {target, old, new}
+            status            TEXT NOT NULL,
+            result            TEXT,
+            error             TEXT,              -- one sentence for the user
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL,
+            expires_at        TEXT NOT NULL,
+            decided_at        TEXT,
+            finished_at       TEXT,
+            deadline_at       TEXT,              -- running: after this the runner is gone
+            result_message_id TEXT,              -- set once the model was told
+            FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_pending_actions_conversation
+            ON pending_actions(conversation_id, status);
         """
     )
 
@@ -900,6 +930,7 @@ async def delete_conversation(conversation_id: str, user_email: str) -> bool:
         # per-row delete triggers on the child table consistently across versions.
         await db.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
         await db.execute("DELETE FROM conversation_sources WHERE conversation_id = ?", (conversation_id,))
+        await db.execute("DELETE FROM pending_actions WHERE conversation_id = ?", (conversation_id,))
         # Memory proposals extracted from this conversation. `proposed_memories` has
         # a plain conversation_id with NO foreign key, so unlike `artifacts` and
         # `conversation_plans` nothing cleans it up implicitly. Left behind, the rows
@@ -1008,20 +1039,28 @@ async def delete_messages_from(conversation_id: str, message_id: str) -> Optiona
     caller has already checked the conversation belongs to the user.
 
     Returns how many messages went, or None when ``message_id`` is not a user
-    message of this conversation (nothing is deleted then). A summary that
+    message of this conversation (nothing is deleted then). A user row with
+    tool_calls is one too: the server wrote it (action_store.py). Actions the
+    deleted answers proposed go with them. A summary that
     covers any deleted message is cleared, so the next compaction rebuilds it
     from what is left. The FTS index follows through messages_fts_delete.
     """
     async with write_txn() as db:
         cursor = await db.execute(
-            "SELECT index_in_conversation, role FROM messages "
+            "SELECT index_in_conversation, role, tool_calls FROM messages "
             "WHERE id = ? AND conversation_id = ?",
             (message_id, conversation_id),
         )
         row = await cursor.fetchone()
-        if row is None or row["role"] != "user":
+        if row is None or row["role"] != "user" or row["tool_calls"] is not None:
             return None
         from_index = int(row["index_in_conversation"])
+
+        await db.execute(
+            "DELETE FROM pending_actions WHERE conversation_id = ? AND message_id IN "
+            "(SELECT id FROM messages WHERE conversation_id = ? AND index_in_conversation >= ?)",
+            (conversation_id, conversation_id, from_index),
+        )
 
         cursor = await db.execute(
             "DELETE FROM messages WHERE conversation_id = ? AND index_in_conversation >= ?",

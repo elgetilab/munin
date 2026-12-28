@@ -36,7 +36,7 @@ import chat_store  # noqa: E402
 
 STORES = ["chat_store.py", "artifact_store.py", "user_profile_store.py",
           "memory_proposals_store.py", "research_store.py", "project_store.py",
-          "plan_store.py", "memory_store.py"]
+          "plan_store.py", "memory_store.py", "action_store.py"]
 # Functions allowed to call commit() themselves.
 COMMIT_OK = {("chat_store.py", "init_db"), ("chat_store.py", "write_txn")}
 

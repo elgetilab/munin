@@ -46,10 +46,12 @@ async def _last_exchange(conversation_id: str) -> tuple[str, str]:
     db = await chat_store.get_db()
     # Two queries instead of one because content may be NULL for tool-
     # only assistant turns and we want the most recent NON-EMPTY entry
-    # of each role. Tiny tables; cost is negligible.
+    # of each role. Tiny tables; cost is negligible. A user row with
+    # tool_calls was written by the server (action_store.py), not the user.
     cur = await db.execute(
         "SELECT content FROM messages "
         "WHERE conversation_id = ? AND role = 'user' AND content IS NOT NULL "
+        "AND tool_calls IS NULL "
         "ORDER BY index_in_conversation DESC LIMIT 1",
         (conversation_id,),
     )

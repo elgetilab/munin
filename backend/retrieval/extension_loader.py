@@ -50,7 +50,8 @@ def _positive(value: object, kinds) -> bool:
 
 
 def add_tool(name, *, description, input_schema, handler, effect, timeout_s, max_output,
-             resident, parallel_safe, produces_artifact, backs_claims, returns_model_text) -> None:
+             resident, parallel_safe, produces_artifact, backs_claims, returns_model_text,
+             preview, recognises_repeats) -> None:
     _need_register("register_tool")
     if not isinstance(name, str) or not _NAME.fullmatch(name):
         raise _fail(f"tool name {name!r} must be 2 to 64 lower-case letters, digits or "
@@ -66,6 +67,12 @@ def add_tool(name, *, description, input_schema, handler, effect, timeout_s, max
         raise _fail(where + "handler must be an async function")
     if effect not in tool_traits.EFFECTS:
         raise _fail(where + f"effect must be one of {', '.join(tool_traits.EFFECTS)}, not {effect!r}")
+    external = effect == "external"
+    if external and not inspect.iscoroutinefunction(preview):
+        raise _fail(where + "an external tool needs preview, an async function that returns "
+                            "target, old and new; the user is asked with it")
+    if not external and (preview is not None or recognises_repeats):
+        raise _fail(where + "preview and recognises_repeats are only for external tools")
     if not _positive(timeout_s, (int, float)) or not _positive(max_output, int):
         raise _fail(where + "timeout_s and max_output must be positive numbers")
     claims = frozenset([backs_claims] if isinstance(backs_claims, str) else backs_claims)
@@ -77,12 +84,15 @@ def add_tool(name, *, description, input_schema, handler, effect, timeout_s, max
         result = await handler(arguments)
         if not isinstance(result, dict):
             logger.error("tool %s returned %s instead of a dict", name, type(result).__name__)
+            if external:
+                # An error result would say that nothing was changed.
+                raise TypeError(f"{name} returned no usable result")
             return {"error": f"{name} returned no usable result"}
         return {**result, tool_traits.MODEL_TEXT_KEY: True} if returns_model_text else result
 
     from mcp._dispatch import add_tool as add_to_catalog
     spec = {"name": name, "description": description.strip(), "inputSchema": input_schema,
-            "is_concurrency_safe": bool(parallel_safe)}
+            "is_concurrency_safe": bool(parallel_safe) and not external}
     try:
         added = add_to_catalog(name, spec, run)
     except RuntimeError as e:
@@ -92,10 +102,8 @@ def add_tool(name, *, description, input_schema, handler, effect, timeout_s, max
         return
     tool_traits.add(name, tool_traits.Traits(
         extension=_current, effect=effect, timeout_s=timeout_s, max_output=max_output,
-        resident=bool(resident), produces_artifact=bool(produces_artifact), backs_claims=claims))
-    if effect == "external":
-        logger.warning("extension %s: tool %s acts outside Munin and runs WITHOUT asking "
-                       "the user; approval does not exist yet", _current, name)
+        resident=bool(resident), produces_artifact=bool(produces_artifact), backs_claims=claims,
+        preview=preview, recognises_repeats=bool(recognises_repeats)))
 
 
 def add_hook(kind, func, *, match_tools) -> None:
@@ -118,8 +126,9 @@ def add_router_example(query, profile) -> None:
 
 
 def current_caller() -> dict:
-    from mcp.context import current_conversation_id, current_user_email
-    return {"user_id": current_user_email.get(), "conversation_id": current_conversation_id.get()}
+    from mcp.context import current_action_id, current_conversation_id, current_user_email
+    return {"user_id": current_user_email.get(), "conversation_id": current_conversation_id.get(),
+            "action_id": current_action_id.get()}
 
 
 async def save_artifact(title: str, content: str, content_type: str) -> dict:

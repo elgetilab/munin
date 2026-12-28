@@ -15,8 +15,8 @@ record is not rewritten. A later one replaces it.
 | [0003](0003-migrations.md) | Versioned, forward-only migrations per store | A2, C5 | proposed |
 | [0004](0004-regression-evidence.md) | Exact checks block, model evals advise | all | proposed |
 | [0005](0005-extension-loading.md) | Extensions register at startup through one module | B1 | accepted |
-| [0006](0006-tool-effects-and-gate.md) | Three effect levels, checked in the executor | D2, D3 | proposed |
-| [0007](0007-exact-action-approval.md) | Approval ends the turn; the server runs what was approved | D3 | proposed |
+| [0006](0006-tool-effects-and-gate.md) | Three effect levels, checked in the executor | D2, D3 | accepted |
+| [0007](0007-exact-action-approval.md) | Approval ends the turn; the server runs what was approved | D3 | accepted |
 | [0008](0008-tool-limits.md) | Every tool has a time and an output limit | D1 | accepted |
 | [0009](0009-prompt-layout.md) | Changing context goes into the new user message | B3 to B6 | proposed |
 | [0010](0010-core-prompt.md) | One core prompt file plus a domain block | B2, G7 | proposed |

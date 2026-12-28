@@ -28,6 +28,8 @@ addresses to account numbers. Without it people see an empty account.
   compute jobs need a SLURM cluster.
 - Extensions: a Python package named in `MUNIN_EXTENSIONS` can add tools, hooks and
   router examples without changing Munin ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
+- Approval of single actions: an extension's tool that changes something outside Munin runs
+  only after the user approved that exact call. Munin's own tools never ask.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 
@@ -67,7 +69,10 @@ addresses to account numbers. Without it people see an empty account.
   same policy.
 - **On by default now:** skills (`MUNIN_SKILLS=off` turns them off).
 - **Schema versions:** `chats.db` and `gateway.db` carry one in `PRAGMA user_version`,
-  now 1.
+  now 2 for `chats.db` (new table `pending_actions`) and 1 for `gateway.db`.
+- **External tools:** `munin_ext.register_tool` needs a `preview` for `effect="external"`.
+- **Update the gateway together with retrieval.** It says whether a request comes from a
+  browser (`X-Munin-Auth-Source`); without that, approving and rejecting are refused.
 - **Pinning:** use a release tag ([ADR 0001](docs/adr/0001-pinning-munin.md)).
 
 ## [1.0.0] - 2026-10-06

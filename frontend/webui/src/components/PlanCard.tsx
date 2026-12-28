@@ -29,6 +29,11 @@ interface Props {
   onAfterApprove?: () => void;
   onAfterReject?: () => void;
   onAfterEdit?: () => void;
+  // A call waits for this plan's approval. The persona can ask for that while
+  // the plan itself says requires_approval = false.
+  awaitingApproval?: boolean;
+  // The chat takes no message right now, so approving could not continue it.
+  disabled?: boolean;
 }
 
 const STATUS_ICON: Record<PlanItemStatus, ReactNode> = {
@@ -85,6 +90,8 @@ export function PlanCard({
   onAfterApprove,
   onAfterReject,
   onAfterEdit,
+  awaitingApproval = false,
+  disabled = false,
 }: Props) {
   const [busy, setBusy] = useState<'approve' | 'auto' | 'reject' | 'edit' | 'revoke' | null>(null);
   const [editing, setEditing] = useState(false);
@@ -98,9 +105,9 @@ export function PlanCard({
   if (!plan.items.length) return null;
 
   const items = savedItems ?? plan.items;
-  const needsApproval = plan.requires_approval && !plan.approved_at && !outcome;
+  const needsApproval = (plan.requires_approval || awaitingApproval) && !plan.approved_at && !outcome;
   const autoMode = outcome === 'auto'
-    || (!outcome && plan.requires_approval && plan.approved_at && plan.approval_mode === 'auto');
+    || (!outcome && plan.approved_at && plan.approval_mode === 'auto');
   const canAct = !!conversationId;
   const titledSteps = draft.filter(d => d.title.trim().length > 0).length;
 
@@ -245,7 +252,7 @@ export function PlanCard({
             <button
               type="button"
               onClick={handleSaveEdit}
-              disabled={!!busy || titledSteps === 0}
+              disabled={!!busy || disabled || titledSteps === 0}
               title={titledSteps === 0 ? 'Give at least one step a title' : undefined}
               className={BTN_PRIMARY}
             >
@@ -293,7 +300,7 @@ export function PlanCard({
           <button
             type="button"
             onClick={() => handleApprove('each')}
-            disabled={!!busy}
+            disabled={!!busy || disabled}
             aria-label="Approve plan"
             className={BTN_PRIMARY}
           >
@@ -302,7 +309,7 @@ export function PlanCard({
           <button
             type="button"
             onClick={() => handleApprove('auto')}
-            disabled={!!busy}
+            disabled={!!busy || disabled}
             aria-label="Approve all subsequent calls"
             title="Skip future approval prompts for this conversation"
             className={BTN_SECONDARY}
@@ -312,7 +319,7 @@ export function PlanCard({
           <button
             type="button"
             onClick={() => { setDraft(toDraft(items)); setFocusStepId(null); setError(null); setEditing(true); }}
-            disabled={!!busy}
+            disabled={!!busy || disabled}
             aria-label="Edit plan"
             className={BTN_SECONDARY}
           >
@@ -321,7 +328,7 @@ export function PlanCard({
           <button
             type="button"
             onClick={handleReject}
-            disabled={!!busy}
+            disabled={!!busy || disabled}
             aria-label="Reject plan"
             className={`${BTN_SECONDARY} ml-auto`}
           >

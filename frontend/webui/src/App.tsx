@@ -34,7 +34,7 @@ import { ReportDialog } from './components/ReportDialog';
 import { MuninCodeDialog } from './components/MuninCodeDialog';
 import { PhoneHeader } from './components/PhoneHeader';
 import { CHAT_COLUMN } from './components/ui/chatColumn';
-import { canResend } from './lib/resend';
+import { canResend, isResultMessage } from './lib/resend';
 import { KnowledgePanel } from './components/KnowledgePanel';
 import { KnowledgePage } from './components/KnowledgePage';
 import { JobsPage } from './components/jobs/JobsPage';
@@ -167,6 +167,7 @@ export default function App() {
   const conversationPersona = useChatStore(s => s.conversationPersona);
   const streaming = useChatStore(s => s.streaming);
   const error = useChatStore(s => s.error);
+  const actionsBusy = useChatStore(s => s.actionsPoll || s.decidingAction !== null);
   const loadFailed = useChatStore(s => s.loadFailed);
   const artifacts = useChatStore(s => s.artifacts);
   const setArtifacts = useChatStore(s => s.setArtifacts);
@@ -721,7 +722,8 @@ export default function App() {
   const replyInterrupted = !!error && !loadFailed && lastMessage?.role === 'assistant' && !!lastMessage.interrupted;
   // Sent attachments are not kept, and a message of only attachments is just a
   // placeholder such as [Image], which is nothing to send again.
-  const canRetryReply = replyInterrupted && !!lastUserMessage && !/^\[.*\]$/.test(lastUserMessage.content);
+  // Nor is a result message something the user wrote (lib/resend).
+  const canRetryReply = replyInterrupted && !actionsBusy && !!lastUserMessage && !isResultMessage(lastUserMessage) && !/^\[.*\]$/.test(lastUserMessage.content);
 
   const handleRetryReply = () => {
     if (!lastUserMessage) return;

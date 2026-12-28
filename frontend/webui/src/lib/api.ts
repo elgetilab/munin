@@ -1,4 +1,4 @@
-import type { Persona, ConversationSummary, Conversation, ChatRequest, SystemStatus, SSEEvent, MuninProfile, ArtifactSummary, ArtifactFull, Project, TagCatalog, TagPapersResponse, EmbeddingMap } from './types';
+import type { ActionList, Persona, ConversationSummary, Conversation, ChatRequest, SystemStatus, SSEEvent, MuninProfile, ArtifactSummary, ArtifactFull, Project, TagCatalog, TagPapersResponse, EmbeddingMap } from './types';
 import { AUTH_BASE } from './urls';
 import { classifyApiFailure, reportApiFailure } from './session';
 
@@ -1573,7 +1573,7 @@ export async function streamChat(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: { message: 'Request failed' } }));
-    onEvent({ type: 'error', data: { message: errorMessage(err) || `HTTP ${res.status}` } });
+    onEvent({ type: 'error', data: { message: errorMessage(err) || `HTTP ${res.status}`, code: err?.detail?.error?.code } });
     return;
   }
 
@@ -1797,4 +1797,37 @@ export async function editPlan(
     },
   );
   if (!res.ok) throw new Error(`Failed to edit plan (${res.status})`);
+}
+
+// ── Actions: calls the user approves one by one ──────────────────────────────
+
+/** A refused action request; `code` is the server's, empty when it gave none. */
+export class ActionError extends Error {
+  code: string;
+  constructor(message: string, code = '') {
+    super(message);
+    this.name = 'ActionError';
+    this.code = code;
+  }
+}
+
+async function actionRequest(conversationId: string, path: string, init?: RequestInit): Promise<ActionList> {
+  const res = await apiFetch(`${API}/chats/${encodeURIComponent(conversationId)}/actions${path}`, init);
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ActionError(errorMessage(body) || `Request failed (${res.status})`, body?.detail?.error?.code ?? '');
+  }
+  return body;
+}
+
+export function fetchActions(conversationId: string): Promise<ActionList> {
+  return actionRequest(conversationId, '');
+}
+
+export function approveAction(conversationId: string, actionId: string): Promise<ActionList> {
+  return actionRequest(conversationId, `/${encodeURIComponent(actionId)}/approve`, { method: 'POST' });
+}
+
+export function rejectAction(conversationId: string, actionId: string): Promise<ActionList> {
+  return actionRequest(conversationId, `/${encodeURIComponent(actionId)}/reject`, { method: 'POST' });
 }

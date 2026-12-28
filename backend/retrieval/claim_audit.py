@@ -147,7 +147,8 @@ def _failed(result) -> bool:
         return True
     if r.get("success") is False or r.get("ok") is False:
         return True
-    return str(r.get("status") or "").lower() in ("error", "failed")
+    # A held call of an external tool has not run.
+    return str(r.get("status") or "").lower() in ("error", "failed", "awaiting_action_approval")
 
 
 def _made_file(result) -> bool:
