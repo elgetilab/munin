@@ -17,7 +17,7 @@ record is not rewritten. A later one replaces it.
 | [0005](0005-extension-loading.md) | Extensions register at startup through one module | B1 | accepted |
 | [0006](0006-tool-effects-and-gate.md) | Three effect levels, checked in the executor | D2, D3 | proposed |
 | [0007](0007-exact-action-approval.md) | Approval ends the turn; the server runs what was approved | D3 | proposed |
-| [0008](0008-tool-limits.md) | Every tool has a time and an output limit | D1 | proposed |
+| [0008](0008-tool-limits.md) | Every tool has a time and an output limit | D1 | accepted |
 | [0009](0009-prompt-layout.md) | Changing context goes into the new user message | B3 to B6 | proposed |
 | [0010](0010-core-prompt.md) | One core prompt file plus a domain block | B2, G7 | proposed |
 | [0011](0011-document-encoder.md) | Documents get their own encoder and a new collection | C2, C4, C5 | proposed |

@@ -368,7 +368,9 @@ MCP_TOOLS = {
                 }
             },
             "required": ["spec"]
-        }
+        },
+        # Runs in the same sandbox kernel as run_python.
+        "is_concurrency_safe": False
     },
     "get_citations": {
         "name": "get_citations",

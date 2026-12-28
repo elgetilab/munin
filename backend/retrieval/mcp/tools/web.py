@@ -837,7 +837,8 @@ async def web_fetch_content(
             return {"error": f"Failed to fetch URL: {str(e)}", "url": url}
 
         try:
-            content = trafilatura.extract(
+            content = await asyncio.to_thread(   # seconds on a large page
+                trafilatura.extract,
                 html,
                 include_comments=False,
                 include_tables=True,

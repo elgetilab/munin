@@ -858,7 +858,7 @@ async def paper_lookup(doi: str) -> dict:
     if not doi:
         return {"error": "paper_lookup requires a non-empty DOI"}
 
-    local = _paper_lookup_local(doi)
+    local = await asyncio.to_thread(_paper_lookup_local, doi)
     if local and local.get("title"):
         return local
 
@@ -878,6 +878,12 @@ async def paper_lookup(doi: str) -> dict:
     }
 
 
+def _graph_rows(neo4j, query: str, **params) -> list[dict]:
+    """Rows of a citation-graph query. Blocks: call it in a thread."""
+    with neo4j.session() as session:
+        return [dict(r) for r in session.run(query, **params)]
+
+
 async def get_citations(doi: str, limit: int = 20) -> dict:
     """
     Get papers that cite the given paper.
@@ -889,22 +895,19 @@ async def get_citations(doi: str, limit: int = 20) -> dict:
     Returns:
         Dict with citing papers
     """
-    neo4j = get_neo4j()
+    neo4j = await asyncio.to_thread(get_neo4j)
     if not neo4j:
         return {"error": "Neo4j graph database not available"}
 
     try:
-        with neo4j.session() as session:
-            result = session.run("""
-                MATCH (citing:Paper)-[:CITES]->(p:Paper {doi: $doi})
-                RETURN citing.doi as doi,
-                       citing.title as title,
-                       citing.year as year
-                ORDER BY citing.year DESC
-                LIMIT $limit
-            """, doi=doi, limit=limit)
-
-            citing_papers = [dict(r) for r in result]
+        citing_papers = await asyncio.to_thread(_graph_rows, neo4j, """
+            MATCH (citing:Paper)-[:CITES]->(p:Paper {doi: $doi})
+            RETURN citing.doi as doi,
+                   citing.title as title,
+                   citing.year as year
+            ORDER BY citing.year DESC
+            LIMIT $limit
+        """, doi=doi, limit=limit)
 
         return {"doi": doi, "citation_count": len(citing_papers), "citing_papers": citing_papers}
 
@@ -923,22 +926,19 @@ async def get_references(doi: str, limit: int = 50) -> dict:
     Returns:
         Dict with referenced papers
     """
-    neo4j = get_neo4j()
+    neo4j = await asyncio.to_thread(get_neo4j)
     if not neo4j:
         return {"error": "Neo4j graph database not available"}
 
     try:
-        with neo4j.session() as session:
-            result = session.run("""
-                MATCH (p:Paper {doi: $doi})-[:CITES]->(ref:Paper)
-                RETURN ref.doi as doi,
-                       ref.title as title,
-                       ref.year as year
-                ORDER BY ref.year DESC
-                LIMIT $limit
-            """, doi=doi, limit=limit)
-
-            references = [dict(r) for r in result]
+        references = await asyncio.to_thread(_graph_rows, neo4j, """
+            MATCH (p:Paper {doi: $doi})-[:CITES]->(ref:Paper)
+            RETURN ref.doi as doi,
+                   ref.title as title,
+                   ref.year as year
+            ORDER BY ref.year DESC
+            LIMIT $limit
+        """, doi=doi, limit=limit)
 
         return {"doi": doi, "reference_count": len(references), "references": references}
 
@@ -957,24 +957,21 @@ async def get_author_papers(author_name: str, limit: int = 50) -> dict:
     Returns:
         Dict with author's papers
     """
-    neo4j = get_neo4j()
+    neo4j = await asyncio.to_thread(get_neo4j)
     if not neo4j:
         return {"error": "Neo4j graph database not available"}
 
     try:
-        with neo4j.session() as session:
-            result = session.run("""
-                MATCH (a:Author)-[:AUTHORED]->(p:Paper)
-                WHERE toLower(a.name) CONTAINS toLower($name)
-                RETURN DISTINCT p.doi as doi,
-                       p.title as title,
-                       p.year as year,
-                       a.name as author_name
-                ORDER BY p.year DESC
-                LIMIT $limit
-            """, name=author_name, limit=limit)
-
-            papers = [dict(r) for r in result]
+        papers = await asyncio.to_thread(_graph_rows, neo4j, """
+            MATCH (a:Author)-[:AUTHORED]->(p:Paper)
+            WHERE toLower(a.name) CONTAINS toLower($name)
+            RETURN DISTINCT p.doi as doi,
+                   p.title as title,
+                   p.year as year,
+                   a.name as author_name
+            ORDER BY p.year DESC
+            LIMIT $limit
+        """, name=author_name, limit=limit)
 
         return {"author_query": author_name, "paper_count": len(papers), "papers": papers}
 
@@ -992,7 +989,7 @@ async def get_paper_pdf(doi: str) -> dict:
     Returns:
         Dict with pdf_available, download_url (public), and suggestions if not available
     """
-    pdf_path = get_pdf_path(doi)
+    pdf_path = await asyncio.to_thread(get_pdf_path, doi)
     encoded_doi = quote(doi, safe='')
 
     if pdf_path:
@@ -1038,7 +1035,7 @@ async def check_papers_availability(dois: list[str]) -> dict:
         if not doi:
             continue
 
-        pdf_path = get_pdf_path(doi)
+        pdf_path = await asyncio.to_thread(get_pdf_path, doi)
         encoded_doi = quote(doi, safe='')
 
         if pdf_path:

@@ -43,6 +43,9 @@ addresses to account numbers. Without it people see an empty account.
   neither the user nor a search brought in shows its full address and asks before it opens.
 - `source` opens a web address only when the user wrote it or a tool found it, as
   `web_fetch` does.
+- Every tool call has a time limit (1 to 15 minutes, by tool) and a size limit for its
+  stored result. Database lookups, encoding and page parsing no longer hold up other chats.
+- `compute` no longer runs at the same time as `run_python` in one chat.
 - The chat page has a Content-Security-Policy (`frontend/caddy/chat-csp.caddy`).
 
 ### Removed

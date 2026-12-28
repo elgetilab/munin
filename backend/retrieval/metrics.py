@@ -30,8 +30,9 @@ from prometheus_client import Counter, Gauge, Histogram
 _VLLM_BUCKETS = (0.5, 1, 2, 5, 10, 30, 60, 120, 300)
 
 # MCP tools: hot reads (paper_search, calculate, faq) <0.5s; sandbox /
-# compile_latex / deep_research 1-60s.
-_TOOL_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2, 5, 15, 60)
+# compile_latex 1-60s; above 60s to see how near a call comes to its time limit
+# (tool_traits.py).
+_TOOL_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2, 5, 15, 60, 120, 300, 600)
 
 
 # ---------------------------------------------------------------------------

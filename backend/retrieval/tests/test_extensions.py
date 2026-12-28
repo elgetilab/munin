@@ -151,6 +151,24 @@ def test_a_disabled_tool_is_not_offered():
     ''', "sample_ext", MUNIN_DISABLED_TOOLS="part_lookup"))
 
 
+def test_limits_of_an_extension_tool_apply():
+    files = {"slow_ext": TOOL + '''
+import asyncio
+async def slow(args): await asyncio.sleep(20)
+async def big(args): return {"text": "x" * 5000}
+def register():
+    tool(name="slow_one", handler=slow, timeout_s=0.2)
+    tool(name="big_one", handler=big, max_output=500)
+'''}
+    _ok(_run('''
+        loader.load_all()
+        assert run(execute_mcp_tool("slow_one", {}))["timed_out"]
+        assert len(json.dumps(run(execute_mcp_tool("big_one", {})))) < 600
+        assert tool_traits.effect("slow_one") == "read"
+        print("OK")
+    ''', "slow_ext", files))
+
+
 def test_nothing_is_loaded_by_default():
     _ok(_run('''
         n = len(MCP_TOOLS)
@@ -175,7 +193,7 @@ def test_broken_extensions_stop_the_start():
     _broken("tool()\n" + reg + "pass\n", "outside register()")
     _broken(reg + "tool(); tool()\n", "already exists")
     _broken(reg + "tool(name='web_fetch')\n", "belongs to Munin")
-    _broken(reg + "tool(name='get_citations')\n", "already exists")
+    _broken(reg + "tool(name='get_citations')\n", "belongs to Munin")
     _broken(reg + "tool(name='My-Tool')\n", "lower-case")
     _broken(reg + "tool(input_schema={'type': 'object', 'properties': {'a': {'type': 'intgeer'}}})\n", "not a valid")
     _broken(reg + "tool(input_schema={})\n", "input_schema")

@@ -900,6 +900,10 @@ def _scan_user_disk(user_email: str) -> dict[str, dict]:
 async def list_documents(
     user_email: str, conversation_id: Optional[str] = None
 ) -> list[dict]:
+    return await asyncio.to_thread(_list_documents, user_email, conversation_id)
+
+
+def _list_documents(user_email: str, conversation_id: Optional[str]) -> list[dict]:
     disk_docs = _scan_user_disk(user_email)
     qdrant = get_qdrant()
 
@@ -1108,7 +1112,7 @@ async def search_user_docs(
             return out
 
         if project_id:
-            scoped = _run(project_id)
+            scoped = await asyncio.to_thread(_run, project_id)
             if scoped:
                 return {
                     "results": scoped,
@@ -1124,7 +1128,7 @@ async def search_user_docs(
             # Two-phase fallback: the scoped search returned zero, try
             # user-global so the model can answer with something and
             # honestly note the fallback in its response.
-            fallback = _run(None)
+            fallback = await asyncio.to_thread(_run, None)
             return {
                 "results": fallback,
                 "sources_used": ["project", "global"] if fallback else ["project"],
@@ -1136,7 +1140,7 @@ async def search_user_docs(
                 ),
             }
         # No project context - straight user-global search.
-        return {"results": _run(None), "sources_used": ["global"]}
+        return {"results": await asyncio.to_thread(_run, None), "sources_used": ["global"]}
     except Exception as e:
         logger.exception("search_user_docs failed")
         return {"results": [], "sources_used": [], "error": str(e)}
