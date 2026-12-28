@@ -40,6 +40,12 @@ aiosqlite>=0.19.0
 python-multipart>=0.0.6
 pypdf>=4.0.0
 python-docx>=1.1.0
+# Uploaded PDFs (docparse). Pinned exactly: another version can lay out a page
+# differently, so raise docparse.PARSER and run the document-search track with it.
+liteparse==2.26.0
+pypdfium2==5.16.1
+# DOCX is read from its XML with it.
+lxml>=5.0
 
 # Agent configuration
 pyyaml>=6.0

@@ -52,6 +52,12 @@ unmodified, as separate programs, unless noted.
   GROBID (incl. pdfalto)           Apache-2.0 (pdfalto GPL-2.0)
   Qdrant, vLLM, Prometheus, Caddy  Apache-2.0
   Tesseract OCR                    Apache-2.0  retrieval image, via ocrmypdf
+  liteparse                        Apache-2.0  retrieval image; its binary contains PDFium
+                                               (BSD-3-Clause), Tesseract (Apache-2.0),
+                                               Leptonica (BSD-2-Clause) and Rust crates
+                                               under permissive licenses (list in its SBOM)
+  pypdfium2, PDFium                Apache-2.0 / BSD-3-Clause  retrieval image; the
+                                               licenses of PDFium's parts are in the package
   autossh, OpenSSH client          BSD-style   the optional tunnel container
   tusd                             MIT
   Uppy                             MIT         loaded from a CDN by the upload page

@@ -1056,13 +1056,21 @@ export interface UploadedDocument {
   filename: string;
   chunks: number;
   status: 'embedded' | 'stored';
-  // Present only when a TEXT upload stored without embedding, saying why:
+  // For a TEXT upload that stored without embedding, saying why:
   // 'no_text_layer' (a scanned/printed PDF; OCR is running in the background
   // and the document becomes searchable shortly), 'no_text_extracted' (parser
   // read nothing and no recovery applies), 'no_chunks', or 'index_unavailable'
   // (operational). Images store with no reason, since that is the correct
-  // outcome for them. See BACKEND-API.md 4.9.
-  reason?: 'no_text_layer' | 'no_text_extracted' | 'no_chunks' | 'index_unavailable';
+  // outcome for them. The rest say that the file could not be read, or only its
+  // beginning ('pages_cut', 'text_cut', or without some pages 'page_failed': also when
+  // embedded). 'busy' is read in the background, like a scan. See BACKEND-API.md 4.9.
+  reason?: 'no_text_layer' | 'no_text_extracted' | 'no_chunks' | 'index_unavailable'
+    | 'damaged' | 'password' | 'limit' | 'crashed' | 'failed' | 'busy' | 'pages_cut' | 'text_cut'
+    | 'page_failed';
+  // The file has text a reader cannot see; it is not in the search or the prompt.
+  hidden_text?: true;
+  // What to tell the user about the two fields above, in full sentences.
+  note?: string;
   // 'data': any non-document type (instrument export, spreadsheet, zip). Never
   // embedded; attached to a message it is copied to the code sandbox's inputs/.
   kind?: 'data';

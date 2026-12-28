@@ -415,9 +415,9 @@ def test_delete_while_ocr_runs():
     async def body():
         def ocr(raw):
             Path(DA.ocr_cache_path(raw)).write_bytes(b"readable copy")
-            return "text from the scan " * 20
+            return True
         pause = Pause(ocr)
-        with patch.object(DS, "ocr_pdf_to_text", pause):
+        with patch.object(DS, "ocr_pdf", pause):
             task = asyncio.create_task(DS.ocr_and_embed(doc(4), ANN))
             await pause.wait()
             assert await DA.delete(ANN, doc(4))
@@ -441,10 +441,10 @@ def test_an_unreadable_database_is_an_error_and_not_a_guess():
 
 # --- no module goes around it ---------------------------------------------------------------
 
-UNASKED = "file_path|scan_folder|query_points|scroll_points|count_points|add_points"
+UNASKED = "file_path|scan_folder|query_points|scroll_points|count_points|add_points|load_parsed|save_parsed|parsed_headers"
 RULES = {
     "the collection's name": re.compile(r"""["']user_docs["']|USER_DOCS_COLLECTION"""),
-    "the folder": re.compile(r"USER_DOCS_DIR|/user_docs\b"),
+    "the folder": re.compile(r"USER_DOCS_DIR|/user_docs(_parsed)?\b|(document_access|\bDA)\.PARSED_DIR|USER_DOCS_PARSED_DIR"),
     "the folder's name": re.compile(r"user_hash\(|_email_hash|sha256\((owner|user|e?mail)"),
     "a private part of document_access": re.compile(r"(document_access|\bDA)\._"),
     "a path or index call without the model's right": re.compile(rf"document_access\.({UNASKED})\b"),
@@ -462,6 +462,7 @@ EXCEPTIONS = {
     "backend/scripts/maintenance/converge_emails.py": "renames the folders and keys of moved accounts",
     "backend/scripts/maintenance/fetch_lite_state.sh": "copies a whole store",
     "backend/scripts/maintenance/backfill_user_docs.py": "looks for unindexed files of all users",
+    "backend/scripts/maintenance/reparse_user_docs.py": "parses the files of all users again",
     "backend/review/munin_review/act.py": "runs outside the service and asks it first",
     "backend/benchmarks/munin_bench/docsearch/run.py": "builds its own temporary store",
 }
@@ -491,6 +492,8 @@ def test_only_document_access_builds_a_path_or_asks_the_index():
                     "document_access._stored_file(user, i)", "await document_access.file_path(user, i)",
                     "from document_access import file_path", "from document_access import may_read, scan_folder",
                     "from document_access import (\n    WITHHELD,\n    scroll_points,\n)",
+                    "document_access.load_parsed(path)", "document_access.parsed_headers(user)",
+                    "os.listdir(document_access.PARSED_DIR)", "open('/data/user_docs_parsed/x')",
                     "from document_access import _rows", "from document_access import *",
                     "import document_access as access", "da = document_access",
                     'db.execute("SELECT * FROM documents")',

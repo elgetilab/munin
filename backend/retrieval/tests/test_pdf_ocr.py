@@ -2,8 +2,7 @@
 Tests for OCR of uploaded PDFs that carry no text layer.
 
 WHY. A PDF printed from a browser ("Skia/PDF") or scanned to "Microsoft: Print
-To PDF" is page images and nothing else, so GROBID and pypdf both extract zero
-characters. Two such documents sat in the store on 2026-09-01, both reported to
+To PDF" is page images and nothing else, so there is no text to extract. Two such documents sat in the store on 2026-09-01, both reported to
 their owner as successful uploads and neither reachable by search. The papers
 pipeline had OCR'd scanned papers for months; user uploads had no such path.
 
@@ -32,6 +31,8 @@ import traceback
 
 sys.path.insert(0, "/app")
 sys.path.insert(0, ".")
+
+import docparse  # noqa: E402
 
 DA = importlib.import_module("document_access")
 DS = importlib.import_module("document_store")
@@ -77,17 +78,28 @@ def _patched(tmpdir, *, qdrant=None, bge=None, extract="", ocr_text=None,
     """Swap the module's collaborators. Returns a restore callable."""
     saved = {(m, n): getattr(m, n) for m, names in (
         (DA, ("USER_DOCS_DIR", "get_qdrant", "ensure_collection")),
-        (DS, ("get_doc_encoder", "extract_text", "ocr_pdf_to_text", "ocr_available"))) for n in names}
+        (DA, ("PARSED_DIR", "OCR_CACHE_DIR")), (DS.docparse_run, ("parse",)),
+        (DS, ("get_doc_encoder", "ocr_pdf", "ocr_available"))) for n in names}
     DA.USER_DOCS_DIR = tmpdir
+    DA.PARSED_DIR = os.path.join(tmpdir, "parsed")
+    if ocr_text is not None:
+        DA.OCR_CACHE_DIR = os.path.join(tmpdir, "ocr")
+        os.makedirs(DA.OCR_CACHE_DIR, exist_ok=True)
     DA.get_qdrant = lambda: qdrant
     DS.get_doc_encoder = lambda: bge
     DA.ensure_collection = lambda: True
 
-    async def _extract(filename, file_bytes):
-        return extract
-    DS.extract_text = _extract
+    async def _parse(path, ext, *_):
+        text = ocr_text if path.endswith("_ocr.pdf") else extract
+        return docparse.Parsed("ok", [docparse.Block(text)] if text else [])
+    DS.docparse_run.parse = _parse
+
+    def _ocr(raw):
+        with open(DA.ocr_cache_path(raw), "wb") as f:
+            f.write(b"the copy with a text layer")
+        return True
     if ocr_text is not None:
-        DS.ocr_pdf_to_text = lambda raw: ocr_text
+        DS.ocr_pdf = _ocr
     DS.ocr_available = lambda: ocr_present
 
     def restore():
@@ -262,8 +274,8 @@ def test_ocr_result_is_cached_by_content():
         DA.OCR_CACHE_DIR = tmp
         DS.ocr_available = lambda: True
         try:
-            DS.ocr_pdf_to_text(_PDF)
-            DS.ocr_pdf_to_text(_PDF)
+            DS.ocr_pdf(_PDF)
+            DS.ocr_pdf(_PDF)
             cached = [f for f in os.listdir(tmp) if f.endswith("_ocr.pdf")]
         finally:
             subprocess.run = saved_run
@@ -274,14 +286,14 @@ def test_ocr_result_is_cached_by_content():
                   f"{len(calls)} runs, {len(cached)} cached files")
 
 
-def test_ocr_without_the_binary_returns_empty():
+def test_ocr_without_the_binary_makes_no_copy():
     saved = DS.ocr_available
     DS.ocr_available = lambda: False
     try:
-        out = DS.ocr_pdf_to_text(_PDF)
+        out = DS.ocr_pdf(_PDF)
     finally:
         DS.ocr_available = saved
-    return _check("no ocrmypdf on PATH returns empty rather than raising", out == "")
+    return _check("no ocrmypdf on PATH is an answer and not an error", out is False)
 
 
 # --- deletion must take the OCR'd copy with it ------------------------------
@@ -333,7 +345,7 @@ def test_delete_without_a_cache_entry_is_fine():
 
 
 def test_cache_key_is_derived_in_one_place():
-    """`ocr_pdf_to_text` writes the entry and `document_access.delete` removes it, so
+    """`ocr_pdf` writes the entry and `document_access.delete` removes it, so
     they must agree on the key. Two copies of sha256(...)[:16] is how an
     eviction silently stops matching what it is meant to remove."""
     import subprocess
@@ -353,7 +365,7 @@ def test_cache_key_is_derived_in_one_place():
         DA.OCR_CACHE_DIR = tmp
         DS.ocr_available = lambda: True
         try:
-            DS.ocr_pdf_to_text(_PDF)
+            DS.ocr_pdf(_PDF)
             written = [f for f in os.listdir(tmp) if f.endswith("_ocr.pdf")]
             predicted = os.path.basename(DA.ocr_cache_path(_PDF))
         finally:
@@ -375,7 +387,7 @@ TESTS = [
     test_ocr_that_finds_nothing_is_reported_not_retried,
     test_missing_file_does_not_raise,
     test_ocr_result_is_cached_by_content,
-    test_ocr_without_the_binary_returns_empty,
+    test_ocr_without_the_binary_makes_no_copy,
     test_delete_evicts_the_ocr_cache,
     test_delete_without_a_cache_entry_is_fine,
     test_cache_key_is_derived_in_one_place,

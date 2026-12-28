@@ -1,7 +1,8 @@
 """Who may do what with an uploaded document (ADR 0014).
 
-This is the only module that builds the path of a user's document or queries
-the user_docs collection; tests/test_document_access.py enforces it. Everybody
+This is the only module that builds the path of a user's document or of its
+parsed text, or queries the user_docs collection; tests/test_document_access.py
+enforces it. Everybody
 else asks here, with the account key of the caller (user_key.py).
 
 A document with a row in the ``documents`` table is judged by that row. One
@@ -25,6 +26,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 import time
 import uuid
 from collections import Counter
@@ -33,6 +35,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Iterator, Optional
 
 import chat_store
+import docparse
 import extension_loader
 from database import DOC_ENCODER, DOC_ENCODERS, DOC_QUERY_PREFIX, get_qdrant
 from extension_loader import Document
@@ -43,6 +46,12 @@ USER_DOCS_DIR = os.getenv("USER_DOCS_DIR", "/data/user_docs")
 OCR_CACHE_DIR = os.getenv(
     "USER_DOCS_OCR_CACHE_DIR",
     os.path.join(os.path.dirname(USER_DOCS_DIR.rstrip("/")) or "/data", "ocr_cache"),
+)
+# The text of the documents as docparse read it. Beside the folders of the documents,
+# because each of those holds exactly one file.
+PARSED_DIR = os.getenv(
+    "USER_DOCS_PARSED_DIR",
+    os.path.join(os.path.dirname(USER_DOCS_DIR.rstrip("/")) or "/data", "user_docs_parsed"),
 )
 USER_DOCS_COLLECTION = "user_docs"
 # What the index was built with, kept on the collection itself. A collection from
@@ -198,6 +207,109 @@ def evict_ocr_cache(file_bytes: bytes) -> bool:
     except OSError as e:
         logger.warning("could not evict OCR cache entry %s: %s", path, e)
     return False
+
+
+# ==============================================================================
+# The parsed text of a document. The functions here block: call them in a thread.
+# ==============================================================================
+
+def _parsed_file(folder_hash: str, doc_id: str) -> str:
+    return os.path.join(PARSED_DIR, folder_hash, f"{doc_id}.parsed")
+
+
+def _parsed_of(path: str) -> str:
+    """For the stored file of a document, as for_model, model_path and file_path hand
+    it out: they decided who may have it, so there is nothing to decide here."""
+    folder, name = os.path.split(os.path.abspath(path))
+    parent, doc_id = os.path.split(folder)
+    root, folder_hash = os.path.split(parent)
+    if not name or not _valid_id(doc_id) or root != os.path.abspath(USER_DOCS_DIR):
+        raise ValueError("not the file of a stored document")
+    return _parsed_file(folder_hash, doc_id)
+
+
+def load_parsed(path: str) -> Optional[docparse.Parsed]:
+    """What save_parsed stored for this document. None: nothing that can be used."""
+    try:
+        with open(_parsed_of(path), "rb") as f:
+            return docparse.load(f.read())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError) as e:
+        logger.warning("stored text of a document is not usable: %s", type(e).__name__)
+        return None
+
+
+def save_parsed(path: str, parsed: docparse.Parsed) -> None:
+    """Keep the text beside the document, as long as the document exists."""
+    target = _parsed_of(path)
+    folder = os.path.dirname(target)
+    os.makedirs(PARSED_DIR, mode=0o700, exist_ok=True)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    handle, draft = tempfile.mkstemp(dir=folder, suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as f:
+            f.write(parsed.dump())
+        os.replace(draft, target)
+    except BaseException:
+        os.unlink(draft)
+        raise
+    # After writing: a deletion removes the document before its text, so either it
+    # finds this file or this finds the document gone.
+    if not os.path.isfile(path):
+        _remove_parsed(target)
+
+
+def _remove_parsed(target: str) -> bool:
+    try:
+        os.unlink(target)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        logger.warning("could not remove %s: %s", os.path.basename(target), e)
+        return False
+    return True
+
+
+def parsed_headers(user: str) -> dict[str, dict]:
+    """``{document id: header}`` for the user's list, without reading the texts."""
+    out: dict[str, dict] = {}
+    folder = os.path.join(PARSED_DIR, user_hash(user))
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return out
+    for name in names:
+        doc_id, ext = os.path.splitext(name)
+        if ext == ".parsed" and _valid_id(doc_id):
+            try:
+                with open(os.path.join(folder, name), "rb") as f:
+                    out[doc_id] = docparse.load_header(f.readline(1 << 16))
+            except (OSError, ValueError):
+                continue
+    return out
+
+
+def _sweep_parsed() -> int:
+    """Remove texts whose document is gone: a removal failed, or converge_emails.py
+    moved the folder. Drafts of a stopped process too. Returns how many."""
+    removed = 0
+    if not os.path.isdir(PARSED_DIR):
+        return 0
+    for folder_hash in os.listdir(PARSED_DIR):
+        folder = os.path.join(PARSED_DIR, folder_hash)
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            doc_id, ext = os.path.splitext(name)
+            full = os.path.join(folder, name)
+            try:
+                old = ext == ".tmp" and time.time() - os.path.getmtime(full) > 3600
+            except OSError:
+                continue
+            if old or ext == ".parsed" and _first_file(os.path.join(USER_DOCS_DIR, folder_hash, doc_id)) is None:
+                removed += _remove_parsed(full)
+    return removed
 
 
 # ==============================================================================
@@ -548,8 +660,8 @@ async def add_points(user: str, doc_id: str, points: list) -> int:
 
 
 def _remove_content(user: str, doc_id: str) -> bool:
-    """Remove the OCR copy, the folder and the points. False if something failed;
-    the next start tries again."""
+    """Remove the OCR copy, the folder, the parsed text and the points. False if
+    something failed; the next start tries again."""
     ok = True
     folder = _doc_dir(user, doc_id)
     if os.path.isdir(folder):
@@ -566,6 +678,8 @@ def _remove_content(user: str, doc_id: str) -> bool:
         except OSError as e:
             ok = False
             logger.warning("Failed to delete the folder of %s: %s", doc_id, e)
+    # After the folder, see save_parsed.
+    ok = _remove_parsed(_parsed_file(user_hash(user), doc_id)) and ok
     if get_qdrant() is None:
         return False
     try:
@@ -772,6 +886,8 @@ async def backfill() -> dict[str, int]:
                 cur = await txn.execute("UPDATE documents SET user_email = ? WHERE id = ? "
                                         "AND user_email = ? AND deleted_at IS NULL", values)
                 counts["owner_corrected"] += cur.rowcount
+    if swept := await asyncio.to_thread(_sweep_parsed):
+        counts["texts_removed"] = swept
     logger.info("documents backfill: %s", dict(counts) or "nothing to do")
     return dict(counts)
 

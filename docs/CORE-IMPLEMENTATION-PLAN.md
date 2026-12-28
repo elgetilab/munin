@@ -310,6 +310,13 @@ the next start. The A3 track gives the same result for every question; the route
 
 *Done when:* fixtures with ruled and borderless tables, with hidden text, with an OCR layer,
 and damaged, oversized and zip-bomb files behave as specified, and a test pins the paper path to the old function.
+Built 2026-12-28 (as built: end of the ADR): liteparse for the layout, PDFium
+for the characters. A3 track: a passage with the answer among the first five for 45 percent
+(before: 35), visible to the model for 38 (30); for PDFs 65 (24) and 54 (22). Every PDF answer
+is in the index. The chunks of the DOCX, MD, TXT and scan files are identical, but 9 of their
+questions lost a rank or their place in the cut tool result, and 3 PDF questions too: PDFs that
+are complete now rank above them. C4 compares what can win these back. Uploaded documents are
+searchable by the new text only after a new upload or the re-index in C5.
 
 **C4.** All arms run in memory on the A3 set, before production data is touched: today;
 with BGE's query instruction; with token-aware chunks; at least two multilingual
@@ -467,6 +474,7 @@ Found during the review, small, and each inside a slice above:
 
 - `compute` can run in parallel with `run_python` in the same kernel (D2).
 - The document list reports every stored XLSX or ZIP as "Text extraction failed" (C3).
+  Fixed 2026-12-28.
 - A scanned PDF that search can find reads as empty when attached (C6).
 - A persona that gates a tool can leave the user without approval buttons (D3).
   Fixed 2026-12-28 in the web UI.
@@ -518,17 +526,19 @@ document may be given to the model. There is no route that opens a stored file f
 | `source` with a document | `mcp/tools/source.py` `_fetch_user_document` | `model_path`, then the text of that file | yes |
 | `compute` with rows extracted from a document | `mcp/tools/compute_agent.py` `_handle_withheld` | `model_status` for `provenance.document_id` | yes |
 | OCR task | `document_store.ocr_and_embed` | `file_path`, `add_points` | |
-| OCR cache | `document_store.ocr_pdf_to_text` | `ocr_cache_path`: found only by the hash of bytes one already has | |
+| OCR cache | `document_store.ocr_pdf`, `_ocr_copy` | `ocr_cache_path`: found only by the hash of bytes one already has | |
+| Stored text | `document_store.parsed`, `parse_again` | `load_parsed`, `save_parsed`: take the path that one of the calls above handed out | |
+| What the list says about it | `document_store.list_documents` | `parsed_headers`: no text, only what was found | |
 | Artifact saved as document | `mcp/tools/artifacts.py` | through `upload_document`; the result has id and name only | |
 | Sandbox files and bundle | `main.py` routes | none: owner of the chat, for the user | |
 | Start | `main.py` | `ensure_collection`, `start_backfill` | |
 | Weekly review job | `backend/review/munin_review/act.py` `find_document` | asks the service, see below | yes |
-| Scripts | `backend/scripts/maintenance/` | exceptions in the test; `backfill_user_docs.py` skips deleted records | |
+| Scripts | `backend/scripts/maintenance/` | exceptions in the test; `backfill_user_docs.py` and `reparse_user_docs.py` skip deleted records | |
 
 Listing gives the model names, not content, and marks withheld documents. The review job
 runs outside the service. It asks the service as the owner of the chat and copies only what
 is listed without the withheld mark; without an answer the case waits.
 
-New in later slices: parsed text (C3), exact search and part reading (C7), the `search`
+New in later slices: exact search and part reading (C7), the `search`
 tier (F5), connectors (G1), the document-search endpoint (G5). Those that bring content to
 the model ask for the model right too.

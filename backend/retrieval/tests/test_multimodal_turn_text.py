@@ -230,8 +230,8 @@ def _drive(
     async def _fake_for_model(user_email: str, ids: Any) -> dict:
         return {i: document_access.ForModel("ok", i, "/stored/doc.txt") for i in ids}
 
-    async def _fake_read_text(path: str):
-        return doc_text
+    async def _fake_read_document(path: str):
+        return doc_text, ""
 
     async def _fake_upload_document(**kwargs: Any) -> dict:
         """Stand in for the inline-image funnel. Without this the host run
@@ -304,7 +304,7 @@ def _drive(
             lambda content, tcs, known=None: (content, []),
         ),
         patch.object(document_access, "for_model", _fake_for_model),
-        patch("document_store.read_text", _fake_read_text),
+        patch("document_store.read_document", _fake_read_document),
         patch("document_store.upload_document", _fake_upload_document),
         # Post-turn fire-and-forget work. Both reach the real chats.db, which
         # does not exist on a host run, and _maybe_precompact outlives

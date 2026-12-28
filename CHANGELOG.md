@@ -34,6 +34,13 @@ addresses to account numbers. Without it people see an empty account.
   ([backend/benchmarks/README.md](backend/benchmarks/README.md), "Your own cases").
 - An extension can keep single uploaded documents from language models. Their owner still
   lists and deletes them ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
+- Uploaded PDF, DOCX, TXT and MD files have their own parser, in a separate process with
+  limits on memory, time and pages. Table rows of a PDF stay rows. Text a reader cannot see
+  is left out of the search and the prompt, and the document list says so. The list and the
+  upload line say why a file could not be read.
+- `reparse_user_docs.py` reads documents from before the upgrade again (`--dry-run` first).
+  Without it each is read when it is next used. The search index does not change; a document
+  is searchable by its new text after it is uploaded again.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 
@@ -50,6 +57,9 @@ addresses to account numbers. Without it people see an empty account.
   returns 404.
 - The index of uploaded documents remembers its encoder. Munin does not start when
   `DOC_ENCODER` names another one.
+- PDFs uploaded in the chat no longer go through GROBID. Papers still do.
+- The model is no longer told that the text extraction failed for a stored spreadsheet or
+  archive.
 - The monthly API quota counts input tokens at a tenth (`input_weight` in `quotas.yml`).
 - The gateway keeps its last answer about a key's owner while the login service is down.
 - Cluster installs: the limit for chat history follows the model's context window after

@@ -854,12 +854,13 @@ async def _fetch_user_document(doc_id: str, tr: AgentTrace) -> dict:
     except document_access.Withheld as w:
         return {"outcome": "withheld", "reason": document_access.WITHHELD,
                 "ref_resolved": {**ref_resolved, "title": w.filename}}
-    text = await document_store.read_text(path) if path else None
-    if not text or not text.strip():
-        return {"outcome": "extraction_failed" if text is not None else "unresolved",
-                "reason": ("no extractable text in this document" if text is not None
-                           else "no uploaded document with this id"),
+    read = await document_store.read_document(path) if path else None
+    if read is None:
+        return {"outcome": "unresolved", "reason": "no uploaded document with this id",
                 "ref_resolved": ref_resolved}
+    text, about = read
+    if not text.strip():
+        return {"outcome": "extraction_failed", "reason": about, "ref_resolved": ref_resolved}
     ref_resolved["title"] = os.path.basename(path)
     tr.source(ref_resolved)
     return {"outcome": "resolved", "read_depth": "full_text", "ref_resolved": ref_resolved,

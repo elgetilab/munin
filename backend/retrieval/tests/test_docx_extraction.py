@@ -1,7 +1,7 @@
 """
 Tests for .docx text extraction and for the "stored but unsearchable" reporting.
 
-WHY. `_extract_docx` read only `document.paragraphs`, so a document whose text
+WHY. The DOCX reader of that time read only `document.paragraphs`, so a document whose text
 lives in a TABLE extracted to zero characters. `upload_document` then took the
 `if not chunks` branch and returned status "stored" with no log line, which is
 the same thing it returns for an image, so nothing anywhere distinguished "this
@@ -26,11 +26,15 @@ from __future__ import annotations
 import asyncio
 import importlib
 import io
+import os
 import sys
 import traceback
 
 sys.path.insert(0, "/app")
 sys.path.insert(0, ".")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from docparse_testing import parse  # noqa: E402
 
 DA = importlib.import_module("document_access")
 DS = importlib.import_module("document_store")
@@ -61,7 +65,7 @@ def test_table_only_document_is_extracted():
         t.cell(0, 1).text = "Measurement"
         t.cell(1, 0).text = "PM6:Y6"
         t.cell(1, 1).text = "18.4% PCE"
-    text = DS._extract_docx(_docx_bytes(build))
+    text = parse(_docx_bytes(build), ".docx").index_text()
     return _check("a table-only .docx yields its cell text",
                   "PM6:Y6" in text and "18.4% PCE" in text and "Sample ID" in text,
                   f"got {text!r}")
@@ -72,7 +76,7 @@ def test_paragraph_document_still_works():
     def build(d):
         d.add_paragraph("First paragraph.")
         d.add_paragraph("Second paragraph.")
-    text = DS._extract_docx(_docx_bytes(build))
+    text = parse(_docx_bytes(build), ".docx").index_text()
     return _check("a paragraph .docx still extracts",
                   "First paragraph." in text and "Second paragraph." in text,
                   f"got {text!r}")
@@ -86,7 +90,7 @@ def test_document_order_is_preserved():
         t = d.add_table(rows=1, cols=1)
         t.cell(0, 0).text = "TABLE"
         d.add_paragraph("OUTRO")
-    text = DS._extract_docx(_docx_bytes(build))
+    text = parse(_docx_bytes(build), ".docx").index_text()
     order = [text.find("INTRO"), text.find("TABLE"), text.find("OUTRO")]
     return _check("paragraphs and tables come out in document order",
                   -1 not in order and order == sorted(order), f"positions {order}")
@@ -99,7 +103,7 @@ def test_merged_cells_are_not_repeated():
         t = d.add_table(rows=1, cols=3)
         merged = t.cell(0, 0).merge(t.cell(0, 2))
         merged.text = "SPAN"
-    text = DS._extract_docx(_docx_bytes(build))
+    text = parse(_docx_bytes(build), ".docx").index_text()
     return _check("a horizontally merged cell appears once",
                   text.count("SPAN") == 1, f"count={text.count('SPAN')} in {text!r}")
 
@@ -108,7 +112,7 @@ def test_empty_cells_do_not_produce_noise():
     def build(d):
         t = d.add_table(rows=2, cols=2)
         t.cell(0, 0).text = "only"
-    text = DS._extract_docx(_docx_bytes(build))
+    text = parse(_docx_bytes(build), ".docx").index_text()
     return _check("blank cells and blank rows are dropped",
                   text.strip() == "only", f"got {text!r}")
 
@@ -116,7 +120,7 @@ def test_empty_cells_do_not_produce_noise():
 def test_garbage_bytes_degrade_quietly():
     """A corrupt upload must return empty, not raise into the request."""
     return _check("non-docx bytes return empty rather than raising",
-                  DS._extract_docx(b"this is not a zip file") == "")
+                  parse(b"this is not a zip file", ".docx").index_text() == "")
 
 
 def test_extracted_table_text_survives_chunking():
@@ -126,7 +130,7 @@ def test_extracted_table_text_survives_chunking():
         t = d.add_table(rows=1, cols=2)
         t.cell(0, 0).text = "Parameter"
         t.cell(0, 1).text = "Value measured at 300 K under one sun."
-    chunks = DS.chunk_text(DS._extract_docx(_docx_bytes(build)))
+    chunks = DS.chunk_text(parse(_docx_bytes(build), ".docx").index_text())
     return _check("table text produces at least one chunk", len(chunks) >= 1,
                   f"{len(chunks)} chunks")
 
@@ -151,8 +155,9 @@ class _FakeBGE:
 
 def _run_upload(tmpdir, filename, payload, qdrant=None, bge=None):
     """Call upload_document with the index stubbed and the store redirected."""
-    orig = (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_doc_encoder, DA.ensure_collection)
+    orig = (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_doc_encoder, DA.ensure_collection, DA.PARSED_DIR)
     DA.USER_DOCS_DIR = tmpdir
+    DA.PARSED_DIR = os.path.join(tmpdir, "parsed")
     DA.get_qdrant = lambda: qdrant
     DS.get_doc_encoder = lambda: bge
     DA.ensure_collection = lambda: True
@@ -160,7 +165,7 @@ def _run_upload(tmpdir, filename, payload, qdrant=None, bge=None):
         return asyncio.run(DS.upload_document(
             filename=filename, file_bytes=payload, user_email="u@example.org"))
     finally:
-        (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_doc_encoder, DA.ensure_collection) = orig
+        (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_doc_encoder, DA.ensure_collection, DA.PARSED_DIR) = orig
 
 
 def test_unreadable_text_upload_reports_a_reason():

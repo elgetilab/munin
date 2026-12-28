@@ -918,8 +918,8 @@ Not available in temporary chats, which have no sandbox.
   - `"stored"`, file is on disk but not embedded. This is the state for
     images, zero-chunk documents, or uploads that occurred before the BGE
     model / Qdrant was reachable.
-- `reason` (optional, added 2026-09-01) is present only on `"stored"`
-  responses for a TEXT file type, and says why nothing was embedded:
+- `reason` (optional, added 2026-09-01) is present only for a TEXT file
+  type, and says why nothing was embedded or what is missing:
   - `"no_text_layer"`, a PDF made of page images (a scan, or anything
     printed to PDF). OCR has been scheduled as a background task; the
     document flips to `embedded` a minute or so later without any further
@@ -932,29 +932,50 @@ Not available in temporary chats, which have no sandbox.
   - `"no_chunks"`, text came out but chunked to nothing (very short input).
   - `"index_unavailable"`, the document is fine, Qdrant or the BGE model was
     not reachable. Operational, not a parsing problem.
+  - Since 1.1.0, the file could not be read: `"damaged"`, `"password"`,
+    `"limit"` (more time or memory than allowed), `"crashed"` or `"failed"`
+    (the parser ended without a result, or could not start), `"busy"`
+    (other files were being read; the document is read and embedded in the
+    background, as with `"no_text_layer"`).
+  - Since 1.1.0, also with `"embedded"`: `"pages_cut"` (only the first 2,000
+    pages, or as many as fit into the time limit) and `"text_cut"` (only the
+    beginning of a very long text), `"page_failed"` (some pages are damaged).
   An image upload carries NO `reason`: storing without embedding is the
   correct outcome there, and a reason string would read as a defect. Before
   this field, every one of these cases returned a bare `"stored"`, which is
   also what an image returns, so a `.docx` the parser could not read was
   indistinguishable from a screenshot and stayed silently unsearchable.
+- `hidden_text` (optional, since 1.1.0): `true` when the file has text a
+  reader cannot see (hidden or tiny text, text in the colour of its
+  background, outside the page). It is neither searchable nor given to a
+  model. The text layer of a scan is not meant by this and stays.
+- `note` (optional, since 1.1.0): the two fields above for the user, in full
+  sentences.
 - `chunks` reflects the number of Qdrant points written (0 for `stored`).
 
 Extraction strategy:
 
 | Extension | Extractor | Notes |
 |---|---|---|
-| `.pdf` | GROBID `processFulltextDocument` → pypdf fallback | GROBID is good for papers, pypdf is the safety net |
-| `.txt`, `.md` | direct read (`utf-8` → `latin-1` fallback) | |
-| `.docx` | `python-docx` paragraph walk | |
+| `.pdf` | `docparse`: liteparse for the layout, PDFium for the characters | table rows stay one line each, cells joined with ` \| ` |
+| `.txt`, `.md` | `docparse`: direct read (`utf-8` → `latin-1` fallback) | |
+| `.docx` | `docparse`: paragraphs and table rows in order | |
 | `.png`, `.jpg`, `.jpeg`, `.webp` | none | file saved, `status: "stored"` |
 | anything else | none | data file: saved, `status: "stored"`, `kind: "data"` |
+
+Files are read in a separate process that gets no secrets, at most two at a
+time and one per user, with limits on memory, CPU time, pages and 45 seconds.
+An upload waits at most 75 seconds for it.
 
 Chunking: ~512 tokens (2048 chars) per chunk, ~50-token overlap, respects
 paragraph boundaries, splits oversized paragraphs on sentence then on
 character. Embeddings via BGE-base (768-dim, cosine).
 
 File storage: `/data/user_docs/{sha256(email)[:16]}/{document_id}/{filename}`
-inside the container (`/opt/munin/data/user_docs/...` on the host).
+inside the container (`/opt/munin/data/user_docs/...` on the host). The text
+read from it is kept in `/data/user_docs_parsed/{sha256(email)[:16]}/{document_id}.parsed`
+and deleted with the document. A document without such a file is read when it
+is needed; `backend/scripts/maintenance/reparse_user_docs.py` does all of them.
 
 ### 4.9a `POST /api/documents/upload/{upload_id}/cancel`
 
@@ -1005,11 +1026,15 @@ Sources of truth:
 2. Disk scan, adds any file the user has under their user dir that isn't
    in Qdrant (images, zero-chunk docs). Only included when
    `conversation_id` is not specified.
+3. The stored text, adds `reason`, `hidden_text` and `note` as in §4.9, for
+   documents that have been read since 1.1.0. For a PDF without text the
+   reason is `"no_text_layer"`, whether OCR is available or not.
+   Data files carry `"kind": "data"`.
 
 ### 4.11 `DELETE /api/documents/{id}`
 
 Marks the document's record as deleted, which hides it at once, then removes
-the file, its OCR copy and every Qdrant point whose payload matches
+the file, its OCR copy, the text read from it and every Qdrant point whose payload matches
 `{user_email, document_id}`. What cannot be removed now is removed at the
 next start.
 
