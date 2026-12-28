@@ -149,6 +149,7 @@ def _drive(voice: bool) -> dict:
         patch.object(chat_service.chat_store, "get_conversation", AsyncMock(return_value=conversation)),
         patch.object(chat_service.chat_store, "update_conversation", AsyncMock(return_value=None)),
         patch.object(chat_service.chat_store, "add_message", add_message),
+        patch.object(chat_service.action_store, "withdraw_pending", AsyncMock(return_value=None)),
         patch.object(chat_service.chat_context, "assemble_context", assemble),
         patch.object(chat_service.chat_context, "_maybe_precompact", AsyncMock(return_value=None)),
         patch.object(chat_service.vision, "build_tool_result_followup", AsyncMock(return_value=None)),

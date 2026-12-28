@@ -5,6 +5,7 @@ import { _resetAudioForTests } from '../../lib/voice/audioQueue';
 import type { CallDeps } from '../../lib/voice/callSession';
 import type { VadHandlers } from '../../lib/voice/vad';
 import { CallView } from './CallView';
+import { useChatStore, _resetChatStoreForTests } from '../../stores/chatStore';
 
 vi.mock('../../lib/voice/vad', () => ({ micVadFactory: () => async () => { throw new Error('real VAD in a test'); } }));
 
@@ -161,6 +162,21 @@ describe('CallView', () => {
       expect(screen.getByText('What is EPR?')).toBeTruthy();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('waits with a spoken turn while an approved action runs', async () => {
+    useChatStore.setState({ actionsPoll: true });
+    try {
+      const h = harness();
+      await vi.waitFor(() => expect(stateText()).toBe('Listening'));
+      await h.speechEnd();
+      await act(() => new Promise(r => setTimeout(r, 250)));
+      expect(h.sendTurn).not.toHaveBeenCalled();
+      act(() => useChatStore.setState({ actionsPoll: false }));
+      await vi.waitFor(() => expect(h.sendTurn).toHaveBeenCalledTimes(1));
+    } finally {
+      _resetChatStoreForTests();
     }
   });
 });

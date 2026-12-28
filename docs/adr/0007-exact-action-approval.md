@@ -1,6 +1,6 @@
 # 0007: Approval ends the turn; the server runs what was approved
 
-- Status: **proposed**
+- Status: **accepted**
 - Date: 2026-12-27
 - Slices: D3
 

@@ -380,6 +380,7 @@ Response: Prometheus's `/api/v1/query_range` body verbatim.
 | `munin_vllm_tokens_total` | `purpose`, `kind` (`prompt` / `completion`) | tokens billed per call site |
 | `munin_mcp_tool_total` | `name`, `outcome` | MCP tool dispatches |
 | `munin_mcp_tool_duration_seconds` | `name` | wall time of one MCP tool dispatch |
+| `munin_actions_total` | `tool`, `event` | actions of external tools: proposed, refused, approved and how they ended |
 | `munin_chat_turns_total` | `persona`, `terminal_reason` | chat turn outcomes |
 | `munin_phantom_url_total` | `kind` | hallucinated artifact / paper URLs caught by post-turn audit |
 | `munin_citation_claims_total` | `outcome` | "X et al." attributions per turn, `grounded` when the surname appears in a tool result from that turn, `ungrounded` when it does not. Watch the ratio, not the raw ungrounded count: it is only interpretable against how many attributions were made. |

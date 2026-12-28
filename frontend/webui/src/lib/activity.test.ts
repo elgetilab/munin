@@ -30,3 +30,13 @@ describe('activity line', () => {
       .toBe('Searched the knowledge base and searched papers · 2 papers');
   });
 });
+
+describe('a call that waits for approval', () => {
+  const held = call('update_stock', { status: 'awaiting_action_approval', message: 'Not run.' });
+
+  it('does not read as done', () => {
+    expect(activityLine({ toolCalls: [held], summarise: () => 'done' }).text).toBe('Asked for approval');
+    expect(activityLine({ toolCalls: [call('web_search', {}), held], summarise: () => 'done' }).text)
+      .toBe('Searched the web and asked for approval · 2 steps');
+  });
+});

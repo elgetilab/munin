@@ -63,6 +63,12 @@ export function toolPhrase(name: string, done: boolean): string {
   return done ? `Used ${spaced}` : `Using ${spaced}`;
 }
 
+/** A call that did not run: the user is asked to approve it first. */
+export function isHeldResult(result: unknown): boolean {
+  return typeof result === 'object' && result !== null
+    && (result as { status?: unknown }).status === 'awaiting_action_approval';
+}
+
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** The steps as one phrase: "Searched the web, read web pages and 2 more". */
@@ -98,11 +104,11 @@ export function activityLine({ thinking, toolCalls, ragContext, thinkingDuration
   if (ragContext && ragContext.documents.length > 0) parts.push('Searched the knowledge base');
   if (thinking && calls.length === 0) parts.push(thinkingDuration ? `Thought for ${(thinkingDuration / 1000).toFixed(1)}s` : 'Thought it through');
   for (const c of calls) {
-    const p = toolPhrase(c.name, true);
+    const p = isHeldResult(c.result) ? 'Asked for approval' : toolPhrase(c.name, true);
     if (!parts.includes(p)) parts.push(p);
   }
   let text = joinSteps(parts);
-  if (calls.length === 1 && !failed) {
+  if (calls.length === 1 && !failed && !isHeldResult(calls[0].result)) {
     const summary = summarise(calls[0].result);
     if (summary) text += ` · ${summary}`;
   } else if (calls.length > 1) {

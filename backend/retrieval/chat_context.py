@@ -23,6 +23,7 @@ import os
 import re
 from typing import Any, Optional
 
+import action_store
 from llm_roles import llm_for, main_loop_window
 import asyncio
 
@@ -798,6 +799,10 @@ def _augment_with_attachments(message: dict) -> str:
     send to vLLM, so FTS search keeps working against the clean text.
     """
     raw = message.get("content") or ""
+    if action_store.is_result_message(message):
+        # Built here and not stored, so that nothing from outside is in the
+        # text of a user message (action_store._tell).
+        return f"{raw}\n{action_store.details_for_model(message)}"
     if not isinstance(raw, str):
         # Historical rows store text-only content; a non-string is
         # defensive. Fall back to string coercion and skip the marker.
@@ -904,7 +909,8 @@ async def summarize_messages(
     transcript_lines: list[str] = []
     for m in messages_to_summarize:
         role = m.get("role", "user")
-        content = (m.get("content") or "").strip()
+        content = (_augment_with_attachments(m) if action_store.is_result_message(m)
+                   else m.get("content") or "").strip()
         if not content:
             continue
         transcript_lines.append(f"{role.upper()}: {content}")

@@ -36,6 +36,7 @@ def test_unset_token_changes_nothing():
 def test_identity_without_token_is_refused():
     assert _call("s3cret", {"X-Munin-Email": "a@b.org"}) == 401
     assert _call("s3cret", {"X-Munin-Role": "admin"}) == 401
+    assert _call("s3cret", {"X-Munin-Auth-Source": "browser"}) == 401
 
 
 def test_wrong_token_is_refused_and_right_token_passes():

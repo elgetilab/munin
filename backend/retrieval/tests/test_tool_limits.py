@@ -93,7 +93,8 @@ def test_cancelling_the_turn_is_not_a_timeout():
         await asyncio.sleep(30)
 
     async def main():
-        with patch.dict(_dispatch._REGISTRY, {"limit_probe": slow}):
+        with patch.dict(_dispatch._REGISTRY, {"limit_probe": slow}), \
+             patch.dict(tool_traits._EXTENSION_TOOLS, {"limit_probe": _traits(timeout_s=60)}):
             task = asyncio.create_task(executor.execute_mcp_tool("limit_probe", {}))
             await asyncio.sleep(0.05)
             task.cancel()

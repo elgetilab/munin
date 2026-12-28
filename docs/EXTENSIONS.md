@@ -22,7 +22,7 @@ example with one tool, one hook and one router example. Every extension has two 
 | `register_tool` | Adds a tool. Arguments are checked against `input_schema` before the handler runs. |
 | `register_hook` | Runs code before a tool, after a tool, or at the end of a turn. |
 | `register_router_example` | Tells the router which profile a kind of question belongs to. |
-| `caller` | The account key and the chat of the current call. |
+| `caller` | The account key and the chat of the current call, and the action's id while an approved action runs. |
 | `save_artifact` | Saves text as a document in the chat. Return the entry under `artifacts`. |
 
 All parameters are described in
@@ -43,12 +43,44 @@ All parameters are described in
   started runs on, so give requests inside it their own limit.
 - **A result above `max_output`** is shortened before it is stored. The model gets at most
   about 8,000 characters of any result.
-
-What version 1.0 does not protect against:
-
-- **Effect.** Nobody is asked before a tool marked `external` runs. Do not ship one that
-  changes something outside Munin yet. Munin logs a warning for each.
 - **Hooks are not a safety gate.** An exception in one is logged and the turn goes on.
+
+## A tool that changes something outside Munin
+
+Mark it `effect="external"`. Munin then asks the user before every single call, and the
+server runs exactly what was approved, once. Such a tool only works in a saved chat of the
+web UI: in a temporary chat, through the API or inside an agent the call is refused.
+[`stock_ext.py`](../backend/retrieval/tests/sample_extension/stock_ext.py) is an example.
+Why it works this way: [ADR 0006](adr/0006-tool-effects-and-gate.md) and
+[ADR 0007](adr/0007-exact-action-approval.md).
+
+```python
+async def preview(args):
+    part = await read_part(args["part_no"])
+    if part is None:
+        return {"error": "no such part"}      # refuses the call, the model gets the text
+    return {"target": f"Stock list, part {part.no}", "old": part.stock, "new": args["stock"]}
+
+munin_ext.register_tool(..., effect="external", preview=preview)
+```
+
+- **`preview` is required.** It only reads, and returns exactly `target` (text, up to 500
+  characters), `old` and `new` (any JSON value or `None`, up to 20,000 characters each). It
+  has 30 seconds. Without a usable preview the call is refused.
+- **It runs twice**, when the model asks and after the user approved. If the two differ, the
+  action is not run. So leave out anything that changes by itself, such as a time.
+- **There is a short gap** between the second preview and your handler. If the target can
+  refuse a write whose old value is outdated, use that.
+- **Return `{"error": ...}` only if nothing was changed.** The user is told that it failed.
+  When you cannot know, raise: the user is told that the outcome is unknown. A timeout
+  counts as unknown too.
+- **Hooks after the tool** have 30 seconds together. After that the result is stored as
+  your handler returned it.
+- **An unknown outcome is not tried again**, unless you set `recognises_repeats=True`. Do
+  that only if the target makes one change of two identical requests with the same key, and
+  send `munin_ext.caller().action_id` as that key. The handler is then called once more.
+- **An action expires after 24 hours**, and is withdrawn when the user writes a new message.
+  A call the model makes after that message, in a turn still running, asks nobody.
 
 ## Install one
 
@@ -82,3 +114,6 @@ therefore cannot import that SDK.
 tool. The same few lines work for yours: set `MUNIN_EXTENSIONS`, call
 `extension_loader.load_all()`, then `execute_mcp_tool("your_tool", {...})`. Tests may
 import those two; extensions may not.
+
+For an external tool that call returns a refusal, because no user can be asked there. Test
+its handler and its preview directly.

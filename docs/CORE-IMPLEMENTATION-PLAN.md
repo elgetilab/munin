@@ -167,7 +167,7 @@ A tool added later that requests an address the model names has to call the same
 | **B9** Text from outside is marked, with its own test cases | new | S code, runs | B2, B7, A4 |
 
 **B1.** ([ADR 0005](adr/0005-extension-loading.md)) Built 2026-12-28; how to use it:
-[EXTENSIONS.md](EXTENSIONS.md). The effect mark is not enforced before D3.
+[EXTENSIONS.md](EXTENSIONS.md). The effect mark is enforced since D3.
 - New `munin_ext.py`, the only module an extension may import.
 - `mcp/_dispatch.py` gets one `add_tool()` that rejects duplicates, honours
   `MUNIN_DISABLED_TOOLS`, checks the schema and fills the catalog and the validators
@@ -347,6 +347,10 @@ blocking it.
   `run_python`.
 - **D3** ([ADR 0007](adr/0007-exact-action-approval.md)): **no extension that changes an
   outside system ships before this.**
+  Built 2026-12-28: `mcp/action_gate.py` holds or refuses a call, `action_store.py` keeps
+  the table and its states, `action_runner.py` runs an approved action. How to write such a
+  tool: [EXTENSIONS.md](EXTENSIONS.md). Routes and states:
+  [BACKEND-API.md](../shared/docs/BACKEND-API.md) 4.11i. No core tool is external.
 - **D4** ([ADR 0014](adr/0014-document-access.md)): the full group list travels from auth
   through Caddy and the gateway. It joins the headers stripped from clients. Rights are
   read again on every tool call.
@@ -443,6 +447,7 @@ Found during the review, small, and each inside a slice above:
 - The document list reports every stored XLSX or ZIP as "Text extraction failed" (C3).
 - A scanned PDF that search can find reads as empty when attached (C6).
 - A persona that gates a tool can leave the user without approval buttons (D3).
+  Fixed 2026-12-28 in the web UI.
 - Lite shows the Sources and Knowledge pages for a corpus it does not have (E6).
 
 ## Questions for the owner

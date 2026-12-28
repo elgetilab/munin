@@ -2,6 +2,7 @@ import { createRef } from 'react';
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import { ChatInput, type ChatInputHandle } from './ChatInput';
 import { useDeepResearchStore } from '../stores/deepResearchStore';
+import { useChatStore } from '../stores/chatStore';
 
 // Mutable store state shared with the mocked selectors (hoisted so the
 // vi.mock factories can reference it).
@@ -617,5 +618,22 @@ describe('ChatInput empty-screen hint', () => {
     expect(screen.getByTestId('composer-hint')).toHaveTextContent('Type # to choose which sources Munin searches, or / for a mode.');
     rerender(<ChatInput onSend={() => {}} onStop={() => {}} isStreaming={false} persona={null} conversationId="c1" showSuggestions={false} />);
     expect(screen.queryByTestId('composer-hint')).not.toBeInTheDocument();
+  });
+});
+
+describe('a message the server refused', () => {
+  it('comes back with its attachments, before what was typed since', () => {
+    renderChatInput();
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'typed since' } });
+    act(() => useChatStore.setState({ unsent: [
+      { type: 'text', text: 'a long message' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } },
+      { type: 'document', document_id: 'd1', filename: 'paper.pdf' },
+    ] }));
+    expect(box).toHaveValue('a long message\ntyped since');
+    expect(screen.getByRole('button', { name: 'Remove attachment paper.pdf' })).toBeInTheDocument();
+    expect(document.querySelector('img[src^="data:image/png"]')).not.toBeNull();
+    expect(useChatStore.getState().unsent).toBeNull();
   });
 });

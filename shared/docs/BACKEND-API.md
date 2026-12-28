@@ -90,11 +90,13 @@ deployment binds loopback and arrives over the SSH tunnel).
 | `X-Munin-Name` | display name, ASCII-only (see below) | No, not consumed by backend today |
 | `X-Munin-Role` / `X-Munin-Group` | role and research group, copied from forward-auth alongside the email | No |
 | `X-Munin-Ephemeral` | when `true`, forces ephemeral chat (no persistence); VPS gateway stamps this on every `/v1/*` API-key request | No |
+| `X-Munin-Auth-Source` | `browser` or `api_key`: how the gateway recognised the caller | Only to approve or reject an action (§4.11i) |
 | `X-Munin-Gateway-Token` | shared secret proving the identity headers came from the gateway/Caddy; see below | Only when `MUNIN_GATEWAY_TOKEN` is set |
 
 **Optional gateway token.** When the retrieval service runs with
 `MUNIN_GATEWAY_TOKEN` set, any request that carries `X-Munin-User`,
-`X-Munin-Email`, `X-Munin-Role`, `X-Munin-Group` or `X-Munin-Name` must also carry
+`X-Munin-Email`, `X-Munin-Role`, `X-Munin-Group`, `X-Munin-Name` or
+`X-Munin-Auth-Source` must also carry
 `X-Munin-Gateway-Token` with the same value, or it is refused with
 **401** `{"error": {"message": "gateway token required"}}` before
 routing (`retrieval/gateway_token_guard.py`). Requests with no identity
@@ -549,6 +551,10 @@ Loads a full conversation with messages in order.
   nothing about the past: completed streams are evicted ~60 s after
   finishing. Like `generating`, this is in-process registry state, so
   it does not survive a retrieval-service restart.
+- `actions` and `actions_poll` are the `actions` and `poll` of §4.11i: the
+  chat's proposed actions, `[]` and `false` for almost every chat. A user
+  message with `tool_calls` was not typed by the user: the server wrote it
+  to tell the model what became of its actions. Do not show its `content`.
 
 ### 4.6 `PATCH /api/chats/{id}`
 
@@ -667,6 +673,10 @@ Unpins a conversation. Idempotent.
   any stream starts, so a refused request changes nothing. Artifacts,
   plans and memory suggestions from the deleted turns stay. The ids to
   pass come from `done.message_ids` or from `GET /api/chats/{id}`.
+- **409** `action_running` while an approved action of the chat runs
+  (§4.11i), before `replace_from` deletes anything. Actions still waiting
+  for approval are withdrawn by a new message. Nothing of the refused
+  request is stored, so keep the user's text.
 - **Multimodal content on the last user message** (§5): the trailing
   user message's `content` field may be an OpenAI-style content list
   instead of a plain string. Older clients sending a string keep
@@ -1119,6 +1129,58 @@ gated tool calls after this approval is consumed.
 
 **Response (200)**: `{"plan": {...}}` with the post-edit plan.
 **400** on validation failure (empty items, cap violation, etc.).
+
+### 4.11i Actions waiting for approval: `/api/chats/{conversation_id}/actions`
+
+A tool that changes something outside Munin (`effect="external"`, only from
+extensions, see `docs/EXTENSIONS.md`) does not run when the model calls it.
+The turn ends, the call is stored as an **action**, and the server runs it
+once after the user approved it. Then it starts a turn in which the model
+learns the outcome.
+
+- `GET /api/chats/{conversation_id}/actions`: **200** ActionList.
+- `POST /api/chats/{conversation_id}/actions/{action_id}/approve`, no body:
+  **202** ActionList. The action is `running`; poll the GET while `poll` is true.
+- `POST /api/chats/{conversation_id}/actions/{action_id}/reject`, no body:
+  **200** ActionList.
+
+ActionList is `{"actions": [Action], "poll": bool}`, oldest first. When `poll`
+turns false, and after a reject, reload the chat: a turn may have started
+(`active_stream`). The model goes on when no action of the chat is open any
+more. If the user rejected all of them, no turn starts.
+
+```json
+{"id": "act_1f", "message_id": "m9", "tool_call_id": "tc1", "tool": "update_stock",
+ "status": "pending", "target": "Stock list, part A-100",
+ "old_text": "3", "new_text": "5", "arguments_text": "{\n  \"part_no\": \"A-100\"\n}",
+ "result_text": null, "error": null,
+ "created_at": "2026-12-28T10:00:00.000Z", "expires_at": "2026-12-29T10:00:00.000Z",
+ "decided_at": null, "finished_at": null}
+```
+
+The texts are ready to show, as plain text and never as Markdown: numbers
+keep all digits, and invisible characters are written as `\uXXXX`.
+`result_text` ends after 4,000 characters.
+
+| `status` | Meaning |
+|---|---|
+| `pending` | waits for the user, for 24 hours |
+| `running` | approved, runs now |
+| `done` | the tool ran |
+| `failed` | it did not run, or the tool reported an error; see `error` |
+| `changed` | not run, because the target is no longer as shown; `result_text` has the new preview |
+| `unknown` | timeout, crash or restart during the run: it may have taken effect |
+| `rejected`, `expired`, `withdrawn` | not run: the user said no, 24 hours passed, or the user wrote something else |
+
+| Status | `error.code` | When |
+|---|---|---|
+| 401 | `unauthorized` | no user |
+| 403 | `browser_only` | POST without `X-Munin-Auth-Source: browser`. An API key cannot approve |
+| 404 | `not_found` | the chat or the action does not exist or is someone else's |
+| 409 | `not_pending` | already decided, expired or withdrawn |
+| 409 | `turn_running` | approve: a turn of this chat is still running |
+| 409 | `action_running` | approve: another action of this chat is still running |
+| 409 | `tool_unavailable` | approve: the tool is not installed; the action stays pending |
 
 ### 4.12 `GET /api/profile`
 
@@ -2742,8 +2804,9 @@ data: <minified json>
 | `artifact_updated` | `{"id": "art_...", "source": "...", "title": "...", "version": N, "change_summary": "...", "created_by": "assistant" \| "user", "conversation_id": "...", "tool_call_id": "...", "applied_hunks": N \| null, "edits_applied": N \| null, "lines_added": N, "lines_removed": N, "base_version": N}` | §22. After a successful `update_artifact` tool call (or a user PATCH reflected back on the next streaming turn). Bumps the side panel's version picker and refreshes content. Only fires for model-written artifacts - sandbox-generated rows are read-only |
 | ~~`artifact`~~ | ~~*deprecated, removed in §22 Stage C*~~ | ~~The old standalone sandbox-artifact event has been removed. Consume `artifact_created` with `source: "sandbox_generated"` instead.~~ |
 | `clarification` | `{"tool_call_id": "tc-1", "conversation_id": "...", "what_i_understood": "...", "questions": [{"id": "q1", "text": "...", "options": ["a","b","c"], "allow_custom": true}, ...]}` | §14. Fires exactly once per turn when the model calls `ask_clarification` on an ambiguous request. The turn is short-circuited: no `tool_result`, no wrap-up synthesis, no other tool calls from the same turn run, and `done` follows immediately with `finish_reason: "clarification"`. Frontend renders an inline card with 1-5 multiple-choice questions (2-6 options each, plus optional free-text field when `allow_custom: true`). The user's answers should be posted as a normal follow-up user message on the next `/api/chat/completions` request - no special-case API |
+| `action_pending` | `{"actions": [Action]}` | §4.11i. The turn ended because the user has to approve these actions. Sent once, after the reply is saved and before `done` |
 | `token` | `{"content": "partial response text"}` | Many. Accumulate into the visible answer. Sourced from vLLM `delta.content` |
-| `done` | `{"usage": {"prompt_tokens": N, "completion_tokens": N, "total_tokens": N}, "usage_by_purpose": {"main_turn": {...}, "wrap_up": {...}, ...}, "model": "sage-a1.5", "models": {"sage-a1.5": 3}, "finish_reason": "stop", "terminal_reason": "done", "message_ids": {"user": "...", "assistant": "..."}}` | Always the last event on success. `message_ids` are the saved ids of this turn's user message and reply (empty on ephemeral chats), so the client can name them in a later `replace_from` without reloading the conversation; the clarification `done` carries them too. `usage` is the **aggregate across every vLLM call this turn**, not just the last one - the gateway records `total_tokens` from here for quota. `usage_by_purpose` is the same numbers broken down by call site for debugging: `main_turn`, `wrap_up`, `forced_clarification`, `forced_required`, `summary`, `title`. Purposes with zero calls are omitted. `model` is the model that answered most of the turn's LLM calls, from the responses' own `model` field (the Claude model when the hosted fallback served it); `models` counts calls per model. The gateway stores `model` in `usage_log` for the publication-usage summary. `terminal_reason` ∈ `done` / `max_turns` / `stream_error` / `cancelled` - distinct from `finish_reason` (which is `stop` even after the turn-budget wrap-up). The frontend uses `terminal_reason == "max_turns"` to render a **Continue** affordance so the user can resume a task that hit its (auto-extended) tool-use budget without retyping "keep going" |
+| `done` | `{"usage": {"prompt_tokens": N, "completion_tokens": N, "total_tokens": N}, "usage_by_purpose": {"main_turn": {...}, "wrap_up": {...}, ...}, "model": "sage-a1.5", "models": {"sage-a1.5": 3}, "finish_reason": "stop", "terminal_reason": "done", "message_ids": {"user": "...", "assistant": "..."}}` | Always the last event on success. `message_ids` are the saved ids of this turn's user message and reply (empty on ephemeral chats), so the client can name them in a later `replace_from` without reloading the conversation; the clarification `done` carries them too. `usage` is the **aggregate across every vLLM call this turn**, not just the last one - the gateway records `total_tokens` from here for quota. `usage_by_purpose` is the same numbers broken down by call site for debugging: `main_turn`, `wrap_up`, `forced_clarification`, `forced_required`, `summary`, `title`. Purposes with zero calls are omitted. `model` is the model that answered most of the turn's LLM calls, from the responses' own `model` field (the Claude model when the hosted fallback served it); `models` counts calls per model. The gateway stores `model` in `usage_log` for the publication-usage summary. `terminal_reason` ∈ `done` / `max_turns` / `awaiting_approval` (with `finish_reason: "action_approval"`, §4.11i) / `stream_error` / `cancelled` - distinct from `finish_reason` (which is `stop` even after the turn-budget wrap-up). The frontend uses `terminal_reason == "max_turns"` to render a **Continue** affordance so the user can resume a task that hit its (auto-extended) tool-use budget without retyping "keep going" |
 | `retrying` | `{"attempt": N, "max_attempts": M, "delay_s": 1.0, "reason": "vllm 503"}` | A vLLM call hit a transient error (5xx / 429 / connection drop / pre-first-byte stream drop) and is about to retry. Fires before the backoff sleep. `attempt` is 1-indexed. `reason` is a short tag (e.g. `vllm 503`, `vllm ConnectError`). Multiple may fire per turn. Frontend should render a transient "reconnecting" indicator and reset it once any other event resumes |
 | `reconnecting` | `{"attempt": N, "max_attempts": M, "delay_s": 1.0}` | **Synthetic, client-side only** (P1 #10). Not emitted by the server - the frontend's SSE consumer dispatches it when an SSE connection drops and a `GET /api/chat/completions/resume` is being attempted with `Last-Event-ID`. Renders the same "reconnecting" indicator as `retrying`; cleared on the first real event from the resumed connection |
 | `stream_gone` | `{"reason": "..."}` (fields optional) | **Synthetic, client-side only** (background turns). Dispatched by `resumeChat` when a resume GET returns `410 Gone`. Because the turn's outcome - completed answer or save-always partial - is already persisted, the store reacts by **reloading the conversation transcript**, not by showing an error banner. The mid-stream reconnect loop in `streamChat` deliberately does NOT use this: there the user is watching a live bubble die, and an error banner is the honest signal |
@@ -2999,9 +3062,10 @@ end in `_total`, histograms end in `_seconds`. The default
 | `munin_vllm_request_total` | Counter | `purpose`, `outcome` | Every vLLM HTTP call. `outcome` is one of `success` / `transient_retry` (per retry attempt) / `transport_error` (exhausted) / `permanent` (non-retryable status). `purpose` is the call site: `chat_turn`, `chat_wrap_up`, `forced_clarification`, `forced_required`, `summary`, `title`. |
 | `munin_vllm_request_duration_seconds` | Histogram | `purpose` | Wall time of a successful call only (retries excluded). Streaming purposes record time-to-first-byte. |
 | `munin_vllm_tokens_total` | Counter | `purpose`, `kind` | Token counts mirrored from `record_usage`. `kind` is `prompt` or `completion`. |
-| `munin_mcp_tool_total` | Counter | `name`, `outcome` | Every `execute_mcp_tool` dispatch. `outcome` is `success` / `error` / `validation_error` / `unknown_tool`. |
+| `munin_mcp_tool_total` | Counter | `name`, `outcome` | Every `execute_mcp_tool` dispatch. `outcome` is `success` / `error` / `validation_error` / `unknown_tool` / `timeout`, and for external tools `held` (waits for approval) / `refused`. |
+| `munin_actions_total` | Counter | `tool`, `event` | Actions of external tools (§4.11i). `event` is `proposed` / `refused` / `approved` or the final status. |
 | `munin_mcp_tool_duration_seconds` | Histogram | `name` | Wall time of a single tool dispatch (success and failure both observed). |
-| `munin_chat_turns_total` | Counter | `persona`, `terminal_reason` | One increment per call to `stream_chat_completion`, regardless of success. `terminal_reason` is one of `done` / `max_turns` / `stream_error` / `cancelled` / `error`. |
+| `munin_chat_turns_total` | Counter | `persona`, `terminal_reason` | One increment per call to `stream_chat_completion`, regardless of success. `terminal_reason` is one of `done` / `max_turns` / `awaiting_approval` / `stream_error` / `cancelled` / `error`. |
 | `munin_phantom_url_total` | Counter | `kind` | Phantom-URL audit hits in assistant content. `kind` is `artifact` or `paper`. |
 | `munin_claimed_action_total` | Counter | `cls`, `outcome` | Replies claiming an action no tool call in the turn performed (`claim_audit.py`). `cls` is `artifact` (side-panel document said to be updated) or `read` (full read or check against data); `outcome` is `retry` (forced tool-required retry, artifact only) or `annotated` (a `[backend note]` was appended to the saved reply). |
 | `munin_citation_claims_total` | Counter | `outcome` | Author attributions in assistant answers, from the post-turn citation audit. `outcome` is `grounded` (a tool result from the same turn supports it) or `ungrounded`. |

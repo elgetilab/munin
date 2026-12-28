@@ -230,6 +230,7 @@ TABLES: tuple[TableSpec, ...] = (
     TableSpec("projects", "updated_at"),
     TableSpec("conversations", "updated_at", soft=(("project_id", "projects", "id"),)),
     TableSpec("messages", "created_at", parents=(("conversation_id", "conversations", "id"),)),
+    TableSpec("pending_actions", "updated_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("conversation_plans", "updated_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("artifacts", "updated_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("artifact_versions", "created_at", parents=(("artifact_id", "artifacts", "id"),)),

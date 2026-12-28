@@ -248,6 +248,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const onTagsChange = useWorkspaceStore(s => s.setActiveTags);
   const startDrJob = useDeepResearchStore(s => s.startJob);
   const loadConversation = useChatStore(s => s.loadConversation);
+  // The server takes no message while an approved action runs. Typing goes on.
+  const actionRunning = useChatStore(s => s.actionsPoll);
+  const deciding = useChatStore(s => s.decidingAction !== null);
+  const unsent = useChatStore(s => s.unsent);
   // A running job blocks starting another and (via researchActive) the composer.
   const drActive = researchActive;
   const drQueued = useDeepResearchStore(s => s.job?.status === 'queued');
@@ -275,7 +279,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // becomes a { type:'document', document_id } content block so the backend can
   // inline the file's text into the turn. Distinct from pendingImages (images
   // are sent inline as data URLs).
-  const [pendingDocs, setPendingDocs] = useState<UploadedDocument[]>([]);
+  const [pendingDocs, setPendingDocs] = useState<Pick<UploadedDocument, 'document_id' | 'filename'>[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
   const [tagHighlight, setTagHighlight] = useState(0);
   // Caret position while it is known; null means the end of the input.
@@ -446,6 +450,19 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     return () => el.removeEventListener('paste', handler);
   });
 
+  // The server refused the message, so it comes back, before what was typed since.
+  useEffect(() => {
+    if (!unsent || useChatStore.getState().unsent !== unsent) return;
+    useChatStore.setState({ unsent: null });
+    const parts = typeof unsent === 'string' ? [{ type: 'text', text: unsent }] : unsent;
+    const text = parts.find(p => p.type === 'text')?.text;
+    if (text) setInput(prev => (prev ? `${text}\n${prev}` : text));
+    const images = parts.flatMap(p => (p.image_url ? [{ id: `img-${++imageSeq}`, dataUrl: p.image_url.url, name: 'Image' }] : []));
+    setPendingImages(prev => [...images, ...prev].slice(0, MAX_IMAGES));
+    const docs = parts.flatMap(p => (p.document_id ? [{ document_id: p.document_id, filename: p.filename ?? 'Document' }] : []));
+    setPendingDocs(prev => [...docs, ...prev]);
+  }, [unsent]);
+
   const hasAttachments = pendingImages.length > 0 || pendingDocs.length > 0;
   // A research job only takes a question, so it can't carry attachments.
   const deepResearchBlocked = deepResearchMode && hasAttachments;
@@ -454,7 +471,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   const handleSubmit = () => {
     const trimmed = input.trim();
-    if ((!trimmed && !hasAttachments) || isStreaming || researchActive || deepResearchBlocked || uploading) return;
+    if ((!trimmed && !hasAttachments) || isStreaming || researchActive || actionRunning || deciding || deepResearchBlocked || uploading) return;
 
     // Deep Research mode: the composer's send starts a background research job
     // instead of a chat turn (Claude-style toggle in the "+" menu).
@@ -933,6 +950,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           </div>
         )}
 
+        {actionRunning && !isStreaming && (
+          <div data-testid="action-running" role="status" className="px-5 pt-2 text-xs text-text-secondary short-landscape:order-first short-landscape:basis-full short-landscape:px-4">
+            Wait until the action has finished.
+          </div>
+        )}
+
         {/* Textarea */}
         <textarea
           ref={textareaRef}
@@ -1136,10 +1159,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             <button
               data-testid="composer-send"
               onClick={handleSubmit}
-              disabled={(!input.trim() && !hasAttachments) || drStarting || researchActive || deepResearchBlocked || uploading}
+              disabled={(!input.trim() && !hasAttachments) || drStarting || researchActive || actionRunning || deciding || deepResearchBlocked || uploading}
               className="p-2.5 max-md:p-3.5 short-landscape:p-3.5 bg-accent rounded-full text-bg-primary cursor-pointer enabled:hover:bg-accent-hover transition-colors disabled:bg-bg-tertiary disabled:text-text-secondary disabled:cursor-not-allowed"
               title={
                 uploading ? 'Waiting for upload to finish'
+                : actionRunning ? 'Wait until the action has finished.'
                 : deepResearchBlocked ? 'Deep Research cannot use attachments'
                 : deepResearchMode ? 'Start Deep Research'
                 : 'Send message'

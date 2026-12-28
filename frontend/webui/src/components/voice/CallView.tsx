@@ -21,10 +21,11 @@ const LABEL: Record<CallState, string> = {
   error: 'Microphone unavailable',
 };
 
-/** The chat is running a turn (the composer's own busy test). */
+/** The chat takes no message: it runs a turn or an approved action (the
+ *  composer's own busy test). */
 function chatIsBusy(): boolean {
-  const { phase } = useChatStore.getState().streaming;
-  return phase !== 'idle' && phase !== 'done' && phase !== 'error';
+  const { streaming: { phase }, actionsPoll, decidingAction } = useChatStore.getState();
+  return actionsPoll || decidingAction !== null || (phase !== 'idle' && phase !== 'done' && phase !== 'error');
 }
 
 // Tailwind's md breakpoint: below it the call covers the screen and is a dialog.

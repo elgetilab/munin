@@ -185,6 +185,19 @@ def test_merged_rows_load_through_chat_store(pair, capsys):
     assert found["total_matches"] == 1
 
 
+def test_actions_move_with_their_chat(pair, capsys):
+    src, tgt, tmp = pair
+    with conn(src) as c:
+        cid = add_conv(c)
+        mid = add_msg(c, cid, 0, "May I?")
+        c.execute("""INSERT INTO pending_actions (id, user_email, conversation_id, message_id, position,
+            tool_call_id, tool, arguments, args_hash, preview, status, created_at, updated_at, expires_at)
+            VALUES ('act_1', 'a@example.org', ?, ?, 0, 'tc', 't', '{}', 'h', '{}', 'done',
+            '2026-11-01T10:00:00Z', '2026-11-01T10:00:00Z', '2026-11-02T10:00:00Z')""", (cid, mid))
+    assert run(capsys, *db_args(src, tgt, tmp, "--apply"))[0] == 0
+    assert conn(tgt).execute("SELECT conversation_id, message_id FROM pending_actions").fetchall() == [(cid, mid)]
+
+
 def test_differing_collision_refuses_then_policies(pair, capsys):
     src, tgt, tmp = pair
     cid = str(uuid.uuid4())

@@ -12,13 +12,14 @@ claim_audit.py, and with it this file, outside the container.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Awaitable, Callable, Optional
 
 # What a call can change (ADR 0006):
 #   read       nothing.
 #   workspace  only the user's own chat, artifacts, documents and sandbox.
-#   external   anything else. No core tool is external, and a tool without a
-#              mark counts as external. Asking before one runs comes with D3.
+#   external   anything else. The user approves each call first (ADR 0007). No
+#              core tool is external, and a tool without a mark counts as
+#              external.
 EFFECTS = ("read", "workspace", "external")
 
 # Seconds until the executor stops a call (ADR 0008). They end a call that
@@ -133,6 +134,10 @@ class Traits:
     resident: bool = False
     produces_artifact: bool = False
     backs_claims: frozenset = frozenset()
+    # Only for an external tool: what the user is shown, and whether its target
+    # makes one change of two calls with the same action id.
+    preview: Optional[Callable[[dict], Awaitable[dict]]] = None
+    recognises_repeats: bool = False
 
 
 _EXTENSION_TOOLS: dict[str, Traits] = {}
@@ -150,6 +155,12 @@ def get(name: Optional[str]) -> Optional[Traits]:
 def effect(name: Optional[str]) -> str:
     t = get(name)
     return t.effect if t else _CORE.get(name or "", ("external",))[0]
+
+
+def acts_outside(name: Optional[str]) -> bool:
+    """Whether a call needs the user's approval. Everything that is not plainly
+    read or workspace does."""
+    return effect(name) not in ("read", "workspace")
 
 
 def limits(name: Optional[str]) -> tuple[float, int]:

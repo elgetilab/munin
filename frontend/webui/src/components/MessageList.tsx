@@ -7,6 +7,7 @@ import { ClarificationCard } from './ClarificationCard';
 import { MemoryProposalPill } from './MemoryProposalPill';
 import { CompactBoundaryDivider } from './CompactBoundaryDivider';
 import { PlanCard } from './PlanCard';
+import { ActionCard } from './ActionCard';
 import { InlineArtifacts } from './InlineArtifacts';
 import { detectPhase } from '../lib/streamPhase';
 import { rewordInterruptedMarker } from '../lib/modelError';
@@ -15,7 +16,8 @@ import { CHAT_COLUMN } from './ui/chatColumn';
 import { ReplyActions } from './ReplyActions';
 import { UserMessage } from './UserMessage';
 import { ModeLabel } from './ModeChip';
-import { canResend } from '../lib/resend';
+import { canResend, isResultMessage } from '../lib/resend';
+import { useChatStore } from '../stores/chatStore';
 
 interface RetryingState {
   attempt: number;
@@ -164,7 +166,8 @@ export function MessageList({ messages, streaming, onSendClarification, onDismis
     prevLengthRef.current = messages.length;
     if (messages.length <= prev) return;
     const last = messages[messages.length - 1];
-    if (last?.role !== 'user') return;
+    // A result message is not the user's: it must not move the page.
+    if (last?.role !== 'user' || isResultMessage(last)) return;
     anchorIdRef.current = last.id;
     sizeSpacer();
     const el = containerRef.current;
@@ -206,6 +209,11 @@ export function MessageList({ messages, streaming, onSendClarification, onDismis
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   };
 
+  const chatActions = useChatStore(s => s.actions);
+  // An approved action is under way: the chat takes no message until it ends.
+  const actionsBusy = useChatStore(s => s.actionsPoll || s.decidingAction !== null);
+  const openActions = chatActions.filter(a => a.status === 'pending' || a.status === 'running').length;
+
   const isActive = streaming.phase !== 'idle' && streaming.phase !== 'done' && streaming.phase !== 'error';
 
   // Each reply's position among the replies, for its actions and reports.
@@ -214,7 +222,12 @@ export function MessageList({ messages, streaming, onSendClarification, onDismis
   const latestReplyId = [...messages].reverse().find(m => m.role === 'assistant')?.id;
   // Retry and Edit only while nothing streams, and only for messages whose
   // text can be sent again as it was (see lib/resend).
-  const resend = !isActive ? onResend : undefined;
+  const resend = !isActive && !actionsBusy ? onResend : undefined;
+  // The latest answer stopped at a call that waits for the plan's approval, so
+  // the newest plan card must offer it, whatever the plan itself says.
+  const planApprovalAsked = !!messages.find(m => m.id === latestReplyId)?.tool_calls?.some(c =>
+    (c.result as { status?: unknown } | null | undefined)?.status === 'awaiting_user_approval');
+  const latestPlanId = [...messages].reverse().find(m => m.plan_snapshot)?.id;
   const lastUserIndex = messages.map(m => m.role).lastIndexOf('user');
   // Retry on the latest reply sends the user message before it again.
   const latestReplyIndex = latestReplyId ? messages.findIndex(m => m.id === latestReplyId) : -1;
@@ -255,12 +268,17 @@ export function MessageList({ messages, streaming, onSendClarification, onDismis
                 onAfterApprove={onPlanApproved}
                 onAfterReject={onPlanRejected}
                 onAfterEdit={onPlanEdited}
+                awaitingApproval={planApprovalAsked && msg.id === latestPlanId}
+                disabled={actionsBusy}
               />
             ) : null}
-            <MessageBubble message={msg} conversationId={conversationId} onSendClarification={onSendClarification} onDismissMemoryProposal={onDismissMemoryProposal} onContinue={isLast && !streamingActive ? onContinue : undefined}
+            <MessageBubble message={msg} conversationId={conversationId} onSendClarification={onSendClarification} onDismissMemoryProposal={onDismissMemoryProposal} actionsBusy={actionsBusy} onContinue={isLast && !streamingActive && !actionsBusy ? onContinue : undefined}
               actions={msg.role === 'assistant' ? { replyNumber: replyNumbers.get(msg.id) ?? 0, latest: msg.id === latestReplyId && !isActive, canReport, onRetry: msg.id === latestReplyId ? onRetryLatest : undefined } : undefined}
               onEdit={msg.role === 'user' && resend && canResend(msg) ? (text: string) => resend(msg.id, text) : undefined}
               dropsLaterTurns={msg.role === 'user' && i < lastUserIndex} />
+            {conversationId && chatActions.filter(a => a.message_id === msg.id).map(a => (
+              <ActionCard key={a.id} action={a} conversationId={conversationId} disabled={isActive || actionsBusy} othersOpen={openActions > 1} />
+            ))}
           </div>
           );
         })}
@@ -365,7 +383,16 @@ export function MessageList({ messages, streaming, onSendClarification, onDismis
   );
 }
 
-function MessageBubble({ message, conversationId, onSendClarification, onDismissMemoryProposal, onContinue, actions, onEdit, dropsLaterTurns = false }: { message: Message; conversationId?: string | null; onSendClarification?: (answer: string) => void; onDismissMemoryProposal?: (proposalId: string) => void; onContinue?: () => void; actions?: { replyNumber: number; latest: boolean; canReport: boolean; onRetry?: () => void }; onEdit?: (text: string) => void; dropsLaterTurns?: boolean }) {
+function MessageBubble({ message, conversationId, actionsBusy, onSendClarification, onDismissMemoryProposal, onContinue, actions, onEdit, dropsLaterTurns = false }: { message: Message; conversationId?: string | null; actionsBusy: boolean; onSendClarification?: (answer: string) => void; onDismissMemoryProposal?: (proposalId: string) => void; onContinue?: () => void; actions?: { replyNumber: number; latest: boolean; canReport: boolean; onRetry?: () => void }; onEdit?: (text: string) => void; dropsLaterTurns?: boolean }) {
+  if (isResultMessage(message)) {
+    const tools = [...new Set(message.tool_calls?.map(c => c.name))];
+    return (
+      <p data-testid="action-result-message" className="text-xs text-text-secondary wrap-anywhere">
+        Munin was told the outcome: {tools.join(', ')}
+      </p>
+    );
+  }
+
   if (message.role === 'user') {
     return <UserMessage content={message.content} onEdit={onEdit} dropsLaterTurns={dropsLaterTurns} />;
   }
@@ -394,6 +421,7 @@ function MessageBubble({ message, conversationId, onSendClarification, onDismiss
         <ClarificationCard
           clarification={message.clarification}
           onSubmit={onSendClarification}
+          disabled={actionsBusy}
         />
       )}
 

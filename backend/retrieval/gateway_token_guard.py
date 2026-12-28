@@ -2,9 +2,9 @@
 Refuse forwarded identity that did not come through the gateway.
 
 The retrieval service takes the user's identity from headers the gateway sets
-(X-Munin-Email, -Role, -Group, -Name). That is safe only while nobody else can
-reach this port, which the reference deployment guarantees by binding loopback
-and arriving over an SSH tunnel. A split install that gets the transport wrong
+(X-Munin-User, -Email, -Role, -Group, -Name, -Auth-Source). That is safe only
+while nobody else can reach this port, which the reference deployment guarantees
+by binding loopback and arriving over an SSH tunnel. A split install that gets the transport wrong
 (retrieval bound to a LAN or VPN address anyone on that network can reach)
 would let any caller act as any user.
 
@@ -30,7 +30,9 @@ logger = logging.getLogger(__name__)
 
 HEADER = b"x-munin-gateway-token"
 IDENTITY_HEADERS = frozenset({b"x-munin-user", b"x-munin-email", b"x-munin-role",
-                              b"x-munin-group", b"x-munin-name"})
+                              b"x-munin-group", b"x-munin-name",
+                              # browser or api_key: only a person approves actions
+                              b"x-munin-auth-source"})
 
 
 class GatewayTokenGuard:

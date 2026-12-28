@@ -32,6 +32,8 @@ import tool_traits
 from metrics import observe_tool
 from tool_result import cap_stored_result
 
+from . import action_gate
+from .context import current_action_scope
 from ._dispatch import compile_validator, get_dispatcher, verify_dispatch_registry  # noqa: F401
 # Importing the dispatchers module triggers every @register_tool
 # decorator at import time so the registry is populated before any
@@ -434,6 +436,16 @@ def _timeout_message(tool_name: str, seconds: float) -> str:
                    "repeat the call.")
 
 
+def _needs_approval(tool_name: str) -> bool:
+    """Whether the call goes to action_gate instead of its handler. When that
+    cannot be told, it does."""
+    try:
+        return tool_traits.acts_outside(tool_name)
+    except Exception:
+        logger.exception("the effect of tool %s could not be read", tool_name)
+        return True
+
+
 async def execute_mcp_tool(tool_name: str, arguments: dict) -> dict:
     """
     Execute an MCP tool and return the result.
@@ -446,17 +458,24 @@ async def execute_mcp_tool(tool_name: str, arguments: dict) -> dict:
         Tool result as a dictionary
     """
     # P1 #12: time + outcome counter for every dispatch.
-    # Outcomes: validation_error | unknown_tool | timeout | error | success.
+    # Outcomes: validation_error | unknown_tool | timeout | error | success,
+    # and held | refused for an external tool.
     t0 = time.monotonic()
     outcome = "error"
     try:
-        seconds, characters = tool_traits.limits(tool_name)
+        asks = _needs_approval(tool_name)
+        # An external tool only runs its preview here, whatever its own limit.
+        seconds, characters = ((action_gate.LIMIT_S, tool_traits.DEFAULT_MAX_OUTPUT) if asks
+                               else tool_traits.limits(tool_name))
         try:
             async with asyncio.timeout(seconds) as clock:
                 result = await _dispatch_mcp_tool(tool_name, arguments)
         except TimeoutError:
             if not clock.expired():
                 raise
+            if asks:
+                outcome = "refused"
+                return action_gate.refusal(tool_name, "Its preview took too long.")
             outcome = "timeout"
             logger.warning("tool %s stopped after %g s", tool_name, seconds)
             return {"error": _timeout_message(tool_name, seconds), "timed_out": True}
@@ -476,10 +495,12 @@ async def execute_mcp_tool(tool_name: str, arguments: dict) -> dict:
                 outcome = "validation_error"
             elif isinstance(err, str) and err.startswith("Unknown tool"):
                 outcome = "unknown_tool"
+            elif asks and result.get("action_refused"):
+                outcome = "refused"
             else:
                 outcome = "error"
         else:
-            outcome = "success"
+            outcome = "held" if asks else "success"
         return result
     finally:
         observe_tool(tool_name, outcome, time.monotonic() - t0)
@@ -524,7 +545,19 @@ async def _dispatch_mcp_tool(tool_name: str, arguments: dict) -> dict:
                 f"run_python(code=\"import labkit; print(labkit.guide('fit'))\")."
             )}
         return {"error": f"Unknown tool: {tool_name}"}
+    if _needs_approval(tool_name):
+        # The gate (ADR 0006). An external tool never gets past this point: its
+        # handler is called only by action_runner, for an approved action.
+        try:
+            return await action_gate.hold(tool_name, arguments or {})
+        except Exception:
+            logger.exception("the approval step of tool %s failed", tool_name)
+            return action_gate.refusal(tool_name, "The approval step failed.")
+    # Code a tool calls, an agent for example, cannot propose actions.
+    scope = current_action_scope.set(None)
     try:
         return await fn(arguments or {})
     except Exception as e:
         return {"error": f"Tool execution failed: {e}"}
+    finally:
+        current_action_scope.reset(scope)

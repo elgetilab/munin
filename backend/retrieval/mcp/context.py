@@ -8,6 +8,7 @@ dispatching tool calls.
 """
 
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 current_user_email: ContextVar[Optional[str]] = ContextVar(
@@ -90,4 +91,28 @@ current_seen_dois: ContextVar[Optional[set]] = ContextVar(
 # always binds a fresh set per request.
 current_search_urls: ContextVar[Optional[set]] = ContextVar(
     "current_search_urls", default=None
+)
+
+
+@dataclass(frozen=True)
+class ActionScope:
+    """Where a call of an external tool may be put before the user (ADR 0007).
+    ``held`` is shared by all calls of the turn: the calls waiting for the turn
+    to end, when they are saved with the answer."""
+    user_key: str
+    conversation_id: str
+    held: list
+    call_id: str = ""
+
+
+# None means that nobody can be asked, so an external tool is refused. Only the
+# main loop of a saved chat sets it, around one call at a time; the executor
+# clears it before it runs any tool code.
+current_action_scope: ContextVar[Optional[ActionScope]] = ContextVar(
+    "current_action_scope", default=None
+)
+
+# The approved action whose handler is running; action_runner sets it.
+current_action_id: ContextVar[Optional[str]] = ContextVar(
+    "current_action_id", default=None
 )

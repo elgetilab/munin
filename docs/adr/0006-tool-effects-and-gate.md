@@ -1,6 +1,6 @@
 # 0006: Three effect levels, checked in the executor
 
-- Status: **proposed**
+- Status: **accepted**
 - Date: 2026-12-27
 - Slices: D2, D3
 

@@ -156,6 +156,23 @@ def test_collect_counts_the_week_and_keeps_strata_apart(db, tmp_path):
     assert got.strata["admin"].metrics()["user_turns"] == 2
 
 
+def test_the_outcome_of_an_approved_action_is_not_a_user_turn(tmp_path):
+    ran = {"id": "tc1", "name": "update_artifact", "arguments": {}, "result": {"ok": 1}, "action_status": "done"}
+    db = _db(tmp_path / "chats.db", [("c1", "u10", "2026-12-09T09:00:00Z")], [
+        ("c1", 0, "user", "set it to 5", None, AT.format(0)),
+        ("c1", 1, "assistant", "May I?", [{**ran, "result": {"status": "awaiting_action_approval"}}], AT.format(1)),
+        ("c1", 2, "user", "[From Munin] update_artifact: unknown, that's wrong", [ran], AT.format(30)),
+        ("c1", 3, "assistant", "Done. The updated report is now in the side panel (version 4).", None, AT.format(31)),
+        ("c1", 4, "user", "[From Munin] update_artifact: withdrawn", [ran], AT.format(40)),
+        ("c1", 5, "user", "thanks", None, AT.format(40)),
+        ("c1", 6, "assistant", "You're welcome.", None, AT.format(41)),
+    ])
+    st = _collect(db, tmp_path).strata["real"]
+    assert st.metrics()["user_turns"] == 2 and st.orphans == 0 and st.complaint_turns == 0
+    assert st.claims_detected == 0, "the approved run backs the claim"
+    assert len(st.latencies) == 2, "the click is not a question the reply answers"
+
+
 def test_admin_packets_only_on_hard_signals(db, tmp_path):
     got = _collect(db, tmp_path)
     by_conv = {p["conv"]: p for p in got.packets}
