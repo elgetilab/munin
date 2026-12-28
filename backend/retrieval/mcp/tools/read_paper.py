@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import threading
 from typing import Optional
 
 import httpx
@@ -116,7 +117,7 @@ def _write_cache(doi: str, pdf_bytes: bytes) -> None:
     try:
         os.makedirs(CACHE_DIR, exist_ok=True)
         path = _cache_path_for(doi)
-        tmp = path + ".tmp"
+        tmp = f"{path}.{threading.get_ident()}.tmp"   # one per writer
         with open(tmp, "wb") as f:
             f.write(pdf_bytes)
         os.replace(tmp, path)

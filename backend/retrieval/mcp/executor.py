@@ -20,6 +20,7 @@ rather than failing the first user request that exercises it.
 """
 
 import ast
+import asyncio
 import json
 import logging
 import time
@@ -27,7 +28,9 @@ import warnings
 
 from jsonschema import Draft202012Validator, ValidationError
 
+import tool_traits
 from metrics import observe_tool
+from tool_result import cap_stored_result
 
 from ._dispatch import compile_validator, get_dispatcher, verify_dispatch_registry  # noqa: F401
 # Importing the dispatchers module triggers every @register_tool
@@ -423,6 +426,14 @@ def _format_validation_error(
     return f"{msg}. {hint}" if hint else msg
 
 
+def _timeout_message(tool_name: str, seconds: float) -> str:
+    text = f"{tool_name} did not finish within {seconds:g} seconds and was stopped."
+    if tool_traits.effect(tool_name) == "read":
+        return text + " Try a narrower request or another tool."
+    return text + (" Its change may still have been made: check before you "
+                   "repeat the call.")
+
+
 async def execute_mcp_tool(tool_name: str, arguments: dict) -> dict:
     """
     Execute an MCP tool and return the result.
@@ -435,11 +446,24 @@ async def execute_mcp_tool(tool_name: str, arguments: dict) -> dict:
         Tool result as a dictionary
     """
     # P1 #12: time + outcome counter for every dispatch.
-    # Outcomes: validation_error | unknown_tool | error | success.
+    # Outcomes: validation_error | unknown_tool | timeout | error | success.
     t0 = time.monotonic()
     outcome = "error"
     try:
-        result = await _dispatch_mcp_tool(tool_name, arguments)
+        seconds, characters = tool_traits.limits(tool_name)
+        try:
+            async with asyncio.timeout(seconds) as clock:
+                result = await _dispatch_mcp_tool(tool_name, arguments)
+        except TimeoutError:
+            if not clock.expired():
+                raise
+            outcome = "timeout"
+            logger.warning("tool %s stopped after %g s", tool_name, seconds)
+            return {"error": _timeout_message(tool_name, seconds), "timed_out": True}
+        capped = cap_stored_result(result, characters)
+        if capped is not result:
+            logger.warning("tool %s: result over %d characters, shortened", tool_name, characters)
+            result = capped
         # Truthy check, not key-presence: tools like `run_python` return
         # an envelope with an `"error": null` field on success (the null
         # is meaningful — "no exception was raised"). Treating the key's

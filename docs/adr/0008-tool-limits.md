@@ -1,6 +1,6 @@
 # 0008: Every tool has a time and an output limit
 
-- Status: **proposed**
+- Status: **accepted**
 - Date: 2026-12-27
 - Slices: D1
 

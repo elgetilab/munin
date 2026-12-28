@@ -32,11 +32,13 @@ extraction, summarisers) rather than duplicating them.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
 import uuid
+from pathlib import Path
 from typing import Any, Optional
 
 import httpx
@@ -253,13 +255,12 @@ async def _fetch_and_extract(doi: str, tr: AgentTrace) -> dict:
     # Locate the PDF, tagging where it came from (origin drives provenance).
     origin = url = None
     pdf_bytes = None
-    local_path = get_pdf_path(doi)
+    local_path = await asyncio.to_thread(get_pdf_path, doi)
     if local_path and os.path.isfile(local_path):
         origin, url = P.ORIGIN_LOCAL_KB, local_path
-        with open(local_path, "rb") as f:
-            pdf_bytes = f.read()
+        pdf_bytes = await asyncio.to_thread(Path(local_path).read_bytes)
     else:
-        cached = _read_cache(doi)
+        cached = await asyncio.to_thread(_read_cache, doi)
         if cached:
             origin, pdf_bytes = P.ORIGIN_OA_CACHE, cached
         elif P.may_fetch(P.NET_OA_DOWNLOAD):
@@ -278,8 +279,8 @@ async def _fetch_and_extract(doi: str, tr: AgentTrace) -> dict:
                 fetched = await _download_valid_pdf(oa_url)
                 if fetched:
                     origin, url, pdf_bytes = P.ORIGIN_OA_DOWNLOAD, oa_url, fetched
-                    _write_cache(doi, fetched)
-                    _warn_if_cache_bloated()
+                    await asyncio.to_thread(_write_cache, doi, fetched)
+                    await asyncio.to_thread(_warn_if_cache_bloated)
                     tr.decide("OA full-text fetched", url=oa_url)
                     break
 
@@ -581,8 +582,6 @@ async def _fetch_web_text(url: str) -> tuple[Optional[str], Optional[str], str]:
         "empty"   - fetched 200 but no article text could be extracted
         "error"   - the page could not be fetched (network / non-retryable)
     """
-    import asyncio
-
     import trafilatura
 
     html = None
@@ -616,18 +615,20 @@ async def _fetch_web_text(url: str) -> tuple[Optional[str], Optional[str], str]:
     if html is None:
         return None, None, status
 
-    # Precision extract first; fall back to recall for pages trafilatura's
-    # precision heuristics strip too aggressively.
-    text = (trafilatura.extract(html, include_comments=False, include_tables=True)
-            or trafilatura.extract(html, include_comments=False,
-                                   include_tables=True, favor_recall=True)
-            or "")
-    title = None
-    try:
-        md = trafilatura.extract_metadata(html)
-        title = getattr(md, "title", None) if md else None
-    except Exception:  # noqa: BLE001
-        title = None
+    def _extract() -> tuple[str, Optional[str]]:
+        # Precision extract first; fall back to recall for pages trafilatura's
+        # precision heuristics strip too aggressively.
+        text = (trafilatura.extract(html, include_comments=False, include_tables=True)
+                or trafilatura.extract(html, include_comments=False,
+                                       include_tables=True, favor_recall=True)
+                or "")
+        try:
+            md = trafilatura.extract_metadata(html)
+            return text, (getattr(md, "title", None) if md else None)
+        except Exception:  # noqa: BLE001
+            return text, None
+
+    text, title = await asyncio.to_thread(_extract)   # seconds on a large page
     if len(text) < _WEB_MIN_TEXT_CHARS:
         return None, (title or url), "empty"
     return text, (title or url), "ok"
@@ -739,15 +740,6 @@ async def _mode_evidence(question: str, refs: list, tags, tr) -> dict:
     from mcp.tools.papers import _build_tag_filter
     from ..context import current_query_tags
 
-    qc = _db.get_qdrant()
-    try:
-        qc.get_collection(CHUNKS_COLLECTION)
-    except Exception:
-        return {"evidence": [], "n_candidates": 0,
-                "reason": (f"{CHUNKS_COLLECTION} is not built yet; "
-                           "chunk-level evidence is unavailable")}
-
-    vec = _db.get_paper_encoder().encode(_db.PAPER_QUERY_PREFIX + question).tolist()
     eff_tags = tags if tags is not None else current_query_tags.get()
     qfilter = _build_tag_filter(eff_tags)
 
@@ -759,8 +751,23 @@ async def _mode_evidence(question: str, refs: list, tags, tr) -> dict:
         qfilter = (_m.Filter(must=[cond]) if qfilter is None
                    else _m.Filter(must=list(getattr(qfilter, "must", []) or []) + [cond]))
 
-    hits = qc.query_points(collection_name=CHUNKS_COLLECTION, query=vec,
-                           limit=EVIDENCE_FETCH, query_filter=qfilter).points
+    def _retrieve():
+        """The encoder and Qdrant both block, so this runs in a thread. None
+        when the chunk index does not exist."""
+        qc = _db.get_qdrant()
+        try:
+            qc.get_collection(CHUNKS_COLLECTION)
+        except Exception:
+            return None
+        vec = _db.get_paper_encoder().encode(_db.PAPER_QUERY_PREFIX + question).tolist()
+        return qc.query_points(collection_name=CHUNKS_COLLECTION, query=vec,
+                               limit=EVIDENCE_FETCH, query_filter=qfilter).points
+
+    hits = await asyncio.to_thread(_retrieve)
+    if hits is None:
+        return {"evidence": [], "n_candidates": 0,
+                "reason": (f"{CHUNKS_COLLECTION} is not built yet; "
+                           "chunk-level evidence is unavailable")}
     tr.decide("chunk retrieval", n=len(hits), scoped=bool(dois), tagged=bool(eff_tags))
     if not hits:
         return {"evidence": [], "n_candidates": 0}
@@ -968,7 +975,6 @@ async def _run_mode(ext: dict, mode: str, question: Optional[str], focus: Option
 async def _compare(refs: list, focus: Optional[str]) -> dict:
     """Fan out source-summary over refs + one synthesis call (folds in
     compare_papers)."""
-    import asyncio
     from mcp.tools.compare_papers import _build_comparison_prompt, HARD_MAX_PAPERS
     from mcp.tools.llm import llm_summarize
 

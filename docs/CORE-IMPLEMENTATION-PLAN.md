@@ -167,7 +167,7 @@ A tool added later that requests an address the model names has to call the same
 | **B9** Text from outside is marked, with its own test cases | new | S code, runs | B2, B7, A4 |
 
 **B1.** ([ADR 0005](adr/0005-extension-loading.md)) Built 2026-12-28; how to use it:
-[EXTENSIONS.md](EXTENSIONS.md). Not enforced yet: effect (D2, D3) and limits (D1).
+[EXTENSIONS.md](EXTENSIONS.md). The effect mark is not enforced before D3.
 - New `munin_ext.py`, the only module an extension may import.
 - `mcp/_dispatch.py` gets one `add_tool()` that rejects duplicates, honours
   `MUNIN_DISABLED_TOOLS`, checks the schema and fills the catalog and the validators
@@ -338,8 +338,13 @@ blocking it.
 - **D1** ([ADR 0008](adr/0008-tool-limits.md)): first move blocking work off the event
   loop (citation lookups in `papers.py`, `source` evidence mode, `search_user_docs`). A
   time limit cannot fire while the loop is blocked.
-- **D2**: also mark `compute` as unsafe to run in parallel. It shares the sandbox kernel
-  with `run_python` but lacks the mark.
+  Built 2026-12-28 (`tool_traits.py`): blocking lookups, encoding and page parsing run in
+  threads, a call ends after 60 to 900 seconds depending on the tool, and a stored result
+  has at most 400,000 characters. Deep Research calls the functions directly and keeps its
+  own limits.
+- **D2**: built 2026-12-28 in the same table; a test fails for an unmarked tool. `compute`
+  is now marked unsafe to run in parallel, since it shares the sandbox kernel with
+  `run_python`.
 - **D3** ([ADR 0007](adr/0007-exact-action-approval.md)): **no extension that changes an
   outside system ships before this.**
 - **D4** ([ADR 0014](adr/0014-document-access.md)): the full group list travels from auth

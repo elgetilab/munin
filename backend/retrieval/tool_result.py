@@ -110,7 +110,8 @@ def _lists(d: dict) -> list[str]:
 STRING_CAPS = (1500, 1000, 700, 400, 250)
 
 
-def _truncate_shorten(result: Any, limit: int) -> str:
+def _truncate_shorten(result: Any, limit: int, caps: tuple = STRING_CAPS,
+                      purpose: str = "to fit the context budget") -> str:
     """Serialise ``result`` for a model-facing tool message, guaranteeing
     the output is valid JSON within ``limit`` characters.
 
@@ -127,7 +128,7 @@ def _truncate_shorten(result: Any, limit: int) -> str:
     if isinstance(result, dict) and _lists(result):
         shortened = 0
         target = result
-        for cap in STRING_CAPS:
+        for cap in caps:
             target, shortened = _cap_strings(result, cap)
             if len(_dumps(target)) <= limit:
                 break
@@ -139,7 +140,7 @@ def _truncate_shorten(result: Any, limit: int) -> str:
                      if len(target[k]) < n]
             if shortened:
                 parts.append(f"{shortened} long texts shortened")
-            return {**target, "_truncated": "; ".join(parts) + " (to fit the context budget)"}
+            return {**target, "_truncated": "; ".join(parts) + f" ({purpose})"}
 
         while True:
             out = _dumps(with_note())
@@ -166,6 +167,22 @@ def _truncate_shorten(result: Any, limit: int) -> str:
 
     # Tier 3: generic preview wrap.
     return _generic_wrap(serialised, limit)
+
+
+def cap_stored_result(result: Any, limit: int) -> Any:
+    """The result that is streamed to the browser and stored, at most ``limit``
+    characters as JSON (ADR 0008). The same object when it fits. Long texts are
+    shortened first; list items go only when that is not enough."""
+    if len(_dumps(result)) <= limit:
+        return result
+    caps = tuple(limit // n for n in (2, 4, 10, 40, 200))
+    out = json.loads(_truncate_shorten(result, limit, caps, "the result was too large"))
+    if isinstance(result, dict) and isinstance(out, dict) and out.get("_truncated") is True:
+        # Nothing but a prefix is left; keep what says whether the call worked.
+        for key in ("error", "model_text"):
+            if key in result:
+                out[key] = str(result[key])[:500] if key == "error" and result[key] else result[key]
+    return out
 
 
 def _truncate_drop(result: Any, limit: int) -> str:

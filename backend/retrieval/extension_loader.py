@@ -22,7 +22,6 @@ logger = logging.getLogger(__name__)
 # extension could break, and then only together with a major Munin version.
 API_VERSION = "1.0"
 
-EFFECTS = ("read", "workspace", "external")
 _NAME = re.compile(r"[a-z][a-z0-9_]{1,63}")
 _VERSION = re.compile(r"(\d+)\.(\d+)")
 
@@ -65,8 +64,8 @@ def add_tool(name, *, description, input_schema, handler, effect, timeout_s, max
         raise _fail(where + 'input_schema must be a JSON Schema with "type": "object"')
     if not inspect.iscoroutinefunction(handler):
         raise _fail(where + "handler must be an async function")
-    if effect not in EFFECTS:
-        raise _fail(where + f"effect must be one of {', '.join(EFFECTS)}, not {effect!r}")
+    if effect not in tool_traits.EFFECTS:
+        raise _fail(where + f"effect must be one of {', '.join(tool_traits.EFFECTS)}, not {effect!r}")
     if not _positive(timeout_s, (int, float)) or not _positive(max_output, int):
         raise _fail(where + "timeout_s and max_output must be positive numbers")
     claims = frozenset([backs_claims] if isinstance(backs_claims, str) else backs_claims)

@@ -37,11 +37,17 @@ All parameters are described in
 - **State `returns_model_text`** if your tool returns text the model wrote earlier. Web
   addresses in it then do not count as found, and the user is asked before opening them.
 
-Not enforced in version 1.0:
+- **Do not block.** While a handler waits in blocking code, every chat stands still and
+  `timeout_s` cannot stop it. Run such code with `asyncio.to_thread`.
+- **After `timeout_s`** the call is cancelled and the model gets an error. A thread it
+  started runs on, so give requests inside it their own limit.
+- **A result above `max_output`** is shortened before it is stored. The model gets at most
+  about 8,000 characters of any result.
+
+What version 1.0 does not protect against:
 
 - **Effect.** Nobody is asked before a tool marked `external` runs. Do not ship one that
   changes something outside Munin yet. Munin logs a warning for each.
-- **`timeout_s` and `max_output`.** Set your own time limit in the handler.
 - **Hooks are not a safety gate.** An exception in one is logged and the turn goes on.
 
 ## Install one

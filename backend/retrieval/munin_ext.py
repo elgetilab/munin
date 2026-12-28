@@ -66,9 +66,13 @@ def register_tool(
     ``{"error": "..."}`` for a failure the model should react to.
     ``effect``: ``"read"``; ``"workspace"``, which changes only the user's own
     chat, artifacts, documents or sandbox; or ``"external"``, anything else.
-    ``timeout_s``, ``max_output`` (characters): the limits the tool needs.
-    In API 1.0 the effect and both limits are recorded but NOT enforced: an
-    external tool runs without asking anyone, so do not ship one yet.
+    In API 1.0 the effect is recorded but NOT enforced: an external tool runs
+    without asking anyone, so do not ship one yet.
+    ``timeout_s``: after this many seconds the call is cancelled and the model
+    gets an error. It only works if the handler does not block: run blocking
+    code with ``asyncio.to_thread``. That code then runs on to its own end.
+    ``max_output``: characters of the result as JSON. A larger one is shortened
+    before it is stored. The model itself gets at most about 8,000.
     ``resident``: in the model's tool list from the start. Otherwise the model
     has to find the tool with ``tool_search``, which it often does not do. Each
     resident tool costs prompt space in every message.
