@@ -53,6 +53,20 @@ class CaseError(ValueError):
     pass
 
 
+def valid_name(name: str) -> str:
+    """Names of added checks and categories end up in scorecards, so a path or
+    a sentence is refused."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        raise CaseError(f"bad name {name!r}: lower case letters, digits and _ only")
+    return name
+
+
+def register_category(name: str) -> None:
+    if valid_name(name) in CATEGORIES:
+        raise CaseError(f"category {name} exists already")
+    CATEGORIES.add(name)
+
+
 @dataclass
 class Turn:
     text: str
@@ -81,14 +95,17 @@ def store_dir() -> Path:
     return Path(os.environ.get("MUNIN_USERFAIL_DIR") or DEFAULT_STORE)
 
 
-def parse_case(obj: dict, where: str = "<case>", store: Optional[Path] = None) -> Case:
+def parse_case(obj: dict, where: str = "<case>", store: Optional[Path] = None,
+               prefix: Optional[str] = None) -> Case:
+    """``prefix`` replaces uf- and gr- as the allowed start of the id."""
     def need(key, typ):
         if key not in obj or not isinstance(obj[key], typ):
             raise CaseError(f"{where}: `{key}` missing or not {typ.__name__}")
         return obj[key]
 
     cid = need("id", str)
-    if not re.fullmatch(r"(?:uf|gr)-[A-Za-z0-9_]+", cid):   # gr-: synthetic grounding track
+    # gr-: synthetic grounding track
+    if not re.fullmatch(rf"(?:{re.escape(prefix) if prefix else 'uf|gr'})-[A-Za-z0-9_]+", cid):
         raise CaseError(f"{where}: bad id {cid!r}")
     cat = need("category", str)
     if cat not in CATEGORIES:
@@ -109,6 +126,8 @@ def parse_case(obj: dict, where: str = "<case>", store: Optional[Path] = None) -
         att = t.get("attachments") or []
         if not all(isinstance(a, str) and a.startswith(f"files/{cid}/") for a in att):
             raise CaseError(f"{where}: turn {i} attachments must live under files/{cid}/")
+        if any(".." in Path(a).parts for a in att):
+            raise CaseError(f"{where}: turn {i} attachments must not contain ..")
         if store is not None:
             for a in att:
                 if not (store / a).is_file():
@@ -156,3 +175,36 @@ def load_cases(store: Optional[Path] = None, ids: Optional[list[str]] = None) ->
             continue
         out.append(case)
     return out
+
+
+def load_outside(folder: Path, prefix: str, ids: Optional[list[str]] = None) -> list[Case]:
+    """Cases from a folder outside Munin: ``cases/*.json`` and ``files/<id>/``.
+
+    The id comes from the file's content, so the files may have any name, and
+    every file must be a valid case: none is skipped for its name."""
+    out: dict[str, Case] = {}
+    for p in sorted((folder / "cases").glob("*.json")):
+        try:
+            obj = json.loads(p.read_text())
+        except ValueError as exc:
+            raise CaseError(f"{p.name}: not valid JSON: {exc}") from exc
+        if not isinstance(obj, dict):
+            raise CaseError(f"{p.name}: not a JSON object")
+        case = parse_case(obj, where=p.name, store=folder, prefix=prefix)
+        # Attachments are uploaded and shown to the judge, so a link in a folder
+        # from someone else must not pull in another file of this machine.
+        own = folder.resolve() / "files" / case.id
+        if not all(a.resolve().is_relative_to(own) for a in case.attachment_paths(folder)):
+            raise CaseError(f"{p.name}: an attachment links out of files/{case.id}/")
+        if case.id in out:
+            raise CaseError(f"{p.name}: id {case.id} is used twice")
+        case.path = p
+        out[case.id] = case
+    if not out:
+        raise CaseError("the folder has no cases/*.json")
+    if ids:
+        unknown = sorted(set(ids) - set(out))
+        if unknown:
+            raise CaseError(f"no such case: {', '.join(unknown)}")
+        return [c for c in out.values() if c.id in ids]
+    return list(out.values())
