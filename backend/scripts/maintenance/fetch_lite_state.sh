@@ -8,8 +8,9 @@
 #                            inside the remote retrieval container and streamed
 #                            back over ssh (no temp file on the remote host)
 #   user_docs/               rsync copy of the remote user_docs tree
-#   user_docs.points.jsonl   Qdrant `user_docs` export (vectors + payloads),
-#                            scrolled from inside the remote retrieval container
+#   user_docs*.points.jsonl  one Qdrant export (vectors + payloads) per document
+#                            index, scrolled from inside the remote retrieval
+#                            container. There can be two (docs/ops/DOCUMENT-INDEX.md)
 #   agent_traces/            only with --with-traces (diagnostics, optional)
 #   uploads-complete.txt     names of KB uploads still queued on the frontend
 #   manifest.json            counts and sha256 of what was fetched
@@ -84,12 +85,17 @@ if ok != "ok":
 EOF
 mv "$OUT/chats.snapshot.db.part" "$OUT/chats.snapshot.db"
 
-echo "[2/5] Qdrant user_docs export (inside $CONTAINER)"
+echo "[2/5] Qdrant document exports (inside $CONTAINER)"
 SINCE_ARG=""
 [ -n "$SINCE" ] && SINCE_ARG="--since $SINCE"
-rsh "docker exec -i $CONTAINER python3 - qdrant-export --collection user_docs $SINCE_ARG --out -" \
-    < "$TOOL" > "$OUT/user_docs.points.jsonl.part"
-mv "$OUT/user_docs.points.jsonl.part" "$OUT/user_docs.points.jsonl"
+COLLECTIONS=$(rsh "docker exec -i $CONTAINER python3 - qdrant-collections" < "$TOOL")
+[ -n "$COLLECTIONS" ] || { echo "no document collection on $HOST" >&2; exit 1; }
+for c in $COLLECTIONS; do
+    [[ "$c" =~ ^user_docs[a-z0-9_]*$ ]] || { echo "unexpected collection name" >&2; exit 1; }
+    rsh "docker exec -i $CONTAINER python3 - qdrant-export --collection $c $SINCE_ARG --out -" \
+        < "$TOOL" > "$OUT/$c.points.jsonl.part"
+    mv "$OUT/$c.points.jsonl.part" "$OUT/$c.points.jsonl"
+done
 
 echo "[3/5] user_docs files (rsync, read-only on the remote side)"
 mkdir -p "$OUT/user_docs"
@@ -111,7 +117,7 @@ echo "    files queued in the last 30 days: $(wc -l < "$OUT/uploads-complete.txt
 
 echo "[5/5] manifest"
 python3 - "$OUT" <<'EOF'
-import hashlib, json, os, sqlite3, sys
+import glob, hashlib, json, os, sqlite3, sys
 out = sys.argv[1]
 def sha(p):
     h = hashlib.sha256()
@@ -125,14 +131,17 @@ tables = [r[0] for r in c.execute(
     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
     "AND name NOT LIKE 'messages_fts_%' ORDER BY name")]
 counts = {t: c.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
-pts = os.path.join(out, "user_docs.points.jsonl")
-with open(pts) as f:
-    meta = json.loads(f.readline()).get("_meta", {})
-    npts = sum(1 for line in f if line.strip())
+exports = {}
+for pts in sorted(glob.glob(os.path.join(out, "user_docs*.points.jsonl"))):
+    with open(pts) as f:
+        meta = json.loads(f.readline()).get("_meta", {})
+        npts = sum(1 for line in f if line.strip())
+    exports[meta.get("collection")] = {
+        "sha256": sha(pts), "points": npts, "vectors": meta.get("vectors"),
+        "remote_points_count": meta.get("points_count")}
 files = [os.path.join(r, n) for r, _, ns in os.walk(os.path.join(out, "user_docs")) for n in ns]
 m = {"chats_snapshot": {"sha256": sha(db), "bytes": os.path.getsize(db), "rows": counts},
-     "qdrant_export": {"sha256": sha(pts), "points": npts, "vectors": meta.get("vectors"),
-                       "remote_points_count": meta.get("points_count")},
+     "qdrant_exports": exports,
      "user_docs": {"files": len(files), "bytes": sum(os.path.getsize(p) for p in files)}}
 with open(os.path.join(out, "manifest.json"), "w") as f:
     json.dump(m, f, indent=2)

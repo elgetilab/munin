@@ -50,9 +50,9 @@ class _FakeDocStore:
         self.docs = docs
         self.calls = []
 
-    async def list_documents(self, user_email, conversation_id=None):
+    async def inventory(self, user_email, conversation_id=None):
         self.calls.append(user_email)
-        return self.docs
+        return self.docs, True
 
 
 def _run_list(docs, email="user@example.org", **kw):

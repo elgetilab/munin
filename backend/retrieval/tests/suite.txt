@@ -71,6 +71,7 @@ test_document_id_guard.py                hermetic
 test_docparse.py                         hermetic
 test_docparse_child.py                   hermetic
 test_docparse_store.py                   hermetic
+test_doc_index.py                        hermetic
 test_docsearch_bench.py                  hermetic
 test_docx_extraction.py                  hermetic
 test_dr_decompose.py                     hermetic        pytest

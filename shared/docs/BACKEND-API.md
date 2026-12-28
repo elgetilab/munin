@@ -201,6 +201,7 @@ Polled by the frontend's `useStatus` hook every 60 s.
     "collection_dim": 1024,
     "query_prefix": true
   },
+  "document_index": {"searched": "user_docs", "also_written": []},
   "timestamp": "2026-04-13T16:30:00Z"
 }
 ```
@@ -235,6 +236,9 @@ Notes:
   can assert the encoder/collection pairing instead of trusting env
   config; the frontend does not render it. Retrieval refuses to start
   when the two widths disagree.
+- `document_index` (added 2026-12) names the Qdrant collection that the search in uploaded
+  documents uses, and those that are written too (docs/ops/DOCUMENT-INDEX.md). For operators; the
+  frontend does not render it.
 - `services.grobid` may read `unavailable` in the container-DNS form; it's
   probed at `http://grobid:8070/api/isalive`.
 - `llm_fallback` (added 2026-11) is `null` unless retrieval's LLM endpoint is
@@ -1015,7 +1019,8 @@ true when this request removed a finished document. **400** for an
       "status": "embedded",
       "upload_time": "2026-04-13T14:30:00Z"
     }
-  ]
+  ],
+  "index_available": true
 }
 ```
 

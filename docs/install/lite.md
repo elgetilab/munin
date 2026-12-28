@@ -40,6 +40,12 @@ See [backend/llm-claude/README.md](../../backend/llm-claude/README.md) for its
 settings. Add swap and keep a copy of `.runtime/data/chats.db`: it holds every
 user's chats.
 
+## Search in documents
+
+Uploads are searched with an English encoder by default. For German or mixed documents there is a
+multilingual one with keyword search. It fits into the 3 GB, needs one file fetched
+beforehand and a setting: [DOCUMENT-INDEX.md](../ops/DOCUMENT-INDEX.md#lite-and-docker).
+
 ## The sandbox
 
 It idles at about 40 MB, with a 1 GB, one-core limit and a read-only root. All its

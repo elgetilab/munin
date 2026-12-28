@@ -19,6 +19,8 @@ addresses to account numbers. Without it people see an empty account.
 - Lab analysis in the sandbox (`labkit`, EPR and Gaussian output), skills, primer design.
 - A source ledger and citation check: the model cites by source id, and references that
   match no source are flagged.
+- A second index for uploaded documents: multilingual, with keyword search. Off by default;
+  [docs/ops/DOCUMENT-INDEX.md](docs/ops/DOCUMENT-INDEX.md) says how to move to it and back.
 - Live preview for HTML artifacts, light mode, a reworked phone layout, a new settings
   page, and people can manage their own e-mail addresses.
 - Claude as an optional model (`llm-claude` profile) and as a fallback when the local
@@ -57,6 +59,8 @@ addresses to account numbers. Without it people see an empty account.
   returns 404.
 - The index of uploaded documents remembers its encoder. Munin does not start when
   `DOC_ENCODER` names another one.
+- When the search in uploaded documents fails, the model is told so. It used to look like
+  "nothing found".
 - PDFs uploaded in the chat no longer go through GROBID. Papers still do.
 - The model is no longer told that the text extraction failed for a stored spreadsheet or
   archive.

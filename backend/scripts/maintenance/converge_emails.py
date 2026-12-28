@@ -53,7 +53,7 @@ SUBCOMMANDS
                            exists on both sides. Never overwrites.
 
   qdrant --map F           Set payload user_email=identity on every point of
-                           the user_docs collection whose user_email is an
+                           every user_docs* collection whose user_email is an
                            alias. QDRANT_HOST/QDRANT_PORT as the retrieval
                            service uses them.
 
@@ -354,19 +354,29 @@ def cmd_files(args) -> int:
 # qdrant
 # =============================================================================
 
-def _qdrant(method: str, path: str, body: dict) -> dict:
+def _qdrant(method: str, path: str, body: Optional[dict] = None) -> dict:
     host = os.environ.get("QDRANT_HOST", "localhost")
     port = os.environ.get("QDRANT_PORT", "6333")
     req = urllib.request.Request(
         f"http://{host}:{port}{path}", method=method,
-        data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read())
 
 
 def cmd_qdrant(args) -> int:
+    """Without --collection every index of the documents: there can be two."""
+    names = [args.collection] if args.collection else sorted(
+        c["name"] for c in _qdrant("GET", "/collections")["result"]["collections"]
+        if c["name"].startswith("user_docs"))
+    if not names:
+        emit({"apply": args.apply, "note": "no such collection, nothing to move"})
+    codes = [_move_points(args, name) for name in names]
+    return max(codes, default=EXIT_OK)
+
+
+def _move_points(args, coll: str) -> int:
     mapping = load_map(args.map)
-    coll = args.collection
     report = {"apply": args.apply, "collection": coll, "points": {}}
     try:
         _qdrant("POST", f"/collections/{coll}/points/count", {"exact": False})
@@ -409,7 +419,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("files"); s.add_argument("dir")
     s.add_argument("--map", required=True); s.add_argument("--apply", action="store_true")
     s.set_defaults(fn=cmd_files)
-    s = sub.add_parser("qdrant"); s.add_argument("--collection", default="user_docs")
+    s = sub.add_parser("qdrant"); s.add_argument("--collection")
     s.add_argument("--map", required=True); s.add_argument("--apply", action="store_true")
     s.set_defaults(fn=cmd_qdrant)
     args = p.parse_args(argv)

@@ -226,6 +226,9 @@ services:
       # BGE-large paper encoder (encoder migration). Empty/missing is fine until
       # PAPER_ENCODER=bge-large is set. See docs/paper-track/done/ENCODER-MIGRATION-PLAN.md.
       - ${MUNIN_ROOT:-/opt/munin}/data/models/bge-large:/models/bge-large:ro
+      # Encoder of the newer document index, put there by backend/scripts/stage_doc_model.py.
+      # Empty is fine until DOC_ENCODER or DOC_ENCODER_SECOND names it.
+      - ${MUNIN_ROOT:-/opt/munin}/data/models/granite-107m:/models/granite-107m:ro
       # Hugging Face cache: when no weights were staged under data/models,
       # the encoders download once into here instead of on every recreate.
       - ${HF_CACHE_DIR:-${MUNIN_ROOT:-/opt/munin}/data/hf-cache}:/root/.cache/huggingface
@@ -282,8 +285,10 @@ services:
       - PAPER_ENCODER=${PAPER_ENCODER:-bge-large}
       - PAPERS_COLLECTION=${PAPERS_COLLECTION:-papers_bge}
       - BGE_LARGE_MODEL_PATH=${BGE_LARGE_MODEL_PATH:-/models/bge-large}
-      # Encoder of uploaded documents; the index remembers it (ADR 0011)
+      # Index of uploaded documents: bge-base or granite-107m. SECOND: written too, not
+      # searched, to move from one to the other (docs/ops/DOCUMENT-INDEX.md).
       - DOC_ENCODER=${DOC_ENCODER:-bge-base}
+      - DOC_ENCODER_SECOND=${DOC_ENCODER_SECOND:-}
       - QWEN_TOKENIZER_PATH=/models/qwen/tokenizer.json
       - PAPERS_PDF_DIR=/papers
       # Chat persistence + user docs

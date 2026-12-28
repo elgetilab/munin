@@ -217,7 +217,7 @@ def text_lost(model, arm: arms.Arm, chunks: dict[str, list[str]], manifest: list
 def indexed_chunks(client) -> dict[str, list[str]]:
     import document_access as da
     out: dict[str, list[str]] = {}
-    if not client.collection_exists(da.USER_DOCS_COLLECTION):
+    if not client.collection_exists(da.WRITTEN[0].collection):
         return out
     for p in da.scroll_points():
         out.setdefault(p["filename"], []).append(p["chunk_text"])
@@ -289,7 +289,7 @@ def main() -> None:
     ap.add_argument("--both-sets", action="store_true", help="the committed files and questions together "
                     "with the second English set (README.md)")
     g = ap.add_argument_group("arms", "for comparisons (README.md, \"Arms\"); without them the track tests "
-                              "what production does")
+                              "what production does with DOC_ENCODER")
     g.add_argument("--encoder", choices=list(arms.ENCODERS), default="bge-base")
     g.add_argument("--chunk-tokens", type=int, default=0, metavar="N", help="chunks of at most N tokens")
     g.add_argument("--keywords", action="store_true", help="merge with a keyword search")
@@ -311,16 +311,23 @@ def main() -> None:
     if not grobid and not a.allow_no_grobid:
         sys.exit("GROBID does not answer. Production uses it for papers; --allow-no-grobid runs without.")
     import database
-    if database.get_doc_encoder() is None:
+    import document_access as da
+    production = arm == arms.Arm()
+    if production:
+        [index] = da.WRITTEN   # a second one would only cost time here
+        model = database.get_doc_encoder(index.encoder)
+        arm = arms.Arm(index.encoder, index.chunk_tokens, bool(index.keywords))
+    else:
+        model = arms.apply(arm, ds)
+    if model is None:
         sys.exit("the encoder did not load")
-    model = database.get_doc_encoder() if arm == arms.Arm() else arms.apply(arm, ds, client)
     result = asyncio.run(run(ds, client, manifest, questions, fix))
     now = datetime.now(timezone.utc)
     card = scorecard(result, questions, {
         "tag": a.tag, "generated_at": now.isoformat(), "git_sha": a.git_sha, "track": "docsearch",
         "model": None, "encoder": encoder_name(database.BGE_MODEL_PATH, "BAAI/bge-base-en-v1.5")
         if arm.encoder == "bge-base" else arms.ENCODERS[arm.encoder].repo.rsplit("/", 1)[-1],
-        "arm": arm.meta(), "text_lost": text_lost(model, arm, result["chunks"], manifest),
+        "arm": arm.meta(), "production": production, "text_lost": text_lost(model, arm, result["chunks"], manifest),
         "grobid": grobid, "seed": 42, "questions": len(questions),
         **({"fixtures": "outside"} if a.fixtures else {}),   # never the path: it can be private
         "fixture_sha256": fixture_sha256(fix)})

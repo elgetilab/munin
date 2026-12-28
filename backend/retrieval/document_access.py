@@ -1,9 +1,12 @@
 """Who may do what with an uploaded document (ADR 0014).
 
 This is the only module that builds the path of a user's document or of its
-parsed text, or queries the user_docs collection; tests/test_document_access.py
-enforces it. Everybody
-else asks here, with the account key of the caller (user_key.py).
+parsed text, or queries the index of the documents; tests/test_document_access.py
+enforces it. Everybody else asks here, with the account key of the caller (user_key.py).
+
+There can be two indexes (doc_index.py). The first is searched and read, both are
+written. A deletion and an unfiled project reach every index that exists, also one
+that is not configured right now: nothing may come back when it is used again.
 
 A document with a row in the ``documents`` table is judged by that row. One
 without is judged as before the table existed: it belongs to the key whose
@@ -32,12 +35,16 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import islice
 from typing import Any, Iterable, Iterator, Optional
 
 import chat_store
+import doc_index
+import doc_keywords
 import docparse
 import extension_loader
-from database import DOC_ENCODER, DOC_ENCODERS, DOC_QUERY_PREFIX, get_qdrant
+from database import get_qdrant
+from doc_index import DocIndex
 from extension_loader import Document
 
 logger = logging.getLogger(__name__)
@@ -53,11 +60,9 @@ PARSED_DIR = os.getenv(
     "USER_DOCS_PARSED_DIR",
     os.path.join(os.path.dirname(USER_DOCS_DIR.rstrip("/")) or "/data", "user_docs_parsed"),
 )
-USER_DOCS_COLLECTION = "user_docs"
-# What the index was built with, kept on the collection itself. A collection from
-# before that has none and was built with FIRST_ENCODER.
-INDEX = {"encoder": DOC_ENCODER, "query_prefix": DOC_QUERY_PREFIX, "schema": 1}
-FIRST_ENCODER = {"encoder": "bge-base", "query_prefix": "", "schema": 1}
+# The index that is searched, and after it the second one if there is one.
+WRITTEN: tuple[DocIndex, ...] = doc_index.chosen()
+UPSERT_POINTS = 256     # the server takes 32 MB per request
 
 # All document checks of one question together. They run while the user waits.
 CHECK_LIMIT_S = 3.0
@@ -321,56 +326,90 @@ class WrongIndex(RuntimeError):
     two encoders do not compare, and equal widths would hide it."""
 
 
-def ensure_collection() -> bool:
+class IndexFailed(Exception):
+    """The index gave no answer, which is not the same as "no such point"."""
+
+
+# What is filtered by. The type and the time are for the filters of the coming file search:
+# Qdrant's graph takes only those into account that were there when it was built.
+_FILTERED = {1: {"user_email": "keyword", "conversation_id": "keyword", "document_id": "keyword"}}
+_FILTERED[2] = {**_FILTERED[1], "project_id": "keyword", "type": "keyword", "upload_time": "datetime"}
+
+
+def _ensure(index: DocIndex, existing: set[str]) -> None:
+    from qdrant_client.http import models as qm
+    qdrant = get_qdrant()
+    if index.collection not in existing:
+        sparse = {doc_keywords.VECTOR: qm.SparseVectorParams(modifier=qm.Modifier.IDF)} if index.keywords else None
+        qdrant.create_collection(
+            collection_name=index.collection,
+            vectors_config=qm.VectorParams(size=index.dim, distance=qm.Distance.COSINE),
+            sparse_vectors_config=sparse, metadata=index.metadata)
+        logger.info("Created Qdrant collection: %s", index.collection)
+    else:
+        found = qdrant.get_collection(index.collection).config.metadata or {}
+        # The first index is older than its description: without one it is as it was then.
+        first = doc_index.INDEXES["bge-base"]
+        assumed = first.metadata if index.collection == first.collection else {}
+        built_with = {k: found.get(k, assumed.get(k)) for k in index.metadata}
+        if built_with != index.metadata:
+            raise WrongIndex(f"The index {index.collection} was built with {built_with}, but "
+                             f"{index.metadata} is configured. Set DOC_ENCODER back, or build a new index.")
+        if built_with.items() - found.items():
+            qdrant.update_collection(index.collection, metadata=index.metadata)
+    for name, kind in _FILTERED[index.schema].items():
+        try:
+            qdrant.create_payload_index(collection_name=index.collection, field_name=name,
+                                        field_schema=qm.PayloadSchemaType(kind))
+        except Exception:
+            pass    # Index likely already exists; ignore.
+
+
+def ensure_collection(indexes: Optional[tuple[DocIndex, ...]] = None) -> bool:
     """
-    Create the `user_docs` Qdrant collection if it doesn't already exist, and
-    add payload indexes for user_email / conversation_id so filtered searches
-    are fast. Safe to call repeatedly. Raises WrongIndex.
+    Create the collections of the configured indexes, or of those given, if they don't exist
+    yet, with payload indexes so filtered searches are fast. Safe to call repeatedly.
+    Raises WrongIndex.
     """
     qdrant = get_qdrant()
     if qdrant is None:
-        logger.warning("Qdrant not available, skipping user_docs collection setup")
+        logger.warning("Qdrant not available, skipping the setup of the document index")
         return False
-
     try:
-        from qdrant_client.http import models as qm
-
         existing = {c.name for c in qdrant.get_collections().collections}
-        if USER_DOCS_COLLECTION not in existing:
-            qdrant.create_collection(
-                collection_name=USER_DOCS_COLLECTION,
-                vectors_config=qm.VectorParams(
-                    size=DOC_ENCODERS[DOC_ENCODER]["dim"], distance=qm.Distance.COSINE
-                ),
-                metadata=INDEX,
-            )
-            logger.info("Created Qdrant collection: %s", USER_DOCS_COLLECTION)
-        else:
-            found = qdrant.get_collection(USER_DOCS_COLLECTION).config.metadata or {}
-            built_with = {k: found.get(k, FIRST_ENCODER[k]) for k in INDEX}
-            if built_with != INDEX:
-                raise WrongIndex(f"The index {USER_DOCS_COLLECTION} was built with {built_with}, but "
-                                 f"{INDEX} is configured. Set DOC_ENCODER back, or build a new index.")
-            if built_with.items() - found.items():
-                qdrant.update_collection(USER_DOCS_COLLECTION, metadata=INDEX)
-
-        for field_name in ("user_email", "conversation_id", "document_id"):
-            try:
-                qdrant.create_payload_index(
-                    collection_name=USER_DOCS_COLLECTION,
-                    field_name=field_name,
-                    field_schema=qm.PayloadSchemaType.KEYWORD,
-                )
-            except Exception:
-                # Index likely already exists; ignore.
-                pass
-
+        for index in indexes or WRITTEN:
+            _ensure(index, existing)
         return True
     except WrongIndex:
         raise
     except Exception:
-        logger.exception("Failed to set up user_docs collection")
+        logger.exception("Failed to set up the document index")
         return False
+
+
+def in_use() -> dict:
+    """For the operator."""
+    return {"searched": WRITTEN[0].collection, "also_written": [i.collection for i in WRITTEN[1:]]}
+
+
+def _existing() -> list[DocIndex]:
+    """Every index that is there, configured or not, the searched one first."""
+    known = [*WRITTEN, *(i for i in doc_index.INDEXES.values() if i not in WRITTEN)]
+    there = {c.name for c in get_qdrant().get_collections().collections}
+    return [i for i in known if i.collection in there]
+
+
+def _in_every_index(change) -> None:
+    """Call ``change(collection)`` for each. One that fails does not keep it from the others."""
+    failed = None
+    for index in _existing():
+        try:
+            change(index.collection)
+        except Exception as e:
+            logger.warning("the index %s refused a change: %s", index.collection, type(e).__name__)
+            failed = e
+    if failed:
+        raise failed
 
 
 def search_filter(user: str, *, conversation_id: Optional[str] = None,
@@ -383,18 +422,30 @@ def search_filter(user: str, *, conversation_id: Optional[str] = None,
                            for k, v in wanted.items() if k == "user_email" or v])
 
 
-def query_points(vector: list, where: Any, limit: int) -> list:
-    return get_qdrant().query_points(
-        collection_name=USER_DOCS_COLLECTION, query=vector, query_filter=where,
-        limit=limit, with_payload=True).points
+def query_points(question: str, vector: list, where: Any, limit: int) -> list:
+    """The best passages, by meaning and, if the index has them, by keywords. Both
+    lists are asked for with the same filter."""
+    index = WRITTEN[0]
+
+    def ask(query: Any, using: Optional[str], limit: int) -> list:
+        return get_qdrant().query_points(
+            collection_name=index.collection, query=query, using=using, query_filter=where,
+            limit=limit, with_payload=True).points
+    if not index.keywords:
+        return ask(vector, None, limit)
+    depth = max(doc_keywords.DEPTH, limit)
+    words = doc_keywords.query_vector(question)
+    return doc_keywords.merge(ask(vector, None, depth),
+                              ask(words, doc_keywords.VECTOR, depth) if words else [], limit)
 
 
-def scroll_points(where: Any = None, fields: Any = True, page: int = 256) -> Iterator[dict]:
-    """The payloads of all points that match."""
+def scroll_points(where: Any = None, fields: Any = True, page: int = 256,
+                  index: Optional[DocIndex] = None) -> Iterator[dict]:
+    """The payloads of all points that match, in the searched index or the given one."""
     qdrant, offset = get_qdrant(), None
     while True:
         points, offset = qdrant.scroll(
-            collection_name=USER_DOCS_COLLECTION, scroll_filter=where, limit=page,
+            collection_name=(index or WRITTEN[0]).collection, scroll_filter=where, limit=page,
             offset=offset, with_payload=fields, with_vectors=False)
         for p in points:
             yield p.payload or {}
@@ -402,22 +453,21 @@ def scroll_points(where: Any = None, fields: Any = True, page: int = 256) -> Ite
             return
 
 
-def count_points(user: str, doc_id: str) -> int:
-    """How many chunks of this document are in the index. 0 means unsearchable."""
-    qdrant = get_qdrant()
-    if qdrant is None or not doc_id:
+def count_points(user: str, doc_id: str, index: Optional[DocIndex] = None) -> int:
+    """How many chunks of this document are in the index. 0 means unsearchable.
+    Raises IndexFailed."""
+    if not doc_id:
         return 0
+    qdrant = get_qdrant()
+    if qdrant is None:
+        raise IndexFailed("no index")
     try:
-        res = qdrant.count(collection_name=USER_DOCS_COLLECTION, exact=True,
+        res = qdrant.count(collection_name=(index or WRITTEN[0]).collection, exact=True,
                            count_filter=search_filter(user, document_id=doc_id))
         return int(getattr(res, "count", 0))
-    except Exception:
-        logger.warning("counting the points of %s failed", doc_id)
-        return 0
-
-
-class IndexFailed(Exception):
-    """The index gave no answer, which is not the same as "no such point"."""
+    except Exception as e:
+        logger.warning("counting the points of %s failed: %s", doc_id, e)
+        raise IndexFailed(str(e)) from e
 
 
 def _one_point(user: str, doc_id: str) -> Optional[dict]:
@@ -428,7 +478,7 @@ def _one_point(user: str, doc_id: str) -> Optional[dict]:
         raise IndexFailed("no index")
     try:
         points, _ = qdrant.scroll(
-            collection_name=USER_DOCS_COLLECTION, limit=1, with_vectors=False,
+            collection_name=WRITTEN[0].collection, limit=1, with_vectors=False,
             scroll_filter=search_filter(user, document_id=doc_id),
             with_payload=["filename", "conversation_id", "project_id"])
         return (points[0].payload or {}) if points else None
@@ -437,11 +487,27 @@ def _one_point(user: str, doc_id: str) -> Optional[dict]:
         raise IndexFailed(str(e)) from e
 
 
-def _delete_points(user: str, doc_id: str) -> None:
+def _delete_from(collection: str, user: str, doc_id: str, keep: Iterable[str] = ()) -> None:
+    """Remove the points of a document, except those with an id in ``keep``."""
     from qdrant_client.http import models as qm
-    get_qdrant().delete(collection_name=USER_DOCS_COLLECTION,
-                        points_selector=qm.FilterSelector(
-                            filter=search_filter(user, document_id=doc_id)))
+    where = search_filter(user, document_id=doc_id)
+    if keep:
+        where.must_not = [qm.HasIdCondition(has_id=list(keep))]
+    get_qdrant().delete(collection_name=collection, points_selector=qm.FilterSelector(filter=where))
+
+
+def _delete_points(user: str, doc_id: str) -> None:
+    _in_every_index(lambda collection: _delete_from(collection, user, doc_id))
+
+
+def _file_points(collection: str, where: Any, value: Optional[str], field: str = "project_id") -> None:
+    """Put the points into a project, or into none. The same for a chat."""
+    from qdrant_client.http import models as qm
+    points = qm.FilterSelector(filter=where)
+    if value:
+        get_qdrant().set_payload(collection_name=collection, payload={field: value}, points=points)
+    else:
+        get_qdrant().delete_payload(collection_name=collection, keys=[field], points=points)
 
 
 # ==============================================================================
@@ -644,19 +710,56 @@ async def new_document(user: str, filename: str, conversation_id: Optional[str] 
     return doc_id, os.path.join(folder, name)
 
 
-async def add_points(user: str, doc_id: str, points: list) -> int:
-    """Put a document's chunks into the index. 0 if it was deleted meanwhile."""
-    def write() -> None:
-        ensure_collection()
-        get_qdrant().upsert(collection_name=USER_DOCS_COLLECTION, points=points)
+def point_id(user: str, doc_id: str, number: int) -> str:
+    """The same passage always gets the same id. So a document that the service and
+    reindex_user_docs.py write at the same moment is not there twice."""
+    return str(uuid.uuid5(uuid.NAMESPACE_OID, f"{user}\n{doc_id}\n{number}"))
 
-    await asyncio.to_thread(write)
+
+async def add_points(user: str, doc_id: str, index: DocIndex, points: Iterable,
+                     project_id: Optional[str] = None) -> int:
+    """Put a document's chunks into an index, in place of those it has there.
+    ``project_id`` is the one the points carry. 0 if the document was deleted meanwhile.
+
+    A new document is there whole or not at all. When one that was there cannot be
+    replaced, its old points stay, because they can be the last copy of its text;
+    reindex_user_docs.py sees the mixture."""
+    def write() -> int:
+        ensure_collection((index,))
+        new = not count_points(user, doc_id, index)
+        ids: list[str] = []
+        todo = iter(points)
+        try:
+            while batch := list(islice(todo, UPSERT_POINTS)):
+                get_qdrant().upsert(collection_name=index.collection, points=batch)
+                ids += [p.id for p in batch]
+            _delete_from(index.collection, user, doc_id, keep=ids)
+        except Exception:
+            try:
+                if new:
+                    _delete_from(index.collection, user, doc_id)
+            except Exception as e:
+                logger.warning("%s may be incomplete in %s: %s", doc_id, index.collection, type(e).__name__)
+            raise
+        return len(ids)
+
+    n, failed = 0, None
+    try:
+        n = await asyncio.to_thread(write)
+    except Exception as e:
+        failed = e
     # After writing: a deletion marks the record before it removes the points,
-    # so either it sees these points or this sees the mark.
-    if not await drop_unreadable(user, [doc_id]):
-        await asyncio.to_thread(_delete_points, user, doc_id)
+    # so either it sees these points or this sees the mark. The same for a project.
+    row = (await _rows([doc_id])).get(doc_id)
+    if row is not None and not _owns(row, user):
+        await asyncio.to_thread(_delete_from, index.collection, user, doc_id)
         return 0
-    return len(points)
+    if row is not None and row["project_id"] != (project_id or None):
+        await asyncio.to_thread(_file_points, index.collection,
+                                search_filter(user, document_id=doc_id), row["project_id"])
+    if failed:
+        raise failed
+    return n
 
 
 def _remove_content(user: str, doc_id: str) -> bool:
@@ -707,11 +810,10 @@ def _held_by_others(user: str, doc_id: str) -> bool:
 
     def field(key: str, value: str):
         return qm.FieldCondition(key=key, match=qm.MatchValue(value=value))
+    where = qm.Filter(must=[field("document_id", doc_id)], must_not=[field("user_email", user)])
     try:
-        return bool(qdrant.scroll(
-            collection_name=USER_DOCS_COLLECTION, limit=1, with_payload=False, with_vectors=False,
-            scroll_filter=qm.Filter(must=[field("document_id", doc_id)],
-                                    must_not=[field("user_email", user)]))[0])
+        return any(qdrant.scroll(collection_name=i.collection, limit=1, with_payload=False,
+                                 with_vectors=False, scroll_filter=where)[0] for i in _existing())
     except Exception as e:
         logger.warning("looking up %s in the index failed: %s", doc_id, e)
         return False
@@ -753,13 +855,9 @@ async def unfile_project(user: str, project_id: str) -> None:
             "WHERE project_id = ? AND user_email = ?", (_iso(), project_id, _norm(user)))
 
     def clear() -> None:
-        from qdrant_client.http import models as qm
-        qdrant = get_qdrant()
-        if qdrant is not None:
-            qdrant.delete_payload(
-                collection_name=USER_DOCS_COLLECTION, keys=["project_id"],
-                points=qm.FilterSelector(
-                    filter=search_filter(user, project_id=project_id)))
+        if get_qdrant() is not None:
+            _in_every_index(lambda collection: _file_points(
+                collection, search_filter(user, project_id=project_id), None))
     await asyncio.to_thread(clear)
 
 
@@ -768,13 +866,14 @@ async def unfile_project(user: str, project_id: str) -> None:
 # ==============================================================================
 
 def _survey_points() -> dict[str, dict[str, dict]]:
-    """``{document id: {user key as stored: payload}}``. Raises if the index
-    cannot be read to its end."""
+    """``{document id: {user key as stored: payload}}`` over every index. Raises if
+    one cannot be read to its end."""
     out: dict[str, dict[str, dict]] = {}
     fields = ["document_id", "user_email", "filename", "conversation_id", "project_id", "upload_time"]
-    for p in scroll_points(fields=fields, page=1000):
-        if _valid_id(p.get("document_id")) and isinstance(p.get("user_email"), str):
-            out.setdefault(p["document_id"], {}).setdefault(p["user_email"], p)
+    for index in _existing():
+        for p in scroll_points(fields=fields, page=1000, index=index):
+            if _valid_id(p.get("document_id")) and isinstance(p.get("user_email"), str):
+                out.setdefault(p["document_id"], {}).setdefault(p["user_email"], p)
     return out
 
 
@@ -862,7 +961,8 @@ async def backfill() -> dict[str, int]:
                 new.append(_new_row(doc_id, only, next(iter(by_hash.values()), None),
                                     next(iter(by_key.values()), None)))
         elif row["deleted_at"] is not None:
-            for key in {k for k in by_key if _norm(k) == row["user_email"]} | (
+            # Points under another key are left from a move of user keys that missed an index.
+            for key in {k for k in by_key if _norm(k) == row["user_email"] or user_hash(k) not in by_hash} | (
                     {row["user_email"]} if user_hash(row["user_email"]) in by_hash else set()):
                 counts["deletions_finished"] += await asyncio.to_thread(_remove_content, key, doc_id)
         elif only is not None and only != _norm(row["user_email"]):

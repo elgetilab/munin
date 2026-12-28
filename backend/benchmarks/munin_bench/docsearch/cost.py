@@ -11,8 +11,10 @@ import sys
 import time
 from pathlib import Path
 
+import doc_chunks
+import docparse
+
 from . import arms
-from . import chunks as ch
 from .run import FIX, isolate, load
 
 
@@ -123,8 +125,9 @@ def main() -> None:
     tokenizer = getattr(model, "model", model).tokenizer
     split = ds.chunk_text
     if a.chunk_tokens:
-        limit = ch.room(tokenizer, min(a.chunk_tokens, e.max_tokens), e.passage)
-        split = lambda text: ch.chunk_tokens(text, tokenizer, limit)   # noqa: E731
+        limit = arms.room_left(arms.Arm(a.encoder, a.chunk_tokens), tokenizer)
+        split = lambda text: [p.text for p in doc_chunks.split(   # noqa: E731
+            docparse.Parsed("ok", [docparse.Block(text)]), tokenizer, limit)]
     model.encode("warm up")
     out["with_encoder_mb"] = memory()["now"]
     questions = [e.query + q["query"] for q in load()[1][:60]]

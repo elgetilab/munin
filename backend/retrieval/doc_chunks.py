@@ -1,0 +1,128 @@
+"""Token-aware passages of an uploaded document, each with its place in it.
+
+For the indexes with chunk_tokens (doc_index.py). The others use document_store.chunk_text,
+which papers need as it is.
+"""
+from __future__ import annotations
+
+import re
+from bisect import bisect_right
+from dataclasses import dataclass, field
+from typing import Iterator
+
+import docparse
+
+OVERLAP = 0.1   # as chunk_text: 50 of 512
+# The tokenizer returns a Python object per token. For a 20 MB text that would be a gigabyte
+# at once, so longer ones are cut in pieces of this many characters, without an overlap there.
+WINDOW = 200_000
+_BREAKS = (re.compile(r"\n\s*\n"), re.compile(r"\n|(?<=[.!?])\s+"), re.compile(r"\s+"))
+
+
+@dataclass(slots=True)
+class Passage:
+    """``place``: ``start`` and ``end`` in ``Parsed.text()``, ``page`` and ``page_end``,
+    ``heading`` and ``sheet``, each only if it is known."""
+    text: str
+    place: dict = field(default_factory=dict)
+
+
+def token_spans(tokenizer, text: str, special: bool = False) -> list[tuple[int, int]]:
+    enc = tokenizer(text, add_special_tokens=special, return_offsets_mapping=True, verbose=False)
+    return [tuple(o) for o in enc["offset_mapping"]]
+
+
+def room(tokenizer, max_tokens: int) -> int:
+    """Tokens left for text. Two are kept free, because a slice can split into
+    one token more than the same place inside the whole text."""
+    return max_tokens - len(token_spans(tokenizer, "", special=True)) - 2
+
+
+def cut(text: str, tokenizer, limit: int) -> Iterator[tuple[int, int]]:
+    """Slices with at most `limit` tokens. Each ends at the last paragraph break in
+    its second half, else at a line or sentence end, else between words. The next one
+    repeats about a tenth of it."""
+    spans = [s for s in token_spans(tokenizer, text) if s[1] > s[0]]
+    first = 0
+    while first < len(spans):
+        start = spans[first][0]
+        last = min(first + limit, len(spans))
+        end = spans[last - 1][1]
+        if last < len(spans):
+            half = spans[first + limit // 2][0]
+            for br in _BREAKS:
+                cuts = [m.start() for m in br.finditer(text, half, min(end + 1, len(text)))]
+                if cuts:
+                    end = cuts[-1]
+                    break
+        piece = text[start:end]
+        if piece.strip():
+            yield start + len(piece) - len(piece.lstrip()), start + len(piece.rstrip())
+        while last > first + 1 and spans[last - 1][1] > end:
+            last -= 1
+        if last >= len(spans):
+            break
+        # Step back for the overlap, then forward to the start of a word.
+        back = max(first + 1, last - int(limit * OVERLAP))
+        while back < last and not re.search(r"\s", text[spans[back][0] - 1:spans[back][0] + 1]):
+            back += 1
+        first = back
+
+
+def _windows(text: str) -> Iterator[tuple[int, int]]:
+    start = 0
+    while len(text) - start > WINDOW:
+        end = text.rfind("\n", start + WINDOW // 2, start + WINDOW)
+        end = end if end > 0 else start + WINDOW
+        yield start, end
+        start = end
+    yield start, len(text)
+
+
+def _stretches(doc: docparse.Parsed) -> list[tuple[int, int, docparse.Block]]:
+    """Where each stretch without a difference between index_text() and text() starts in
+    the two: a whole block, or one row of a table, because index_text() puts a blank line
+    between rows."""
+    out, in_index, in_text = [], 0, 0
+    for block in doc.blocks:
+        rows = block.text.split("\n") if block.kind == "table" else [block.text]
+        for row in rows:
+            out.append((in_index, in_text, block))
+            in_index += len(row) + 2
+            in_text += len(row) + 1
+        in_text += 1
+    return out
+
+
+def split(doc: docparse.Parsed, tokenizer, max_tokens: int) -> list[Passage]:
+    """The passages of a document, each at most ``max_tokens`` long with the marks that
+    the encoder adds."""
+    text = doc.index_text().replace("\r\n", " \n").replace("\r", "\n")   # keeps its length
+    limit, stretches = room(tokenizer, max_tokens), _stretches(doc)
+    starts = [s[0] for s in stretches]
+    out = []
+    for window, until in _windows(text):
+        piece = text[window:until]
+        window += len(piece) - len(piece.lstrip())
+        for start, end in cut(piece.strip(), tokenizer, limit):
+            start, end = window + start, window + end
+            a = stretches[bisect_right(starts, start) - 1]
+            b = stretches[bisect_right(starts, end - 1) - 1]
+            own = a[2].kind == "heading"    # Block.heading is the one before the block
+            place = {"start": a[1] + start - a[0], "end": b[1] + end - b[0],
+                     "page": a[2].page, "page_end": b[2].page,
+                     "heading": a[2].text[:docparse.MAX_HEADING] if own else a[2].heading,
+                     "sheet": a[2].sheet}
+            out.append(Passage(text[start:end], {k: v for k, v in place.items() if v is not None}))
+    return out
+
+
+def joined(texts: list[str]) -> str:
+    """The text that passages were cut from, for a document of which only these are left.
+    Both splitters repeat the end of a passage at the start of the next one."""
+    out = texts[0] if texts else ""
+    for text in texts[1:]:
+        # Below ten characters an equal end and start can be chance.
+        shared = next((n for n in range(min(len(out), len(text), 2000), 9, -1) if out.endswith(text[:n])), 0)
+        out += text[shared:] if shared else "\n\n" + text
+    return out

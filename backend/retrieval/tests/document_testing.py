@@ -71,16 +71,26 @@ DOCS = [doc(n) for n in STORE]
 RECORDED_OWNER = {1: ANN, 2: ANN, 3: ANN, 4: ANN, 5: ANN, 6: BEN, 7: BEN, 8: BEN, 9: CARA.lower()}
 
 
+def words(text, add_special_tokens=False, **_):
+    """Stands in for a tokenizer: a token per word, and one mark before and after."""
+    spans = [m.span() for m in re.finditer(r"\w+|[^\w\s]", text)]
+    return {"offset_mapping": [(0, 0), *spans, (0, 0)] if add_special_tokens else spans}
+
+
 class Encoder:
     """Bag of words by hash, so that equal texts give equal vectors everywhere."""
+    passage_tokenizer = staticmethod(words)
+
+    def __init__(self, name: str = "bge-base"):
+        self.dim = DA.doc_index.INDEXES[name].dim
 
     def encode(self, texts, show_progress_bar=False):
         import numpy as np
         one = isinstance(texts, str)
-        out = np.zeros((1 if one else len(texts), 768), dtype="float32")
+        out = np.zeros((1 if one else len(texts), self.dim), dtype="float32")
         for row, text in zip(out, [texts] if one else texts):
             for word in re.findall(r"\w+", text.lower()):
-                row[int(hashlib.sha256(word.encode()).hexdigest(), 16) % 768] += 1
+                row[int(hashlib.sha256(word.encode()).hexdigest(), 16) % self.dim] += 1
         return out[0] if one else out
 
 
@@ -109,7 +119,7 @@ async def build(client) -> None:
                 payload={"user_email": user, "conversation_id": chat, "project_id": project,
                          "document_id": doc(n), "filename": name, "chunk_index": 0, "chunk_text": text,
                          "total_chunks": 1, "upload_time": f"2026-10-{n:02d}T00:00:00Z"}))
-    client.upsert(DA.USER_DOCS_COLLECTION, points)
+    client.upsert(DA.WRITTEN[0].collection, points)
     now = "2026-10-01T00:00:00Z"
     async with chat_store.write_txn() as db:
         for cid, user in (("c-ann", ANN), ("c-ben", BEN)):
@@ -170,7 +180,7 @@ def run(body, *, store: bool = True):
         os.makedirs(DA.USER_DOCS_DIR)
         os.makedirs(DA.OCR_CACHE_DIR)
         DA.get_qdrant = lambda: client
-        DS.get_doc_encoder = lambda: Encoder()
+        DS.get_doc_encoder = lambda name="bge-base": Encoder(name)
         if hasattr(DS, "get_document_file_path"):       # the old code
             DS.USER_DOCS_DIR, DS.get_qdrant = DA.USER_DOCS_DIR, DA.get_qdrant
         use_check(False)

@@ -144,6 +144,12 @@ class _FakeQdrant:
     def upsert(self, collection_name, points):
         self.points.extend(points)
 
+    def delete(self, collection_name, points_selector):
+        """What an upload clears away first; here is never anything."""
+
+    def count(self, **_):
+        return 0
+
 
 class _FakeBGE:
     def encode(self, chunks, show_progress_bar=False):
@@ -159,8 +165,8 @@ def _run_upload(tmpdir, filename, payload, qdrant=None, bge=None):
     DA.USER_DOCS_DIR = tmpdir
     DA.PARSED_DIR = os.path.join(tmpdir, "parsed")
     DA.get_qdrant = lambda: qdrant
-    DS.get_doc_encoder = lambda: bge
-    DA.ensure_collection = lambda: True
+    DS.get_doc_encoder = lambda name: bge
+    DA.ensure_collection = lambda *_: True
     try:
         return asyncio.run(DS.upload_document(
             filename=filename, file_bytes=payload, user_email="u@example.org"))

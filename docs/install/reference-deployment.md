@@ -70,6 +70,10 @@ Persona files load only when retrieval starts, so deploy them together:
 
 ## Serving the model through SLURM
 
+`deploy.sh models` puts the embedding models under `/opt/munin/data/models`. Moving the search in
+uploaded documents to the multilingual index is a runbook of its own:
+[DOCUMENT-INDEX.md](../ops/DOCUMENT-INDEX.md).
+
 The backbone is one file, `backend/config/models/<slug>.env` (checkpoint,
 parsers, sampling, context window). `deploy.sh model activate <slug>` makes it
 the production profile and stages its tokenizer; `deploy.sh model status`

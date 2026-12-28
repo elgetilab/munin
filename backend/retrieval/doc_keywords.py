@@ -1,8 +1,9 @@
-"""The keyword half of the C4 arms (ADR 0012): our code makes the terms, Qdrant
-weighs them by rarity (IDF modifier), and the two lists are merged by rank.
+"""The keyword half of the search in uploaded documents (ADR 0012): our code makes the
+terms, Qdrant weighs them by rarity (IDF modifier), and the two lists are merged by rank.
 
-All constants are the usual published defaults and were fixed before the first
-run. They are not tuned on the 146 questions.
+All constants are the usual published defaults, fixed before the first measurement
+(docs/DOCSEARCH-ARMS.md). The stored vectors depend on everything here except merge: after a
+change old and new ones do not fit together, so it needs a new index (doc_index.py, keywords).
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ K1, B, AVG_TERMS = 1.2, 0.75, 256   # BM25, with a fixed average length as in Qd
 RRF_K = 60
 TIE = 1e-5                          # scores this close are equal; the server counts in 32 bit
 DEPTH = 50                          # candidates per list before merging
+VECTOR = "terms"                    # the keyword vector beside the unnamed dense one
 
 _UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})
 _WORD = re.compile(r"[^\W_]+(?:[-./,:+][^\W_]+)*")   # an underscore separates, as in file names
@@ -97,7 +99,7 @@ def merge(dense: list, keyword: list, limit: int) -> list:
     Unlike the server's own fusion, hits with equal scores share one position,
     and what is still level goes by dense position, file name and passage. Near
     copies (weekly minutes, orders) often have equal keyword scores. Without
-    this the point ids decide, and those are random and new at every upload.
+    this the point ids decide, and those are different at every upload.
     """
     score: dict = {}
     point: dict = {}

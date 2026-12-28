@@ -28,6 +28,8 @@ compose file and redeploying.
 | `SPECTER_MODEL_PATH` / `BGE_MODEL_PATH` / `BGE_LARGE_MODEL_PATH` | `/models/*` | `database.py` |
 | `PAPER_ENCODER` | `bge-large` | `database.py` (paired, see below) |
 | `PAPERS_COLLECTION` | `papers_bge` | `database.py` (paired, see below) |
+| `DOC_ENCODER` | `bge-base` | `doc_index.py`: the index of uploaded documents that is searched, `bge-base` or `granite-107m` ([DOCUMENT-INDEX.md](../../docs/ops/DOCUMENT-INDEX.md)) |
+| `DOC_ENCODER_SECOND` | empty | `doc_index.py`: an index that is written too, to move from one to the other |
 | `QWEN_TOKENIZER_PATH` | `/models/qwen/tokenizer.json` | `chat_context.py` |
 | `PAPERS_PDF_DIR` | `/papers` | `database.py` |
 | `CHATS_DB_PATH` / `USER_DOCS_DIR` | `/data/chats.db` / `/data/user_docs` | `chat_store.py`, `document_store.py` |

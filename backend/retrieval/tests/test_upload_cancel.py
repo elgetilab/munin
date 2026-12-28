@@ -69,6 +69,12 @@ class _FakeQdrant:
     def upsert(self, collection_name, points) -> None:
         self.points.extend(points)
 
+    def delete(self, collection_name, points_selector) -> None:
+        """What an upload clears away first; here is never anything."""
+
+    def count(self, **_) -> int:
+        return 0
+
 
 class _SlowBGE:
     """Stands in for the model: slow per text, and records the largest batch."""
@@ -94,8 +100,8 @@ def _with_store(run) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         DA.USER_DOCS_DIR = tmp
         DA.get_qdrant = lambda: qdrant
-        DS.get_doc_encoder = lambda: bge
-        DA.ensure_collection = lambda: None
+        DS.get_doc_encoder = lambda name: bge
+        DA.ensure_collection = lambda *_: None
         try:
             run(DS, qdrant, bge)
         finally:

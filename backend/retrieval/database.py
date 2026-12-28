@@ -6,6 +6,8 @@ import logging
 import os
 import threading
 
+import doc_index
+
 logger = logging.getLogger(__name__)
 
 # ==============================================================================
@@ -36,16 +38,6 @@ BGE_LARGE_MODEL_PATH = os.getenv("BGE_LARGE_MODEL_PATH", "/models/bge-large")
 # SPECTER. Must match the eval bake-off or the recall gain shrinks.
 _BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 PAPER_QUERY_PREFIX = _BGE_QUERY_INSTRUCTION if PAPER_ENCODER == "bge-large" else ""
-
-# Encoder of uploaded documents (ADR 0011). Named apart from get_bge(), whose other
-# users (router, Notion, ranking without a corpus) have thresholds tuned to it.
-# The index keeps this name and refuses another encoder, also one of equal width
-# (document_access.ensure_collection), so a new encoder needs a new index.
-DOC_ENCODERS = {"bge-base": {"dim": 768, "query_prefix": ""}}
-DOC_ENCODER = os.getenv("DOC_ENCODER") or "bge-base"
-if DOC_ENCODER not in DOC_ENCODERS:
-    raise RuntimeError(f"DOC_ENCODER={DOC_ENCODER} is not one of: {', '.join(DOC_ENCODERS)}")
-DOC_QUERY_PREFIX = DOC_ENCODERS[DOC_ENCODER]["query_prefix"]   # questions only
 
 # MUNIN_CORPUS=0 runs with no shared paper corpus, on a host too small for one
 # (backend/docker/lite.yml). Only BGE-base loads, and it also ranks web and
@@ -444,6 +436,11 @@ class _OneAtATimeEncoder:
         with self._lock:
             return self._model.encode(*args, **kwargs)
 
+    def passage_tokenizer(self, *args, **kwargs):
+        """To cut passages with. Not a copy of its own: that would take 260 MB."""
+        with self._lock:
+            return self._model.tokenizer(*args, **kwargs)
+
     def __getattr__(self, name):
         return getattr(self._model, name)
 
@@ -462,9 +459,25 @@ def get_bge():
     return _bge
 
 
-def get_doc_encoder():
-    """Encoder of uploaded documents, selected by DOC_ENCODER."""
-    return get_bge()   # the only choice so far, and one copy in memory
+_doc_encoders: dict = {}
+_doc_encoders_lock = threading.Lock()
+
+
+def get_doc_encoder(name: str = "bge-base"):
+    """Encoder of uploaded documents, by its name in doc_index.INDEXES. Named apart from
+    get_bge(), whose other users (router, Notion, ranking without a corpus) have thresholds
+    tuned to it. Raises when the files of the model are not the pinned ones."""
+    if name == "bge-base":
+        return get_bge()   # one copy in memory
+    with _doc_encoders_lock:
+        if name not in _doc_encoders:
+            folder = doc_index.model_folder(name)
+            doc_index.check_model(name, folder)
+            from sentence_transformers import SentenceTransformer
+            _doc_encoders[name] = _OneAtATimeEncoder(SentenceTransformer(
+                folder, local_files_only=True, model_kwargs={"dtype": "float32"}))
+            logger.info("Document encoder %s loaded", name)
+        return _doc_encoders[name]
 
 
 def is_specter_loaded() -> bool:

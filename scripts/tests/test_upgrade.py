@@ -56,7 +56,7 @@ def py(cwd, env, code):
 
 
 class Qdrant:
-    """The three calls the move makes, over a list of payloads."""
+    """The few calls the move makes, over a list of payloads."""
     def __init__(self, points):
         self.points = points
         outer = self
@@ -67,7 +67,9 @@ class Qdrant:
             def reply(self, body, code=200):
                 self.send_response(code); self.end_headers(); self.wfile.write(json.dumps(body).encode())
 
-            def do_GET(self): self.reply({})
+            def do_GET(self):
+                names = [] if outer.points is None else [{"name": "user_docs"}]
+                self.reply({"result": {"collections": names}})
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -197,11 +199,12 @@ class Install:
         return json.loads(py(ROOT / "backend/retrieval", self.chats, f"""
             import asyncio, json, sys, types
             class Index:
+                def get_collections(self):
+                    return types.SimpleNamespace(collections=[types.SimpleNamespace(name="user_docs")])
                 def scroll(self, **k):
                     return [types.SimpleNamespace(payload=p) for p in {self.qdrant.points!r}], None
             sys.modules["database"] = types.SimpleNamespace(
-                get_qdrant=Index, DOC_ENCODER="bge-base", DOC_QUERY_PREFIX="",
-                DOC_ENCODERS={{"bge-base": {{"dim": 768, "query_prefix": ""}}}})
+                get_qdrant=Index)
             import chat_store as cs, document_access as da
             da.ensure_collection = lambda: True
             async def go():

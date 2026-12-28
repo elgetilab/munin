@@ -7,7 +7,10 @@ import types
 
 import pytest
 
-from munin_bench.docsearch import arms, chunks, compare_arms, cost, keywords as kw
+from munin_bench.docsearch import arms, chunks, compare_arms, cost  # this finds the next two
+
+import doc_chunks
+import doc_keywords as kw
 
 
 # --- terms -------------------------------------------------------------------
@@ -83,6 +86,10 @@ def tokenizer(text, add_special_tokens=False, return_offsets_mapping=True, verbo
     return {"offset_mapping": [(0, 0), *spans, (0, 0)] if add_special_tokens else spans}
 
 
+def chunk(text, limit):
+    return [text[a:b] for a, b in doc_chunks.cut(text, tokenizer, limit)]
+
+
 def count(text):
     return len(tokenizer(text)["offset_mapping"])
 
@@ -92,7 +99,7 @@ TEXT = "\n\n".join(f"Absatz {i}. " + " ".join(f"Wort{i}x{j}" for j in range(i % 
 
 @pytest.mark.parametrize("limit", [20, 64, 200])
 def test_chunks_keep_the_limit_and_lose_nothing(limit):
-    got = chunks.chunk_tokens(TEXT, tokenizer, limit)
+    got = chunk(TEXT, limit)
     assert max(map(count, got)) <= limit
     at = 0
     for c in got:                       # slices of the text, in order, without gaps
@@ -103,15 +110,15 @@ def test_chunks_keep_the_limit_and_lose_nothing(limit):
 
 
 def test_chunks_of_odd_texts():
-    assert chunks.chunk_tokens("", tokenizer, 64) == chunks.chunk_tokens(" \n ", tokenizer, 64) == []
-    assert chunks.chunk_tokens("kurz", tokenizer, 64) == ["kurz"]
+    assert chunk("", 64) == chunk(" \n ", 64) == []
+    assert chunk("kurz", 64) == ["kurz"]
     endless = "x" * 5000                # no place to break at all
-    got = chunks.chunk_tokens(endless, tokenizer, 64)
+    got = chunk(endless, 64)
     assert max(map(count, got)) <= 64 and sum(map(len, got)) >= 5000
 
 
 def test_a_chunk_ends_at_a_paragraph_when_there_is_one():
-    got = chunks.chunk_tokens("a b c d e f\n\ng h i j k l m n", tokenizer, 10)
+    got = chunk("a b c d e f\n\ng h i j k l m n", 10)
     assert got[0] == "a b c d e f"
 
 
@@ -136,7 +143,7 @@ def test_prefixes():
     assert arms.Arm().query_prefix == ""                       # today
     assert arms.Arm(instruction=True).query_prefix.startswith("Represent")
     seen = []
-    model = types.SimpleNamespace(encode=lambda x, **k: seen.append(x))
+    model = types.SimpleNamespace(encode=lambda x, **k: seen.append(x), tokenizer=None)
     encoder = arms.PrefixEncoder(model, "passage: ")
     encoder.encode(["a"])
     encoder.encode("query: b")

@@ -12,8 +12,9 @@ import asyncio
 import json
 import uuid
 
+import doc_keywords as kw
+
 from . import arms
-from . import keywords as kw
 from .run import DEPTH, USER, isolate, load, upload_all
 from .score import rank_file, rank_passage, slices
 
@@ -78,30 +79,32 @@ async def check(arm: arms.Arm, url: str) -> dict:
     manifest, questions = load()
     ds, memory = isolate()
     import document_access as da
-    arms.apply(arm, ds, memory)
+    arms.apply(arm, ds)
     server = QdrantClient(url=url, timeout=60)
     if server.get_collections().collections:
         raise SystemExit("the server is not empty, refusing to run")   # never somebody's data
     await upload_all(ds, manifest)
-    name, encoder = da.USER_DOCS_COLLECTION, ds.get_doc_encoder()
-    arms.create_collection(server, name, arms.ENCODERS[arm.encoder].dim, da.INDEX)
+    [index] = da.WRITTEN
+    name, encoder = index.collection, ds.get_doc_encoder(index.encoder)
     da.get_qdrant = lambda: server
-    if not da.ensure_collection():   # the real payload indexes, and the encoder check
-        raise SystemExit("the collection was not accepted")
+    if not da.ensure_collection():
+        raise SystemExit("the collection was not created")
     result: dict = {"server": server.info().version, "arm": arm.meta(), "points": copy_points(memory, server, name)}
-    vector = {q["id"]: encoder.encode(ds.DOC_QUERY_PREFIX + q["query"]).tolist() for q in questions}
+    vector = {q["id"]: encoder.encode(index.query_prefix + q["query"]).tolist() for q in questions}
 
     def lists(client, user: str, q: dict) -> dict[str, list]:
         where = da.search_filter(user)
         dense = client.query_points(name, query=vector[q["id"]], query_filter=where, limit=kw.DEPTH).points
-        keyword = arms.keyword_points(client, name, q["query"], where, kw.DEPTH)
+        words = kw.query_vector(q["query"])
+        keyword = client.query_points(name, query=words, using=kw.VECTOR, query_filter=where,
+                                      limit=kw.DEPTH).points if words else []
         return {"dense": dense, "keywords": keyword, "merged": kw.merge(dense, keyword, DEPTH)}
 
     def fused_by_server(user: str, q: dict) -> list:
         where = da.search_filter(user)
         parts = [qm.Prefetch(query=vector[q["id"]], filter=where, limit=kw.DEPTH)]
         if (sparse := kw.query_vector(q["query"])) is not None:
-            parts.append(qm.Prefetch(query=sparse, using=arms.SPARSE, filter=where, limit=kw.DEPTH))
+            parts.append(qm.Prefetch(query=sparse, using=kw.VECTOR, filter=where, limit=kw.DEPTH))
         return server.query_points(name, prefetch=parts, query=qm.RrfQuery(rrf=qm.Rrf(k=kw.RRF_K)), limit=DEPTH).points
 
     def round_(users: list[str]) -> dict:
