@@ -58,7 +58,7 @@ is one branch. "CP" is the CORE-PLAN item.
 | **A1** Account lifecycle hardening | new | S | |
 | **A2** Safe upgrade and release line | 12 | M | |
 | **A3** Document-search baseline | 0 | M | |
-| **A4** Baseline and noise reference on the current model | new | S code, long runs | |
+| **A4** Baseline and noise reference on the current model (done) | new | S code, long runs | |
 
 **A1.** Small fixes in `frontend/auth` and `frontend/gateway` that must exist before any
 access right refers to a user or group. The details are with the owner, not in this
@@ -125,7 +125,15 @@ build, same arguments (two GPUs, 262,144 window, 8 requests), a KV cache of 2.13
 against 2.14M, 193 against 187 tokens per second. It takes both GPUs; one GPU only
 allows a 65,536 window. A test instance uses it with
 `deploy.sh instance up <slug> --name <n> --vllm-url URL --serve tp2`, and
-`benchmarks/scripts/noise_reference.sh` drives the six runs. The runs are still open.
+`benchmarks/scripts/noise_reference.sh` drives the six runs.
+
+*Result (2026-12-27, `2026-12-27_full-a4g1-r1` to `a4g2-r3`):* done, all 111 cases in every
+run, no infrastructure errors.
+- The two groups pass 35.7 and 34.0 cases on average; single runs range from 31 to 38. The
+  comparison calls that "within noise", as it should for identical code.
+- With this set, three runs against three must differ by about 8 passed cases before the
+  difference counts, or by about 23 of 349 rubric points. One run against one says little.
+- With only two Qwen4 groups, the drift between batches still rests on the older sets.
 
 Found on the way: only the vLLM start scripts set `VLLM_MAX_CONTEXT`. After every
 `deploy.sh retrieval` on the large window, chats kept 60,000 tokens of context instead of
