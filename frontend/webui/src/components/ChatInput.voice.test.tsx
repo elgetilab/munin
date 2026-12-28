@@ -66,7 +66,8 @@ describe('voice gating', () => {
     render(<ReplyActions content="A reply." replyNumber={1} latest canReport={false} />);
     expect(await screen.findByRole('button', { name: 'Dictate' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start voice call' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Read aloud' })).toBeInTheDocument();
+    // Another component, with its own request for the voice status.
+    expect(await screen.findByRole('button', { name: 'Read aloud' })).toBeInTheDocument();
   });
 
   it('hides the call button when call mode is off', async () => {

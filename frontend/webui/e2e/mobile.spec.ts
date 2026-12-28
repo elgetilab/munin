@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { installMocks } from './fixtures/mock';
 import { installJobsMocks } from './fixtures/jobs';
 import { conversationSummary } from './fixtures/scenarios';
@@ -562,12 +562,8 @@ test.describe('drag gestures on a phone', () => {
     await page.mouse.up();
   }
 
-  async function openSources(page: Page) {
-    await page.getByRole('button', { name: 'Chat options' }).tap();
-    await page.getByRole('menuitemcheckbox', { name: /Sources/ }).tap();
-    const panel = page.getByTestId('knowledge-panel');
-    await expect(panel).toBeVisible();
-    // Settled once its top stops moving (it rises into view).
+  /** Waits until the sheet's top stops moving. */
+  async function settled(panel: Locator) {
     let last = -1;
     await expect.poll(async () => {
       const y = (await panel.boundingBox())?.y ?? -1;
@@ -575,6 +571,14 @@ test.describe('drag gestures on a phone', () => {
       last = y;
       return still;
     }).toBe(true);
+  }
+
+  async function openSources(page: Page) {
+    await page.getByRole('button', { name: 'Chat options' }).tap();
+    await page.getByRole('menuitemcheckbox', { name: /Sources/ }).tap();
+    const panel = page.getByTestId('knowledge-panel');
+    await expect(panel).toBeVisible();
+    await settled(panel);
     return panel;
   }
 
@@ -617,6 +621,7 @@ test.describe('drag gestures on a phone', () => {
     await drag(page, browserName, start, { x: start.x, y: start.y - 250 });
     await expect(panel).toHaveAttribute('data-sheet', 'full');
     await expect.poll(async () => (await panel.boundingBox())!.height).toBeGreaterThan(844 * 0.9);
+    await settled(panel);
 
     // A short drag down from full height settles at half, not closed.
     const top = await handle(page);
@@ -624,7 +629,9 @@ test.describe('drag gestures on a phone', () => {
     await expect(panel).toHaveAttribute('data-sheet', 'half');
     await expect(panel).toBeVisible();
 
-    // A long drag down closes it and stays in the chat.
+    // A long drag down closes it and stays in the chat. `data-sheet` changes
+    // before the sheet has moved, so wait before looking for the handle.
+    await settled(panel);
     const half = await handle(page);
     await drag(page, browserName, half, { x: half.x, y: Math.min(half.y + 300, 830) });
     await expect(panel).toBeHidden();
