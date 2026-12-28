@@ -69,9 +69,17 @@ POLICIES (db: --on-conflict; files and qdrant: --on-conflict)
 
 LIMITS (inherent to an additive merge)
 
-  * Deletions do not propagate. A conversation deleted on the target after the
-    source copy was taken comes back if it is in scope; use --since to keep the
-    scope to what was written during the failover window.
+  * Deletions do not propagate, except of documents. A conversation deleted on
+    the target after the source copy was taken comes back if it is in scope; use
+    --since to keep the scope to what was written during the failover window.
+  * A deleted document keeps its row. One deleted on one side only is a
+    conflict: refuse stops, newer-wins applies the later change. The report
+    counts them as document_deletions; restart the target's retrieval service
+    after merging those, its start removes the files and index points.
+  * The same document can have a record from its upload on one side and one
+    that the service added at a start on the other. They may differ in their
+    times, and the added one may lack the chat and the project. That is no
+    conflict: the fuller row is kept.
   * Sandbox-generated artifact files and Deep Research checkpoints are not
     part of this merge (the rows are; the sandbox scratch they point at is
     ephemeral on both sides). The report counts them.
@@ -107,7 +115,7 @@ POLICIES_QDRANT = ("refuse", "keep-target", "source-wins")
 # =============================================================================
 
 def email_hash(email: Optional[str]) -> Optional[str]:
-    """Same function as document_store._email_hash, so report keys match the
+    """Same function as document_access.user_hash, so report keys match the
     user_docs directory names."""
     if not email:
         return None
@@ -229,6 +237,9 @@ class TableSpec:
 TABLES: tuple[TableSpec, ...] = (
     TableSpec("projects", "updated_at"),
     TableSpec("conversations", "updated_at", soft=(("project_id", "projects", "id"),)),
+    # A deleted document keeps its row, newer than the live one elsewhere.
+    TableSpec("documents", "updated_at", soft=(("conversation_id", "conversations", "id"),
+                                               ("project_id", "projects", "id"))),
     TableSpec("messages", "created_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("pending_actions", "updated_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("conversation_plans", "updated_at", parents=(("conversation_id", "conversations", "id"),)),
@@ -348,6 +359,22 @@ def _rows(conn: sqlite3.Connection, table: str, cols: list[str]) -> list[dict]:
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
+def _reconcile_document(row: dict, existing: dict) -> Optional[str]:
+    """What to do with two records of one document that say the same: "same", or
+    "fuller" if the source knows a chat or project that the target does not.
+    None: they really differ. See LIMITS in the header."""
+    if bool(row.get("deleted_at")) != bool(existing.get("deleted_at")):
+        return None
+    links = ("conversation_id", "project_id")
+    ignored = ("created_at", "updated_at", "deleted_at", *links)
+    if any(existing.get(c) != row.get(c) for c in row if c not in ignored):
+        return None
+    differ = [c for c in links if existing.get(c) != row.get(c)]
+    if all(row.get(c) is None for c in differ):
+        return "same"
+    return "fuller" if all(existing.get(c) is None for c in differ) else None
+
+
 @dataclass
 class TablePlan:
     name: str
@@ -364,6 +391,7 @@ class TablePlan:
     orphans: list[dict] = field(default_factory=list)
     soft_dangling: int = 0
     source_duplicate_slots: int = 0
+    deletions: int = 0
 
     def summary(self) -> dict:
         return {
@@ -470,6 +498,11 @@ def plan_db(src: sqlite3.Connection, tgt: sqlite3.Connection, merge_cols: dict[s
                 sl = (r["conversation_id"], r["index_in_conversation"])
                 seen[sl] = seen.get(sl, 0) + 1
             p.source_duplicate_slots = sum(1 for n in seen.values() if n > 1)
+        if t == "documents":
+            # A deletion that one side does not know yet: content may be left on the target.
+            p.deletions = sum(
+                bool(src_rows[t][k].get("deleted_at")) != bool(tgt_rows[t].get(k, {}).get("deleted_at"))
+                for k in scope[t])
         for k in sorted(scope[t], key=lambda x: tuple("" if v is None else str(v) for v in x)):
             row = src_rows[t][k]
             # Orphans: parent on neither side (after this merge).
@@ -503,8 +536,12 @@ def plan_db(src: sqlite3.Connection, tgt: sqlite3.Connection, merge_cols: dict[s
                 p.inserts.append(row)
                 continue
             diff = sorted(c for c in p.cols if existing.get(c) != row.get(c))
-            if not diff:
+            verdict = _reconcile_document(row, existing) if diff and t == "documents" else None
+            if not diff or verdict == "same":
                 p.identical += 1
+                continue
+            if verdict == "fuller" and policy != "keep-target":
+                p.updates.append(row)
                 continue
             take_source = False
             if policy == "source-wins":
@@ -688,6 +725,8 @@ def cmd_db(a: argparse.Namespace) -> int:
     report["external"] = _extras(src, plans, a.docs_dir)
     pending = sum(len(p.inserts) + len(p.updates) for p in plans.values())
     report["pending_writes"] = pending
+    if "documents" in plans:
+        report["document_deletions"] = plans["documents"].deletions
     if blockers:
         report["refused"] = blockers
         emit(report, a.report)
@@ -1056,7 +1095,7 @@ def cmd_qdrant(a: argparse.Namespace) -> int:
         _q(base, "PUT", f"/collections/{a.collection}", {"vectors": src_vec})
         report["created_collection"] = True
     for field_name in ("user_email", "conversation_id", "document_id"):
-        # Same indexes document_store.ensure_collection creates; idempotent.
+        # Same indexes document_access.ensure_collection creates; idempotent.
         _q(base, "PUT", f"/collections/{a.collection}/index?wait=true",
            {"field_name": field_name, "field_schema": "keyword"})
     for i in range(0, len(todo), 64):

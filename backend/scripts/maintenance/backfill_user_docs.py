@@ -40,7 +40,7 @@ store mounted and the right QDRANT_HOST.
 
 Environment:
     QDRANT_HOST / QDRANT_PORT   as the retrieval service uses
-    USER_DOCS_DIR               inherited from document_store, so it matches
+    USER_DOCS_DIR               inherited from document_access, so it matches
                                 the service (/data/user_docs in the container)
 
 CLI:
@@ -70,40 +70,29 @@ import sys
 sys.path.insert(0, "/app")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "retrieval"))
 
+import chat_store  # noqa: E402
+import document_access as DA  # noqa: E402
 import document_store as DS  # noqa: E402
 
-# Take the store location from document_store rather than re-deriving it: the
+# Take the store location from document_access rather than re-deriving it: the
 # service reads USER_DOCS_DIR from the environment and it differs between the
 # host (/opt/munin/data/user_docs) and the container (/data/user_docs). A second
 # default here is a way to scan an empty directory and report "nothing to do".
-USER_DOCS_DIR = DS.USER_DOCS_DIR
+USER_DOCS_DIR = DA.USER_DOCS_DIR
 
 
 def _indexed_documents() -> tuple[set[str], dict[str, str]]:
     """(document_ids already embedded, {email_hash: email}) from Qdrant."""
-    qdrant = DS.get_qdrant()
-    if qdrant is None:
+    if DA.get_qdrant() is None:
         raise SystemExit("Qdrant unavailable; refusing to run")
     doc_ids: set[str] = set()
     emails: dict[str, str] = {}
-    offset = None
-    while True:
-        points, offset = qdrant.scroll(
-            collection_name=DS.USER_DOCS_COLLECTION,
-            limit=1000,
-            with_payload=["document_id", "user_email"],
-            with_vectors=False,
-            offset=offset,
-        )
-        for p in points:
-            payload = p.payload or {}
-            if payload.get("document_id"):
-                doc_ids.add(payload["document_id"])
-            email = payload.get("user_email")
-            if email:
-                emails[DS._email_hash(email)] = email
-        if offset is None:
-            break
+    for payload in DA.scroll_points(fields=["document_id", "user_email"], page=1000):
+        if payload.get("document_id"):
+            doc_ids.add(payload["document_id"])
+        email = payload.get("user_email")
+        if email:
+            emails[DA.user_hash(email)] = email
     return doc_ids, emails
 
 
@@ -146,15 +135,14 @@ async def _candidates(embedded: set[str], only_hash: str | None) -> list[dict]:
     return out
 
 
-def _embed(row: dict, user_email: str) -> int:
+async def _embed(row: dict, user_email: str) -> int:
     """Upsert one document's chunks. Returns the number of points written."""
     import uuid
     from qdrant_client.http import models as qm
 
-    qdrant, bge = DS.get_qdrant(), DS.get_bge()
-    if qdrant is None or bge is None:
+    bge = DS.get_bge()
+    if DA.get_qdrant() is None or bge is None:
         raise SystemExit("Qdrant or BGE unavailable; refusing to write")
-    DS.ensure_collection()
 
     chunks = row["chunks"]
     vectors = bge.encode(chunks, show_progress_bar=False).tolist()
@@ -191,8 +179,7 @@ def _embed(row: dict, user_email: str) -> int:
         )
         for i, (chunk, vec) in enumerate(zip(chunks, vectors))
     ]
-    qdrant.upsert(collection_name=DS.USER_DOCS_COLLECTION, points=points)
-    return len(points)
+    return await DA.add_points(user_email, row["document_id"], points)
 
 
 def _prune_ocr_cache(dry_run: bool) -> None:
@@ -202,16 +189,7 @@ def _prune_ocr_cache(dry_run: bool) -> None:
     PDF still on disk; anything else in the cache belongs to a document that
     was deleted, and is a readable copy of content its owner asked to remove.
     """
-    # This script is copied into a container whose document_store may predate
-    # it. Say so plainly rather than dying on an AttributeError two hundred
-    # lines in, which is what happened the first time this was run.
-    if not hasattr(DS, "ocr_cache_path"):
-        print("\n  --prune-ocr-cache needs the eviction fix (2026-09-02) in the "
-              "running image: document_store has no ocr_cache_path. Deploy "
-              "retrieval first, or run this against a mounted repo.")
-        return
-
-    cache = DS.OCR_CACHE_DIR
+    cache = DA.OCR_CACHE_DIR
     if not os.path.isdir(cache):
         print(f"\nOCR cache {cache} does not exist, nothing to prune")
         return
@@ -230,7 +208,7 @@ def _prune_ocr_cache(dry_run: bool) -> None:
                     continue
                 try:
                     with open(os.path.join(doc_dir, entry), "rb") as f:
-                        live.add(os.path.basename(DS.ocr_cache_path(f.read())))
+                        live.add(os.path.basename(DA.ocr_cache_path(f.read())))
                 except OSError:
                     continue
 
@@ -277,11 +255,15 @@ async def main() -> int:
 
     embedded, emails = _indexed_documents()
     for email in args.email:
-        emails[DS._email_hash(email)] = email
+        emails[DA.user_hash(email)] = email
     print(f"index holds {len(embedded)} embedded documents "
           f"across {len(emails)} resolvable users")
 
     rows = await _candidates(embedded, args.user_hash)
+    # A deletion that could not remove the files leaves them behind for the
+    # service's next start. They are not to be indexed again.
+    rows = [r for r in rows if r["user_hash"] not in emails
+            or await DA.may_read(emails[r["user_hash"]], r["document_id"])]
     recoverable = [r for r in rows if r["chunks"] and r["user_hash"] in emails]
     unresolved = [r for r in rows if r["chunks"] and r["user_hash"] not in emails]
     empty = [r for r in rows if not r["chunks"]]
@@ -315,7 +297,7 @@ async def main() -> int:
         if args.dry_run:
             print(f"    [would embed] {label}")
             continue
-        n = _embed(r, email)
+        n = await _embed(r, email)
         written += n
         print(f"    [embedded] {label} points={n}")
 
@@ -350,5 +332,12 @@ async def main() -> int:
     return 0
 
 
+async def _main() -> int:
+    try:
+        return await main()
+    finally:
+        await chat_store.close_db()   # its thread would keep the process alive
+
+
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    sys.exit(asyncio.run(_main()))

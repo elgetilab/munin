@@ -383,6 +383,52 @@ check("artifact served after the kernel is gone", fetch(A, v1[0]["id"]).content 
 rk = run(A, "print('fresh kernel')")
 check("a fresh kernel does not re-surface old files", rk["artifacts"] == [], rk["artifacts"])
 
+# ---- inputs that may not be used any more ----------------------------------------
+
+D = "dddddddd-0000-4000-8000-0000000000d1"
+c.post(f"/inputs/{D}", params={"name": "keep.csv", "document_id": "doc_00000000000a"}, content=b"k\n1\n")
+c.post(f"/inputs/{D}", params={"name": "old.csv"}, content=b"o\n1\n")   # as before document ids
+c.post(f"/inputs/{D}", params={"name": "same.csv", "document_id": "doc_00000000000a"}, content=b"first")
+c.post(f"/inputs/{D}", params={"name": "same.csv", "document_id": "doc_00000000000b"}, content=b"second")
+dz = io.BytesIO()
+with zipfile.ZipFile(dz, "w") as zf:
+    zf.writestr("x/1.txt", "one")
+    zf.writestr("x/2.txt", "two")
+c.post(f"/inputs/{D}", params={"name": "z.zip", "document_id": "doc_00000000000b"}, content=dz.getvalue())
+ids = {i["path"]: i["document_id"] for i in c.get(f"/inputs/{D}").json()["inputs"]}
+check("inputs keep their document id, zip members and replaced files included",
+      ids == {"keep.csv": "doc_00000000000a", "old.csv": None, "same.csv": "doc_00000000000b",
+              "z/x/1.txt": "doc_00000000000b", "z/x/2.txt": "doc_00000000000b"}, ids)
+run(D, "secret = open('inputs/z/x/1.txt').read()")
+rm = c.request("DELETE", f"/inputs/{D}", json={"paths": ["z/x/1.txt", "z/x/2.txt", "same.csv", "../x", "nope"]})
+check("removal names what it removed", rm.status_code == 200
+      and sorted(rm.json()["removed"]) == ["same.csv", "z/x/1.txt", "z/x/2.txt"], rm.text)
+rg = run(D, "import os; print('secret' in globals(), sorted(os.listdir('inputs')))")
+check("removed inputs, their folders and the variables are gone",
+      rg["stdout"].strip() == "False ['keep.csv', 'old.csv']", rg)
+kept = subprocess.run(["find", "/", "-path", "/proc", "-prune", "-o", "-path", f"*{D}*",
+                       "-name", "1.txt", "-print"], capture_output=True, text=True).stdout
+check("no copy of a removed input is left", kept == "", kept)
+
+E = "dddddddd-0000-4000-8000-0000000000e1"
+earlier = lambda: [i.get("earlier_ids", []) for i in c.get(f"/inputs/{E}").json()["inputs"]]  # noqa: E731
+for n, text in (("a", "first"), ("b", "second"), ("c", "third"), ("c", "third")):
+    c.post(f"/inputs/{E}", params={"name": "same.csv", "document_id": f"doc_00000000000{n}"}, content=text.encode())
+    if n == "a":
+        run(E, "secret = open('inputs/same.csv').read()")
+check("a replaced file's document is still named, because variables outlive it",
+      earlier() == [["doc_00000000000a", "doc_00000000000b"]] and "first" in run(E, "print(secret)")["stdout"], earlier())
+c.request("DELETE", f"/inputs/{E}", json={"paths": []})
+re_ = run(E, "print('secret' in globals(), open('inputs/same.csv').read())")
+check("a removal without paths drops the variables and keeps the files",
+      re_["stdout"].strip() == "False third" and earlier() == [[]], re_)
+
+run(D, "import os; os.rename('inputs', 'mine'); os.symlink('/etc', 'inputs')")
+c.post(f"/inputs/{D}", params={"name": "passwd", "document_id": "doc_00000000000b"}, content=b"x")
+run(D, "import os; os.rename('inputs', 'mine2'); os.symlink('/etc', 'inputs')")
+c.request("DELETE", f"/inputs/{D}", json={"paths": ["passwd"]})
+check("removal does not follow a planted link", os.path.isfile("/etc/passwd"))
+
 # ---- deleting the chat purges its files ----------------------------------------
 
 some_c = c.get(f"/artifacts/{C}").json()["artifacts"]

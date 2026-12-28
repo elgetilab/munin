@@ -33,6 +33,7 @@ import traceback
 sys.path.insert(0, "/app")
 sys.path.insert(0, ".")
 
+DA = importlib.import_module("document_access")
 DS = importlib.import_module("document_store")
 
 # A minimal PDF with no text layer. Never actually parsed here: every test
@@ -49,6 +50,12 @@ class _FakeQdrant:
     def __init__(self, existing=0):
         self.points = []
         self.existing = existing
+
+    def scroll(self, **kw):
+        return [], None
+
+    def delete(self, **kw):
+        pass
 
     def upsert(self, collection_name, points):
         self.points.extend(points)
@@ -68,13 +75,13 @@ class _FakeBGE:
 def _patched(tmpdir, *, qdrant=None, bge=None, extract="", ocr_text=None,
              ocr_present=True):
     """Swap the module's collaborators. Returns a restore callable."""
-    saved = {n: getattr(DS, n) for n in (
-        "USER_DOCS_DIR", "get_qdrant", "get_bge", "ensure_collection",
-        "extract_text", "ocr_pdf_to_text", "ocr_available")}
-    DS.USER_DOCS_DIR = tmpdir
-    DS.get_qdrant = lambda: qdrant
+    saved = {(m, n): getattr(m, n) for m, names in (
+        (DA, ("USER_DOCS_DIR", "get_qdrant", "ensure_collection")),
+        (DS, ("get_bge", "extract_text", "ocr_pdf_to_text", "ocr_available"))) for n in names}
+    DA.USER_DOCS_DIR = tmpdir
+    DA.get_qdrant = lambda: qdrant
     DS.get_bge = lambda: bge
-    DS.ensure_collection = lambda: True
+    DA.ensure_collection = lambda: True
 
     async def _extract(filename, file_bytes):
         return extract
@@ -84,8 +91,8 @@ def _patched(tmpdir, *, qdrant=None, bge=None, extract="", ocr_text=None,
     DS.ocr_available = lambda: ocr_present
 
     def restore():
-        for n, v in saved.items():
-            setattr(DS, n, v)
+        for (m, n), v in saved.items():
+            setattr(m, n, v)
     return restore
 
 
@@ -151,7 +158,7 @@ def test_readable_pdf_never_touches_ocr():
 # --- the background half: ocr_and_embed -------------------------------------
 
 def _stage(tmp, email, doc_id, filename, data=_PDF):
-    d = os.path.join(tmp, DS._email_hash(email), doc_id)
+    d = os.path.join(tmp, DA.user_hash(email), doc_id)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, filename), "wb") as f:
         f.write(data)
@@ -237,7 +244,7 @@ def test_ocr_result_is_cached_by_content():
     disk read rather than another 40 seconds of tesseract."""
     import subprocess
     calls = []
-    saved_run, saved_cache = subprocess.run, DS.OCR_CACHE_DIR
+    saved_run, saved_cache = subprocess.run, DA.OCR_CACHE_DIR
     saved_avail = DS.ocr_available
 
     def fake_run(cmd, **kw):
@@ -252,7 +259,7 @@ def test_ocr_result_is_cached_by_content():
 
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run = fake_run
-        DS.OCR_CACHE_DIR = tmp
+        DA.OCR_CACHE_DIR = tmp
         DS.ocr_available = lambda: True
         try:
             DS.ocr_pdf_to_text(_PDF)
@@ -260,7 +267,7 @@ def test_ocr_result_is_cached_by_content():
             cached = [f for f in os.listdir(tmp) if f.endswith("_ocr.pdf")]
         finally:
             subprocess.run = saved_run
-            DS.OCR_CACHE_DIR = saved_cache
+            DA.OCR_CACHE_DIR = saved_cache
             DS.ocr_available = saved_avail
     return _check("ocrmypdf runs once for the same bytes",
                   len(calls) == 1 and len(cached) == 1,
@@ -290,19 +297,19 @@ def test_delete_evicts_the_ocr_cache():
         cache = os.path.join(tmp, "cache")
         os.makedirs(cache)
         _stage(tmp, "u@example.org", "doc_0000000000a1", "scan.pdf")
-        saved_cache = DS.OCR_CACHE_DIR
-        DS.OCR_CACHE_DIR = cache
+        saved_cache = DA.OCR_CACHE_DIR
+        DA.OCR_CACHE_DIR = cache
         restore = _patched(tmp, qdrant=q, bge=_FakeBGE())
         try:
-            cached = DS.ocr_cache_path(_PDF)
+            cached = DA.ocr_cache_path(_PDF)
             with open(cached, "wb") as f:
                 f.write(b"pretend OCR output")
             existed = os.path.isfile(cached)
-            asyncio.run(DS.delete_document("doc_0000000000a1", "u@example.org"))
+            asyncio.run(DA.delete("u@example.org", "doc_0000000000a1"))
             gone = not os.path.isfile(cached)
         finally:
             restore()
-            DS.OCR_CACHE_DIR = saved_cache
+            DA.OCR_CACHE_DIR = saved_cache
     return _check("deleting a document evicts its OCR'd copy",
                   existed and gone, f"existed={existed} gone={gone}")
 
@@ -314,24 +321,24 @@ def test_delete_without_a_cache_entry_is_fine():
         cache = os.path.join(tmp, "cache")
         os.makedirs(cache)
         _stage(tmp, "u@example.org", "doc_0000000000a1", "notes.txt", b"plain text")
-        saved_cache = DS.OCR_CACHE_DIR
-        DS.OCR_CACHE_DIR = cache
+        saved_cache = DA.OCR_CACHE_DIR
+        DA.OCR_CACHE_DIR = cache
         restore = _patched(tmp, qdrant=q, bge=_FakeBGE())
         try:
-            ok = asyncio.run(DS.delete_document("doc_0000000000a1", "u@example.org"))
+            ok = asyncio.run(DA.delete("u@example.org", "doc_0000000000a1"))
         finally:
             restore()
-            DS.OCR_CACHE_DIR = saved_cache
+            DA.OCR_CACHE_DIR = saved_cache
     return _check("deleting a document with no cached OCR still succeeds", ok)
 
 
 def test_cache_key_is_derived_in_one_place():
-    """`ocr_pdf_to_text` writes the entry and `delete_document` removes it, so
+    """`ocr_pdf_to_text` writes the entry and `document_access.delete` removes it, so
     they must agree on the key. Two copies of sha256(...)[:16] is how an
     eviction silently stops matching what it is meant to remove."""
     import subprocess
     saved_run, saved_cache, saved_avail = (
-        subprocess.run, DS.OCR_CACHE_DIR, DS.ocr_available)
+        subprocess.run, DA.OCR_CACHE_DIR, DS.ocr_available)
 
     def fake_run(cmd, **kw):
         with open(cmd[-1], "wb") as f:
@@ -343,15 +350,15 @@ def test_cache_key_is_derived_in_one_place():
 
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run = fake_run
-        DS.OCR_CACHE_DIR = tmp
+        DA.OCR_CACHE_DIR = tmp
         DS.ocr_available = lambda: True
         try:
             DS.ocr_pdf_to_text(_PDF)
             written = [f for f in os.listdir(tmp) if f.endswith("_ocr.pdf")]
-            predicted = os.path.basename(DS.ocr_cache_path(_PDF))
+            predicted = os.path.basename(DA.ocr_cache_path(_PDF))
         finally:
             subprocess.run = saved_run
-            DS.OCR_CACHE_DIR = saved_cache
+            DA.OCR_CACHE_DIR = saved_cache
             DS.ocr_available = saved_avail
     return _check("the writer and the evictor derive the same cache key",
                   written == [predicted], f"wrote {written}, evictor wants {predicted}")
@@ -385,6 +392,7 @@ def main() -> int:
             failed += 1
             print(f"[FAIL] {fn.__name__} raised:")
             traceback.print_exc()
+    asyncio.run(DA.chat_store.close_db())   # its thread would keep the process alive
     print(f"\n{len(TESTS) - failed}/{len(TESTS)} passed")
     return 1 if failed else 0
 

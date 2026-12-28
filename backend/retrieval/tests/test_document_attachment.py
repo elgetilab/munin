@@ -21,18 +21,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import chat_context as cc  # noqa: E402
 import chat_service as cs  # noqa: E402
+import document_access  # noqa: E402
 import document_store  # noqa: E402
 import vision  # noqa: E402
 
 
-def _resolve(content, doc_text):
-    """Run the resolver with document_store.get_document_text stubbed."""
-    orig = document_store.get_document_text
+async def _fake_for_model(user_email, ids):
+    return {i: document_access.ForModel("ok", i, "/stored/doc.pdf") for i in ids}
 
-    async def fake(user_email, document_id):
+
+def _resolve(content, doc_text):
+    """Run the resolver with the document and its text stubbed."""
+    orig = document_access.for_model, document_store.read_text
+
+    async def fake(path):
         return doc_text
 
-    document_store.get_document_text = fake
+    document_access.for_model, document_store.read_text = _fake_for_model, fake
     try:
         return asyncio.run(
             cs._resolve_user_content_images(
@@ -43,7 +48,7 @@ def _resolve(content, doc_text):
             )
         )
     finally:
-        document_store.get_document_text = orig
+        document_access.for_model, document_store.read_text = orig
 
 
 def _text_of(blocks):
@@ -141,23 +146,23 @@ def test_reload_marker_skips_text_docs_but_keeps_images():
 
 def _resolve_persistent(content, doc_text):
     """As _resolve, but a saved chat (outlining applies), sandbox stubbed."""
-    orig = (document_store.get_document_text, document_store.get_document_file_path,
+    orig = (document_store.read_text, document_access.for_model,
             cs._attach_to_sandbox)
 
-    async def fake_text(user_email, document_id):
+    async def fake_text(path):
         return doc_text
 
     async def fake_sandbox(*a, **k):
         return ""
 
-    document_store.get_document_text = fake_text
-    document_store.get_document_file_path = lambda u, d: None
+    document_store.read_text = fake_text
+    document_access.for_model = _fake_for_model
     cs._attach_to_sandbox = fake_sandbox
     try:
         return asyncio.run(cs._resolve_user_content_images(
             content=content, user_email="u@x", conversation_id="c1", ephemeral=False))
     finally:
-        (document_store.get_document_text, document_store.get_document_file_path,
+        (document_store.read_text, document_access.for_model,
          cs._attach_to_sandbox) = orig
 
 
@@ -230,16 +235,19 @@ def _resolve_images(tmp_path, names, monkeypatch, sees=True, size=100):
         p = tmp_path / n
         p.write_bytes(b"\xff\xd8\xff" + b"0" * size)
         paths[n] = str(p)
-    monkeypatch.setattr(document_store, "get_document_file_path",
-                        lambda user, doc_id: paths.get(doc_id))
 
-    async def no_text(user_email, document_id):
+    async def for_model(user, ids):
+        return {i: document_access.ForModel("ok", i, paths[i]) for i in ids}
+
+    monkeypatch.setattr(document_access, "for_model", for_model)
+
+    async def no_text(path):
         raise AssertionError("an image must not go down the text path")
 
     async def no_sandbox(*a, **k):
         return ""
 
-    monkeypatch.setattr(document_store, "get_document_text", no_text)
+    monkeypatch.setattr(document_store, "read_text", no_text)
     monkeypatch.setattr(cs, "_attach_to_sandbox", no_sandbox)
     monkeypatch.setattr(vision, "model_sees_images", lambda: sees)
     content = [{"type": "text", "text": "what do these pages say?"}] + [

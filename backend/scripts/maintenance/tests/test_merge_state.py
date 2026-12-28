@@ -125,6 +125,75 @@ def test_column_order_really_differs(pair):
     assert s != t and set(s) == set(t)
 
 
+def test_document_records_merge_and_a_deletion_wins(pair, capsys):
+    """Equal rows are no conflict, with ``newer-wins`` a later deletion hides the document on the
+    target, and a chat that did not come along is only counted."""
+    src, tgt, tmp = pair
+
+    def day(n):
+        return f"2026-11-0{n + 1}T00:00:00Z"
+
+    def add(c, n, updated, deleted=None, chat=None):
+        c.execute("INSERT INTO documents (id, user_email, filename, conversation_id, created_at, updated_at, "
+                  "deleted_at) VALUES (?, 'a@example.org', 'f.pdf', ?, '2026-11-01T00:00:00Z', ?, ?)",
+                  (f"doc_{n:012x}", chat, updated, deleted))
+    with conn(src) as c:
+        add(c, 1, day(0))
+        add(c, 2, day(2), deleted=day(2))
+        add(c, 3, day(0), chat="no-such-chat")
+        add(c, 4, day(0))
+    with conn(tgt) as c:
+        add(c, 1, day(0))
+        add(c, 2, day(0))
+        add(c, 4, day(3), deleted=day(3))
+    code, rep = run(capsys, *db_args(src, tgt, tmp))
+    assert rep["document_deletions"] == 2
+    assert [c["key"] for c in rep["conflict_samples"]["documents"]] == ["doc_000000000002", "doc_000000000004"]
+    code, rep = run(capsys, *db_args(src, tgt, tmp, "--on-conflict", "newer-wins", "--apply"))
+    assert code == 0 and rep["result"] == "merged", rep
+    assert rep["tables"]["documents"]["soft_references_dangling"] == 1
+    assert conn(tgt).execute("SELECT id, conversation_id, deleted_at FROM documents ORDER BY id").fetchall() == [
+        ("doc_000000000001", None, None), ("doc_000000000002", None, day(2)),
+        ("doc_000000000003", "no-such-chat", None), ("doc_000000000004", None, day(3))]
+
+
+def test_a_document_record_the_target_added_itself_is_no_conflict(pair, capsys):
+    """Files and points are merged first. If the service starts before the rows
+    are, it adds records with other times and without what only the upload knew."""
+    src, tgt, tmp = pair
+
+    def add(c, n, day, chat=None, project=None, name="f.pdf", deleted=False):
+        at = f"2026-11-0{day}T00:00:00Z"
+        c.execute("INSERT INTO documents VALUES (?, 'a@example.org', ?, ?, ?, ?, ?, ?)",
+                  (f"doc_{n:012x}", name, chat, project, at, at, at if deleted else None))
+    rows = {        # source, target, what the target has afterwards
+        1: (("c", "p"), ("c", "p"), ("c", "p")),        # only the times differ
+        2: (("c", "p"), (None, None), ("c", "p")),      # an image: nothing in the index
+        3: (("c", "p"), ("c", None), ("c", "p")),       # a project that came with the merge
+        4: ((None, None), ("c", "p"), ("c", "p")),      # the other way round
+    }
+    with conn(src) as c, conn(tgt) as d:
+        for n, (left, right, _) in rows.items():
+            add(c, n, 1, *left)
+            add(d, n, 2, *right)
+        add(c, 5, 1, deleted=True)
+        add(d, 5, 2, deleted=True)
+    code, rep = run(capsys, *db_args(src, tgt, tmp, "--apply"))
+    assert code == 0 and rep["result"] == "merged" and rep["document_deletions"] == 0, rep
+    assert (rep["tables"]["documents"]["identical_skipped"], rep["tables"]["documents"]["update"]) == (3, 2)
+    got = conn(tgt).execute("SELECT conversation_id, project_id FROM documents WHERE deleted_at IS NULL ORDER BY id")
+    assert got.fetchall() == [r[2] for r in rows.values()]
+    assert run(capsys, *db_args(src, tgt, tmp, "--apply"))[1]["result"] == "nothing to do"
+
+    with conn(src) as c, conn(tgt) as d:
+        add(c, 6, 1, name="one.pdf")
+        add(d, 6, 2, name="two.pdf")
+        add(c, 7, 1, "c", None)
+        add(d, 7, 2, "other", None)
+    code, rep = run(capsys, *db_args(src, tgt, tmp))
+    assert code == 2 and rep["refused"] == ["documents: 2 conflicting rows"], "these really differ"
+
+
 def test_merge_inserts_by_name_indexes_and_is_idempotent(pair, capsys):
     src, tgt, tmp = pair
     with conn(tgt) as c:

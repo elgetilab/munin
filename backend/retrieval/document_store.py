@@ -3,11 +3,13 @@ User document store.
 
 Responsibilities:
     * Accept file uploads (PDF, TXT, MD, DOCX, images), store the original
-      file under a per-user directory, and — for text formats — chunk and
-      embed the contents into the Qdrant `user_docs` collection.
-    * List and delete the authenticated user's documents.
+      file and, for text formats, chunk and embed the contents.
+    * List the authenticated user's documents.
     * Run semantic search over a user's own documents, scoped by email and
       optionally by conversation.
+
+Whose document it is, where the file lies and every call to the index are in
+document_access.py. This module extracts, chunks and shapes results.
 
 Embedding model: BGE-base (768 dims, cosine), reused from database.py.
 """
@@ -15,25 +17,21 @@ Embedding model: BGE-base (768 dims, cosine), reused from database.py.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import io
 import logging
 import os
 import re
-import shutil
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Optional
 
 import httpx
 
-from database import get_qdrant, get_bge, is_bge_loaded
+import document_access
+from database import get_bge
 
 logger = logging.getLogger(__name__)
 
-USER_DOCS_DIR = os.getenv("USER_DOCS_DIR", "/data/user_docs")
-USER_DOCS_COLLECTION = "user_docs"
-BGE_DIM = 768
 GROBID_URL = os.getenv("GROBID_URL", "http://grobid:8070")
 
 SUPPORTED_TEXT_EXT = {".pdf", ".txt", ".md", ".docx"}
@@ -85,80 +83,6 @@ CHUNK_OVERLAP_CHARS = CHUNK_OVERLAP * CHARS_PER_TOKEN
 
 def _iso_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def _email_hash(email: str) -> str:
-    return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()[:16]
-
-
-def _user_dir(email: str) -> str:
-    return os.path.join(USER_DOCS_DIR, _email_hash(email))
-
-
-# Document ids reach here from URLs and chat content blocks, and name a
-# directory that delete_document rmtree's, so only the shape upload_document
-# mints is ever joined into a path: "..", "." or "../<hash>/<id>" once reached
-# every user's tree (DELETE /api/documents/%2e%2e) or another user's files.
-_DOC_ID_RE = re.compile(r"doc_[0-9a-f]{12}")
-
-
-def _valid_doc_id(doc_id: Any) -> bool:
-    return isinstance(doc_id, str) and bool(_DOC_ID_RE.fullmatch(doc_id))
-
-
-def _doc_dir(email: str, doc_id: str) -> str:
-    if not _valid_doc_id(doc_id):
-        raise ValueError(f"invalid document id: {doc_id!r}")
-    return os.path.join(_user_dir(email), doc_id)
-
-
-# ==============================================================================
-# Collection setup
-# ==============================================================================
-
-def ensure_collection() -> bool:
-    """
-    Create the `user_docs` Qdrant collection if it doesn't already exist, and
-    add payload indexes for user_email / conversation_id so filtered searches
-    are fast. Safe to call repeatedly.
-    """
-    qdrant = get_qdrant()
-    if qdrant is None:
-        logger.warning("Qdrant not available, skipping user_docs collection setup")
-        return False
-
-    try:
-        from qdrant_client.http import models as qm
-
-        existing = {c.name for c in qdrant.get_collections().collections}
-        if USER_DOCS_COLLECTION not in existing:
-            qdrant.create_collection(
-                collection_name=USER_DOCS_COLLECTION,
-                vectors_config=qm.VectorParams(
-                    size=BGE_DIM, distance=qm.Distance.COSINE
-                ),
-            )
-            logger.info("Created Qdrant collection: %s", USER_DOCS_COLLECTION)
-
-        for field_name, schema in (
-            ("user_email", qm.PayloadSchemaType.KEYWORD),
-            ("conversation_id", qm.PayloadSchemaType.KEYWORD),
-            ("document_id", qm.PayloadSchemaType.KEYWORD),
-        ):
-            try:
-                qdrant.create_payload_index(
-                    collection_name=USER_DOCS_COLLECTION,
-                    field_name=field_name,
-                    field_schema=schema,
-                )
-            except Exception:
-                # Index likely already exists; ignore.
-                pass
-
-        return True
-    except Exception as e:
-        logger.exception("Failed to set up user_docs collection")
-        return False
 
 
 # ==============================================================================
@@ -216,53 +140,7 @@ def _extract_pdf_text_layer(file_bytes: bytes) -> str:
 # immediately with reason "no_text_layer" and the endpoint schedules
 # `ocr_and_embed` as a background task. The document becomes searchable a
 # minute or so later and `list_documents` shows it flip from stored to embedded.
-OCR_CACHE_DIR = os.getenv(
-    "USER_DOCS_OCR_CACHE_DIR",
-    os.path.join(os.path.dirname(USER_DOCS_DIR.rstrip("/")) or "/data", "ocr_cache"),
-)
 OCR_TIMEOUT_SEC = int(os.getenv("USER_DOCS_OCR_TIMEOUT_SEC", "300"))
-
-
-def ocr_cache_path(file_bytes: bytes) -> str:
-    """Where this document's OCR output lives. Content-addressed, so the same
-    bytes uploaded twice OCR once.
-
-    Derived in ONE place because `delete_document` has to compute the same key
-    to evict, and a second copy of `sha256(...)[:16]` is how an eviction
-    silently stops matching the thing it is meant to remove.
-    """
-    digest = hashlib.sha256(file_bytes).hexdigest()[:16]
-    return os.path.join(OCR_CACHE_DIR, f"{digest}_ocr.pdf")
-
-
-def evict_ocr_cache(file_path: str) -> bool:
-    """Drop the OCR'd copy of a file that is being deleted. True if one went.
-
-    The cached PDF holds the document's full content as searchable text, so
-    leaving it behind means a user who deletes a document still has a readable
-    copy of it on the server. Same shape as KNOWN-BUGS #1, where deleting a
-    conversation left its proposed memories behind.
-
-    Content-addressed, so if two users uploaded identical bytes this evicts the
-    entry the other one's document would also have used. That is fine and
-    deliberate: the cache is derived data, re-derivable by re-running OCR, and
-    the surviving document is already embedded so nothing reads the cache for
-    it. Keeping a deleted user's content around to save a future minute of
-    tesseract would be the wrong trade.
-    """
-    try:
-        with open(file_path, "rb") as f:
-            path = ocr_cache_path(f.read())
-    except OSError:
-        return False
-    try:
-        if os.path.isfile(path):
-            os.unlink(path)
-            logger.info("evicted OCR cache entry for %s", os.path.basename(file_path))
-            return True
-    except OSError as e:
-        logger.warning("could not evict OCR cache entry %s: %s", path, e)
-    return False
 
 
 def ocr_available() -> bool:
@@ -288,11 +166,11 @@ def ocr_pdf_to_text(file_bytes: bytes) -> str:
         return ""
 
     try:
-        os.makedirs(OCR_CACHE_DIR, exist_ok=True)
+        os.makedirs(document_access.OCR_CACHE_DIR, exist_ok=True)
     except OSError as e:
-        logger.warning("OCR cache dir %s unusable: %s", OCR_CACHE_DIR, e)
+        logger.warning("OCR cache dir %s unusable: %s", document_access.OCR_CACHE_DIR, e)
         return ""
-    cached = ocr_cache_path(file_bytes)
+    cached = document_access.ocr_cache_path(file_bytes)
 
     if not os.path.isfile(cached):
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as src:
@@ -492,123 +370,30 @@ def chunk_text(text: str) -> list[str]:
 # Upload / list / delete
 # ==============================================================================
 
-def unfile_project_documents(user_email: str, project_id: str) -> int:
-    """
-    Clear the ``project_id`` payload key on every user_docs point that
-    is currently filed into ``project_id`` for this user. Used when a
-    project is deleted - the docs become user-global (equivalent to
-    never having been filed). Returns the Qdrant operation status.
-    """
-    qdrant = get_qdrant()
-    if qdrant is None:
-        return 0
-    try:
-        from qdrant_client.http import models as qm
-        qdrant.delete_payload(
-            collection_name=USER_DOCS_COLLECTION,
-            keys=["project_id"],
-            points_selector=qm.FilterSelector(
-                filter=qm.Filter(
-                    must=[
-                        qm.FieldCondition(
-                            key="user_email",
-                            match=qm.MatchValue(value=user_email),
-                        ),
-                        qm.FieldCondition(
-                            key="project_id",
-                            match=qm.MatchValue(value=project_id),
-                        ),
-                    ]
-                )
-            ),
-        )
-        return 1
-    except Exception as e:
-        logger.warning("unfile_project_documents failed: %s", e)
-        return 0
-
-
-def count_project_documents(user_email: str, project_id: str) -> int:
-    """Return the number of distinct user_docs document_ids filed in
+async def count_project_documents(user_email: str, project_id: str) -> int:
+    """Return the number of distinct indexed documents filed in
     ``project_id``. Used by the GET /api/projects/{id} counts payload."""
-    qdrant = get_qdrant()
-    if qdrant is None:
+    if document_access.get_qdrant() is None:
         return 0
+
+    def ids() -> set:
+        where = document_access.search_filter(user_email, project_id=project_id)
+        return {p["document_id"] for p in document_access.scroll_points(where, ["document_id"])
+                if p.get("document_id")}
     try:
-        from qdrant_client.http import models as qm
-        seen: set[str] = set()
-        offset = None
-        while True:
-            points, offset = qdrant.scroll(
-                collection_name=USER_DOCS_COLLECTION,
-                scroll_filter=qm.Filter(
-                    must=[
-                        qm.FieldCondition(
-                            key="user_email",
-                            match=qm.MatchValue(value=user_email),
-                        ),
-                        qm.FieldCondition(
-                            key="project_id",
-                            match=qm.MatchValue(value=project_id),
-                        ),
-                    ]
-                ),
-                limit=256,
-                offset=offset,
-                with_payload=["document_id"],
-                with_vectors=False,
-            )
-            for point in points:
-                doc_id = (point.payload or {}).get("document_id")
-                if doc_id:
-                    seen.add(doc_id)
-            if offset is None:
-                break
-        return len(seen)
+        return len(await document_access.drop_unreadable(user_email, await asyncio.to_thread(ids)))
     except Exception as e:
         logger.warning("count_project_documents failed: %s", e)
         return 0
 
 
-def get_document_file_path(user_email: str, document_id: str) -> Optional[str]:
-    """
-    Resolve ``document_id`` to the on-disk path of the single file stored
-    for that document. Returns None if the directory is missing or empty.
-    Convention: upload_document writes exactly one file per doc_dir, so
-    we return the first regular file we find.
-    """
-    if not _valid_doc_id(document_id) or not user_email:
-        return None
-    target = _doc_dir(user_email, document_id)
-    if not os.path.isdir(target):
-        return None
-    try:
-        entries = os.listdir(target)
-    except OSError:
-        return None
-    for name in sorted(entries):
-        full = os.path.join(target, name)
-        if os.path.isfile(full):
-            return full
-    return None
+async def read_text(path: str) -> Optional[str]:
+    """The extracted plain text of a stored file, or None if it cannot be read.
 
-
-async def get_document_text(
-    user_email: str, document_id: str
-) -> Optional[str]:
-    """Return the extracted plain text of a stored text document, or None
-    if the document is missing on disk.
-
-    Composes ``get_document_file_path`` + ``extract_text`` (no new
-    extraction logic). Used to inline an attached ``.pdf/.txt/.md/.docx``
-    into a chat turn so the model can act on its contents (translate,
-    summarise, ...). Returns ``""`` when the file exists but yields no
-    extractable text (e.g. a scanned PDF, or an image mistyped as a
-    document) so the caller can distinguish "not found" from "empty".
+    ``path`` comes from document_access, which decided that the caller may have
+    it. Returns ``""`` when the file yields no extractable text (e.g. a scanned
+    PDF), so the caller can distinguish "not found" from "empty".
     """
-    path = get_document_file_path(user_email, document_id)
-    if not path:
-        return None
     try:
         with open(path, "rb") as f:
             file_bytes = f.read()
@@ -626,11 +411,9 @@ async def upload_document(
 ) -> dict:
     ext = os.path.splitext(filename)[1].lower()
 
-    document_id = f"doc_{uuid.uuid4().hex[:12]}"
-    target_dir = _doc_dir(user_email, document_id)
-    os.makedirs(target_dir, exist_ok=True)
-    safe_filename = os.path.basename(filename)
-    target_path = os.path.join(target_dir, safe_filename)
+    document_id, target_path = await document_access.new_document(
+        user_email, filename, conversation_id, project_id)
+    safe_filename = os.path.basename(target_path)
     with open(target_path, "wb") as f:
         f.write(file_bytes)
 
@@ -699,7 +482,7 @@ async def upload_document(
             out["ocr_pending"] = True
         return out
 
-    qdrant = get_qdrant()
+    qdrant = document_access.get_qdrant()
     bge = get_bge()
     if qdrant is None or bge is None:
         # File is saved; embedding will be unavailable until infra is ready.
@@ -719,8 +502,7 @@ async def upload_document(
             "upload_time": upload_time,
         }
 
-    await asyncio.to_thread(
-        _embed_chunks,
+    await _embed_chunks(
         chunks=chunks, user_email=user_email, document_id=document_id,
         filename=safe_filename, upload_time=upload_time,
         conversation_id=conversation_id, project_id=project_id,
@@ -741,7 +523,7 @@ async def upload_document(
 EMBED_BATCH_SIZE = 4
 
 
-def _embed_chunks(
+async def _embed_chunks(
     chunks: list[str],
     user_email: str,
     document_id: str,
@@ -755,58 +537,39 @@ def _embed_chunks(
 
     Shared by the upload path and the OCR follow-up so the two cannot drift in
     payload shape; a difference there is invisible until a filter stops
-    matching. BLOCKING (BGE encode + upsert), so async callers use a thread.
+    matching. 0 too when the document was deleted meanwhile.
     """
-    qdrant = get_qdrant()
     bge = get_bge()
-    if qdrant is None or bge is None or not chunks:
+    if document_access.get_qdrant() is None or bge is None or not chunks:
         return 0
-    ensure_collection()
 
-    vectors: list = []
-    for start in range(0, len(chunks), EMBED_BATCH_SIZE):
-        batch = chunks[start:start + EMBED_BATCH_SIZE]
-        vectors.extend(bge.encode(batch, show_progress_bar=False).tolist())
-
-    from qdrant_client.http import models as qm
-    points = []
-    for i, (chunk, vec) in enumerate(zip(chunks, vectors)):
-        payload = {
-            "user_email": user_email,
-            "conversation_id": conversation_id,
-            "project_id": project_id,
-            "document_id": document_id,
-            "filename": filename,
-            "chunk_index": i,
-            "chunk_text": chunk,
-            "total_chunks": len(chunks),
-            "upload_time": upload_time,
-        }
-        if extra_payload:
-            payload.update(extra_payload)
-        points.append(qm.PointStruct(id=str(uuid.uuid4()), vector=vec,
-                                     payload=payload))
-    qdrant.upsert(collection_name=USER_DOCS_COLLECTION, points=points)
-    return len(points)
-
-
-def count_document_points(document_id: str) -> int:
-    """How many chunks of this document are in the index. 0 means unsearchable."""
-    qdrant = get_qdrant()
-    if qdrant is None or not document_id:
-        return 0
-    try:
+    def build() -> list:
         from qdrant_client.http import models as qm
-        res = qdrant.count(
-            collection_name=USER_DOCS_COLLECTION,
-            count_filter=qm.Filter(must=[qm.FieldCondition(
-                key="document_id", match=qm.MatchValue(value=document_id))]),
-            exact=True,
-        )
-        return int(getattr(res, "count", 0))
-    except Exception:
-        logger.warning("count_document_points failed for %s", document_id)
-        return 0
+        vectors: list = []
+        for start in range(0, len(chunks), EMBED_BATCH_SIZE):
+            batch = chunks[start:start + EMBED_BATCH_SIZE]
+            vectors.extend(bge.encode(batch, show_progress_bar=False).tolist())
+        points = []
+        for i, (chunk, vec) in enumerate(zip(chunks, vectors)):
+            payload = {
+                "user_email": user_email,
+                "conversation_id": conversation_id,
+                "project_id": project_id,
+                "document_id": document_id,
+                "filename": filename,
+                "chunk_index": i,
+                "chunk_text": chunk,
+                "total_chunks": len(chunks),
+                "upload_time": upload_time,
+            }
+            if extra_payload:
+                payload.update(extra_payload)
+            points.append(qm.PointStruct(id=str(uuid.uuid4()), vector=vec,
+                                         payload=payload))
+        return points
+
+    points = await asyncio.to_thread(build)
+    return await document_access.add_points(user_email, document_id, points)
 
 
 async def ocr_and_embed(
@@ -823,13 +586,11 @@ async def ocr_and_embed(
     it safe to call from both the upload path and the maintenance sweep, and
     safe to retry after a restart mid-OCR.
     """
-    import asyncio
-
-    path = get_document_file_path(user_email, document_id)
+    path = await document_access.file_path(user_email, document_id)
     if not path or not path.lower().endswith(".pdf"):
         return {"document_id": document_id, "ocr": "skipped",
                 "reason": "not a stored pdf"}
-    if count_document_points(document_id):
+    if await asyncio.to_thread(document_access.count_points, user_email, document_id):
         return {"document_id": document_id, "ocr": "skipped",
                 "reason": "already embedded"}
 
@@ -844,12 +605,6 @@ async def ocr_and_embed(
     logger.info("OCR starting for %s (%s, %d bytes)", document_id, filename, len(raw))
     text = await asyncio.to_thread(ocr_pdf_to_text, raw)
     chunks = chunk_text(text)
-    if not chunks:
-        # OCR ran and still produced nothing: a blank scan, a photograph, or a
-        # language the installed tesseract pack does not cover. Logged so it is
-        # visible, and left as "stored" rather than retried forever.
-        logger.warning("OCR produced no text for %s (%s)", document_id, filename)
-        return {"document_id": document_id, "ocr": "empty", "chunks": 0}
 
     try:
         mtime = os.path.getmtime(path)
@@ -858,103 +613,57 @@ async def ocr_and_embed(
     except OSError:
         upload_time = _iso_now()
 
-    n = await asyncio.to_thread(
-        _embed_chunks,
+    n = await _embed_chunks(
         chunks, user_email, document_id, filename, upload_time,
         conversation_id, project_id, {"ocr": True},
     )
+    if not n and not await document_access.may_read(user_email, document_id):
+        # Deleted while OCR ran: the copy OCR wrote came after the deletion.
+        await asyncio.to_thread(document_access.evict_ocr_cache, raw)
+        return {"document_id": document_id, "ocr": "skipped", "reason": "deleted"}
+    if not chunks:
+        # OCR ran and still produced nothing: a blank scan, a photograph, or a
+        # language the installed tesseract pack does not cover. Logged so it is
+        # visible, and left as "stored" rather than retried forever.
+        logger.warning("OCR produced no text for %s (%s)", document_id, filename)
+        return {"document_id": document_id, "ocr": "empty", "chunks": 0}
     logger.info("OCR embedded %s: %d chunks from %d chars", document_id, n, len(text))
     return {"document_id": document_id, "ocr": "embedded", "chunks": n}
-
-
-def _scan_user_disk(user_email: str) -> dict[str, dict]:
-    """
-    Walk the on-disk user directory to recover `document_id -> {filename,
-    upload_time}`. This is the source of truth for files that exist but
-    weren't (or couldn't be) embedded.
-    """
-    out: dict[str, dict] = {}
-    user_dir = _user_dir(user_email)
-    if not os.path.isdir(user_dir):
-        return out
-    for doc_id in os.listdir(user_dir):
-        doc_path = os.path.join(user_dir, doc_id)
-        if not os.path.isdir(doc_path):
-            continue
-        try:
-            entries = os.listdir(doc_path)
-        except OSError:
-            continue
-        if not entries:
-            continue
-        filename = entries[0]
-        try:
-            mtime = os.path.getmtime(os.path.join(doc_path, filename))
-            upload_time = datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat().replace("+00:00", "Z")
-        except OSError:
-            upload_time = _iso_now()
-        out[doc_id] = {"filename": filename, "upload_time": upload_time}
-    return out
 
 
 async def list_documents(
     user_email: str, conversation_id: Optional[str] = None
 ) -> list[dict]:
-    return await asyncio.to_thread(_list_documents, user_email, conversation_id)
+    docs = await asyncio.to_thread(_list_documents, user_email, conversation_id)
+    readable = set(await document_access.drop_unreadable(
+        user_email, [d["document_id"] for d in docs]))
+    return [d for d in docs if d["document_id"] in readable]
 
 
 def _list_documents(user_email: str, conversation_id: Optional[str]) -> list[dict]:
-    disk_docs = _scan_user_disk(user_email)
-    qdrant = get_qdrant()
+    disk_docs = document_access.scan_folder(user_email)
 
     qdrant_docs: dict[str, dict] = {}
-    if qdrant is not None:
+    if document_access.get_qdrant() is not None:
         try:
-            from qdrant_client.http import models as qm
-
-            must = [
-                qm.FieldCondition(
-                    key="user_email", match=qm.MatchValue(value=user_email)
+            where = document_access.search_filter(user_email, conversation_id=conversation_id)
+            for payload in document_access.scroll_points(where):
+                doc_id = payload.get("document_id")
+                if not doc_id:
+                    continue
+                entry = qdrant_docs.setdefault(
+                    doc_id,
+                    {
+                        "document_id": doc_id,
+                        "filename": payload.get("filename"),
+                        "chunks": payload.get("total_chunks", 0),
+                        "status": "embedded",
+                        "upload_time": payload.get("upload_time"),
+                    },
                 )
-            ]
-            if conversation_id:
-                must.append(
-                    qm.FieldCondition(
-                        key="conversation_id",
-                        match=qm.MatchValue(value=conversation_id),
-                    )
+                entry["chunks"] = max(
+                    entry["chunks"], payload.get("total_chunks", 0)
                 )
-
-            offset: Any = None
-            while True:
-                points, offset = qdrant.scroll(
-                    collection_name=USER_DOCS_COLLECTION,
-                    scroll_filter=qm.Filter(must=must),
-                    limit=256,
-                    with_payload=True,
-                    with_vectors=False,
-                    offset=offset,
-                )
-                for p in points:
-                    payload = p.payload or {}
-                    doc_id = payload.get("document_id")
-                    if not doc_id:
-                        continue
-                    entry = qdrant_docs.setdefault(
-                        doc_id,
-                        {
-                            "document_id": doc_id,
-                            "filename": payload.get("filename"),
-                            "chunks": payload.get("total_chunks", 0),
-                            "status": "embedded",
-                            "upload_time": payload.get("upload_time"),
-                        },
-                    )
-                    entry["chunks"] = max(
-                        entry["chunks"], payload.get("total_chunks", 0)
-                    )
-                if offset is None:
-                    break
         except Exception as e:
             logger.warning("Failed to scroll user_docs: %s", e)
 
@@ -980,58 +689,6 @@ def _list_documents(user_email: str, conversation_id: Optional[str]) -> list[dic
 
     documents.sort(key=lambda d: d.get("upload_time") or "", reverse=True)
     return documents
-
-
-async def delete_document(document_id: str, user_email: str) -> bool:
-    """Remove a document's file tree and all of its Qdrant points."""
-    if not _valid_doc_id(document_id) or not user_email:
-        return False
-
-    doc_dir = _doc_dir(user_email, document_id)
-    had_files = os.path.isdir(doc_dir)
-    if had_files:
-        # Evict the OCR'd copy FIRST: its cache key is the hash of the file's
-        # bytes, so once rmtree has run there is nothing left to derive the key
-        # from and the cached copy of the user's document is orphaned forever.
-        try:
-            for entry in os.listdir(doc_dir):
-                if entry.lower().endswith(".pdf"):
-                    evict_ocr_cache(os.path.join(doc_dir, entry))
-        except OSError as e:
-            logger.warning("OCR cache eviction skipped for %s: %s", document_id, e)
-        try:
-            shutil.rmtree(doc_dir)
-        except OSError as e:
-            logger.warning("Failed to delete %s: %s", doc_dir, e)
-
-    qdrant = get_qdrant()
-    had_points = False
-    if qdrant is not None:
-        try:
-            from qdrant_client.http import models as qm
-
-            result = qdrant.delete(
-                collection_name=USER_DOCS_COLLECTION,
-                points_selector=qm.FilterSelector(
-                    filter=qm.Filter(
-                        must=[
-                            qm.FieldCondition(
-                                key="user_email",
-                                match=qm.MatchValue(value=user_email),
-                            ),
-                            qm.FieldCondition(
-                                key="document_id",
-                                match=qm.MatchValue(value=document_id),
-                            ),
-                        ]
-                    )
-                ),
-            )
-            had_points = bool(result)
-        except Exception as e:
-            logger.warning("Failed to delete points for %s: %s", document_id, e)
-
-    return had_files or had_points
 
 
 # ==============================================================================
@@ -1060,46 +717,24 @@ async def search_user_docs(
         the same key. The response carries a ``sources_used`` list so
         callers (and the model) can tell which path actually found
         something.
+
+    Passages of a document that may not be given to a model are left out, and
+    ``withheld`` and ``note`` say so. If the project search found only such
+    passages, that is the answer: other documents do not stand in for them.
     """
-    qdrant = get_qdrant()
     bge = get_bge()
-    if qdrant is None or bge is None or not query:
+    if document_access.get_qdrant() is None or bge is None or not query:
         return {"results": [], "sources_used": []}
 
     try:
-        from qdrant_client.http import models as qm
+        # Withheld passages must not push out the others, so look further then.
+        limit = max(50, 5 * top_k) if document_access.checks_registered() else top_k
 
-        def _run(with_project: Optional[str]) -> list[dict]:
-            must = [
-                qm.FieldCondition(
-                    key="user_email",
-                    match=qm.MatchValue(value=user_email),
-                )
-            ]
-            if conversation_id:
-                must.append(
-                    qm.FieldCondition(
-                        key="conversation_id",
-                        match=qm.MatchValue(value=conversation_id),
-                    )
-                )
-            if with_project:
-                must.append(
-                    qm.FieldCondition(
-                        key="project_id",
-                        match=qm.MatchValue(value=with_project),
-                    )
-                )
-            vector = bge.encode(query).tolist()
-            results = qdrant.query_points(
-                collection_name=USER_DOCS_COLLECTION,
-                query=vector,
-                query_filter=qm.Filter(must=must),
-                limit=top_k,
-                with_payload=True,
-            )
+        def _query(with_project: Optional[str]) -> list[dict]:
+            where = document_access.search_filter(
+                user_email, conversation_id=conversation_id, project_id=with_project)
             out = []
-            for hit in results.points:
+            for hit in document_access.query_points(bge.encode(query).tolist(), where, limit):
                 payload = hit.payload or {}
                 out.append({
                     "score": float(hit.score),
@@ -1111,10 +746,31 @@ async def search_user_docs(
                 })
             return out
 
+        async def _run(with_project: Optional[str]) -> tuple[list[dict], dict]:
+            """The passages, and what to say about withheld ones."""
+            hits = await asyncio.to_thread(_query, with_project)
+            ids = [h["document_id"] for h in hits]
+            if not document_access.checks_registered():
+                readable = set(await document_access.drop_unreadable(user_email, ids))
+                return [h for h in hits if h["document_id"] in readable], {}
+            status = await document_access.model_status(user_email, ids)
+            withheld: dict[str, str] = {}
+            for h in hits:
+                if status.get(h["document_id"]) == "withheld":
+                    withheld.setdefault(h["document_id"], h["filename"])
+            told = {} if not withheld else {
+                "withheld": [{"document_id": i, "filename": n}
+                             for i, n in list(withheld.items())[:10]],
+                "note": "Passages from these documents matched but are withheld. "
+                        + document_access.WITHHELD,
+            }
+            return [h for h in hits if status.get(h["document_id"]) == "ok"][:top_k], told
+
         if project_id:
-            scoped = await asyncio.to_thread(_run, project_id)
-            if scoped:
+            scoped, told = await _run(project_id)
+            if scoped or told:
                 return {
+                    **told,
                     "results": scoped,
                     "sources_used": ["project"],
                     "project_id": project_id,
@@ -1128,19 +784,21 @@ async def search_user_docs(
             # Two-phase fallback: the scoped search returned zero, try
             # user-global so the model can answer with something and
             # honestly note the fallback in its response.
-            fallback = await asyncio.to_thread(_run, None)
+            fallback, told = await _run(None)
             return {
+                **told,
                 "results": fallback,
-                "sources_used": ["project", "global"] if fallback else ["project"],
+                "sources_used": ["project", "global"] if fallback or told else ["project"],
                 "project_id": project_id,
                 "fallback_reason": (
                     "no results in project, searched user-global"
-                    if fallback else
+                    if fallback or told else
                     "no results in project or user-global"
                 ),
             }
         # No project context - straight user-global search.
-        return {"results": await asyncio.to_thread(_run, None), "sources_used": ["global"]}
+        results, told = await _run(None)
+        return {**told, "results": results, "sources_used": ["global"]}
     except Exception as e:
         logger.exception("search_user_docs failed")
         return {"results": [], "sources_used": [], "error": str(e)}

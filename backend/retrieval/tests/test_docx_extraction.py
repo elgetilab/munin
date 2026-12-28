@@ -32,6 +32,7 @@ import traceback
 sys.path.insert(0, "/app")
 sys.path.insert(0, ".")
 
+DA = importlib.import_module("document_access")
 DS = importlib.import_module("document_store")
 
 
@@ -150,16 +151,16 @@ class _FakeBGE:
 
 def _run_upload(tmpdir, filename, payload, qdrant=None, bge=None):
     """Call upload_document with the index stubbed and the store redirected."""
-    orig = (DS.USER_DOCS_DIR, DS.get_qdrant, DS.get_bge, DS.ensure_collection)
-    DS.USER_DOCS_DIR = tmpdir
-    DS.get_qdrant = lambda: qdrant
+    orig = (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_bge, DA.ensure_collection)
+    DA.USER_DOCS_DIR = tmpdir
+    DA.get_qdrant = lambda: qdrant
     DS.get_bge = lambda: bge
-    DS.ensure_collection = lambda: True
+    DA.ensure_collection = lambda: True
     try:
         return asyncio.run(DS.upload_document(
             filename=filename, file_bytes=payload, user_email="u@example.org"))
     finally:
-        (DS.USER_DOCS_DIR, DS.get_qdrant, DS.get_bge, DS.ensure_collection) = orig
+        (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_bge, DA.ensure_collection) = orig
 
 
 def test_unreadable_text_upload_reports_a_reason():
@@ -239,6 +240,7 @@ def main() -> int:
             failed += 1
             print(f"[FAIL] {fn.__name__} raised:")
             traceback.print_exc()
+    asyncio.run(DA.chat_store.close_db())   # its thread would keep the process alive
     print(f"\n{len(TESTS) - failed}/{len(TESTS)} passed")
     return 1 if failed else 0
 

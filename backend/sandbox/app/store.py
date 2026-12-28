@@ -26,6 +26,7 @@ every execution, so user code can read them but never alter them.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
@@ -416,17 +417,21 @@ class ConversationStore:
     def _inputs_total(self) -> int:
         return sum(int(e.get("size_bytes") or 0) for e in self.inputs)
 
-    def add_input(self, name: str, data: bytes, *, extract_zip: bool = True) -> list[dict]:
-        """Store an uploaded file (or the members of an uploaded zip)."""
+    def add_input(self, name: str, data: bytes, *, extract_zip: bool = True,
+                  document_id: Optional[str] = None) -> list[dict]:
+        """Store an uploaded file (or the members of an uploaded zip).
+        ``document_id`` is kept with each file, so that retrieval can ask later
+        whether it may still be used."""
         self._reload_inputs()
         if len(data) > INPUT_MAX_BYTES:
             raise InputError(f"file is larger than the {INPUT_MAX_BYTES // 1024 ** 2} MB limit")
         name = safe_name(name)
         if extract_zip and name.lower().endswith(".zip") and zipfile.is_zipfile(io.BytesIO(data)):
-            return self._add_zip(name, data)
-        return [self._add_one(name, data, origin=None)]
+            return self._add_zip(name, data, document_id)
+        return [self._add_one(name, data, None, document_id)]
 
-    def _add_one(self, rel: str, data: bytes, origin: Optional[str]) -> dict:
+    def _add_one(self, rel: str, data: bytes, origin: Optional[str],
+                 document_id: Optional[str]) -> dict:
         existing = next((e for e in self.inputs if e["path"] == rel), None)
         total = self._inputs_total() - (int(existing["size_bytes"]) if existing else 0)
         if total + len(data) > INPUTS_TOTAL_MAX_BYTES:
@@ -440,12 +445,17 @@ class ConversationStore:
         ctype, _ = mimetypes.guess_type(rel)
         rec = {"path": rel, "size_bytes": len(data), "sha256": _sha256_bytes(data),
                "content_type": ctype or "application/octet-stream",
-               "origin": origin, "added_at": time.time()}
+               "origin": origin, "document_id": document_id, "added_at": time.time()}
+        if existing:
+            # The kernel may still hold what it read from the file replaced here,
+            # so whoever asks about the inputs has to ask about that one too.
+            earlier = [*existing.get("earlier_ids", []), existing.get("document_id")]
+            rec["earlier_ids"] = [i for i in dict.fromkeys(earlier) if i != document_id]
         self.inputs = [e for e in self.inputs if e["path"] != rel] + [rec]
         self._save_inputs()
         return rec
 
-    def _add_zip(self, name: str, data: bytes) -> list[dict]:
+    def _add_zip(self, name: str, data: bytes, document_id: Optional[str]) -> list[dict]:
         base = os.path.splitext(name)[0] or "upload"
         out: list[dict] = []
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
@@ -466,10 +476,26 @@ class ConversationStore:
                     blob = src.read(m.file_size + 1)
                 if len(blob) > m.file_size:
                     raise InputError("zip member is larger than it declares")
-                out.append(self._add_one(f"{base}/{inner}", blob, origin=name))
+                out.append(self._add_one(f"{base}/{inner}", blob, name, document_id))
         if not out:
             raise InputError("zip contained no usable files")
         return out
+
+    def remove_inputs(self, paths: Iterable[str]) -> list[str]:
+        """Take input files away: the kept file, its copy under the scratch dir
+        and the entry. Raises when one cannot be removed, and then keeps the
+        entries, so that the caller does not run code and can try again. Call it
+        with the kernel shut down: it forgets the ids of replaced files."""
+        self._reload_inputs()
+        known = {e["path"] for e in self.inputs}
+        gone = [p for p in dict.fromkeys(paths) if p in known]
+        for rel in gone:
+            _unlink_below(self.inputs_dir, rel)
+            _unlink_below(self.scratch_dir, f"{INPUTS_DIRNAME}/{rel}")
+        self.inputs = [{k: v for k, v in e.items() if k != "earlier_ids"}
+                       for e in self.inputs if e["path"] not in gone]
+        _atomic_json(self.inputs_path, self.inputs)
+        return gone
 
     def sync_inputs(self) -> None:
         """Mirror canonical inputs into /scratch/{cid}/inputs, root-owned and
@@ -507,6 +533,38 @@ class ConversationStore:
 
 
 # ---- root-owned mirror helpers ------------------------------------------
+
+def _unlink_below(root: str, rel: str) -> None:
+    """Remove the file ``rel`` under ``root`` and folders it leaves empty. Links
+    are never followed: user code can plant them in the scratch dir."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parts = rel.split("/")
+    fds: list[int] = []
+    try:
+        for part in [root, *parts[:-1]]:
+            try:
+                fds.append(os.open(part, flags, dir_fd=fds[-1] if fds else None))
+            except (FileNotFoundError, NotADirectoryError):
+                return      # no such copy
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    return  # a link that user code put there, not our copy
+                raise
+        try:
+            os.unlink(parts[-1], dir_fd=fds[-1])
+        except FileNotFoundError:
+            pass
+        except IsADirectoryError:
+            return          # user code put a folder there, not our copy
+        for i in range(len(fds) - 1, 0, -1):
+            try:
+                os.rmdir(parts[i - 1], dir_fd=fds[i - 1])
+            except OSError:
+                break       # not empty
+    finally:
+        for fd in fds:
+            os.close(fd)
+
 
 def _root_dir_at(parent_fd: int, name: str) -> Optional[int]:
     """fd of a root-owned 0755 directory `name` under parent_fd, (re)created

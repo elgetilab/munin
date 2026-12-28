@@ -153,7 +153,7 @@ def _drive(voice: bool) -> dict:
         patch.object(chat_service.chat_context, "assemble_context", assemble),
         patch.object(chat_service.chat_context, "_maybe_precompact", AsyncMock(return_value=None)),
         patch.object(chat_service.vision, "build_tool_result_followup", AsyncMock(return_value=None)),
-        patch.object(chat_service.vision, "build_view_attachment_followup", lambda **kw: None),
+        patch.object(chat_service.vision, "build_view_attachment_followup", AsyncMock(return_value=None)),
         patch.object(chat_service, "audit_artifact_urls_in_content",
                      lambda content, tcs, known=None: (content, [])),
         patch.object(chat_service.hooks_module, "dispatch_stop", AsyncMock(return_value=None)),

@@ -1008,11 +1008,13 @@ Sources of truth:
 
 ### 4.11 `DELETE /api/documents/{id}`
 
-Removes both the on-disk directory and every Qdrant point whose payload
-matches `{user_email, document_id}`.
+Marks the document's record as deleted, which hides it at once, then removes
+the file, its OCR copy and every Qdrant point whose payload matches
+`{user_email, document_id}`. What cannot be removed now is removed at the
+next start.
 
-**Response (200)**: `{"deleted": true}`. **404** only if neither a
-directory nor any Qdrant points existed.
+**Response (200)**: `{"deleted": true}`, also when the caller deleted it
+before. **404** if the caller never had a document with this id.
 
 ### 4.11a `GET /api/memories` (P2 #25)
 

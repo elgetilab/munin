@@ -35,7 +35,9 @@ known / won't fix (with a reason), wrong finding. Retrieval appends them to
 
 - **test case**: Claude drafts a userfail case from the packet and the
   finding (the store's `staging/CURATE.md` brief), the worker copies needed
-  attachments from `user_docs`, validates the case (one retry with the
+  attachments from `user_docs` (only those the service, asked as the chat's
+  owner, lists without the withheld mark; otherwise the case waits as
+  `needs_attachment`), validates the case (one retry with the
   error), and stages it in `<store>/staging/review/`. Inside the replay
   window (19:00 to 01:30, weekends all day) it replays the case three times
   with egress off and judges rubric cases; a clean replay moves the case into

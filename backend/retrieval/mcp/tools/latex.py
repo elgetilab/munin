@@ -28,7 +28,7 @@ from text_edits import ARTIFACT_EDITS_EXAMPLE, apply_edits, as_sentence
 
 from ..context import current_user_email, current_conversation_id
 from .artifacts import DIFF_DEPRECATION
-from .sandbox import SANDBOX_URL, SANDBOX_TIMEOUT_S
+from .sandbox import SANDBOX_URL, SANDBOX_TIMEOUT_S, drop_withheld_inputs
 
 logger = logging.getLogger(__name__)
 
@@ -326,6 +326,7 @@ async def compile_latex(
     # sandbox.run_python.
     import code_repair
     repair_fields: dict = {}
+    inputs_note = payload.get("inputs_note")
     if code_repair.repair_on() and code_repair.latex_eligible(payload):
         original = source
         try:
@@ -360,6 +361,8 @@ async def compile_latex(
         registered_artifacts.append(enriched)
         payload["pdf_artifact"] = enriched
 
+    if inputs_note:   # a repaired build found nothing left to remove
+        payload["inputs_note"] = inputs_note
     payload["artifacts"] = registered_artifacts
     payload["conversation_id"] = conv_id
     if has_diff:
@@ -378,6 +381,10 @@ async def _compile(conv_id: str, source: str, bibliography: Optional[str],
         "extra_files": extra_files,
         "timeout_s": float(timeout_s),
     }
+    # A document can read files of the chat's sandbox, inputs/ included.
+    told = await drop_withheld_inputs(conv_id)
+    if told.get("error"):
+        return told
     try:
         async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
             r = await client.post(
@@ -385,9 +392,9 @@ async def _compile(conv_id: str, source: str, bibliography: Optional[str],
                 json=body,
             )
     except httpx.RequestError as e:
-        return {"error": f"sandbox unreachable: {type(e).__name__}: {e}"}
+        return {"error": f"sandbox unreachable: {type(e).__name__}: {e}", **told}
     if r.status_code != 200:
         return {
-            "error": f"sandbox returned {r.status_code}: {r.text[:300]}"
+            "error": f"sandbox returned {r.status_code}: {r.text[:300]}", **told
         }
-    return r.json()
+    return {**r.json(), **told}

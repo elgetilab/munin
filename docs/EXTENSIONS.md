@@ -21,6 +21,7 @@ example with one tool, one hook and one router example. Every extension has two 
 |---|---|
 | `register_tool` | Adds a tool. Arguments are checked against `input_schema` before the handler runs. |
 | `register_hook` | Runs code before a tool, after a tool, or at the end of a turn. |
+| `register_document_check` | Decides which uploaded documents may be given to a language model. |
 | `register_router_example` | Tells the router which profile a kind of question belongs to. |
 | `caller` | The account key and the chat of the current call, and the action's id while an approved action runs. |
 | `save_artifact` | Saves text as a document in the chat. Return the entry under `artifacts`. |
@@ -81,6 +82,40 @@ munin_ext.register_tool(..., effect="external", preview=preview)
   send `munin_ext.caller().action_id` as that key. The handler is then called once more.
 - **An action expires after 24 hours**, and is withdrawn when the user writes a new message.
   A call the model makes after that message, in a turn still running, asks nobody.
+
+## Keep documents from language models
+
+A host application can hold documents that a person may open, but whose content must not
+reach a language model. A document check decides that for every uploaded document:
+
+```python
+async def may_go_to_model(user_id, documents):       # munin_ext.Document
+    allowed = await ask_host(user_id, [d.id for d in documents])
+    return {d.id: d.id in allowed for d in documents}
+
+munin_ext.register_document_check(may_go_to_model)   # in register()
+```
+
+- **It can only withhold.** Munin asks about documents the user may read, never about
+  others. The user still lists and deletes a withheld document, and the model is told that
+  it is withheld.
+- **Only `True` lets a document through.** An exception, a missing id, any other value or no
+  answer within 3 seconds withholds. Several checks run at the same time and all must agree.
+- **It is asked before every use** and the answer is not kept: attaching, search, `source`,
+  `view_attachment`, `transcribe_equation`, and before code runs, because its output reaches
+  the model. Withdrawn files are then removed from the sandbox and the kernel is restarted.
+  Files that code made from them before stay, also the rows `compute` was given.
+  So keep it fast, and do not block the event loop.
+- **Text that is already in a chat stays there** and is sent again with that chat.
+- `conversation_id` and `project_id` of a document are where it was uploaded, as the client
+  said. Do not use them as proof of anything. `None` means outside a chat or project, or not
+  known: images and data files uploaded before v1.1.0 have lost theirs. If the search index
+  fails while Munin looks them up, it withholds the document without asking.
+- Update the sandbox image together with retrieval. With an older one, code does not run
+  while a check is registered.
+
+[`withhold_ext.py`](../backend/retrieval/tests/sample_extension/withhold_ext.py) is an
+example. Why it works this way: [ADR 0014](adr/0014-document-access.md).
 
 ## Install one
 

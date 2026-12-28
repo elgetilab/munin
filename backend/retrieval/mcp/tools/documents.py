@@ -26,6 +26,7 @@ import os
 from typing import Optional
 
 from ..context import current_user_email, current_project_id
+import document_access
 
 
 # Sentinel so we can distinguish "caller didn't pass project_id" from
@@ -105,6 +106,9 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
     docs = await document_store.list_documents(user_email=user_email)
     total = len(docs)
     page = docs[:limit]
+    status = (await document_access.model_status(user_email, [d.get("document_id") for d in page])
+              if document_access.checks_registered() else {})
+    withheld = {i for i, s in status.items() if s == "withheld"}
     out: dict = {
         "documents": [
             {
@@ -119,12 +123,15 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
                 # as "you have this" or as "you have nothing".
                 "status": d.get("status"),
                 "uploaded_at": d.get("upload_time"),
+                **({"withheld": True} if d.get("document_id") in withheld else {}),
             }
             for d in page
         ],
         "total": total,
         "returned": len(page),
     }
+    if withheld:
+        out["note_withheld"] = f"{len(withheld)} of these are withheld. {document_access.WITHHELD}"
     # Split the unsearchable ones by kind rather than counting them together.
     # An unembedded IMAGE is correct and needs no explanation; an unembedded
     # TEXT file is a failed extraction and is worth naming. Reporting one
@@ -189,8 +196,6 @@ async def view_attachment(document_id: str) -> dict:
     on the next tool-loop iteration. This mirrors the §3 plot-critique
     path that already injects sandbox artifacts the same way.
     """
-    import document_store  # lazy import — avoids circular init
-
     user_email = current_user_email.get()
     if not user_email:
         return {
@@ -199,7 +204,10 @@ async def view_attachment(document_id: str) -> dict:
     if not isinstance(document_id, str) or not document_id.strip():
         return {"error": "document_id must be a non-empty string"}
 
-    path = document_store.get_document_file_path(user_email, document_id)
+    try:
+        path = await document_access.model_path(user_email, document_id)
+    except document_access.Withheld as w:
+        return w.as_result()
     if not path:
         return {
             "error": f"document not found: {document_id!r}",
@@ -216,7 +224,8 @@ async def view_attachment(document_id: str) -> dict:
 
     # Return a compact marker. The actual bytes are fetched again by
     # vision.build_view_attachment_followup, which is called by
-    # chat_service after the tool result is yielded. Duplicating the
+    # chat_service after the tool result is yielded, and which asks again
+    # whether the model may have it. Duplicating the
     # disk read costs nothing (OS page cache) and keeps the bytes out
     # of the JSON blob that becomes a role:tool message.
     return {

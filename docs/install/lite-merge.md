@@ -14,7 +14,7 @@ document every option.
 
 | State | How | Safety |
 |---|---|---|
-| `chats.db` rows (12 tables) | `merge_state.py db` | Source snapshotted and target backed up with the SQLite backup API; one transaction; refuses on schema mismatch, differing primary-key collisions, a message index slot already taken, or orphans; FTS checked before commit |
+| `chats.db` rows | `merge_state.py db` | Source snapshotted and target backed up with the SQLite backup API; one transaction; refuses on schema mismatch, differing primary-key collisions, a message index slot already taken, or orphans; FTS checked before commit |
 | `user_docs/<user-hash>/<doc_id>/` | `merge_state.py files` | Never overwrites; sha256 per file; a doc id owned by another user is refused |
 | Qdrant `user_docs` points | `merge_state.py qdrant` | Vector config must match; differing point ids refused; a document already indexed under other point ids is refused, so chunks are never duplicated |
 
@@ -81,6 +81,11 @@ In the `db` report, `external.attachment_refs_without_file_in_docs_dir` should b
 0. If anything is refused, read `conflict_samples` / `orphan_samples` before
 reaching for a policy flag.
 
+A document that was deleted on one side only counts in `document_deletions` and is
+refused as a conflict in `documents` if the other side still has it. `--on-conflict newer-wins`
+applies the later change, so the deletion carries over. The flag covers all tables: check
+first that `documents` is the only one with conflicts.
+
 **5. Apply**, files and points first so no merged message points at a missing
 document.
 
@@ -93,7 +98,11 @@ $M db --source /data/merge/lite/chats.snapshot.db --target /data/chats.db \
 
 The `db` report must say `"result": "merged"`, `"replan_after_write": "no-op"`
 and show `fts_after` with equal `messages` and `messages_fts`. Running any of the
-three again must report `nothing to do`. The service needs no restart.
+three again must report `nothing to do`.
+
+The service needs no restart, with one exception: if `document_deletions` was not 0,
+restart retrieval on the cluster once. The deleted documents are hidden at once, but their
+files and index points are only removed at a start.
 
 **6. Switch the gateway back** to the tunnel ([lite.md](lite.md#returning-to-the-cluster)),
 then remove the staging copy. Keep the backup in `/data/backups/merge` until users
@@ -127,8 +136,9 @@ python /tmp/merge_state.py db --source cluster.snapshot.db --target /data/chats.
     --since <last-sync> --on-conflict newer-wins --apply
 ```
 
-Deletions do not propagate in either direction: a conversation deleted on the
-target after the source copy was taken comes back if it is in scope.
+Deletions do not propagate in either direction, except of documents (step 4): a
+conversation deleted on the target after the source copy was taken comes back if it is in
+scope. If `document_deletions` was not 0, restart retrieval on the target here too.
 
 ## Rehearsal (2026-11-12)
 

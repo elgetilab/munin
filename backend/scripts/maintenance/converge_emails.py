@@ -60,7 +60,9 @@ SUBCOMMANDS
 ORDER. Deploy the auth change first (new writes then land on the identity),
 then run plan, then chats/files/qdrant on the backend host and gateway on
 the frontend host. Stop nothing: each DB step is one transaction, and
---apply backs the DB up with the SQLite backup API first.
+--apply backs the DB up with the SQLite backup API first. If retrieval ran
+meanwhile, restart it afterwards: its start corrects document records that it
+wrote with an old key after the table was moved.
 
 Exit status: 0 done or nothing to do, 2 refused (see report), 1 error.
 """
@@ -88,7 +90,7 @@ SKIP_TABLES = {"sessions", "user_emails", "display_names"}
 
 
 def email_hash(email: str) -> str:
-    """Same function as document_store._email_hash."""
+    """Same function as document_access.user_hash."""
     return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()[:16]
 
 
