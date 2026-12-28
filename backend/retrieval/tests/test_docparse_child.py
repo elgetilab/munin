@@ -301,8 +301,10 @@ def test_a_slow_page_costs_only_the_end():
     real, clock = reader._page, [0.0]
 
     def slow(*args):
-        clock[0] += 10
-        return real(*args)
+        try:
+            return real(*args)
+        finally:
+            clock[0] += 10
     many = pdf(*[text(72, 700, f"Page number {n}") for n in range(1, 11)])
     with patch.object(reader, "_page", slow), patch.object(reader.time, "monotonic", lambda: clock[0]):
         got = reader.parse(many, reader.reader(), 30)

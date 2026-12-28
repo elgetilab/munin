@@ -72,7 +72,8 @@ def _on(el) -> Optional[bool]:
 
 
 def _fill(props):
-    """The background that rPr, pPr or tcPr sets: a colour, UNCLEAR for a pattern, None."""
+    """The background that rPr, pPr or tcPr sets: a colour, UNCLEAR for a pattern or a
+    colour that only the theme knows, None."""
     mark = _HIGHLIGHT.get(_val(props, "highlight") or "")
     if mark:
         return mark
@@ -81,7 +82,7 @@ def _fill(props):
         return None
     if (_get(shd, "val") or "clear") not in ("clear", "nil"):
         return UNCLEAR
-    return _rgb(_get(shd, "fill"))
+    return _rgb(_get(shd, "fill")) or (UNCLEAR if _get(shd, "themeFill") else None)
 
 
 class _Styles:
@@ -237,6 +238,9 @@ class _Reader:
         rows, above = [], {}        # column: text of the cell that is merged downwards from there
         for tr in self._inside(tbl, "tr"):
             column = int(_val(tr, "trPr", "gridBefore") or 0)
+            # A row can have other table properties. Not every program draws their colour.
+            own = _child(tr, "tblPrEx")
+            around = UNCLEAR if own is not None and _fill(own) is not None else base
             cells = []
             for tc in self._inside(tr, "tc"):
                 cp = _child(tc, "tcPr")
@@ -246,7 +250,7 @@ class _Reader:
                 else:
                     fill = _fill(cp) if cp is not None else None
                     # In a cell a line break would look like the end of the row.
-                    text = " ".join(" ".join(self.paragraph(p, base if fill is None else fill, style)
+                    text = " ".join(" ".join(self.paragraph(p, around if fill is None else fill, style)
                                              for p in self._inside(tc, "p")).split())
                     above.pop(column, None)
                     if merge is not None:

@@ -315,7 +315,13 @@ for the characters. A3 track: a passage with the answer among the first five for
 (before: 35), visible to the model for 38 (30); for PDFs 65 (24) and 54 (22). Every PDF answer
 is in the index. The chunks of the DOCX, MD, TXT and scan files are identical, but 9 of their
 questions lost a rank or their place in the cut tool result, and 3 PDF questions too: PDFs that
-are complete now rank above them. C4 compares what can win these back. Uploaded documents are
+are complete now rank above them. So "not worse for any format" is not met when read strictly:
+DOCX and scans lost one question each in the first five. C4 compares what can win these back.
+Justified columns, the usual form of journals, first came out as false tables. They are now
+read in the order of the file, and tables are looked for only between them and in drawn grids.
+In 216 generated files no false table is left. This costs about twice the time for such pages.
+Tables without lines whose cells have several lines are still mostly wrong. The ADR has the
+numbers and the other limits. Uploaded documents are
 searchable by the new text only after a new upload or the re-index in C5.
 
 **C4.** All arms run in memory on the A3 set, before production data is touched: today;

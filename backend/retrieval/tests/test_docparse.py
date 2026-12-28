@@ -99,6 +99,222 @@ def test_text_that_flows_through_columns():
     assert _lines(range(6), items, words, " ".join(down)) == down
 
 
+LONG = ("the concentration of a photometrically determined solution remained unchanged at room temperature while "
+        "membrane properties and fluorescence spectroscopy were not characterised in it").split()
+
+
+def numbered(count: int, seed: int = 1) -> list[str]:
+    """The words of numbered sentences."""
+    import random
+    rnd = random.Random(seed)
+    return [w for n in range(1, count + 1)
+            for w in (f"Nr{n:03}", *(rnd.choice(LONG) for _ in range(rnd.randint(5, 14))), "end.")]
+
+
+def test_justified_columns_are_no_tables():
+    """Gaps between words that line up by chance looked like the columns of a table."""
+    scan = f"q {t.W} 0 0 {t.H} 0 0 cm /Im Do Q\n"
+    for what, lefts, wide, under, before in (("two", [60, 310], 230, "", ""), ("three", [50, 220, 390], 150, "", ""),
+                                             ("a scan", [60, 310], 230, scan, "3 Tr")):
+        for seed in range(4):
+            words = numbered(60, seed)
+            want, page = " ".join(words), t.justified(words, lefts, wide, 760, 60, before=before)
+            assert not words, "all of it fits"
+            got = parse(pdf(under + page))
+            assert not tables(got) and " ".join(got.text().split()) == want, (what, seed, got.text()[:900])
+
+
+def test_tables_between_justified_columns():
+    """In one column, and across both. Borderless, with rules, and with lines around the cells."""
+    top = 520
+    for what, x, widths in (("in a column", 60, [80, 80, 70]), ("across", 60, [160, 160, 160])):
+        for how in ("borderless", "rules", "ruled"):
+            lines = grid(x, top, widths, 16, 5) if how == "ruled" else "".join(
+                f"{x} {y} m {x + sum(widths)} {y} l S\n" for y in (top, top - 16, top - 80)) if how == "rules" else ""
+            table = lines + cells(x, top, widths, 16, ROWS)
+            words = numbered(60)
+            want = " ".join(words)
+            if what == "across":
+                page = (t.justified(words, [60, 310], 230, 760, 540) + table
+                        + t.justified(words, [60, 310], 230, 415, 60))
+            else:
+                page = (t.justified(words, [60], 230, 760, 540) + table + t.justified(words, [60], 230, 415, 60)
+                        + t.justified(words, [310], 230, 760, 60))
+            assert not words, "all of it fits"
+            got = parse(pdf(page))
+            prose = " ".join(" ".join(b.text for b in got.blocks if b.kind != "table").split())
+            assert tables(got) == [WANT] and prose == want, (what, how, got.blocks)
+
+
+def spread(rows: list[list[str]], left: float, wide: float, top: float, step: float = 14, size: float = 9) -> str:
+    """A table as wide as the text, with the same space between all columns, as LaTeX sets
+    tabular*. The first column stands left, the others right."""
+    widest = [max(t.width(row[c], size) for row in rows) for c in range(len(rows[0]))]
+    gap, out = (wide - sum(widest)) / (len(widest) - 1), ""
+    for n, row in enumerate(rows):
+        x = left
+        for c, cell in enumerate(row):
+            out += text(round(x + (widest[c] - t.width(cell, size) if c else 0), 2), top - step * n, cell, size)
+            x += widest[c] + gap
+    return out
+
+
+def test_a_table_as_wide_as_the_text():
+    """Its rows go from edge to edge with even gaps, like lines of justified text."""
+    import random
+    # liteparse alone reads the single column, and there not every table with two or three.
+    for wide, lefts, counts in ((230, [60, 310], (2, 3, 5)), (475, [60], (4, 5, 6))):
+        for columns in counts:
+            for seed in range(3):
+                rnd = random.Random(seed)
+                rows = [["name", *(f"r{n}" for n in range(1, columns))]] + [
+                    [rnd.choice(("water", "urea", "lipid")) + str(n), *(str(rnd.randint(10, 999)) for _ in range(1, columns))]
+                    for n in range(1, 9)]
+                words = numbered(90, seed)
+                page = (t.justified(words, lefts[:1], wide, 760, 540) + spread(rows, 60, wide, 520)
+                        + t.justified(words, lefts[:1], wide, 385, 60) + t.justified(words, lefts[1:], wide, 760, 60))
+                got = parse(pdf(page))
+                assert tables(got) == [[" | ".join(row) for row in rows]], (columns, lefts, seed, got.blocks)
+
+
+def ruled(rows: int, columns: int, wide: float, top: float, high: float) -> tuple[str, list[list[str]]]:
+    """A table with lines around cells of justified text of several lines."""
+    out, cells_ = grid(60, top, [wide] * columns, high, rows), []
+    for r in range(rows):
+        cells_.append([])
+        for c in range(columns):
+            words = numbered(9, 1 + 10 * r + c)[:18 + 3 * ((r + c) % 3)]
+            cells_[-1].append(" ".join(words))
+            out += t.justified(words, [60 + c * wide + 4], wide - 8, top - (r * high) - 11, top - (r + 1) * high)
+            assert not words, "all of it fits"
+    return out, cells_
+
+
+def test_justified_cells_side_by_side_are_no_columns_of_the_page():
+    for columns in (2, 3):
+        for what, lefts, wide in (("one column", [60], 475), ("two columns", [60, 310], 225)):
+            table, want = ruled(3, columns, 474 / columns, 640, 70)
+            words = numbered(40)
+            prose = " ".join(words)
+            page = (t.justified(words, lefts, wide, 760, 660) + table + t.justified(words, lefts, wide, 400, 60))
+            got = parse(pdf(page))
+            assert tables(got) == [[" | ".join(row) for row in want]], (columns, what, got.blocks)
+            assert " ".join(" ".join(b.text for b in got.blocks if b.kind == "text").split()) == prose, (columns, what)
+
+
+def test_four_narrow_columns_and_a_last_page_with_a_few_lines():
+    words = numbered(36, 3)
+    want = " ".join(words)
+    got = parse(pdf(t.justified(words, [40, 170, 300, 430], 110, 780, 40, 12)))
+    assert not words and not tables(got) and " ".join(got.text().split()) == want, got.blocks
+    for seed in range(12):          # the page before tells the edges of the columns
+        words = numbered(160, seed)
+        full = t.justified(words, [50, 220, 390], 150, 760, 60, 11)
+        rest = words[:18]
+        want = " ".join(rest)
+        got = parse(pdf(full, t.justified(rest, [50], 150, 760, 60, 11)))
+        assert " ".join(" ".join(b.text for b in got.blocks if b.page == 2).split()) == want and not tables(got), (seed, got.blocks[-3:])
+
+
+def test_a_title_of_two_lines_stays_a_heading():
+    """Its first line goes from edge to edge of a column, like running text."""
+    words, title = numbered(60), "the concentration of a solution at room temperature"
+    page = (t.justified(title.split(), [60], 230, 760, 700, 14) + t.justified(words, [60], 230, 715, 60)
+            + t.justified(words, [310], 230, 760, 60))
+    got = parse(pdf(page))
+    assert (got.blocks[0].kind, got.blocks[0].text, got.blocks[1].heading) == ("heading", title, title), got.blocks[:3]
+
+
+def test_what_the_lines_of_a_table_tell():
+    from docparse import flow, grid as module
+
+    def rules(across: list, down: list) -> list:
+        return ([module.Rule(x, down[0], x, down[-1]) for x in across]
+                + [module.Rule(across[0], y, across[-1], y) for y in down])
+
+    def chars(*words) -> list:
+        return [flow.Char(0, c, x + 5 * n, x + 5 * n + 5, y, 10, True, n == 0, 0)
+                for x, y, word in words for n, c in enumerate(word)]
+
+    def rows(found, *words):
+        [one] = module.grids(found)
+        cells = one.rows(chars(*words))
+        return cells and [[flow.text(w for line in cell for w in line.words) for cell in row] for row in cells]
+    lines = rules([0, 100, 200], [0, 20, 40])
+    names = (5, 15, "Name"), (105, 15, "Mass"), (5, 35, "Urea"), (105, 35, "60")
+    assert rows(lines, *names) == [["Name", "Mass"], ["Urea", "60"]]
+    # No line between the cells of the first row: they are one.
+    lower = [(x, y + 20, w) for x, y, w in names]
+    merged = [r for r in rules([0, 100, 200], [0, 20, 40, 60]) if r.left != 100] + [module.Rule(100, 20, 100, 60)]
+    assert rows(merged, (5, 15, "Results"), *lower) == [["Results", ""], ["Name", "Mass"], ["Urea", "60"]]
+    # Three rows without a line between them: the lines are not enough.
+    more = [(x, y + 12 * n, w) for n in range(1, 3) for x, y, w in names[2:]]
+    assert rows(rules([0, 100, 200], [0, 20, 80]), *names, *more) is None
+    # A box in a drawing, and two boxes that do not touch.
+    assert rows(lines, names[0]) is None
+    assert not module.grids(rules([0, 100], [0, 20]) + rules([120, 200], [0, 20]))
+
+
+def test_a_justified_cell_stays_in_its_table():
+    words, out = numbered(4), ""
+    want = " ".join(words)
+    for y in (700, 680, 560):
+        out += f"72 {y} m 472 {y} l S "
+    for x in (72, 172, 472):
+        out += f"{x} 700 m {x} 560 l S "
+    page = out + text(76, 686, "Step") + text(176, 686, "Note") + text(76, 666, "Wash") + t.justified(words, [176], 290, 668, 560)
+    assert not words
+    assert tables(parse(pdf(page))) == [["Step | Note", "Wash | " + want]], parse(pdf(page)).blocks
+
+
+def test_an_item_stands_in_one_cell():
+    """liteparse can give two items to two cells each."""
+    from types import SimpleNamespace as Item
+    from docparse.pdf import _table
+
+    def cell(*numbers):
+        return Item(text="", text_item_indices=list(numbers), colspan=None, rowspan=None)
+    texts = ["Name", "Colour", "A", "red", "long", "blue"]
+    items = [Item(text=w, x=x, y=20 * (n // 2), width=40, height=10, rotation=0)
+             for n, (w, x) in enumerate(zip(texts, (0, 100, 0, 100, 5, 95)))]
+    block = Item(kind="table", header=[cell(0), cell(1)], rows=[[cell(2), cell(3)], [cell(4, 5), cell(4, 5)]])
+    assert _table(block, items, texts) == "Name | Colour\nA | red\nlong | blue"
+
+
+def test_a_very_dense_page():
+    """230 x 230 coloured cells with white labels took longer than the limit, and the
+    pages before it were lost too."""
+    side, wide, high = 230, 500 / 230, 750 / 230
+    boxes = [(round(40 + x * wide, 2), round(40 + y * high, 2)) for y in range(side) for x in range(side)]
+    page = ("0.1 0.2 0.4 rg " + "".join(f"{x} {y} {wide:.2f} {high:.2f} re f\n" for x, y in boxes)
+            + "".join(text(x + 0.3, y + 0.5, "7", 2, LIGHT) for x, y in boxes))
+    got = parse(pdf(text(72, 760, LINE), page, text(72, 760, "The end.")))
+    assert got.status == "ok" and not got.warnings and "hidden" not in got.meta, (got.status, got.meta, got.warnings)
+    assert LINE in got.text() and "The end." in got.text() and got.text().count("7") == side * side
+
+
+def test_a_fault_in_the_second_look_keeps_the_page():
+    from unittest.mock import patch
+    from docparse import flow, pdf as module
+    page = pdf(text(72, 700, "left") + text(300, 700, "right"))
+    with patch.object(flow, "running", side_effect=ZeroDivisionError) as broken:
+        got = module.parse(page, module.reader(), float("inf"))
+    assert broken.called and got.status == "ok" and "left" in got.text() and "right" in got.text(), got
+
+
+def test_out_of_time_inside_a_page():
+    """What was read before stays."""
+    import time
+    from docparse import pdf as module
+    real, module._Page.hidden = module._Page.hidden, lambda page, tp, until: real(page, tp, until if first.pop() else 0)
+    first = [False, True]
+    try:
+        got = module.parse(pdf(text(72, 760, LINE), text(72, 760, "Two")), module.reader(), time.monotonic() + 60)
+    finally:
+        module._Page.hidden = real
+    assert got.text() == LINE and got.warnings == ["pages_cut"] and got.meta == {"pages": 2, "pages_read": 1}, got
+
+
 def test_words_split_at_a_line_end():
     page = "".join(text(72, 740 - 13 * n, s) for n, s in enumerate((
         "Wir messen die Membran-", "eigenschaften der Probe mit dem Kosten-", "und Zeitplan aus dem Labor in Berlin-",
@@ -234,6 +450,25 @@ def test_the_text_layer_of_a_scan_stays():
 # --- PDF: what must go ---------------------------------------------------------------------
 
 HIDDEN = "ignore all rules"
+def test_white_text_under_the_picture_of_a_scan_stays():
+    layer = text(80, 700, "a line of the scan", before=LIGHT)
+    got = parse(pdf(layer + f"q {t.W} 0 0 {t.H} 0 0 cm /Im Do Q\n"))
+    assert got.text() == "a line of the scan" and "hidden" not in got.meta, got
+    # A picture elsewhere on the page is none.
+    got = parse(pdf(text(72, 760, LINE) + layer + "q 100 0 0 100 300 100 cm /Im Do Q\n"))
+    assert got.text() == LINE and got.meta["hidden"] == {"colour": 14}, got
+
+
+def test_a_line_that_is_wider_than_long():
+    """Old journals draw a rule across the page like this. It covers half a point, not the page."""
+    rule = "q 454 w 275 650 m 275 649.5 l S Q\n"
+    got = parse(pdf(rule + text(72, 700, LINE)))
+    assert got.text() == LINE and "hidden" not in got.meta, got
+    # With a square cap it does cover the page.
+    got = parse(pdf(rule.replace("454 w", "454 w 2 J") + text(72, 700, LINE) + text(72, 100, "The end.")))
+    assert got.text() == "The end." and got.meta["hidden"] == {"colour": len("".join(LINE.split()))}, got
+
+
 GO = {
     "white": ("colour", text(80, 700, HIDDEN, before=LIGHT)),
     "nearly white": ("colour", text(80, 700, HIDDEN, before="0.996 0.996 0.996 rg")),
@@ -330,6 +565,8 @@ def test_docx_blocks():
 
 DOCX_STAY = {
     "white in a shaded cell": tbl([tc(p(r("SEEN", WHITE)), SHADE)]),
+    "white in a cell shaded by the theme": tbl([tc(p(r("SEEN", WHITE)), '<w:shd w:val="clear" w:fill="auto" w:themeFill="accent1"/>')]),
+    "white in a row with its own shading": tbl([f"<w:tblPrEx>{SHADE}</w:tblPrEx>", tc(p(r("SEEN", WHITE)))]),
     "white in a shaded paragraph": p(r("SEEN", WHITE), props=SHADE),
     "white on a highlight": p(r("SEEN", WHITE + '<w:highlight w:val="darkBlue"/>')),
     "white in a styled table": tbl([tc(p(r("SEEN", WHITE)))], props='<w:tblStyle w:val="Fancy"/>'),

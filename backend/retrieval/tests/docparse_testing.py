@@ -46,6 +46,37 @@ def cells(x: float, top: float, widths: list, height: float, rows: list, before:
                    for r, row in enumerate(rows) for c, cell in enumerate(row) if cell)
 
 
+# Of Helvetica, in thousandths of the size.
+WIDTHS = {**dict.fromkeys("abdeghnopquL0123456789", 556), **dict.fromkeys("ckvxyzsJ", 500), **dict.fromkeys("ijl", 222),
+          **dict.fromkeys("ft. ", 278), "r": 333, "m": 833, "w": 722, "N": 722}
+
+
+def width(words: str, size: float) -> float:
+    return sum(WIDTHS[c] for c in words) * size / 1000
+
+
+def justified(words: list, lefts: list, wide: float, top: float, end: float, size: float = 9,
+              across: bool = False, before: str = "") -> str:
+    """Text set from edge to edge, column after column, every word on its own. It takes
+    the words it has room for out of ``words``. ``across``: written line by line over all
+    columns, as few programs do."""
+    lines = []
+    for n, left in enumerate(lefts):
+        y = top
+        while y > end and words:
+            line = [words.pop(0)]
+            while words and width(" ".join([*line, words[0]]), size) <= wide:
+                line.append(words.pop(0))
+            gap = (wide - sum(width(w, size) for w in line)) / max(1, len(line) - 1) if words else 0.278 * size
+            x, out = left, ""
+            for w in line:
+                out += text(round(x, 2), y, w, size, before)
+                x += width(w, size) + gap
+            lines.append((-y if across else 0, n, out))
+            y -= 1.2 * size
+    return "".join(out for *_, out in (sorted(lines) if across else lines))
+
+
 def pdf(*pages, page: str = "", form: str = "") -> bytes:
     """``pages``: content streams; /F is Helvetica, /Im a grey image, /Fm the form with
     the content ``form``, /Clear makes everything transparent. ``page``: more page keys."""

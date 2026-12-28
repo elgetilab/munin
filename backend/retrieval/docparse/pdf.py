@@ -6,26 +6,30 @@ Markdown marks, and in some files other characters than the page shows.
 from __future__ import annotations
 
 import ctypes
+import io
 import logging
 import math
 import re
 import time
-from bisect import bisect_left
 from collections import Counter
+from itertools import groupby
 from typing import Callable, NamedTuple, Optional
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as fz
 from liteparse import LiteParse
 
-from . import MAX_BLOCKS, MAX_CHARS, MAX_PAGES, Block, Parsed, table_row
+from . import MAX_BLOCKS, MAX_CHARS, MAX_PAGES, Block, Parsed, flow, grid, table_row
 
 logger = logging.getLogger(__name__)
 
+REOPEN = 25         # pages after which the file is opened anew: PDFium keeps every image and font it has seen
 BATCH = 5           # pages liteparse holds at once; it cannot be stopped inside a batch
 SAME = 16           # of 255, per channel
 TINY = 1.5          # points
 CLEAR = 5           # alpha of 255
+MAX_SHEETS = 4
+LATE_S = 5.0        # a page that has begun may take this much longer; the child has 40 s
 WHITE = (255, 255, 255)
 
 # A hyphen at a line end is kept before these: "Kosten- und Zeitplan".
@@ -184,6 +188,27 @@ def _address(obj) -> int:
     return ctypes.cast(obj, ctypes.c_void_p).value or 0
 
 
+class _Bands:
+    """Which boxes lie at a height, without asking all of them."""
+    STEP = 8.0      # points
+
+    def __init__(self):
+        self.at: dict[int, list] = {}
+
+    def _range(self, low: float, high: float) -> range:
+        # The limits are for a box far outside of any page.
+        low, high = (max(-9999, min(9999, int(v // self.STEP))) for v in (low, high))
+        return range(low, high + 1)
+
+    def add(self, low: float, high: float, what) -> None:
+        for n in self._range(low, high):
+            self.at.setdefault(n, []).append(what)
+
+    def near(self, low: float, high: float) -> list:
+        """In the order in which they were added."""
+        return sorted({what for n in self._range(low, high) for what in self.at.get(n, ())})
+
+
 class _Page:
     """The objects of a page in drawing order, inside forms too."""
 
@@ -191,15 +216,15 @@ class _Page:
         self.paper = paper
         self.shapes: list[Shape] = []
         self.texts: list[tuple] = []        # order, object, matrix around it, clip around it
+        self.paths: list[tuple] = []        # object, its matrix, filled, stroked
+        self.images: list[tuple[int, Box]] = []     # order, place
         self.order = 0
         self._walk(fz.FPDFPage_CountObjects(raw), lambda i: fz.FPDFPage_GetObject(raw, i), _PLAIN, None, 0)
         self.solid = [s.box for s in self.shapes if s.solid]
-        # By colour, and only those large enough to lie behind text: this is asked for
-        # every text object, while a page can have tens of thousands of small shapes.
-        self.flat: dict[tuple, list[Shape]] = {}
-        for s in self.shapes:
-            if s.colour and min(s.box.right - s.box.left, s.box.top - s.box.bottom) >= TINY:
-                self.flat.setdefault(s.colour, []).append(s)
+        # A page can have tens of thousands of shapes and as many labels on them.
+        self.bands = _Bands()
+        for n, s in enumerate(self.shapes):
+            self.bands.add(s.box.bottom, s.box.top, n)
 
     def _walk(self, count: int, get, outer: Matrix, clip: Optional[Box], depth: int) -> None:
         for i in range(max(0, count)):
@@ -219,12 +244,15 @@ class _Page:
                 self._path(obj, outer, clip)
             elif box := _bounds(obj, outer):
                 self.shapes.append(Shape(self.order, box, None, kind == fz.FPDF_PAGEOBJ_IMAGE))
+                if kind == fz.FPDF_PAGEOBJ_IMAGE:
+                    self.images.append((self.order, box))
 
     def _path(self, obj, outer: Matrix, around: Optional[Box]) -> None:
         fill, stroke = ctypes.c_int(), fz.FPDF_BOOL()
         if not fz.FPDFPath_GetDrawMode(obj, fill, stroke):
             return
         m = _matrix(obj).then(outer)
+        self.paths.append((obj, m, bool(fill.value), bool(stroke.value)))
         if fill.value:
             count = fz.FPDFPath_CountSegments(obj)
             box = _corners(count, lambda i: fz.FPDFPath_GetPathSegment(obj, i), m)
@@ -232,9 +260,8 @@ class _Page:
                 self._flat(obj, box, fz.FPDFPageObj_GetFillColor, outer, around)
             elif box := _bounds(obj, outer):
                 self.shapes.append(Shape(self.order, box, None, True))
-        width = ctypes.c_float()
-        if stroke.value and fz.FPDFPageObj_GetStrokeWidth(obj, width):
-            wide = width.value * math.sqrt(abs(m.a * m.d - m.b * m.c))
+        if stroke.value:
+            wide = _stroke_width(obj, m)
             if wide >= TINY:        # a bar behind a title can be a thick line
                 for box, straight in _strokes(obj, m, wide / 2):
                     if straight and fz.FPDFPageObj_GetDashCount(obj) <= 0:
@@ -253,10 +280,34 @@ class _Page:
             colour = None
         self.shapes.append(Shape(self.order, box, colour, False))
 
-    def hidden(self, tp) -> dict[int, list[Check]]:
+    def rules(self) -> list[Box]:
+        """Drawn lines and the edges of filled rectangles, where they are upright."""
+        out: list[Box] = []
+        pieces = 0
+        for obj, m, filled, stroked in self.paths:
+            pieces += fz.FPDFPath_CountSegments(obj)
+            if len(out) > grid.MANY or pieces > 10 * grid.MANY:
+                return []           # a drawing
+            if stroked:
+                wide = _stroke_width(obj, m)
+                for (thin, straight), (drawn, _) in zip(_strokes(obj, m, 0.0), _strokes(obj, m, wide / 2)):
+                    if straight:    # a line can be wider than it is long
+                        out.append(thin if max(thin.right - thin.left, thin.top - thin.bottom) >= wide else drawn)
+            elif filled and (b := _corners(fz.FPDFPath_CountSegments(obj),
+                                           lambda i: fz.FPDFPath_GetPathSegment(obj, i), m)):
+                if min(b.right - b.left, b.top - b.bottom) < 3:
+                    out.append(b)       # a line drawn as a thin rectangle
+                else:
+                    out += [b._replace(right=b.left), b._replace(left=b.right), b._replace(top=b.bottom),
+                            b._replace(bottom=b.top)]
+        return out
+
+    def hidden(self, tp, until: float = math.inf) -> dict[int, list[Check]]:
         """The text objects that are hidden or partly hidden, by address."""
         out = {}
         for order, obj, outer, clip in self.texts:
+            if time.monotonic() > until:
+                raise TimeoutError
             why = self._why(order, obj, outer, clip, tp)
             if why:
                 out[_address(obj)] = why
@@ -302,17 +353,22 @@ class _Page:
             return [("transparent", None)]
         if None in inks or not all(_same(inks[0], c) for c in inks):
             return checks
-        return checks + self._like_background(order, box, inks[0])
+        colour = self._like_background(order, box, inks[0])
+        # Some scanners write the text in white and lay the picture of the page over it.
+        if colour and any(n > order and image.has(*_middle(box)) for n, image in self.images):
+            colour = []
+        return checks + colour
 
     def _like_background(self, order: int, box: Box, ink: tuple) -> list[Check]:
         white = _same(ink, WHITE)
-        if not white and not any(s.order < order and _behind(s.box, box) for c, shapes in self.flat.items()
-                                 if _same(c, ink) for s in shapes):
-            return []
         # What was drawn there before the text, the last one first: the text stands on it.
+        near = [s for s in map(self.shapes.__getitem__, reversed(self.bands.near(box.bottom, box.top)))
+                if s.order < order]
+        if not white and not any(s.colour and _same(s.colour, ink) and _behind(s.box, box)
+                                 and min(s.box.right - s.box.left, s.box.top - s.box.bottom) >= TINY for s in near):
+            return []
         below: list[Shape] = []
-        for i in range(bisect_left(self.shapes, order, key=lambda s: s.order) - 1, -1, -1):
-            s = self.shapes[i]
+        for s in near:
             if s.box.touches(box):
                 below.append(s)
                 if s.box.holds(box):
@@ -345,8 +401,16 @@ def _behind(shape: Box, text: Box) -> bool:
     return min(both.right - both.left, both.top - both.bottom) >= height / 2
 
 
+def _stroke_width(obj, m: Matrix) -> float:
+    width = ctypes.c_float()
+    return width.value * math.sqrt(abs(m.a * m.d - m.b * m.c)) if fz.FPDFPageObj_GetStrokeWidth(obj, width) else 0.0
+
+
 def _strokes(obj, m: Matrix, half: float):
     """Every piece of a drawn line as a box, and whether it is upright and straight."""
+    # Without a cap a line is not longer than its points say. Some programs draw a rule
+    # over the whole page as a line of half a point that is 450 points wide.
+    ends = 0.0 if fz.FPDFPageObj_GetLineCap(obj) == fz.FPDF_LINECAP_BUTT else half
     start = last = None
     curve: list = []
     for i in range(fz.FPDFPath_CountSegments(obj)):
@@ -367,7 +431,12 @@ def _strokes(obj, m: Matrix, half: float):
             pieces.append(([point, start], False))
         for points, bent in pieces:
             box = _around(points)
-            yield box.grown(half), not bent and min(box.right - box.left, box.top - box.bottom) < 0.05
+            wide, high = box.right - box.left, box.top - box.bottom
+            if bent or min(wide, high) >= 0.05:
+                yield box.grown(half), False
+            else:
+                x, y = (ends, half) if wide > high else (half, ends)
+                yield Box(box.left - x, box.bottom - y, box.right + x, box.top + y), True
         last, curve = point, []
 
 
@@ -396,13 +465,6 @@ def _tiny(obj, outer: Matrix, tp) -> bool:
 # ==============================================================================
 # From items to blocks
 # ==============================================================================
-
-class _Char(NamedTuple):
-    text: str
-    x: float
-    y: float
-    broken: bool    # a line break stood before it
-
 
 def _view(paper: Box, turn: int, x: float, y: float) -> tuple[float, float]:
     """A point of the page as liteparse gives it: from the top left corner, turned
@@ -434,18 +496,18 @@ def _mostly_seen(tp, hidden: dict[int, list[Check]], box_of) -> dict[int, list[C
     return {a: [c for c in checks if c[0] != "colour" or votes[a] < 0 or not c[1]] for a, checks in hidden.items()}
 
 
-def _item_texts(items: list, tp, paper: Box, turn: int, hidden: dict[int, list[Check]],
-                count: Counter) -> tuple[list[str], str]:
-    """The text of every item from PDFium's characters, without the hidden ones, and
-    the text that lies in no item."""
-    texts = [""] * len(items)
-    loose: list[str] = []
-    last, space, line = None, False, False
+class _Seen(NamedTuple):
+    """A visible character of a text page."""
+    index: int
+    text: str
+    box: Optional[Box]
+    space: bool         # a space or a line break stood before it
+    line: bool          # a line break did
+    object: int
 
-    def inside(n: int, x: float, y: float, slack: float) -> bool:
-        i = items[n]
-        return (i.x - slack <= x <= i.x + i.width + slack and i.y - slack <= y <= i.y + i.height + slack)
 
+def _seen(tp, hidden: dict[int, list[Check]], count: Counter):
+    """The characters that show, in the order of the file. The others are counted."""
     left, right, bottom, top = (ctypes.c_double() for _ in range(4))
 
     def box_of(i: int) -> Optional[Box]:
@@ -453,31 +515,57 @@ def _item_texts(items: list, tp, paper: Box, turn: int, hidden: dict[int, list[C
         return Box(left.value, bottom.value, right.value, top.value) if found else None
 
     hidden = _mostly_seen(tp, hidden, box_of)
+    space = line = False
     for i in range(fz.FPDFText_CountChars(tp)):
         code = fz.FPDFText_GetUnicode(tp, i)
         c = chr(code) if 0 < code < 0x110000 else ""
         if not c.strip():
             space, line = True, line or c in "\r\n" and bool(c)
             continue
-        checks = hidden.get(_address(fz.FPDFText_GetTextObject(tp, i)), ())
-        box = box_of(i) if items or checks else None
+        obj = _address(fz.FPDFText_GetTextObject(tp, i))
+        checks, box = hidden.get(obj, ()), box_of(i)
         why = next((why for why, shows in checks if shows is None or box and not shows(box)), None)
         if why:
             count[why] += 1
             continue
+        yield _Seen(i, c, box, space, line, obj)
+        space = line = False
+
+
+def _placed(items: list, seen, paper: Box, turn: int):
+    """Every character with the item it lies in, or None."""
+    bands, last = _Bands(), None
+    for n, i in enumerate(items):
+        bands.add(i.y - 1, i.y + i.height + 1, n)
+
+    def inside(n: int, x: float, y: float, slack: float) -> bool:
+        i = items[n]
+        return (i.x - slack <= x <= i.x + i.width + slack and i.y - slack <= y <= i.y + i.height + slack)
+
+    for c in seen:
         n = None
-        if items and box:
-            x, y = _view(paper, turn, *_middle(box))
+        if items and c.box:
+            x, y = _view(paper, turn, *_middle(c.box))
             if last is not None and inside(last, x, y, 0):
                 n = last
             else:
-                n = next((k for k in range(len(items)) if inside(k, x, y, 0)),
-                         next((k for k in range(len(items)) if inside(k, x, y, 1)), None))
+                near = bands.near(y, y)
+                n = next((k for k in near if inside(k, x, y, 0)), next((k for k in near if inside(k, x, y, 1)), None))
+        yield c, n
+        last = n
+
+
+def _item_texts(items: list, placed) -> tuple[list[str], str]:
+    """The text of every item from PDFium's characters, and the text that lies in no item."""
+    texts = [""] * len(items)
+    loose: list[str] = []
+    last = None
+    for c, n in placed:
         if n is None:
-            loose.append(("\n" if line else " " if space or last is not None else "") + c)
+            loose.append(("\n" if c.line else " " if c.space or last is not None else "") + c.text)
         else:
-            texts[n] += (" " if space and texts[n] else "") + c
-        last, space, line = n, False, False
+            texts[n] += (" " if c.space and texts[n] else "") + c.text
+        last = n
     return texts, "".join(loose).strip()
 
 
@@ -580,9 +668,32 @@ def _lines(numbers: list[int], items: list, texts: list[str], said: str = "") ->
     return out
 
 
+def _rows(block) -> list:
+    return ([block.header] if block.header else []) + (block.rows or [])
+
+
+def _once(rows: list[list], items: list) -> dict[int, int]:
+    """liteparse can put an item into several cells. It belongs to the one in whose
+    column it stands. Returned: the item and the number of its cell, counted through."""
+    cells = [(column, cell) for row in rows for column, cell in enumerate(row)]
+    count = Counter(n for _, cell in cells for n in set(cell.text_item_indices))
+    middle = lambda n: items[n].x + items[n].width / 2      # noqa: E731
+    columns: dict[int, list[float]] = {}
+    for column, cell in cells:
+        columns.setdefault(column, []).extend(middle(n) for n in cell.text_item_indices if count[n] == 1)
+    centre = {column: sorted(v)[len(v) // 2] for column, v in columns.items() if v}
+    best: dict[int, tuple[float, int]] = {}
+    for at, (column, cell) in enumerate(cells):
+        for n in cell.text_item_indices:
+            far = abs(centre[column] - middle(n)) if column in centre else math.inf
+            best[n] = min(best.get(n, (math.inf, at)), (far, at))
+    return {n: at for n, (_, at) in best.items()}
+
+
 def _table(block, items: list, texts: list[str]) -> str:
     """Cells that a neighbour covers are empty, so every column keeps its place."""
-    rows = ([block.header] if block.header else []) + (block.rows or [])
+    rows = _rows(block)
+    home, at = _once(rows, items), -1
     down: dict[int, int] = {}       # column: rows it is still covered from above
     out = []
     for row in rows:
@@ -595,8 +706,8 @@ def _table(block, items: list, texts: list[str]) -> str:
 
         for cell in row:
             covered()
-            column = len(cells)
-            text = _join(_lines(cell.text_item_indices, items, texts, cell.text or ""))
+            column, at = len(cells), at + 1
+            text = _join(_lines([n for n in cell.text_item_indices if home[n] == at], items, texts, cell.text or ""))
             across = (cell.colspan or 1) if block.kind == "merged_table" else 1
             cells += [text] + [""] * (min(across, 100) - 1)
             for c in range(column, len(cells)):
@@ -633,15 +744,247 @@ def _page_blocks(number: int, laid_out, texts: list[str], loose: str, heading: O
 
 
 # ==============================================================================
+# A page with justified text that was taken apart
+# ==============================================================================
+
+def _side_by_side(items: list) -> bool:
+    """Whether two items share a line. Without that there is no table and no column."""
+    end = -math.inf
+    for i in sorted(items, key=lambda i: i.y + i.height / 2):
+        if i.y + i.height / 2 < end:
+            return True
+        end = i.y + i.height / 2 + i.height / 4
+    return False
+
+
+def _flow_chars(tp, seen: list[_Seen], paper: Box, turn: int):
+    loose, x, y = fz.FS_RECTF(), ctypes.c_double(), ctypes.c_double()
+    upright, last = True, None
+    for c in seen:
+        # Should one of these fail, the character stays at the place of the one before.
+        fz.FPDFText_GetLooseCharBox(tp, c.index, loose)
+        fz.FPDFText_GetCharOrigin(tp, c.index, x, y)
+        if c.object != last:        # a text object has one direction
+            last = c.object
+            upright = (round(math.degrees(fz.FPDFText_GetCharAngle(tp, c.index))) + turn) % 360 in (0, 1, 359)
+        a, b = _view(paper, turn, loose.left, loose.bottom), _view(paper, turn, loose.right, loose.top)
+        yield flow.Char(c.index, c.text.translate(_HYPHENS), min(a[0], b[0]), max(a[0], b[0]),
+                        _view(paper, turn, x.value, y.value)[1], abs(a[1] - b[1]) or 1.0, upright, c.space, c.object)
+
+
+def _islands(found: list, running: set[int]) -> list[list]:
+    """What stands between the running text: the lines in which a table can be. One that
+    goes on in the next column of the page is two."""
+    sides = {(round(line.left), round(line.right)) for line in found if id(line) in running}
+
+    def beside(island: list, line) -> bool:
+        return line.y < island[0].y - line.height and any(
+            island[-1].right < left + 1 and line.left > left - 1 and line.right < right + 4 for left, right in sides)
+    out: list[list] = [[]]
+    for line in found:
+        if id(line) not in running:
+            if out[-1] and beside(out[-1], line):
+                out.append([])
+            out[-1].append(line)
+        elif out[-1]:
+            out.append([])
+    return [i for i in out if len(i) > 1 and any(line.gaps() for line in i)]
+
+
+class _Sheet:
+    """A copy of the page with some of the islands, none beside another. Each stands
+    between lines of text as wide as itself: on an empty page liteparse would take the
+    columns of a table for those of the page."""
+    ABOVE = 4       # lines
+
+    def __init__(self):
+        self.islands: list[tuple[float, float, list]] = []      # from, to, lines
+
+    def takes(self, island: list) -> bool:
+        room = 1.5 * self.ABOVE * max(line.height for line in island)
+        top, end = min(line.y for line in island) - room, max(line.y for line in island) + room
+        if any(top < e and t < end for t, e, _ in self.islands):
+            return False
+        self.islands.append((top, end, island))
+        return True
+
+    def draw(self, copy, raw, places: dict[int, int], left: float, right: float, paper: Box, turn: int) -> None:
+        keep = {places.get(c.object) for *_, island in self.islands for line in island for w in line.words for c in w}
+        for i in range(fz.FPDFPage_CountObjects(raw) - 1, -1, -1):
+            obj = fz.FPDFPage_GetObject(raw, i)
+            if i not in keep and fz.FPDFPageObj_GetType(obj) == fz.FPDF_PAGEOBJ_TEXT \
+                    and fz.FPDFPage_RemoveObject(raw, obj):
+                fz.FPDFPageObj_Destroy(obj)
+        for *_, island in self.islands:
+            height = sorted(line.height for line in island)[len(island) // 2]
+            top, end = min(line.y for line in island), max(line.y for line in island)
+            for n in range(1, self.ABOVE + 1):
+                for y in (top - height * (0.8 + 1.15 * n), end + height * (0.8 + 1.15 * n)):
+                    _write(copy, raw, left, right, y, height, paper, turn)
+
+
+def _write(copy, raw, left: float, right: float, y: float, height: float, paper: Box, turn: int) -> None:
+    """A line of words of different lengths, so that their gaps do not line up."""
+    words, length = "", int((right - left) / height * 2)
+    while len(words) < length:
+        words += "n" * (2 + (7 * len(words) + int(y)) % 8) + " "
+    obj = fz.FPDFPageObj_NewTextObj(copy.raw, b"Helvetica", 0.8 * height)
+    text = (words[:length].strip() + "n\0").encode("utf-16-le")
+    fz.FPDFText_SetText(obj, ctypes.cast(text, fz.FPDF_WIDESTRING))
+    box = _bounds(obj, _PLAIN)
+    wide = (right - left) / (box.right - box.left) if box and box.right > box.left else 1
+    sin, cos = {0: (0, 1), 90: (1, 0), 180: (0, -1), 270: (-1, 0)}[turn]
+    at = {0: (paper.left + left, paper.top - y), 90: (paper.left + y, paper.bottom + left),
+          180: (paper.right - left, paper.bottom + y), 270: (paper.right - y, paper.top - left)}[turn]
+    fz.FPDFPageObj_Transform(obj, wide, 0, 0, 1, 0, 0)
+    fz.FPDFPageObj_Transform(obj, cos, sin, -sin, cos, *at)
+    fz.FPDFPage_InsertObject(raw, obj)
+
+
+def _tables_between(pdf, page, number: int, lite: LiteParse, found: list, running: set[int],
+                    seen: list[_Seen], paper: Box, turn: int) -> tuple[list[str], dict[int, int]]:
+    """The tables outside the running text, and by character the table it is in."""
+    sheets: list[_Sheet] = []
+    tables, where = [], {}
+    for island in _islands(found, running):
+        rows, cells = flow.table(island)
+        if rows:
+            where.update((c.index, len(tables)) for line in rows for w in line.words for c in w)
+            tables.append("\n".join(map(table_row, cells)))
+            continue
+        if not any(s.takes(island) for s in sheets) and len(sheets) < MAX_SHEETS:
+            sheets.append(_Sheet())
+            sheets[-1].takes(island)
+    if not sheets:
+        return tables, where
+    places = {_address(fz.FPDFPage_GetObject(page.raw, i)): i for i in range(fz.FPDFPage_CountObjects(page.raw))}
+    left, right = min(line.left for line in found), max(line.right for line in found)
+    copy = pdfium.PdfDocument.new()
+    try:
+        for n, sheet in enumerate(sheets):
+            copy.import_pages(pdf, [number - 1])
+            drawn = copy[n]
+            sheet.draw(copy, drawn.raw, places, left, right, paper, turn)
+            drawn.gen_content()
+            drawn.close()
+        data = io.BytesIO()
+        copy.save(data)
+    finally:
+        copy.close()
+    for batch in lite.parse_batches(data.getvalue(), 1):
+        for laid_out in batch.result.pages:
+            items = laid_out.text_items
+            mine = {c.index for *_, island in sheets[laid_out.page_num - 1].islands
+                    for line in island for w in line.words for c in w}
+            placed = list(_placed(items, (c for c in seen if c.index in mine), paper, turn))
+            texts = [t.translate(_HYPHENS) for t in _item_texts(items, placed)[0]]
+            for b in laid_out.blocks or []:
+                if b.kind in ("table", "merged_table"):
+                    held = {n for row in _rows(b) for cell in row for n in cell.text_item_indices}
+                    where.update((c.index, len(tables)) for c, n in placed if n in held)
+                    tables.append(_table(b, items, texts))
+    return tables, where
+
+
+def _drawn_tables(grids: list, found: list) -> tuple[list[str], dict[int, int]]:
+    """The tables whose lines tell the cells, and by character the table it is in."""
+    tables, where = [], {}
+    for g in grids:
+        chars = [c for line in found if g.has(*line.middle()) for w in line.words for c in w if c.index not in where]
+        rows = g.rows(chars) if all(c.upright for c in chars) else None
+        if rows:
+            where.update((c.index, len(tables)) for c in chars)
+            tables.append("\n".join(filter(None, (
+                table_row([_join([flow.text(line.words) for line in cell]) for cell in row]) for row in rows))))
+    return tables, where
+
+
+def _again(pdf, page, number: int, lite: Optional[LiteParse], before, found: list, paragraphs: list,
+           grids: list, seen: list[_Seen], paper: Box, turn: int, heading: Optional[str]) -> list[Block]:
+    """The text in the order of the file, with the tables that lie between the running text.
+    Without ``lite`` no tables are looked for."""
+    running = {id(line) for p in paragraphs for line in p}
+    tables, where = _drawn_tables(grids, found)
+    ruled = {id(line) for line in found if any(c.index in where for w in line.words for c in w)}
+    try:
+        if lite:
+            more, places = _tables_between(pdf, page, number, lite, found, running | ruled, seen, paper, turn)
+            where.update((c, n + len(tables)) for c, n in places.items())
+            tables += more
+    except MemoryError:
+        raise
+    except BaseException as e:      # as in _layouts; the text is there without them
+        logger.warning("no second look for tables: %s", type(e).__name__)
+
+    pieces: list[list] = []         # table or None, line, words
+    for line in found:
+        for word in line.words:
+            for n, part in groupby(word, key=lambda c: where.get(c.index)):
+                if pieces and pieces[-1][0] == n and pieces[-1][1] is line:
+                    pieces[-1][2].append(list(part))
+                else:
+                    pieces.append([n, line, [list(part)]])
+    titles = [(b.bbox, flow.letters(b.text or "")) for b in (before.blocks or []) if b.kind == "heading" and b.bbox]
+
+    def title(line, words: list) -> Optional[int]:
+        """The heading this line belongs to."""
+        said = flow.letters(flow.text(words))
+        return next((n for n, (b, t) in enumerate(titles) if said and said in t
+                     and b.y - 1 <= line.y <= b.y + b.height + 1 and b.x - 1 <= line.left <= b.x + b.width), None)
+
+    out: list[Block] = []
+    rows: list[str] = []        # finished pieces that stay in one block: labels, formulas
+    run: list = []              # the lines of the piece at hand, their words
+    now = None                  # "running", "other" or the number of a heading
+
+    def close() -> None:
+        nonlocal heading
+        titled = isinstance(now, int)
+        parts = rows + [_join([flow.text(w) for _, w in run])]
+        said = (_join(parts) if titled else "\n".join(parts)).strip()
+        rows.clear()
+        run.clear()
+        if said:
+            heading = said if titled else heading
+            out.append(Block(said, "heading" if titled else "text", number, heading))
+
+    done = set()
+    for n, line, words in pieces:
+        if n is not None:
+            if n not in done:
+                close()
+                done.add(n)
+                if tables[n]:
+                    out.append(Block(tables[n], "table", number, heading))
+            continue
+        kind = title(line, words)
+        if kind is None:
+            kind = "running" if id(line) in running else "other"
+        before_it = [a for a, _ in run[-3:]]
+        if kind != now and (isinstance(kind, int) or isinstance(now, int)):
+            close()
+        elif run and not flow.follows(before_it, line) and not flow.goes_on_above(before_it, line):
+            if "running" in (kind, now):
+                close()
+            else:
+                rows.append(_join([flow.text(w) for _, w in run]))
+                run.clear()
+        now = kind
+        run.append((line, words))
+    close()
+    return out
+
+
+# ==============================================================================
 # The document
 # ==============================================================================
 
 def _layouts(lite: LiteParse, data: bytes, pages: int):
-    """Per batch: the last page, and liteparse's pages by number. After an error of
-    the library as a whole the pages come without layout."""
+    """Per batch: the page numbers, liteparse's pages by number, and the seconds it took.
+    After an error of the library as a whole the pages come without layout."""
     batches = None
     for start in range(0, pages, BATCH):
-        found = {}
+        found, began = {}, time.monotonic()
         try:
             if start == 0:
                 batches = lite.parse_batches(data, BATCH)
@@ -653,7 +996,7 @@ def _layouts(lite: LiteParse, data: bytes, pages: int):
         except BaseException as e:      # a Rust panic is not an Exception
             logger.warning("liteparse failed: %s", type(e).__name__)
             batches = None
-        yield range(start + 1, min(start + BATCH, pages) + 1), found
+        yield range(start + 1, min(start + BATCH, pages) + 1), found, time.monotonic() - began
 
 
 def parse(data: bytes, lite: LiteParse, until: float) -> Parsed:
@@ -669,10 +1012,19 @@ def parse(data: bytes, lite: LiteParse, until: float) -> Parsed:
     hidden: Counter = Counter()
     blocks: list[Block] = []
     size, done, heading = 0, 0, None
-    for numbers, found in _layouts(lite, data, min(total, MAX_PAGES)):
+    columns: list[flow.Edges] = []
+    for numbers, found, seconds in _layouts(lite, data, min(total, MAX_PAGES)):
+        if numbers[0] > 1 and numbers[0] % REOPEN == 1:
+            pdf.close()
+            pdf = pdfium.PdfDocument(data)
         for number in numbers:
+            # Up to MAX_SHEETS more pages like this one, and liteparse cannot be stopped.
+            in_time = time.monotonic() + MAX_SHEETS * seconds < until
             try:
-                new, plain = _page(pdf, number, found.get(number), hidden, heading)
+                new, plain = _page(pdf, number, found.get(number), hidden, heading,
+                                   lite if in_time else None, max(until, time.monotonic()) + LATE_S, columns)
+            except TimeoutError:
+                break
             except pdfium.PdfiumError:
                 warnings.add("page_failed")
                 done = number
@@ -701,18 +1053,51 @@ def parse(data: bytes, lite: LiteParse, until: float) -> Parsed:
     return Parsed("ok", blocks, meta, sorted(warnings))
 
 
-def _page(pdf, number: int, laid_out, hidden: Counter, heading: Optional[str]) -> tuple[list[Block], bool]:
+def _checked(pdf, page, tp, number: int, lite: Optional[LiteParse], laid_out, blocks: list[Block], drawn: _Page,
+             seen: list[_Seen], paper: Box, turn: int, heading: Optional[str],
+             columns: list[flow.Edges]) -> list[Block]:
+    """The blocks, read again if justified text was taken apart. ``columns`` as in _page."""
+    found = flow.lines(_flow_chars(tp.raw, seen, paper, turn))
+    shown = [_around([_view(paper, turn, b.left, b.bottom), _view(paper, turn, b.right, b.top)])
+             for b in drawn.rules()]
+    grids = grid.grids([grid.Rule(*b) for b in shown])
+    # What stands in the cells of a drawn table is no column of the page.
+    paragraphs, columns[:] = flow.running(
+        [line for line in found if not any(g.has(*line.middle()) for g in grids)], columns)
+    prose = "".join(b.text for b in blocks if b.kind != "table")
+    cells = [c for b in blocks if b.kind == "table" for c in re.split(r" \| |\n", b.text)]
+    if flow.columns(paragraphs) or flow.torn(paragraphs, prose, cells):
+        return _again(pdf, page, number, lite, laid_out, found, paragraphs, grids, seen, paper, turn, heading)
+    return blocks
+
+
+def _page(pdf, number: int, laid_out, hidden: Counter, heading: Optional[str],
+          lite: Optional[LiteParse], until: float, columns: list[flow.Edges]) -> tuple[list[Block], bool]:
+    """``columns``: those of the page before, then those of this one."""
     page = pdf[number - 1]
     try:
         tp = page.get_textpage()
         paper, turn = Box(*page.get_bbox()), page.get_rotation()
-        unseen = _Page(page.raw, paper).hidden(tp.raw)
+        drawn = _Page(page.raw, paper)
+        unseen = drawn.hidden(tp.raw, until)
         items = laid_out.text_items if laid_out else []
         if not unseen and laid_out and _ink("".join(i.text for i in items)) == _ink(tp.get_text_range()):
-            texts, loose = [i.text.translate(_HYPHENS) for i in items], ""
+            seen, texts, loose = None, [i.text.translate(_HYPHENS) for i in items], ""
         else:
-            texts, loose = _item_texts(items, tp.raw, paper, turn, unseen, hidden)
+            seen = list(_seen(tp.raw, unseen, hidden))
+            texts, loose = _item_texts(items, _placed(items, seen, paper, turn))
             texts, loose = [t.translate(_HYPHENS) for t in texts], loose.translate(_HYPHENS)
-        return _page_blocks(number, laid_out, texts, loose, heading), laid_out is None
+        blocks = _page_blocks(number, laid_out, texts, loose, heading)
+        if _side_by_side(items):
+            if seen is None:        # nothing is hidden then
+                seen = list(_seen(tp.raw, {}, hidden))
+            try:
+                blocks = _checked(pdf, page, tp, number, lite, laid_out, blocks, drawn, seen,
+                                  paper, turn, heading, columns)
+            except MemoryError:
+                raise
+            except Exception as e:      # better this page as liteparse has it than no document
+                logger.warning("no second look at a page: %s", type(e).__name__)
+        return blocks, laid_out is None
     finally:
         page.close()
