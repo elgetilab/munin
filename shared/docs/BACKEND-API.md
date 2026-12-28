@@ -89,7 +89,7 @@ deployment binds loopback and arrives over the SSH tunnel).
 | `X-Munin-Email` | the user's primary address; the storage key only when `X-Munin-User` is absent (scripts, benchmarks) | Yes, unless `X-Munin-User` is sent |
 | `X-Munin-Name` | display name, ASCII-only (see below) | No, not consumed by backend today |
 | `X-Munin-Role` / `X-Munin-Group` | role and research group, copied from forward-auth alongside the email | No |
-| `X-Munin-Ephemeral` | when `true`, forces ephemeral chat (no persistence); VPS gateway stamps this on every `/v1/*` API-key request | No |
+| `X-Munin-Ephemeral` | when `true`, forces ephemeral chat (no persistence); VPS gateway stamps this on every API-key request, `/v1/*` and `/api/*` alike | No |
 | `X-Munin-Auth-Source` | `browser` or `api_key`: how the gateway recognised the caller | Only to approve or reject an action (§4.11i) |
 | `X-Munin-Gateway-Token` | shared secret proving the identity headers came from the gateway/Caddy; see below | Only when `MUNIN_GATEWAY_TOKEN` is set |
 
