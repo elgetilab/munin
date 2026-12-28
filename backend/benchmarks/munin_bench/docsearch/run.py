@@ -24,6 +24,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import arms
+from .chunks import cut_report
 from .score import norm, score_one, slices
 
 FIX = Path(__file__).resolve().parents[2] / "fixtures" / "docsearch"
@@ -188,6 +190,14 @@ async def upload_all(ds, manifest, fix: Path = FIX) -> list[dict]:
     return out
 
 
+def text_lost(model, arm: arms.Arm, chunks: dict[str, list[str]], manifest: list[dict]) -> dict:
+    """How much indexed text lies behind the encoder's limit, by language and format."""
+    e = arms.ENCODERS[arm.encoder]
+    label = {m["file"]: {"lang": m.get("lang"), "format": m["format"]} for m in manifest}
+    return cut_report(model.tokenizer, e.max_tokens, e.passage,
+                      [{"text": c, **label[f]} for f, texts in chunks.items() for c in texts])
+
+
 def indexed_chunks(client) -> dict[str, list[str]]:
     import document_access as da
     out: dict[str, list[str]] = {}
@@ -216,7 +226,7 @@ async def run(ds, client, manifest, questions, fix: Path = FIX) -> dict:
                                        chunks.get(q["file"], []))
     import chat_store
     await chat_store.close_db()   # its thread would keep the process alive
-    return {"uploads": uploads, "per_query": per_query,
+    return {"uploads": uploads, "per_query": per_query, "chunks": chunks,
             "passages": sum(len(c) for c in chunks.values())}
 
 
@@ -260,7 +270,18 @@ def main() -> None:
     ap.add_argument("--allow-no-grobid", action="store_true")
     ap.add_argument("--fixtures", type=Path, help="another folder with files/, manifest.json and "
                     "questions.jsonl (README.md); the scorecard then goes outside this checkout")
+    g = ap.add_argument_group("arms", "for comparisons (README.md, \"Arms\"); without them the track tests "
+                              "what production does")
+    g.add_argument("--encoder", choices=list(arms.ENCODERS), default="bge-base")
+    g.add_argument("--chunk-tokens", type=int, default=0, metavar="N", help="chunks of at most N tokens")
+    g.add_argument("--keywords", action="store_true", help="merge with a keyword search")
+    g.add_argument("--instruction", action="store_true", help="BGE's query instruction")
     a = ap.parse_args()
+    if a.instruction and a.encoder != "bge-base":
+        ap.error("--instruction is BGE's; the other encoders always get their own prefix")
+    if a.chunk_tokens and a.chunk_tokens < 64:
+        ap.error("--chunk-tokens: at least 64")
+    arm = arms.Arm(a.encoder, a.chunk_tokens, a.keywords, a.instruction)
     fix = a.fixtures or FIX
     if a.fixtures and inside_checkout(Path(a.out)):
         sys.exit("with --fixtures, --out must be outside this checkout: the scorecard describes your files")
@@ -272,17 +293,20 @@ def main() -> None:
     import database
     if database.get_doc_encoder() is None:
         sys.exit("the encoder did not load")
+    model = database.get_doc_encoder() if arm == arms.Arm() else arms.apply(arm, ds, client)
     result = asyncio.run(run(ds, client, manifest, questions, fix))
     now = datetime.now(timezone.utc)
     card = scorecard(result, questions, {
         "tag": a.tag, "generated_at": now.isoformat(), "git_sha": a.git_sha, "track": "docsearch",
-        "model": None, "encoder": encoder_name(database.BGE_MODEL_PATH, "BAAI/bge-base-en-v1.5"),
+        "model": None, "encoder": encoder_name(database.BGE_MODEL_PATH, "BAAI/bge-base-en-v1.5")
+        if arm.encoder == "bge-base" else arms.ENCODERS[arm.encoder].repo.rsplit("/", 1)[-1],
+        "arm": arm.meta(), "text_lost": text_lost(model, arm, result["chunks"], manifest),
         "grobid": grobid, "seed": 42, "questions": len(questions),
         **({"fixtures": "outside"} if a.fixtures else {}),   # never the path: it can be private
         "fixture_sha256": fixture_sha256(fix)})
-    base = Path(a.out) / f"{now:%Y-%m-%d}_{a.tag}"
-    base.with_suffix(".json").write_text(json.dumps(card, indent=1) + "\n", "utf-8")
-    base.with_suffix(".md").write_text(markdown(card), "utf-8")
+    base = f"{now:%Y-%m-%d}_{a.tag}"   # no with_suffix: it would cut a tag with a dot in it
+    (Path(a.out) / f"{base}.json").write_text(json.dumps(card, indent=1) + "\n", "utf-8")
+    (Path(a.out) / f"{base}.md").write_text(markdown(card), "utf-8")
     print(markdown(card))
     # File names go to the terminal only, never into the scorecard.
     print("not searchable:", ", ".join(u["file"] for u in result["uploads"] if not u["chunks"]))

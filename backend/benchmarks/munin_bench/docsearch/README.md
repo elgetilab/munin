@@ -104,6 +104,52 @@ questions.jsonl    {"id": "v1", "group": "en", "type": "exact", "format": "md", 
 compare only runs with the same `fixture_sha256`. Five questions say little: see the
 limits below.
 
+## Arms
+
+For core slice C4 the track can also run with another encoder, other chunks or a keyword
+search. These are switches of the track only: production has none of them, and without
+options the track replaces nothing and tests what production does. Results and the
+recommendation are in [docs/DOCSEARCH-ARMS.md](../../../../docs/DOCSEARCH-ARMS.md).
+
+```bash
+ARM_MODELS=/folder/with/models backend/benchmarks/munin_bench/docsearch/run.sh <tag> \
+  [--encoder NAME] [--chunk-tokens N] [--keywords] [--instruction]
+```
+
+| Option | What changes |
+|---|---|
+| `--encoder` | One of `arms.py`'s list, with the prefixes of its model card and the pooling of its own files. Needs `ARM_MODELS`. |
+| `--chunk-tokens N` | Chunks of at most N tokens of that encoder, cut at a paragraph, line, sentence or word. Without it: today's 2,048 characters. |
+| `--keywords` | A keyword vector beside the dense one, merged by rank ([ADR 0012](../../../../docs/adr/0012-keyword-search.md)). `keywords.py` holds the rules and the constants, which were fixed before the first run. |
+| `--instruction` | BGE's own instruction before each question. |
+
+Every scorecard says which arm it is (`meta.arm`) and how much text the encoder never sees
+(`meta.text_lost`, by language and format).
+
+The models are public and are fetched once, without a token. `arms.py` has the exact
+revision and the licence of each. None needs code from its repository.
+
+```bash
+hf download intfloat/multilingual-e5-small --revision <revision from arms.py> \
+  --local-dir "$ARM_MODELS/multilingual-e5-small" --exclude 'onnx/*' --exclude 'openvino/*' --exclude pytorch_model.bin
+```
+
+(BGE-M3 has only `pytorch_model.bin`: do not leave it out there.)
+
+Three helpers:
+
+```bash
+# Tables, paired intervals, and choosing on one half and measuring on the other
+cd backend/benchmarks && python -m munin_bench.docsearch.compare_arms --today T.json [--before B.json] ARM.json ...
+# Memory and time on 4 cores. MEMORY=3g is what Lite gives the retrieval service
+# --worst-moment adds two parsers at their limit, --stored-32bit saves a 16-bit model in 32 bit first
+ARM_MODELS=... MEMORY=12g backend/benchmarks/munin_bench/docsearch/cost.sh --encoder NAME --chunk-tokens N
+# How often C5's English test passes with more questions, if of N questions WON are won and LOST lost
+cd backend/benchmarks && python -m munin_bench.docsearch.compare_arms --power N WON LOST
+# The keyword arm on a throwaway Qdrant server, with two users
+ARM_MODELS=... backend/benchmarks/munin_bench/docsearch/server.sh --encoder NAME --chunk-tokens N
+```
+
 ## Limits
 
 - One question is worth 0.7 points overall and 1.6 points within one language. Slices by
