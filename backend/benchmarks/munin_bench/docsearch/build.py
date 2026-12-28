@@ -1,7 +1,7 @@
-"""Write the document-search files and questions from fixtures/docsearch/source.
+"""Write the document-search files and questions from fixtures/<set>/source.
 
     pip install reportlab python-docx openpyxl python-pptx pillow
-    python -m munin_bench.docsearch.build
+    python -m munin_bench.docsearch.build [docsearch | docsearch_en2]
 
 Run by hand when a source changes; the results are committed, so a run needs
 none of these packages and a new library version cannot move a score. The
@@ -26,13 +26,15 @@ import io
 import json
 import random
 import re
+import sys
 import zipfile
 from email.message import EmailMessage
 from pathlib import Path
 
 from .score import norm
 
-ROOT = Path(__file__).resolve().parents[2] / "fixtures" / "docsearch"
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+PREFIX = {"docsearch": "ds", "docsearch_en2": "en2-"}   # per set, so question ids never clash
 SEED = 42
 
 
@@ -399,17 +401,27 @@ def page_of(doc: dict, quote: str, data: bytes):
     return None
 
 
-def main() -> None:
-    src, files = ROOT / "source", ROOT / "files"
-    rng = random.Random(SEED)
-    docs = parse((src / "de.txt").read_text("utf-8")) + parse((src / "en.txt").read_text("utf-8")) + families(rng)
-    pool = {l: pools((src / f"filler_{l}.txt").read_text("utf-8")) for l in ("de", "en")}
+def sources(name: str) -> list[dict]:
+    """All files of a set, boilerplate included, before they are written."""
+    src, rng = FIXTURES / name / "source", random.Random(SEED)
+    langs = [l for l in ("de", "en") if (src / f"{l}.txt").exists()]
+    docs = [d for l in langs for d in parse((src / f"{l}.txt").read_text("utf-8"))]
+    if name == "docsearch":   # the other sets have their near copies in the source
+        docs += families(rng)
+    pool = {l: pools((src / f"filler_{l}.txt").read_text("utf-8")) for l in langs}
+    for doc in docs:
+        fill(doc, pool[doc["lang"]], rng)
+    return docs
+
+
+def main(name: str = "docsearch") -> None:
+    root = FIXTURES / name
+    files = root / "files"
     files.mkdir(exist_ok=True)
     for old in files.iterdir():
         old.unlink()
     manifest, questions = [], []
-    for doc in docs:
-        fill(doc, pool[doc["lang"]], rng)
+    for doc in sources(name):
         ext = Path(doc["file"]).suffix
         data = (write_scan if doc["pool"] == "scan" else WRITERS[ext])(doc)
         (files / doc["file"]).write_bytes(data)
@@ -418,15 +430,15 @@ def main() -> None:
                          "sha256": hashlib.sha256(data).hexdigest()})
         for q in doc["questions"]:
             cross = q["query_lang"] != doc["lang"]
-            questions.append({"id": f"ds{len(questions) + 1:03d}", "group": "cross" if cross else doc["lang"],
+            questions.append({"id": f"{PREFIX[name]}{len(questions) + 1:03d}", "group": "cross" if cross else doc["lang"],
                               "type": "paraphrase" if q["type"] == "cross" else q["type"],
                               "query_lang": q["query_lang"], "query": q["query"], "file": doc["file"],
                               "format": fmt, "page": page_of(doc, q["quote"], data), "quote": q["quote"]})
-    (ROOT / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", "utf-8")
-    (ROOT / "questions.jsonl").write_text(
+    (root / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", "utf-8")
+    (root / "questions.jsonl").write_text(
         "".join(json.dumps(q, ensure_ascii=False) + "\n" for q in questions), "utf-8")
     print(f"{len(manifest)} files, {len(questions)} questions")
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:])

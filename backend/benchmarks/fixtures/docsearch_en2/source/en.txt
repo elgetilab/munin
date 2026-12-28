@@ -1,0 +1,1672 @@
+@@ SOP_Autoclave_Operation.docx | en | lab
+# Operating procedure: autoclave AK-3 in the wash-up kitchen
+This procedure is for everyone who sterilises glassware, media or waste in autoclave AK-3.
+~1
+# Programmes
+| Programme | Temperature | Holding time | Use |
+| P1 | 121 °C | 20 minutes | liquids |
+| P2 | 134 °C | 5 minutes | empty glassware |
+| P5 | 121 °C | 60 minutes | biological waste |
+~2
+# Loading
+Bottles are filled to two thirds at most and their caps are loosened by half a turn. Closed bottles burst when the pressure drops.
+Every load gets a strip of indicator tape. If the stripes stay pale, the load counts as not sterile and has to be run again.
+~1
+# Opening the door
+Open the door only when the display shows less than 80 °C. Boiling can start late, and hot broth then shoots out of the bottle.
+~1
+? table en :: how long is the holding time for biological waste in the autoclave :: P5 121 °C 60 minutes biological waste
+? paraphrase en :: Why shouldn't I screw the lids on tight before sterilising my media? :: Closed bottles burst when the pressure drops
+? paraphrase en :: The marker strip on my glassware did not change colour, can I still use the items? :: If the stripes stay pale, the load counts as not sterile and has to be run again
+? filename en :: SOP autoclave operation, when may the door be opened :: Open the door only when the display shows less than 80 °C
+? exact en :: autoclave AK-3 :: sterilises glassware, media or waste in autoclave AK-3
+
+@@ Visitor_Parking_Policy.docx | en | admin
+# Parking rules for guests of the research campus
+The campus has 46 spaces for guests, all of them on level 2 of the multi-storey car park at the east gate.
+~2
+# Permits
+Hosts request a permit in the reception portal no later than noon on the day before the visit. The permit form has the number PK-117.
+| Permit | Valid for | Fee |
+| Day guest | 1 day | free |
+| Contractor | 5 days | 12 euros |
+| Long stay | 30 days | 40 euros |
+~2
+# Breaches
+Cars without a visible permit are first given a warning note. From the third note on, the vehicle is towed at the owner's expense.
+~1
+? paraphrase en :: By when do I have to register the car of someone who is coming to see me tomorrow? :: no later than noon on the day before the visit
+? table en :: What does a contractor pay for a guest parking permit? :: Contractor 5 days 12 euros
+? paraphrase en :: How many times can someone leave a car on campus without paperwork before it is removed? :: From the third note on, the vehicle is towed
+? exact en :: form PK-117 :: The permit form has the number PK-117
+? filename en :: visitor parking policy number of guest spaces :: The campus has 46 spaces for guests
+
+@@ Job_Posting_Lab_Manager.docx | en | admin
+# Vacancy: laboratory manager in plant physiology
+Reference number PLP-2026-044. The position is part-time with 30 hours a week and is limited to four years.
+~1
+# Your tasks
+You run the growth chambers, order supplies and look after a team of three technicians. You also keep the register of genetically modified seeds up to date.
+~2
+# Your profile
+You have finished vocational training or a degree in biology and at least three years of experience in a comparable role. A licence to drive a van is an advantage, since the trial fields are 25 kilometres away.
+~1
+# Application
+Send one PDF file of no more than 10 megabytes. Interviews are planned for the week of 18 May and include a short practical exercise in the greenhouse.
+~1
+? exact en :: PLP-2026-044 :: Reference number PLP-2026-044
+? paraphrase en :: In the advert for the plant physiology post, why do they like candidates who can drive? :: since the trial fields are 25 kilometres away
+? paraphrase en :: Will applicants for the lab manager job have to show hands-on skills when they are invited? :: include a short practical exercise in the greenhouse
+? filename en :: job posting lab manager weekly hours :: The position is part-time with 30 hours a week
+? paraphrase en :: how many people would the new laboratory manager supervise :: look after a team of three technicians
+
+@@ Ethics_Application_Reading_Study.docx | en | admin
+# Ethics application: eye movements while reading on paper and on screens
+Application EC-2026/19, submitted to the ethics board of the faculty of psychology.
+~2
+# Participants
+We will invite 64 adults between 18 and 35 years with normal or corrected vision. People with epilepsy are excluded, because the calibration screen flickers.
+| Session | Duration | Payment |
+| Paper condition | 50 minutes | 10 euros |
+| Screen condition | 50 minutes | 10 euros |
+| Follow-up quiz | 15 minutes | 5 euros |
+~2
+# Information about the aim
+Participants are first told that the study is about comfort. The real aim, a comparison of memory for the text, is explained afterwards, and they may then have their data removed.
+~1
+? exact en :: EC-2026/19 :: Application EC-2026/19
+? paraphrase en :: Are volunteers in the reading experiment misled about what is being tested? :: Participants are first told that the study is about comfort
+? paraphrase en :: Why can't somebody who suffers from seizures take part in the eye tracking study? :: People with epilepsy are excluded, because the calibration screen flickers
+? table en :: payment for the follow-up quiz in the eye movement study :: Follow-up quiz 15 minutes 5 euros
+? filename en :: ethics application reading study, number and age of participants :: 64 adults between 18 and 35 years
+
+@@ Minutes_Safety_Committee_2026-03-12.docx | en | safety
+# Minutes of the safety committee, 12 March 2026
+Nine members were present, the works doctor sent apologies.
+~1
+# Item 2: accidents since the last meeting
+| Type | Number | Days lost |
+| Slips and falls | 4 | 11 |
+| Cuts | 7 | 2 |
+| Burns | 1 | 0 |
+~1
+# Item 4: noise in the mechanical workshop
+A measurement at the band saw gave 91 decibels. The committee decided to buy moulded ear plugs for six people and to move the saw behind a partition by the end of June.
+~2
+# Item 5: any other business
+The defibrillator in the foyer of the lecture building was used for the first time, and the person has recovered. The electrodes have been replaced.
+The next meeting is on 11 June at 13:15.
+~1
+? table en :: How many working days were lost because of slips and falls according to the safety committee? :: Slips and falls 4 11
+? paraphrase en :: What will be done about the loud machine in the workshop? :: buy moulded ear plugs for six people and to move the saw behind a partition by the end of June
+? exact en :: band saw 91 decibels :: A measurement at the band saw gave 91 decibels
+? paraphrase en :: Has the heart starter in the entrance hall ever saved anyone? :: was used for the first time, and the person has recovered
+? filename en :: minutes safety committee march 2026 next meeting :: The next meeting is on 11 June at 13:15
+
+@@ Equipment_Loan_Agreement_Thermal_Camera.docx | en | admin
+# Loan agreement for a thermal imaging camera
+The department of building physics lends the camera TC-640, serial number 40-7718-B, to the municipal energy office of Brackwater.
+~2
+# Period and use
+The loan runs from 5 January to 27 March 2026. The camera may be used outdoors only when it is dry, as the housing is not waterproof.
+~1
+# Liability
+The borrower insures the camera for 14,500 euros. Scratches on the germanium lens are always counted as damage, even when the pictures still look good.
+~1
+| Accessory | Quantity | Replacement value |
+| Battery | 3 | 95 euros |
+| Wide-angle lens | 1 | 2100 euros |
+| Transport case | 1 | 180 euros |
+~1
+? exact en :: 40-7718-B :: camera TC-640, serial number 40-7718-B
+? paraphrase en :: Can the borrowed heat camera be taken out in the rain? :: may be used outdoors only when it is dry, as the housing is not waterproof
+? table en :: replacement value of the wide-angle lens we lent out :: Wide-angle lens 1 2100 euros
+? filename en :: equipment loan agreement thermal camera loan period :: The loan runs from 5 January to 27 March 2026
+? paraphrase en :: For what sum must the energy office cover the infrared camera? :: The borrower insures the camera for 14,500 euros
+
+@@ SOP_Algae_Cultivation.docx | en | lab
+# Operating procedure: keeping the green algae collection
+The collection consists of 38 strains, which are kept both on agar slopes and in liquid medium.
+~2
+# Light and temperature
+The shelves are lit for 14 hours a day at 60 micromoles per square metre and second. The room is kept at 19 °C, and strain CV-211 stands on the lowest shelf because it bleaches easily.
+~1
+# Transfer
+| Form | Transfer every | Volume moved |
+| Agar slope | 10 weeks | one loop |
+| Liquid culture | 2 weeks | 5 ml |
+| Bubble column | 4 days | 200 ml |
+~2
+# Contamination
+If threads of fungus appear, do not open the flask. Autoclave it closed inside a bag and start again from the slope. The duplicate collection at the botanical garden is only used if the slope is lost as well.
+~1
+? table en :: How often do the agar slopes of the algae have to be transferred? :: Agar slope 10 weeks one loop
+? exact en :: strain CV-211 :: strain CV-211 stands on the lowest shelf because it bleaches easily
+? paraphrase en :: I see mould growing in one of the algae flasks, what now? :: Autoclave it closed inside a bag and start again from the slope
+? filename en :: SOP algae cultivation hours of light per day :: The shelves are lit for 14 hours a day
+? paraphrase en :: Is there a backup of our algae somewhere outside the lab? :: The duplicate collection at the botanical garden is only used if the slope is lost as well
+
+@@ Thesis_Guidelines_Geography.docx | en | teach
+# Guidelines for bachelor theses in human geography
+These guidelines apply to all theses registered from the summer term of 2026 onwards.
+~1
+# Length and layout
+The text has between 12,000 and 14,000 words without the appendix. Maps need a north arrow, a scale and the source of the base data.
+~2
+# Marking
+| Criterion | Share |
+| Research question and theory | 25 percent |
+| Methods | 30 percent |
+| Discussion | 35 percent |
+| Language and form | 10 percent |
+~2
+# Interviews
+Transcripts of interviews go into a separate digital appendix that only the examiners can open. Names of villages with fewer than 500 inhabitants are changed, because single people could otherwise be recognised.
+~1
+? table en :: How much does the discussion count in the mark of a geography thesis? :: Discussion 35 percent
+? exact en :: 12,000 and 14,000 words without the appendix :: between 12,000 and 14,000 words without the appendix
+? paraphrase en :: Why do I have to invent a place name for the small village in my bachelor thesis? :: because single people could otherwise be recognised
+? filename en :: thesis guidelines geography what must be on maps :: Maps need a north arrow, a scale and the source of the base data
+? paraphrase en :: who gets to see the written-out conversations from my geography fieldwork? :: a separate digital appendix that only the examiners can open
+
+@@ Field_Trip_Plan_Salt_Marsh.docx | en | teach
+# Plan for the field trip to the salt marsh at Oosterhaven
+The trip is part of module ECO-B12 and takes place from 8 to 12 June with 22 students.
+~1
+# Tides
+| Day | Low water | Start of work |
+| Tuesday | 09:20 | 07:45 |
+| Wednesday | 10:05 | 08:30 |
+| Thursday | 10:55 | 09:15 |
+Everybody leaves the mudflat at the latest two hours after low water, no matter how much work is left.
+~2
+# What to bring
+Rubber boots are provided, but bring two pairs of thick socks. Phones do not work behind the dyke, so each group carries a radio set on channel 7.
+~1
+# Costs
+Students pay 85 euros each, the remainder comes from the faculty's teaching fund. Anyone who cancels after 15 May still has to pay the hostel.
+~1
+? table en :: When do we start working on the Wednesday of the salt marsh trip? :: Wednesday 10:05 08:30
+? paraphrase en :: How do the student groups keep in touch out on the coast without mobile coverage? :: each group carries a radio set on channel 7
+? exact en :: module ECO-B12 :: The trip is part of module ECO-B12
+? paraphrase en :: What time do we have to be off the mud before the sea returns? :: at the latest two hours after low water
+? filename en :: field trip plan salt marsh price per student :: Students pay 85 euros each
+
+@@ Business_Continuity_Plan_Bakery.docx | en | admin
+# Continuity plan of the Krumenhain bakery
+The plan says how the bakery keeps going when power, staff or deliveries fail. Version 4 was approved by both owners in January.
+~2
+# Power cut
+The emergency generator feeds the cold store and one oven for nine hours. Then the dough is taken to the partner bakery in Lindow, which keeps two ovens free for us after 22:00.
+~1
+# Priorities
+| Product | Restart within | Reason |
+| Bread for hospitals | 6 hours | contract |
+| Rolls | 24 hours | main income |
+| Cakes | 5 days | can wait |
+~2
+# Staff shortage
+If more than four bakers are ill at once, the shop at the station closes first. The sales staff there have been trained to help with packing.
+~1
+? paraphrase en :: How long can the bakery run its cooling when the electricity is gone? :: The emergency generator feeds the cold store and one oven for nine hours
+? table en :: After an outage, how quickly do we have to supply bread to the hospitals again? :: Bread for hospitals 6 hours contract
+? paraphrase en :: Which branch do we shut when too many bakers call in sick? :: the shop at the station closes first
+? filename en :: business continuity plan bakery, which version and who approved it :: Version 4 was approved by both owners in January
+? exact en :: partner bakery in Lindow :: the dough is taken to the partner bakery in Lindow
+
+@@ Remote_Work_Agreement.docx | en | admin
+# Agreement on working from home
+The agreement was concluded between the management and the staff council and is filed as document SC-A-31.
+~2
+# Extent
+Full-time staff may work from home on up to 80 days per calendar year. During the first three months of employment, everybody works on site.
+~1
+# Reachability
+Core time is from 10:00 to 15:00. Nobody is expected to answer messages after 19:00 or at weekends.
+~2
+# Equipment and costs
+| Item | Provided by | Limit |
+| Laptop | employer | one per person |
+| Second screen | employer | on request |
+| Desk and chair | employee | none |
+| Internet connection | employee | none |
+Working from another country needs approval by the personnel office because of tax and social security, even if it is for a single day.
+~1
+? paraphrase en :: I've just been hired, can I do my job from my flat straight away? :: During the first three months of employment, everybody works on site
+? paraphrase en :: Can I log in from my holiday house abroad for a day without asking? :: Working from another country needs approval by the personnel office
+? table en :: Who has to supply the desk and chair for the home office? :: Desk and chair employee none
+? exact en :: SC-A-31 :: filed as document SC-A-31
+? filename en :: remote work agreement maximum number of days :: up to 80 days per calendar year
+? exact en :: core time 10:00 to 15:00 :: Core time is from 10:00 to 15:00
+
+@@ Cleaning_Contract_Specification.docx | en | admin
+# Specification for the cleaning of the institute buildings
+This specification is part of the call for bids CL-26-08. It covers 11,300 square metres of floor in three buildings.
+~2
+# Frequencies
+| Area | Frequency | Method |
+| Toilets | daily | wet, with disinfection |
+| Offices | every two weeks | vacuum |
+| Stairwells | twice a week | damp mop |
+| Windows outside | twice a year | lift platform |
+~2
+# Restricted rooms
+Rooms with a yellow sticker on the door frame are not cleaned by the contractor. The keys for all other rooms are signed out at the porter's desk and never leave the site.
+~1
+# Quality
+Once a month both sides walk through twenty rooms chosen by lot. If more than three rooms fail, the monthly bill is cut by 5 percent.
+~1
+? table en :: How often are the office floors vacuumed under the new cleaning contract? :: Offices every two weeks vacuum
+? paraphrase en :: How do I recognise rooms that the cleaners must stay out of? :: Rooms with a yellow sticker on the door frame are not cleaned by the contractor
+? paraphrase en :: What happens to the cleaning company's money if the checks go badly? :: If more than three rooms fail, the monthly bill is cut by 5 percent
+? exact en :: CL-26-08 :: call for bids CL-26-08
+? filename en :: cleaning contract specification total floor area :: 11,300 square metres of floor in three buildings
+
+@@ Risk_Assessment_Drone_Flights.docx | en | safety
+# Risk assessment: drone flights over the test orchard
+The assessment covers flights with the hexacopter HX-6 at a height of up to 50 metres.
+~1
+# Hazards
+| Hazard | Level | Measure |
+| Rotor blades | high | 10 metres distance at take-off |
+| Battery fire | medium | storage in a steel box |
+| Birds of prey | low | land and wait |
+~2
+# Weather limits
+There is no flying above a wind speed of 9 metres per second or when the temperature is below 3 °C, since the batteries then lose power without warning.
+~2
+# People
+A second person watches the sky while the pilot looks at the screen. Walkers on the public footpath always have right of way, and the drone hovers at the far end of the orchard until they have passed.
+Each flight is entered in logbook LB-D2.
+~1
+? table en :: What do we do about the danger of a battery fire with the drone? :: Battery fire medium storage in a steel box
+? paraphrase en :: Is it too windy or too cold to fly today, where are the limits for the orchard drone? :: There is no flying above a wind speed of 9 metres per second or when the temperature is below 3 °C
+? paraphrase en :: What does the pilot do when hikers come by during a flight? :: the drone hovers at the far end of the orchard until they have passed
+? exact en :: hexacopter HX-6 :: flights with the hexacopter HX-6
+? filename en :: risk assessment drone flights logbook name :: Each flight is entered in logbook LB-D2
+
+@@ Library_Rules_Rare_Books.docx | en | admin
+# Reading room rules for the rare book collection
+The collection holds about 7,400 volumes printed before 1800. They can only be read in the reading room on the third floor.
+~2
+# In the reading room
+Only pencils are allowed. Hands must be clean and dry; cotton gloves are not used because they make it easier to tear the paper.
+~1
+# Orders
+| Collection | Ordered by | Ready at |
+| Prints | 11:00 | 14:00 the same day |
+| Manuscripts | 11:00 | 10:00 the next day |
+| Maps | 16:00 | after two days |
+~2
+# Photographs
+Readers may take pictures for private study without flash. For a printed reproduction the library charges 30 euros per image, and the shelf mark has to be named, for example RB 4° 1127.
+~1
+? paraphrase en :: Do I have to cover my fingers when I turn the pages of a very old book? :: cotton gloves are not used because they make it easier to tear the paper
+? table en :: If I order a manuscript in the morning, when can I look at it in the library? :: Manuscripts 11:00 10:00 the next day
+? exact en :: RB 4° 1127 :: for example RB 4° 1127
+? filename en :: library rules rare books size of the collection :: The collection holds about 7,400 volumes printed before 1800
+? paraphrase en :: How much must I pay to put a scan of a historic page into my own book? :: For a printed reproduction the library charges 30 euros per image
+
+@@ Summer_School_Programme.docx | en | teach
+# Summer school on computational linguistics
+The school runs from 3 to 14 August at the old monastery of Sankt Veitling and has room for 48 participants.
+~1
+# Courses
+| Course | Level | Room |
+| Parsing with small grammars | beginner | Refectory |
+| Speech corpora | intermediate | Chapter house |
+| Meaning and logic | advanced | Attic studio |
+~2
+# Certificate
+You receive a certificate with 4 credit points if you attend at least eight of the ten days and present a poster.
+~1
+# Free time
+On Sunday a bus goes to the salt mine. The monastery gate is locked at 23:30, and the code for the side door is handed out on arrival.
+~1
+# Fees
+The fee is 390 euros, or 210 euros for people from universities in the partner network ELAN-9.
+~1
+? table en :: Where does the speech corpora course take place? :: Speech corpora intermediate Chapter house
+? paraphrase en :: What must I do at the linguistics school to earn my credits? :: attend at least eight of the ten days and present a poster
+? exact en :: partner network ELAN-9 :: 210 euros for people from universities in the partner network ELAN-9
+? paraphrase en :: Can I get back into the monastery if I stay out late? :: The monastery gate is locked at 23:30, and the code for the side door is handed out on arrival
+? filename en :: summer school programme dates :: The school runs from 3 to 14 August
+
+@@ Exit_Checklist_Staff.docx | en | it
+# Checklist for staff who leave the institute
+Work through the list during your last two weeks and hand the signed sheet, form HR-90, to the personnel office.
+~1
+# Things to return
+| Item | Return to | When |
+| Office key | porter | last working day |
+| Laptop | IT desk | last working day |
+| Chip card | personnel office | last working day |
+| Library books | library counter | one week earlier |
+~2
+# E-mail
+Your mailbox stays open for 60 days after you leave and shows an automatic reply with the name of your successor. After that it is deleted and cannot be restored.
+~1
+# Data
+Move project files to the shared area of your group. Folders that belong to nobody are handed to the head of the group, who has to sort them within half a year.
+~1
+? table en :: When do library books have to be handed in before my contract ends? :: Library books library counter one week earlier
+? paraphrase en :: Can people still write to my work address once I have quit? :: Your mailbox stays open for 60 days after you leave
+? exact en :: form HR-90 :: hand the signed sheet, form HR-90, to the personnel office
+? paraphrase en :: Who has to deal with orphaned files of former colleagues? :: Folders that belong to nobody are handed to the head of the group
+? filename en :: exit checklist staff, where does the laptop go :: Laptop IT desk last working day
+
+@@ Consortium_Meeting_Minutes_Lisbon.docx | en | admin
+# Minutes of the consortium meeting in Lisbon, project TIDELARK
+The third general meeting of the project took place on 21 and 22 April with 27 people from six partners.
+~2
+# Status of the work packages
+| Work package | Delay | Next deliverable |
+| WP2 Sensors | none | D2.3 buoy prototype |
+| WP3 Models | 4 months | D3.1 wave model |
+| WP5 Outreach | 1 month | D5.2 school kit |
+~2
+# Decisions
+The partners agreed to move 38,000 euros from travel to ship time. The proposal to extend the project by a year was withdrawn, since two partners cannot keep their staff that long.
+~1
+# Next meeting
+The fourth meeting will be held in Gdansk in the second half of October. The host asks for passport details six weeks before, because the harbour is a closed area.
+~1
+? table en :: Which TIDELARK work package is four months behind? :: WP3 Models 4 months D3.1 wave model
+? paraphrase en :: Why did TIDELARK not ask for another year? :: since two partners cannot keep their staff that long
+? exact en :: D5.2 school kit :: WP5 Outreach 1 month D5.2 school kit
+? paraphrase en :: Why does the host of the next TIDELARK meeting want our ID data so early? :: because the harbour is a closed area
+? filename en :: consortium meeting minutes Lisbon budget shift :: The partners agreed to move 38,000 euros from travel to ship time
+
+@@ Tender_Evaluation_3D_Printer.docx | en | admin
+# Evaluation of the bids for a metal 3D printer
+Four companies answered the call TN-3DP-05, and one bid was excluded because it arrived a day late.
+~2
+# Points
+| Bidder | Price points | Quality points | Total |
+| Ferrolayer | 34 | 41 | 75 |
+| Addimora | 40 | 29 | 69 |
+| Prinzwerk | 28 | 45 | 73 |
+~1
+# Reasons
+Addimora was the cheapest but could only promise a repair visit within ten working days. Prinzwerk made the finest sample part, yet its machine does not fit through the door of the hall.
+~2
+# Recommendation
+The committee recommends Ferrolayer. The unsuccessful bidders are informed first, and the contract may be signed only after a waiting period of fifteen days.
+~1
+? table en :: total score of Prinzwerk in the metal printer tender :: Prinzwerk 28 45 73
+? paraphrase en :: What spoke against the cheapest supplier of the metal printer? :: could only promise a repair visit within ten working days
+? exact en :: TN-3DP-05 :: Four companies answered the call TN-3DP-05
+? paraphrase en :: Is there a pause between choosing the winning printer company and making the deal final? :: the contract may be signed only after a waiting period of fifteen days
+? filename en :: tender evaluation 3D printer why was a bid excluded :: one bid was excluded because it arrived a day late
+
+@@ Protocol_Soil_Sampling.docx | en | lab
+# Field protocol: soil sampling on the terrace plots
+The protocol is used on the 24 plots of the long-term trial at Hollerbach. Plot codes run from TP-01 to TP-24.
+~1
+# Taking cores
+Take five cores per plot in the shape of a cross and mix them in a bucket. Stay at least one metre away from the edge, where the plough throws up soil from the neighbouring plot.
+~2
+| Depth | Bag colour | Analysis |
+| 0 to 10 cm | white | carbon and nitrogen |
+| 10 to 30 cm | blue | carbon only |
+| 30 to 60 cm | red | nitrate |
+~1
+# Transport and drying
+Bags for nitrate go into the cool box straight away, since microbes keep changing the values at warm temperatures. The other bags are dried at 40 °C until the weight no longer changes, which takes about three days.
+~1
+? table en :: What colour are the bags for the deepest soil layer? :: 30 to 60 cm red nitrate
+? paraphrase en :: Why not collect samples right at the border of a terrace field? :: where the plough throws up soil from the neighbouring plot
+? paraphrase en :: What is the reason for putting some of the soil bags on ice at once? :: since microbes keep changing the values at warm temperatures
+? exact en :: TP-01 to TP-24 :: Plot codes run from TP-01 to TP-24
+? filename en :: protocol soil sampling cores per plot :: Take five cores per plot in the shape of a cross
+
+@@ Lease_Workshop_Unit_6.pdf | en | admin
+# Lease for workshop unit 6 at Pellgrim Yard
+The landlord Pellgrim Yard Estates lets unit 6 with 140 square metres to the furniture maker Quernbeam Joinery. Lease number PY-06-2291.
+~2
+# Rent
+| Item | Monthly amount |
+| Basic rent | 1,120 euros |
+| Heating advance | 165 euros |
+| Loading bay share | 48 euros |
+The basic rent goes up by 2 percent on 1 January of each year, for the first time in 2028.
+~1
+%%
+# Use of the unit
+Noisy machines may run on weekdays from 7:00 to 18:00. Spraying varnish is allowed only in the booth in the yard.
+~2
+# End of the lease
+The deposit of three basic rents is returned within ten weeks of the handover, less the cost of damage. The tenant may leave the dust extraction in place if the next tenant takes it over.
+~1
+? exact en :: PY-06-2291 :: Lease number PY-06-2291
+? table en :: Monthly heating advance for the furniture workshop :: Heating advance 165 euros
+? paraphrase en :: When will Quernbeam Joinery get their security money back after moving out? :: is returned within ten weeks of the handover
+? paraphrase en :: Until what time in the evening can the joiners use their saws in the rented unit? :: Noisy machines may run on weekdays from 7:00 to 18:00
+? filename en :: lease workshop unit 6 yearly rent increase :: The basic rent goes up by 2 percent on 1 January of each year
+
+@@ User_Manual_Glovebox_Argon.pdf | en | lab
+# Manual for the argon glovebox GB-2
+The box is used for lithium cells and other work that cannot stand air or moisture.
+~2
+# Bringing things in
+Evacuate the small lock three times for five minutes each, the large lock three times for thirty minutes. Paper and cardboard are not allowed in, because they give off water for days.
+%%
+# Limits
+| Gas | Normal | Stop work at |
+| Oxygen | below 0.5 ppm | 5 ppm |
+| Water | below 0.5 ppm | 10 ppm |
+~2
+# Regeneration
+The purifier is regenerated every eight weeks with a mixture of argon and 5 percent hydrogen. It takes sixteen hours, and the box cannot be used in that time.
+# Solvents
+Turn off the circulation before opening a bottle of solvent, otherwise the vapour poisons the copper catalyst. Turn it on again after ten minutes of flushing.
+~1
+? table en :: How many ppm of water are allowed before I must stop working in the glovebox? :: Water below 0.5 ppm 10 ppm
+? paraphrase en :: Can I bring a cardboard box with samples into the argon box? :: Paper and cardboard are not allowed in, because they give off water for days
+? paraphrase en :: What harm is done if the gas keeps circulating while I handle THF or toluene in the glovebox? :: otherwise the vapour poisons the copper catalyst
+? filename en :: user manual glovebox argon regeneration interval :: The purifier is regenerated every eight weeks
+? exact en :: glovebox GB-2 :: Manual for the argon glovebox GB-2
+
+@@ Travel_Grant_Call_2026.pdf | en | teach
+# Call for applications: travel grants for doctoral researchers 2026
+The graduate academy pays for journeys to conferences and archives. The programme code is GA-TRV-26.
+~1
+# Amounts
+| Region | Maximum grant |
+| Europe | 700 euros |
+| North America and Asia | 1,600 euros |
+| Rest of the world | 1,900 euros |
+~2
+%%
+# Who can apply
+You must be registered as a doctoral candidate and present a talk or a poster. People who received a grant in the previous year come second when money is short.
+~2
+# Deadlines
+There are two rounds with closing dates on 31 January and 31 July. Journeys that began before the decision cannot be supported.
+A one-page report with two photographs is due four weeks after your return.
+~1
+? table en :: How much can a PhD student get for a conference in Asia? :: North America and Asia 1,600 euros
+? exact en :: GA-TRV-26 :: The programme code is GA-TRV-26
+? paraphrase en :: I already had support for a trip last year, do I still have a chance at the graduate academy? :: People who received a grant in the previous year come second when money is short
+? paraphrase en :: What do doctoral researchers have to hand in once they are back from a funded conference? :: A one-page report with two photographs is due four weeks after your return
+? filename en :: travel grant call 2026 closing dates :: closing dates on 31 January and 31 July
+
+@@ Insurance_Policy_Exhibition_Loan.pdf | en | admin
+# Insurance certificate for the exhibition "Clocks of the North"
+Policy number KX-5580-316 covers 57 objects on loan to the town museum of Aldermere.
+~2
+# Extent of cover
+The objects are insured from nail to nail, that is from the moment they are taken off the wall at the lender's until they hang there again.
+| Object | Insured value |
+| Longcase clock, 1741 | 86,000 euros |
+| Ship's chronometer | 54,000 euros |
+| Pocket sundial | 9,500 euros |
+~1
+%%
+# Conditions
+Humidity in the showcases must stay between 45 and 55 percent. If the alarm system fails for more than two hours, a guard has to be placed in the room.
+~2
+# Not covered
+Damage from winding the clocks is excluded, so the movements stay still during the whole exhibition.
+~1
+? exact en :: KX-5580-316 :: Policy number KX-5580-316 covers 57 objects
+? table en :: What is the ship's chronometer insured for? :: Ship's chronometer 54,000 euros
+? paraphrase en :: Why are none of the clocks in the museum show ticking? :: Damage from winding the clocks is excluded
+? paraphrase en :: What does the museum have to do when the burglar alarm is out of order for half a day? :: If the alarm system fails for more than two hours, a guard has to be placed in the room
+? filename en :: insurance policy exhibition loan humidity range :: Humidity in the showcases must stay between 45 and 55 percent
+
+@@ Fire_Drill_Report_April.pdf | en | safety
+# Report on the fire drill in the chemistry tower on 16 April
+The alarm was set off at 10:32 without prior notice to the staff. In total 318 people left the building.
+~2
+# Times
+| Floor | Empty after |
+| Ground floor | 2 min 10 s |
+| Fourth floor | 5 min 40 s |
+| Eighth floor | 9 min 05 s |
+%%
+# What went wrong
+On the sixth floor the bell could not be heard in the cold room, and two people stayed behind. A flashing light will be fitted there.
+Several visitors walked to their cars instead of the meeting point and blocked the way for the fire engine.
+~2
+# What went well
+Floor wardens wore their vests and reported to the control desk without being asked. The lifts stopped at ground level as planned.
+The next drill is held in the evening, because the cleaning staff have never taken part.
+~1
+? table en :: How long did the eighth floor of the chemistry tower need to get out during the fire drill? :: Eighth floor 9 min 05 s
+? paraphrase en :: Why did two people not leave the chemistry tower when the alarm rang? :: On the sixth floor the bell could not be heard in the cold room
+? paraphrase en :: Why will the next evacuation exercise in the chemistry tower be at an unusual time of day? :: because the cleaning staff have never taken part
+? filename en :: fire drill report april number of people :: In total 318 people left the building
+? paraphrase en :: What stood in the way of the emergency vehicles in the April exercise? :: Several visitors walked to their cars instead of the meeting point and blocked the way for the fire engine
+
+@@ Technical_Report_Bridge_Sensors.pdf | en | lab
+# Technical report 26-03: strain sensors on the Millrace footbridge
+Twelve fibre sensors have been measuring the steel arch since last August. The data logger is a DL-3300 with firmware 2.8.1.
+~2
+# Results
+| Sensor | Position | Largest strain |
+| S04 | north support | 212 microstrain |
+| S07 | crown | 148 microstrain |
+| S11 | south support | 305 microstrain |
+%%
+The high value at the south support comes from the sun, which heats this side in the afternoon, and not from the load of people.
+~2
+# Failures
+Sensor S09 has been silent since a beaver bit through the cable in November. It will be replaced when the river is low.
+# Advice
+The bridge can stay open. We recommend a limit of 60 people at a time during the town festival, as the deck began to swing at 2.1 hertz in the test.
+~1
+? table en :: maximum strain at the crown of the footbridge :: S07 crown 148 microstrain
+? paraphrase en :: Are the crowds to blame for the large strain on the southern side of the bridge? :: comes from the sun, which heats this side in the afternoon, and not from the load of people
+? exact en :: DL-3300 firmware 2.8.1 :: The data logger is a DL-3300 with firmware 2.8.1
+? paraphrase en :: Which animal caused one of the bridge sensors to stop working? :: silent since a beaver bit through the cable in November
+? filename en :: technical report bridge sensors crowd limit for the festival :: We recommend a limit of 60 people at a time during the town festival
+
+@@ Kiln_Operating_Instructions.pdf | en | safety
+# Operating instructions for the ceramics kiln K-900
+The kiln stands in the basement of the art school and may be used by trained staff and by students in their third year.
+~1
+# Firing programmes
+| Programme | Top temperature | Duration |
+| Biscuit | 960 °C | 11 hours |
+| Earthenware glaze | 1060 °C | 9 hours |
+| Stoneware glaze | 1240 °C | 13 hours |
+~2
+%%
+# Before firing
+Pieces must dry for at least one week. Damp clay explodes and damages the work of others too.
+Keep a finger's width between glazed pieces, or they will melt together.
+~2
+# After firing
+The lid stays closed until the inside is below 120 °C. The room is ventilated for the whole time because sulphur fumes come out of the clay.
+Report cracks in the shelf plates longer than 3 centimetres to the workshop.
+~1
+? table en :: how hot does the stoneware glaze firing get :: Stoneware glaze 1240 °C
+? paraphrase en :: Why does pottery have to sit around for days before it is fired? :: Damp clay explodes and damages the work of others too
+? paraphrase en :: What gas is given off when the clay is heated in the art school basement? :: because sulphur fumes come out of the clay
+? exact en :: kiln K-900 :: Operating instructions for the ceramics kiln K-900
+? filename en :: kiln operating instructions who may use it :: may be used by trained staff and by students in their third year
+
+@@ Catering_Offer_Anniversary.pdf | en | admin
+# Offer for the anniversary dinner on 19 September
+Dear organisers, thank you for your enquiry. We are pleased to offer catering for 130 guests in the boat hall. Our offer number is HM-0919-B.
+~1
+# Prices
+| Item | Price per person |
+| Buffet, vegetarian | 27.50 euros |
+| Buffet with fish | 33.00 euros |
+| Drinks until midnight | 18.00 euros |
+| Children under ten | 12.00 euros |
+~2
+%%
+# Conditions
+You can change the number of guests up to eight days before the dinner. After that we charge for everybody who was announced.
+We need two power sockets of 16 amperes in the kitchen and a parking space for a van from 14:00.
+~2
+# Allergies
+Our kitchen works with nuts. We can prepare separate plates for guests with a nut allergy if we know the names five days in advance.
+~1
+? table en :: price per head for the buffet with fish at the anniversary dinner :: Buffet with fish 33.00 euros
+? paraphrase en :: Until when can we still tell the caterer that fewer people are coming? :: You can change the number of guests up to eight days before the dinner
+? exact en :: HM-0919-B :: Our offer number is HM-0919-B
+? paraphrase en :: One of our anniversary guests cannot eat almonds, what does the kitchen need from us? :: if we know the names five days in advance
+? filename en :: catering offer anniversary power sockets :: We need two power sockets of 16 amperes in the kitchen
+
+@@ Exam_Regulations_Civil_Engineering.pdf | en | teach
+# Examination regulations for the bachelor programme in civil engineering
+These regulations were passed by the faculty board as resolution FB-6/112.
+~2
+# Section 9: Written examinations
+Written examinations last between 90 and 180 minutes. Programmable calculators are forbidden, and a single handwritten sheet of notes is permitted.
+~1
+%%
+# Section 12: Modules with special rules
+| Module | Attempts | Condition |
+| Structural analysis | 3 | homework passed |
+| Surveying | 2 | field week attended |
+| Building law | 3 | none |
+~2
+# Section 15: Withdrawal
+You can withdraw from an examination up to seven days before the date without giving a reason. Whoever simply stays away is given a mark of 5.0.
+~1
+? table en :: How many attempts do I have for the surveying exam? :: Surveying 2 field week attended
+? paraphrase en :: What happens if a civil engineering student does not turn up for the test and says nothing? :: Whoever simply stays away is given a mark of 5.0
+? exact en :: resolution FB-6/112 :: resolution FB-6/112
+? paraphrase en :: May I bring a cheat sheet to the written tests in civil engineering? :: a single handwritten sheet of notes is permitted
+? filename en :: exam regulations civil engineering duration of written exams :: Written examinations last between 90 and 180 minutes
+
+@@ Heat_Pump_Maintenance_Contract.pdf | en | admin
+# Maintenance contract for the heat pumps of the swimming hall
+Contract WP-S-7013 between the town of Birkenfurt and Quellwarm Service covers two heat pumps of 180 kilowatts each.
+~2
+# Services
+| Service | Interval | Included |
+| Check for leaks | 6 months | yes |
+| Change of filters | 3 months | yes |
+| Descaling | 24 months | no |
+~1
+%%
+# Reaction times
+In winter a technician arrives within four hours after a fault is reported, in summer on the next working day.
+~2
+# Price
+The yearly price is 4,860 euros. The first year is billed in full even if the pumps start later, because the parts are bought in advance.
+~1
+# Noise
+If the neighbours complain about noise, Quellwarm Service fits rubber feet at no charge.
+? table en :: Is descaling part of the heat pump maintenance? :: Descaling 24 months no
+? paraphrase en :: The swimming hall is getting cold in January, how fast does somebody come? :: In winter a technician arrives within four hours after a fault is reported
+? exact en :: WP-S-7013 :: Contract WP-S-7013
+? filename en :: heat pump maintenance contract price per year :: The yearly price is 4,860 euros
+? paraphrase en :: What can be done for residents next to the pool who are bothered by humming? :: Quellwarm Service fits rubber feet at no charge
+
+@@ Childcare_Centre_Handbook.pdf | en | admin
+# Handbook for parents: childcare centre "Muddy Newts"
+The centre looks after 54 children between one and six years, in four groups.
+~2
+# Opening hours
+| Day | Opens | Closes |
+| Monday to Thursday | 7:15 | 17:00 |
+| Friday | 7:15 | 15:30 |
+Children should be there by 9:15, as the morning circle starts then.
+~1
+%%
+# Illness
+A child who has had a fever stays at home until it has been free of fever for 24 hours. After head lice, the child may return on the day after the first treatment.
+~2
+# Closing days
+The centre is closed for three weeks in August and between the years. Parents receive the dates by the end of October of the year before.
+# Pick-up
+Children are handed only to people on the pick-up list. Older brothers and sisters must be at least twelve.
+~1
+? table en :: What time does the kindergarten close on Fridays? :: Friday 7:15 15:30
+? paraphrase en :: My daughter had a temperature last night, may I bring her to the Muddy Newts today? :: stays at home until it has been free of fever for 24 hours
+? paraphrase en :: Is my ten year old son allowed to collect his little sister from daycare? :: Older brothers and sisters must be at least twelve
+? filename en :: childcare centre handbook how many children :: The centre looks after 54 children between one and six years
+? exact en :: head lice first treatment return :: After head lice, the child may return on the day after the first treatment
+
+@@ Radiation_Source_Inventory_Rules.pdf | en | safety
+# Rules for the stock of sealed radioactive sources
+The rules apply to the source store in the physics basement, licence RS-B-0452.
+~2
+# Stock
+| Source | Activity | Safe number |
+| Cobalt-60 | 74 kBq | 3 |
+| Caesium-137 | 370 kBq | 1 |
+| Americium-241 | 37 kBq | 2 |
+~1
+%%
+# Lending
+Sources are lent for one teaching day only and must be back in the safe by 18:00. The borrower signs with a full name, not with initials.
+~2
+# Checks
+Each source is wiped for leaks every twelve months. A source that is missing for more than one hour is reported to the authority, even if it is likely to turn up again.
+Dosimeters are collected on the last Friday of the month.
+~1
+? table en :: Which safe holds the caesium source? :: Caesium-137 370 kBq 1
+? exact en :: licence RS-B-0452 :: licence RS-B-0452
+? paraphrase en :: At what point must we tell the authorities that a radioactive sample cannot be found? :: A source that is missing for more than one hour is reported to the authority
+? paraphrase en :: Can I keep the cobalt source overnight for tomorrow's lab class? :: must be back in the safe by 18:00
+? filename en :: radiation source inventory rules collection of dosimeters :: Dosimeters are collected on the last Friday of the month
+
+@@ Telescope_Observing_Proposal.pdf | en | lab
+# Observing proposal: dust around old white dwarfs
+Proposal P117-0284 asks for 22 hours at the four-metre telescope on Cerro Quemado.
+~2
+# Targets
+| Target | Magnitude | Exposure |
+| WD-A 0132 | 16.2 | 40 minutes |
+| WD-A 0719 | 17.8 | 110 minutes |
+| WD-A 2204 | 17.1 | 75 minutes |
+~1
+%%
+# Why now
+The third target is behind the sun from March, so the observations have to be finished by the end of February.
+~2
+# Conditions
+We need dark nights without the moon for the faintest star only. The others can be observed in twilight.
+# Backup plan
+If clouds are thin, we will take spectra of bright comparison stars, which are needed anyway.
+Two previous proposals of our team led to three publications; one night was lost to an earthquake.
+~1
+? exact en :: P117-0284 :: Proposal P117-0284 asks for 22 hours
+? table en :: exposure time for WD-A 0719 :: WD-A 0719 17.8 110 minutes
+? paraphrase en :: Why can the white dwarf observations not wait until spring? :: The third target is behind the sun from March
+? paraphrase en :: What will the astronomers do if the sky is not perfectly clear? :: we will take spectra of bright comparison stars
+? filename en :: telescope observing proposal moon requirement :: We need dark nights without the moon for the faintest star only
+
+@@ Software_Licence_Statistics_Package.pdf | en | it
+# Licence terms for the statistics package Quantorilla
+The university has bought a campus licence with the agreement number QX-UNI-8841.
+~2
+# Who may use it
+| Group | Installations | Home use |
+| Staff | 2 | yes |
+| Students | 1 | yes |
+| Guests | 0 | no |
+~1
+%%
+# Activation
+The program must contact the licence server at least once every 30 days. If you go on a long field trip, borrow an offline key for up to 120 days before you leave.
+~2
+# Restrictions
+Consulting for companies is not covered. Such work needs a commercial licence, which costs 940 euros per seat and year.
+Version 11 can no longer read files that were made with version 7 or older. Convert them with version 9 first.
+~1
+? table en :: How many computers can a staff member install Quantorilla on? :: Staff 2 yes
+? exact en :: QX-UNI-8841 :: agreement number QX-UNI-8841
+? paraphrase en :: I will be on a ship without internet for three months, how can I keep using the statistics program? :: borrow an offline key for up to 120 days before you leave
+? paraphrase en :: My very old statistics files won't open in the newest release, is there a way? :: Convert them with version 9 first
+? filename en :: software licence statistics package commercial price :: which costs 940 euros per seat and year
+
+@@ Git_Workflow_Guide.md | en | it
+# How we work with Git in the hydrology group
+All code lives on git.hydro.example. Nobody pushes to the branch called stable.
+~1
+# Branches
+Name a branch after the ticket, for example HYD-482-river-mask. Branches that have not changed for 90 days are removed by a robot.
+~2
+# Reviews
+| Change | Reviewers | Tests needed |
+| Text only | 0 | no |
+| Analysis script | 1 | yes |
+| Shared library | 2 | yes |
+~1
+# Large files
+Anything above 20 megabytes goes to the object store and not into the repository. If a large file was committed by mistake, ask for help before you push, because cleaning the history later forces everybody to clone again.
+~1
+? table en :: How many people must look at a change to the shared library before it is merged? :: Shared library 2 yes
+? exact en :: HYD-482-river-mask :: for example HYD-482-river-mask
+? paraphrase en :: My old feature branch vanished from the server, who deleted it? :: Branches that have not changed for 90 days are removed by a robot
+? paraphrase en :: Why is it so bad to push a huge data file to the hydrology repo by accident? :: because cleaning the history later forces everybody to clone again
+? exact en :: git.hydro.example :: All code lives on git.hydro.example
+? filename en :: git workflow guide file size limit for the repository :: Anything above 20 megabytes goes to the object store
+
+@@ Weather_Station_Log.md | en | lab
+# Log of the weather station on Kestrel Hill
+The station stands at 612 metres and sends a data set every ten minutes. Station code KH-WX1.
+~1
+# 9 January
+Ice on the wind vane, so the wind direction is useless from 03:00 to 11:30. The heating was set to a higher level.
+# 2 February
+A new rain gauge was put up. The old one read 8 percent too low, as a spider had built a web in the funnel.
+~2
+# 17 February
+Highest gust so far: 41.3 metres per second at 04:50. The mast has a slight tilt since then.
+# 5 March
+| Part | Old | New |
+| Battery | 12 Ah | 26 Ah |
+| Modem | 3G | LTE |
+| Solar panel | 20 W | 50 W |
+~1
+? exact en :: KH-WX1 :: Station code KH-WX1
+? paraphrase en :: Why did the old precipitation meter on the hill show values that were too small? :: a spider had built a web in the funnel
+? table en :: size of the new solar panel at the weather station :: Solar panel 20 W 50 W
+? paraphrase en :: Which measurements from early January must be thrown away at the hill station? :: the wind direction is useless from 03:00 to 11:30
+? exact en :: 41.3 metres per second :: Highest gust so far: 41.3 metres per second at 04:50
+? filename en :: weather station log altitude :: The station stands at 612 metres
+
+@@ Print_Server_Setup.md | en | it
+# Setting up printers in the arts building
+All printers are reached through the queue ipp://print.arts.example/followme. You release the job at any device with your staff card.
+~2
+# Installation on Linux
+Install the package cups-followme, then run lpadmin with the queue address. Restart the service once, or the card reader will not know your jobs.
+~1
+| Printer | Room | Can do |
+| PR-A1 | 105 | A4 in colour |
+| PR-A2 | 217 | A3 in colour |
+| PR-A3 | 330 | A4, black only |
+~1
+# Jobs that do not appear
+Jobs are kept for eight hours and then thrown away. Files with more than 400 pages are refused; split them into parts.
+~1
+? table en :: Where in the arts building can I print an A3 page in colour? :: PR-A2 217 A3 in colour
+? exact en :: ipp://print.arts.example/followme :: ipp://print.arts.example/followme
+? paraphrase en :: I sent something to the printer yesterday and today it's gone from the list, why? :: Jobs are kept for eight hours and then thrown away
+? exact en :: cups-followme lpadmin :: Install the package cups-followme, then run lpadmin with the queue address
+? filename en :: print server setup, maximum pages per file :: Files with more than 400 pages are refused
+
+@@ Release_Notes_Booking_App.md | en | it
+# Release notes: room booking app Raumolo
+Notes for version 5.3.0, released on 24 February.
+~1
+# New
+Bookings can now be repeated every second week. Rooms with a hearing loop are marked with an ear symbol.
+~1
+# Fixed
+The error RL-2093 is gone: bookings made on 29 February no longer jump to March. Reminders are sent only once.
+~2
+# Changed
+| Role | Longest booking | How far ahead |
+| Student | 2 hours | 14 days |
+| Staff | 10 hours | 180 days |
+| Secretary | no limit | 365 days |
+# Known problems
+In the dark theme, booked slots and free slots look nearly the same. Switch to the light theme until version 5.3.1 appears.
+~1
+? exact en :: RL-2093 :: The error RL-2093 is gone
+? table en :: How many days in advance can students reserve a room in Raumolo? :: Student 2 hours 14 days
+? paraphrase en :: I can't tell which times are taken in the booking app, everything is the same grey :: In the dark theme, booked slots and free slots look nearly the same
+? paraphrase en :: How can I find a room suited for someone with a hearing aid? :: Rooms with a hearing loop are marked with an ear symbol
+? filename en :: release notes booking app 5.3.0 release date :: Notes for version 5.3.0, released on 24 February
+
+@@ Hackathon_Planning.md | en | teach
+# Planning notes for the open data hackathon
+The hackathon runs for 30 hours, from Friday 15:00 to Saturday 21:00, in the old tram depot. The hashtag is #tramhack26.
+~1
+# Teams
+Teams have three to five members. People who come alone are matched during a pizza round at the start.
+~1
+# Prizes
+| Prize | Value | Given by |
+| Best map | 800 euros | city council |
+| Best idea by pupils | 400 euros | savings bank |
+| Audience prize | 250 euros | bike shop |
+~2
+# Open points
+The depot has no showers, so we rent the ones at the rowing club next door. Sleeping in the hall is forbidden by the fire brigade; camp beds go into the rowing club too.
+The network must carry 150 devices; we have borrowed 12 access points.
+~1
+? table en :: Who sponsors the prize for the best idea by pupils? :: Best idea by pupils 400 euros savings bank
+? exact en :: #tramhack26 :: The hashtag is #tramhack26
+? paraphrase en :: I don't know anybody at the hackathon, how do I find a team? :: People who come alone are matched during a pizza round at the start
+? paraphrase en :: Can participants spend the night in the tram depot? :: Sleeping in the hall is forbidden by the fire brigade
+? filename en :: hackathon planning number of access points :: we have borrowed 12 access points
+
+@@ Sourdough_Trials_Notebook.md | en | lab
+# Notebook: sourdough trials for the food technology project
+We compare four starters, called S-Rye, S-Spelt, S-Oat and S-Mix, under the same conditions.
+~1
+# Trial 3
+Dough with 72 percent water was too soft for the kneading machine. We go back to 68 percent.
+# Trial 5
+| Starter | Rise in 4 hours | pH |
+| S-Rye | 85 percent | 3.9 |
+| S-Spelt | 70 percent | 4.2 |
+| S-Oat | 35 percent | 4.6 |
+~2
+# Trial 6
+The oat starter smells of nail varnish. The microbiology lab found too many wild yeasts and advises feeding it twice a day.
+# Taste panel
+Fourteen testers preferred the bread that had rested for 20 hours in the cold. Three of them noticed the sour taste as unpleasant.
+~1
+? table en :: How acidic did the spelt starter get? :: S-Spelt 70 percent 4.2
+? paraphrase en :: What should we do about the sourdough culture that stinks of solvent? :: advises feeding it twice a day
+? paraphrase en :: Why did we make the bread recipe drier again? :: Dough with 72 percent water was too soft for the kneading machine
+? exact en :: S-Rye, S-Spelt, S-Oat and S-Mix :: four starters, called S-Rye, S-Spelt, S-Oat and S-Mix
+? filename en :: sourdough trials notebook taste panel result :: Fourteen testers preferred the bread that had rested for 20 hours in the cold
+
+@@ Slides_Energy_Saving_Campaign.pptx | en | none
+# Energy saving campaign "Switch"
+Goal: 12 percent less electricity in the institute buildings by the end of 2027.
+# Where the power goes
+| Consumer | Share |
+| Ventilation | 44 percent |
+| Freezers | 21 percent |
+| Computers | 17 percent |
+| Lighting | 9 percent |
+# Quick wins
+Raise ultra-low freezers from -80 °C to -70 °C, which saves about a quarter of their power. Close the sash of every fume cupboard at night.
+# Competition
+The floor with the largest saving wins a trip to the climbing park. Meter readings are posted by the lifts every Monday.
+# Contact
+Write to switch@campus.example if you see lights burning at night.
+? table en :: What share of the electricity do the computers use in the institute buildings? :: Computers 17 percent
+? paraphrase en :: Does it help to run the very cold freezers a bit warmer? :: Raise ultra-low freezers from -80 °C to -70 °C, which saves about a quarter of their power
+? exact en :: switch@campus.example :: Write to switch@campus.example if you see lights burning at night
+? filename en :: slides energy saving campaign target :: 12 percent less electricity in the institute buildings by the end of 2027
+? paraphrase en :: What is in it for the people on the floor that cuts its power use the most? :: wins a trip to the climbing park
+
+@@ Slides_Quarterly_Review_Coffee_Roaster.pptx | en | none
+# Quarterly review, Grey Wagtail Coffee, third quarter
+For the owners and the shop managers.
+# Sales by channel
+| Channel | Turnover | Change |
+| Cafes | 61,400 euros | plus 8 percent |
+| Web shop | 23,900 euros | minus 3 percent |
+| Offices | 17,200 euros | plus 21 percent |
+# What went wrong
+The roaster stood still for six days in August because a bearing had to come from Italy. We now keep one bearing in stock.
+# Complaints
+Eleven customers got stale beans. The bags of lot GW-0823 had a faulty valve.
+# Plan for the next quarter
+A decaf blend starts in November. We stop selling single paper filters, as nobody buys them.
+? table en :: How did the office business of the coffee roaster develop? :: Offices 17,200 euros plus 21 percent
+? exact en :: lot GW-0823 :: The bags of lot GW-0823 had a faulty valve
+? paraphrase en :: Why couldn't Grey Wagtail produce any coffee for almost a week in summer? :: because a bearing had to come from Italy
+? paraphrase en :: which article is being dropped from the coffee range due to poor demand :: We stop selling single paper filters, as nobody buys them
+? filename en :: slides quarterly review coffee roaster start of the decaf blend :: A decaf blend starts in November
+
+@@ Slides_Statistics_Lecture_Regression.pptx | en | none
+# Statistics for biologists, lecture 7: linear regression
+Data set for today: beak length and seed size of 112 finches.
+# Checking the residuals
+Plot residuals against fitted values. A funnel shape means that the spread grows with the mean, and a log transformation often helps.
+# Reading the output
+| Term | Estimate | Standard error |
+| Intercept | 3.14 | 0.42 |
+| Seed size | 0.87 | 0.09 |
+| Sex | 0.05 | 0.11 |
+# Common mistakes
+R squared never falls when you add a variable, so it is no reason to keep one. Use the adjusted value or AIC instead.
+# Homework
+Exercise sheet 7 uses the file finches_b.csv and is discussed in the tutorial on Thursday.
+? paraphrase en :: My residual plot opens up like a trumpet, what can I do about it? :: a log transformation often helps
+? table en :: slope for seed size in the finch regression :: Seed size 0.87 0.09
+? exact en :: finches_b.csv :: Exercise sheet 7 uses the file finches_b.csv
+? paraphrase en :: Why is a higher coefficient of determination not proof that the extra predictor belongs in the model? :: R squared never falls when you add a variable
+? filename en :: slides statistics lecture regression how many finches :: beak length and seed size of 112 finches
+
+@@ Slides_Phishing_Awareness.pptx | en | none
+# Do not take the bait: spotting fake messages
+Short training for all staff, 25 minutes.
+# Last year's test
+| Department | Clicked the link | Reported it |
+| Library | 6 percent | 48 percent |
+| Workshops | 19 percent | 12 percent |
+| Administration | 11 percent | 37 percent |
+# Warning signs
+Pressure, a strange sender address, and a request for gift cards. Our finance office never asks for bank details by e-mail.
+# If you have clicked
+Pull out the network cable but leave the computer running, so that the traces in memory are kept. Then call the hotline 7-4040.
+# Reporting
+Use the button with the fish hook in the mail program. Forwarding the message as text removes the header lines that we need.
+? table en :: What percentage of people in the workshops fell for the fake e-mail test? :: Workshops 19 percent 12 percent
+? paraphrase en :: I opened a dangerous link, should I switch my PC off? :: Pull out the network cable but leave the computer running
+? exact en :: hotline 7-4040 :: Then call the hotline 7-4040
+? paraphrase en :: Why isn't it enough to simply forward a suspicious mail to IT? :: Forwarding the message as text removes the header lines that we need
+? filename en :: slides phishing awareness length of the training :: Short training for all staff, 25 minutes
+
+@@ Slides_Bat_Monitoring_Project.pptx | en | none
+# Bat monitoring in the city forest, second year
+A joint project of the nature club and the evening school.
+# Recorders
+Nine recorders of the type NightEar 4 hang at a height of four metres. They run from sunset to sunrise.
+# Species found
+| Species | Contacts | Sites |
+| Common pipistrelle | 3,870 | 9 |
+| Noctule | 655 | 6 |
+| Barbastelle | 23 | 1 |
+# Surprise
+The barbastelle appeared only at the old brewery cellar. The city has therefore stopped the plan to seal the cellar.
+# Volunteers
+We need people who change memory cards on Sundays. Training is on 4 May at the forest hut.
+? table en :: number of noctule contacts in the city forest :: Noctule 655 6
+? exact en :: NightEar 4 :: Nine recorders of the type NightEar 4
+? paraphrase en :: What did the rare bat change about the construction plans of the town? :: The city has therefore stopped the plan to seal the cellar
+? paraphrase en :: How can I help with the bat project at the weekend? :: We need people who change memory cards on Sundays
+? filename en :: slides bat monitoring project training for volunteers :: Training is on 4 May at the forest hut
+
+@@ Slides_New_Canteen_Concept.pptx | en | none
+# A new concept for the canteen
+Result of a survey with 1,204 answers.
+# What guests want
+Shorter queues come first, then more vegetables, then longer opening hours. Lower prices came only in fifth place.
+# Prices from October
+| Meal | Students | Staff | Guests |
+| Soup of the day | 1.60 euros | 2.40 euros | 3.20 euros |
+| Vegan plate | 2.90 euros | 4.70 euros | 6.10 euros |
+| Grill plate | 4.10 euros | 6.30 euros | 7.90 euros |
+# Reusable bowls
+The bowl system is called Bowlaback and costs a deposit of 5 euros. A bowl that is not brought back within three weeks counts as bought.
+# Building work
+The salad bar moves to the terrace side. During the works in September, food is served from two trucks in front of the library.
+? table en :: What will staff pay for the vegan plate in the canteen? :: Vegan plate 2.90 euros 4.70 euros
+? paraphrase en :: What would people most like to see improved about lunch on campus? :: Shorter queues come first, then more vegetables, then longer opening hours
+? exact en :: Bowlaback :: The bowl system is called Bowlaback and costs a deposit of 5 euros
+? paraphrase en :: Where can we eat while the dining hall is being rebuilt? :: food is served from two trucks in front of the library
+? filename en :: slides new canteen concept number of survey answers :: Result of a survey with 1,204 answers
+
+@@ Key_Register_Building_C.xlsx | en | none
+# Issued keys
+| Key | Opens | Holder | Issued |
+| C-014 | seminar room 1.02 | geology secretary | 12.01.2026 |
+| C-027 | darkroom | photo club | 03.02.2026 |
+| C-031 | roof hatch | caretaker | 19.11.2024 |
+| C-045 | bicycle cellar | student council | 07.10.2025 |
+# Lost keys
+| Key | Reported | Lock changed | Cost in euros |
+| C-009 | 22.08.2025 | yes | 640 |
+| C-038 | 14.12.2025 | no | 0 |
+# Locksmith
+| Service | Company code | Price in euros |
+| Emergency opening | LSM-4 | 135 |
+| Copy of a security key | LSM-4 | 28 |
+? table en :: Who has the key for the darkroom in building C? :: C-027 darkroom photo club
+? exact en :: key C-038 :: C-038 14.12.2025 no 0
+? table en :: What does a copy of a security key cost us? :: Copy of a security key LSM-4 28
+? paraphrase en :: Which key would let me get up on top of building C? :: C-031 roof hatch caretaker
+? filename en :: key register building C cost of the lock change after a loss :: C-009 22.08.2025 yes 640
+
+@@ Conference_Budget_Glaciology.xlsx | en | none
+# Income
+| Source | Planned euros | Received euros |
+| Registration fees | 41500 | 38720 |
+| Sponsors | 9000 | 11250 |
+| City grant | 6000 | 6000 |
+# Costs
+| Item | Planned euros | Actual euros |
+| Hall rent | 14800 | 14800 |
+| Simultaneous interpreting | 7200 | 8940 |
+| Conference bags | 2100 | 0 |
+| Excursion to the glacier | 5600 | 6315 |
+# Bookings
+| Account | Used for |
+| GLC-26-A | all income |
+| GLC-26-B | speakers and travel |
+? table en :: How much did the sponsors of the glaciology conference really give? :: Sponsors 9000 11250
+? table en :: actual cost of the glacier excursion :: Excursion to the glacier 5600 6315
+? exact en :: GLC-26-B :: GLC-26-B speakers and travel
+? paraphrase en :: Did the translators at the glacier conference cost more than we thought? :: Simultaneous interpreting 7200 8940
+? filename en :: conference budget glaciology hall rent :: Hall rent 14800 14800
+
+@@ Spare_Parts_Stock_Workshop.xlsx | en | none
+# Bearings and belts
+| Part | Number | In stock | Reorder at | Shelf |
+| Ball bearing 6204 | BR-6204-Z | 14 | 6 | R2 |
+| Toothed belt 900 mm | TB-900-5M | 3 | 4 | R5 |
+| V-belt 1250 mm | VB-1250-A | 8 | 2 | R5 |
+# Hydraulics
+| Part | Number | In stock | Reorder at | Shelf |
+| Hose 10 mm | HY-H10 | 25 | 10 | R7 |
+| Sealing kit for press | HY-SK-88 | 1 | 2 | R9 |
+# Suppliers
+| Supplier | Customer number | Delivery days |
+| Riemen Quarsk | 30-2217 | 2 |
+| Hydrovanta Nord | 30-5904 | 9 |
+? exact en :: TB-900-5M :: Toothed belt 900 mm TB-900-5M
+? table en :: On which shelf is the sealing kit for the press? :: Sealing kit for press HY-SK-88 1 2 R9
+? table en :: How long does Hydrovanta Nord take to deliver? :: Hydrovanta Nord 30-5904 9
+? exact en :: 6204 ball bearing BR-6204-Z how many left :: Ball bearing 6204 BR-6204-Z 14
+? filename en :: spare parts stock workshop hose 10 mm reorder level :: Hose 10 mm HY-H10 25 10
+
+@@ Room_Plan_Winter_Term.xlsx | en | none
+# Lectures
+| Course | Day | Time | Room | Seats |
+| Introduction to Botany | Monday | 08:15 | Green Hall | 240 |
+| History of Maps | Tuesday | 16:15 | K 2.11 | 60 |
+| Polymer Chemistry | Thursday | 10:15 | Hall 5 | 120 |
+# Seminars
+| Course | Day | Time | Room | Seats |
+| Writing for the Radio | Wednesday | 14:15 | Studio B | 16 |
+| Medieval Latin | Friday | 12:15 | K 0.07 | 25 |
+# Closed rooms
+| Room | From | Reason |
+| K 1.04 | 01.11.2026 | new floor |
+| Hall 3 | 16.11.2026 | asbestos test |
+? table en :: When and where is the lecture on the history of maps? :: History of Maps Tuesday 16:15 K 2.11
+? table en :: Why can't hall 3 be used in the winter term? :: Hall 3 16.11.2026 asbestos test
+? paraphrase en :: How many can join the course about making audio programmes? :: Writing for the Radio Wednesday 14:15 Studio B 16
+? exact en :: K 0.07 :: Medieval Latin Friday 12:15 K 0.07
+? filename en :: room plan winter term polymer chemistry :: Polymer Chemistry Thursday 10:15 Hall 5
+
+@@ Vehicle_Fleet_Overview.xlsx | en | none
+# Vehicles
+| Plate | Type | Seats | Kilometres | Next inspection |
+| XQ-FL 210 | electric van | 3 | 41870 | 09/2026 |
+| XQ-FL 214 | minibus | 9 | 128400 | 02/2027 |
+| XQ-FL 219 | pick-up | 5 | 76310 | 11/2026 |
+# Fuel cards
+| Card | Vehicle | Monthly limit euros |
+| FC-8803 | minibus | 450 |
+| FC-8811 | pick-up | 600 |
+# Damage
+| Date | Vehicle | Damage | Paid by |
+| 03.05.2025 | minibus | cracked mirror | driver |
+| 27.09.2025 | electric van | dent in rear door | insurance |
+? exact en :: XQ-FL 219 :: XQ-FL 219 pick-up 5 76310
+? table en :: mileage of the minibus :: minibus 9 128400
+? table en :: How much fuel money per month is on the card for the pick-up? :: FC-8811 pick-up 600
+? paraphrase en :: Did somebody have to pay for the broken car mirror out of their own pocket? :: minibus cracked mirror driver
+? filename en :: vehicle fleet overview electric van inspection due :: electric van 3 41870 09/2026
+
+@@ Scan_Tax_Exemption_Letter.pdf | en | scan
+# Notice of tax exemption for the Friends of the Observatory
+File number 217/140/08836, dated 11 November 2025.
+The association is recognised as serving the public good and is free of corporation tax for the years 2022 to 2024.
+It may issue receipts for donations until 11 November 2030. Receipts for goods must state the age and the condition of the item.
+The income from the summer cafe is above the limit and must be taxed separately.
+A new declaration has to be filed by 31 July 2028.
+? exact en :: 217/140/08836 :: File number 217/140/08836
+? paraphrase en :: Which activity of the observatory friends is not covered by the tax break? :: The income from the summer cafe is above the limit and must be taxed separately
+? paraphrase en :: What do we have to write down when someone gives the observatory club a used telescope instead of money? :: Receipts for goods must state the age and the condition of the item
+? filename en :: scan tax exemption letter next declaration due :: A new declaration has to be filed by 31 July 2028
+
+@@ Scan_Warranty_Card_Dishwasher.pdf | en | scan
+# Warranty card for laboratory dishwasher LX-560
+Serial number 0094-33518. Date of purchase: 6 February 2026.
+The warranty lasts 36 months from the date of purchase. It covers parts and labour, but not the journey of the technician.
+It ends early if salt from other makers is used in the softener.
+In case of a fault, note the code on the display and send a photograph of the type plate.
+The type plate is on the inside of the door, at the lower left.
+? exact en :: serial number 0094-33518 :: Serial number 0094-33518
+? paraphrase en :: What could make us lose the guarantee on the glassware washer? :: It ends early if salt from other makers is used in the softener
+? paraphrase en :: Do we pay anything if the lab dishwasher is repaired within the first three years? :: It covers parts and labour, but not the journey of the technician
+? filename en :: scan warranty card dishwasher, where is the type plate :: The type plate is on the inside of the door, at the lower left
+? exact en :: dishwasher LX-560 :: Warranty card for laboratory dishwasher LX-560
+
+@@ Scan_Lift_Inspection.pdf | en | scan
+# Inspection report for goods lift GL-2
+Inspected on 20 January 2026 by the technical inspection office in Marrow Street 8.
+The lift carries at most 1,600 kilograms. The brake was tested with 125 percent of this load and held.
+Minor defect: the emergency light in the cabin goes out after nine minutes, although one hour is required.
+The defect must be repaired within six weeks. The lift may stay in use until then.
+Sticker number AF 30977 was placed next to the call button.
+? exact en :: AF 30977 :: Sticker number AF 30977 was placed next to the call button
+? paraphrase en :: What was found to be wrong with the goods lift? :: the emergency light in the cabin goes out after nine minutes, although one hour is required
+? paraphrase en :: Do we have to close the freight elevator until the fault is fixed? :: The lift may stay in use until then
+? filename en :: scan lift inspection maximum load :: The lift carries at most 1,600 kilograms
+
+@@ Scan_Customs_Declaration_Rocks.pdf | en | scan
+# Customs declaration for rock samples
+Consignment IS-GEO-4471 from Akurvik to the mineral collection in Tessenow.
+Contents: 31 pieces of basalt and 4 pieces of obsidian, total weight 86 kilograms.
+The samples have no commercial value. For customs purposes a value of 50 euros is given.
+No soil is attached to the samples. They were brushed and heated to 110 degrees before packing.
+The wooden crate is treated against insects and carries the stamp HT-0615.
+? exact en :: IS-GEO-4471 :: Consignment IS-GEO-4471 from Akurvik
+? paraphrase en :: What was done to the stones so that no dirt or germs came along? :: They were brushed and heated to 110 degrees before packing
+? exact en :: stamp HT-0615 :: The wooden crate is treated against insects and carries the stamp HT-0615
+? filename en :: scan customs declaration rocks weight :: total weight 86 kilograms
+? paraphrase en :: What are the basalt and obsidian pieces worth on paper for the border officials? :: For customs purposes a value of 50 euros is given
+
+@@ Telephone_Notes_Roof_Leak.txt | en | admin
+# Telephone notes: leak in the roof of the sports hall
+Insurance claim number SCH-90-5526, reported on Tuesday morning.
+~1
+First call, roofer: water comes in next to the third skylight. The rubber seal was eaten by martens. The roofer will put a tarpaulin over it today, the proper repair has to wait for three dry days.
+~1
+Second call, insurance: they pay for the wooden floor but not for the gym mats, because the mats were stored outside the equipment room. They need photographs with a ruler in them.
+~1
+Third call, school office: the volleyball club moves to the hall of the vocational school until Easter. The climbing wall can still be used.
+~1
+Fourth call, floor company: the boards must dry for five weeks before anyone can sand them.
+~1
+? exact en :: SCH-90-5526 :: Insurance claim number SCH-90-5526
+? paraphrase en :: How did the hole above the gym come about? :: The rubber seal was eaten by martens
+? paraphrase en :: Why does nobody refund the wet gym mats? :: because the mats were stored outside the equipment room
+? paraphrase en :: Where do the volleyball players train for the time being? :: the volleyball club moves to the hall of the vocational school until Easter
+? filename en :: telephone notes roof leak how long must the floor dry :: the boards must dry for five weeks before anyone can sand them
+
+@@ Interview_Notes_Beekeepers.txt | en | teach
+# Interview notes: beekeepers in the Upper Sallow valley
+Interviews for the seminar on rural livelihoods, codes BK-01 to BK-09. Everyone agreed to be recorded.
+~1
+BK-02 keeps 40 hives and sells at the weekly market. She gave up lavender honey after the drought of 2022.
+~1
+BK-05 says that the young people would like to start but cannot find land where hives are tolerated. Neighbours are afraid of stings. A club apiary would solve this, in his view.
+~1
+BK-07 lost two thirds of the colonies in one winter. He blames the mite treatment, which he began six weeks too late.
+~1
+In general, a jar of 500 grams costs between 6 and 8 euros at the farm gate. Nobody was able to live from honey alone.
+~1
+? exact en :: BK-01 to BK-09 :: codes BK-01 to BK-09
+? paraphrase en :: What keeps newcomers in the valley from taking up beekeeping? :: cannot find land where hives are tolerated
+? paraphrase en :: Which mistake did one of the interviewed people make that killed most of his bees? :: He blames the mite treatment, which he began six weeks too late
+? filename en :: interview notes beekeepers price of a jar :: a jar of 500 grams costs between 6 and 8 euros at the farm gate
+? paraphrase en :: can the honey producers in the interviews make a living from it :: Nobody was able to live from honey alone
+
+@@ Readme_Climate_Model_Run.txt | en | it
+# Read me: climate model run NORVEXA-r17
+This folder holds the output of run r17, a simulation of the years 1950 to 2100 for northern Europe.
+~1
+The grid spacing is 12 kilometres. Files are in NetCDF, one per year and variable. Precipitation is stored in millimetres per day, not per second as in run r15.
+~2
+Known error: snow depth is wrong in all files before 1961, since the model was started without snow on the glaciers. Do not use these years for snow.
+~1
+The run was made with the namelist file nml_r17_final.txt and took 41 days of computing time.
+~1
+To quote the data, use the short name NORVEXA and the date of download. Corrected files get the ending _c2.
+~1
+? exact en :: nml_r17_final.txt :: The run was made with the namelist file nml_r17_final.txt
+? paraphrase en :: Why are the simulated snow values from the fifties not reliable? :: since the model was started without snow on the glaciers
+? exact en :: NORVEXA-r17 :: climate model run NORVEXA-r17
+? paraphrase en :: How can I recognise climate files that have been repaired afterwards? :: Corrected files get the ending _c2
+? filename en :: readme climate model run grid resolution :: The grid spacing is 12 kilometres
+
+@@ Packing_List_Expedition.txt | en | lab
+# Packing list for the cave expedition to Mount Orrin
+The team has seven people, and the load is limited to 23 kilograms each.
+~1
+Ropes: four of 60 metres, type R-Static 10.5. Ropes older than eight years stay at home, even if they look new.
+~1
+Light: two headlamps per person with different batteries, so that one bad batch cannot leave anyone in the dark.
+~1
+Food: 14 days at 3,200 kilocalories. Nuts are packed separately, as the cook has an allergy.
+~1
+Rescue: the stretcher goes with the first group. The satellite phone has the number 00-1640-2275 and is switched on every evening from 19:00 to 19:20.
+~1
+Samples: water bottles are filled to the brim, because air bubbles change the dissolved gases.
+~1
+? exact en :: R-Static 10.5 :: four of 60 metres, type R-Static 10.5
+? paraphrase en :: Why does each caver carry two lamps that take different cells? :: so that one bad batch cannot leave anyone in the dark
+? exact en :: 00-1640-2275 :: The satellite phone has the number 00-1640-2275
+? paraphrase en :: Why must there be no empty space left in the bottles with cave water? :: because air bubbles change the dissolved gases
+? filename en :: packing list expedition weight limit per person :: the load is limited to 23 kilograms each
+
+@@ Mail_Water_Shutoff.eml | en | none
+# Water will be turned off in building D on 5 November
+Dear all, the water in building D will be off on Thursday from 6:30 to 11:00. The work order is FM-31877.
+The plumbers are replacing a valve in the basement that has been dripping since summer.
+Please switch off coffee machines with a fixed water supply, since they can burn out when they run dry.
+Toilets in the neighbouring building F are open to you during this time. The water may look brown at first; let it run for two minutes.
+Experiments with water cooling must be stopped the evening before.
+? exact en :: FM-31877 :: The work order is FM-31877
+? paraphrase en :: Why do we have to turn off the espresso maker in building D during the plumbing work? :: since they can burn out when they run dry
+? paraphrase en :: Something rusty is coming out of the tap after the repair, is this normal? :: The water may look brown at first; let it run for two minutes
+? filename en :: mail water shutoff which toilets can we use :: Toilets in the neighbouring building F are open to you during this time
+
+@@ Mail_Reimbursement_Rejected.eml | en | none
+# Your expense claim TC-26-1093 has been sent back
+Hello, we cannot pay your claim for the trip to Ghent in its present form.
+The hotel bill is made out to a private address, but it has to show the address of the university. Please ask the hotel for a new one.
+The taxi for 34 euros can only be paid if you explain in one sentence why no bus was running.
+The breakfast was already included in the conference fee, so we have taken off 9.60 euros.
+If we have the missing papers by the 20th, the money will arrive with the next salary.
+? exact en :: TC-26-1093 :: Your expense claim TC-26-1093 has been sent back
+? paraphrase en :: What is wrong with the hotel invoice from my Ghent trip? :: The hotel bill is made out to a private address
+? paraphrase en :: What do I need to do so that they refund my cab ride in Belgium? :: explain in one sentence why no bus was running
+? filename en :: mail reimbursement rejected breakfast deduction :: so we have taken off 9.60 euros
+
+
+@@ energy_report_2026-01.pdf | en | admin
+# Energy report for Kepler House, January 2026
+Report number KH-E-2601. All values are for the whole house including the annex.
+The light in the bicycle shed was changed to LED.
+| Kind | Amount | Cost |
+| Electricity | 23,305 kWh | 7,882 euros |
+| Heating | 58,271 kWh | 7,224 euros |
+| Water | 204 cubic metres | 848 euros |
+~1
+The boiler was adjusted by the building team.
+The figures were read on the last working day of the month.
+~1
+
+@@ energy_report_2026-02.pdf | en | admin
+# Energy report for Kepler House, February 2026
+Report number KH-E-2602. All values are for the whole house including the annex.
+The figures were read on the last working day of the month.
+| Kind | Amount | Cost |
+| Electricity | 23,991 kWh | 6,387 euros |
+| Heating | 50,450 kWh | 6,569 euros |
+| Water | 289 cubic metres | 776 euros |
+~1
+Two offices on the first floor stood empty.
+A comparison with last year follows in the annual summary.
+~1
+? table en :: heating consumption Kepler House in February 2026 :: Heating 50,450 kWh 6,569 euros
+
+@@ energy_report_2026-03.pdf | en | admin
+# Energy report for Kepler House, March 2026
+Report number KH-E-2603. All values are for the whole house including the annex.
+The light in the bicycle shed was changed to LED.
+| Kind | Amount | Cost |
+| Electricity | 19,144 kWh | 4,985 euros |
+| Heating | 40,186 kWh | 5,294 euros |
+| Water | 397 cubic metres | 821 euros |
+~1
+The boiler was adjusted by the building team.
+The figures were read on the last working day of the month.
+~1
+
+@@ energy_report_2026-04.pdf | en | admin
+# Energy report for Kepler House, April 2026
+Report number KH-E-2604. All values are for the whole house including the annex.
+The boiler was adjusted by the building team.
+| Kind | Amount | Cost |
+| Electricity | 21,657 kWh | 6,583 euros |
+| Heating | 29,439 kWh | 3,268 euros |
+| Water | 211 cubic metres | 1,881 euros |
+~1
+A pipe in the wash room burst over the holidays, which explains the high use of water.
+The figures were read on the last working day of the month.
+~1
+? paraphrase en :: In which month did Kepler House waste so much water because of a broken line? :: A pipe in the wash room burst over the holidays
+
+@@ energy_report_2026-05.pdf | en | admin
+# Energy report for Kepler House, May 2026
+Report number KH-E-2605. All values are for the whole house including the annex.
+The boiler was adjusted by the building team.
+| Kind | Amount | Cost |
+| Electricity | 21,622 kWh | 4,190 euros |
+| Heating | 10,445 kWh | 1,284 euros |
+| Water | 394 cubic metres | 995 euros |
+~1
+The figures were read on the last working day of the month.
+The light in the bicycle shed was changed to LED.
+~1
+? exact en :: KH-E-2605 :: Report number KH-E-2605
+
+@@ energy_report_2026-06.pdf | en | admin
+# Energy report for Kepler House, June 2026
+Report number KH-E-2606. All values are for the whole house including the annex.
+The figures were read on the last working day of the month.
+| Kind | Amount | Cost |
+| Electricity | 23,054 kWh | 6,294 euros |
+| Heating | 2,885 kWh | 336 euros |
+| Water | 276 cubic metres | 1,462 euros |
+~1
+The boiler was adjusted by the building team.
+The light in the bicycle shed was changed to LED.
+~1
+
+@@ energy_report_2026-07.pdf | en | admin
+# Energy report for Kepler House, July 2026
+Report number KH-E-2607. All values are for the whole house including the annex.
+Two offices on the first floor stood empty.
+| Kind | Amount | Cost |
+| Electricity | 27,246 kWh | 4,244 euros |
+| Heating | 2,116 kWh | 226 euros |
+| Water | 434 cubic metres | 1,788 euros |
+~1
+The blinds on the south side now close by themselves.
+The solar panels on the annex fed power into the grid for the first time.
+~1
+? filename en :: energy report 2026-07 news about solar panels :: The solar panels on the annex fed power into the grid for the first time
+
+@@ energy_report_2026-08.pdf | en | admin
+# Energy report for Kepler House, August 2026
+Report number KH-E-2608. All values are for the whole house including the annex.
+The light in the bicycle shed was changed to LED.
+| Kind | Amount | Cost |
+| Electricity | 27,593 kWh | 7,782 euros |
+| Heating | 2,032 kWh | 231 euros |
+| Water | 333 cubic metres | 1,208 euros |
+~1
+One lift was out of service for a few days.
+A comparison with last year follows in the annual summary.
+~1
+? table en :: What did electricity cost for Kepler House in August 2026? :: Electricity 27,593 kWh 7,782 euros
+
+@@ minutes_works_council_2026-01.docx | en | admin
+# Minutes of the works council, meeting 1 of 2026
+7 members were present, the meeting lasted 107 minutes.
+The management reported on open positions; four are being advertised.
+The new time clock still shows wrong balances for part-time staff.
+~1
+The first draft of the holiday plan was handed round.
+The summer outing goes to the lake, a vote on the date follows.
+~1
+
+@@ minutes_works_council_2026-02.docx | en | admin
+# Minutes of the works council, meeting 2 of 2026
+8 members were present, the meeting lasted 71 minutes.
+The new time clock still shows wrong balances for part-time staff.
+The management reported on open positions; four are being advertised.
+~1
+The council rejects the plan to film the loading ramp, because the staff there would be watched all day.
+The company bicycle scheme will be explained at the staff meeting.
+~1
+? paraphrase en :: Did the employee representatives agree to cameras at the goods entrance? :: The council rejects the plan to film the loading ramp
+
+@@ minutes_works_council_2026-03.docx | en | admin
+# Minutes of the works council, meeting 3 of 2026
+5 members were present, the meeting lasted 59 minutes.
+Two requests for a transfer were approved.
+A colleague asked for better chairs in the reading corner.
+~1
+The summer outing goes to the lake, a vote on the date follows.
+The training budget is half used.
+~1
+
+@@ minutes_works_council_2026-04.docx | en | admin
+# Minutes of the works council, meeting 4 of 2026
+7 members were present, the meeting lasted 126 minutes.
+The company bicycle scheme will be explained at the staff meeting.
+Company agreement BV-2026/3 on the use of private phones was signed by both sides.
+~1
+A colleague asked for better chairs in the reading corner.
+The first draft of the holiday plan was handed round.
+~1
+? exact en :: BV-2026/3 :: Company agreement BV-2026/3 on the use of private phones was signed by both sides
+
+@@ minutes_works_council_2026-05.docx | en | admin
+# Minutes of the works council, meeting 5 of 2026
+7 members were present, the meeting lasted 110 minutes.
+The first draft of the holiday plan was handed round.
+The company bicycle scheme will be explained at the staff meeting.
+~1
+The duty roster for the reception desk was discussed and accepted.
+The training budget is half used.
+~1
+
+@@ minutes_works_council_2026-06.docx | en | admin
+# Minutes of the works council, meeting 6 of 2026
+7 members were present, the meeting lasted 123 minutes.
+The management reported on open positions; four are being advertised.
+The duty roster for the reception desk was discussed and accepted.
+~1
+Two requests for a transfer were approved.
+Next year's bridge days are 15 May and 5 June, and the offices stay closed on both.
+~1
+? filename en :: minutes works council 2026-06 bridge days :: bridge days are 15 May and 5 June
+
+@@ minutes_works_council_2026-07.docx | en | admin
+# Minutes of the works council, meeting 7 of 2026
+7 members were present, the meeting lasted 52 minutes.
+The first draft of the holiday plan was handed round.
+The new time clock still shows wrong balances for part-time staff.
+~1
+Two requests for a transfer were approved.
+The summer outing goes to the lake, a vote on the date follows.
+~1
+
+@@ shift_handover_2026-W05.txt | en | safety
+# Shift handover in the pilot plant, week 5 of 2026
+Batch PX-3310 is in the reactor and is expected to be finished within two days.
+The floor drain by the mixer is slow.
+The lamp above the control desk flickers.
+| Tank | Level | Temperature |
+| Tank 1 | 26 percent | 43.2 °C |
+| Tank 2 | 19 percent | 29.1 °C |
+| Tank 3 | 48 percent | 24.6 °C |
+~1
+The delivery of caustic soda came in the afternoon.
+A visitor group walked through the hall at noon.
+~1
+
+@@ shift_handover_2026-W06.txt | en | safety
+# Shift handover in the pilot plant, week 6 of 2026
+Batch PX-3329 is in the reactor and is expected to be finished within two days.
+Pump 3 was greased as planned.
+The floor drain by the mixer is slow.
+| Tank | Level | Temperature |
+| Tank 1 | 22 percent | 26.5 °C |
+| Tank 2 | 69 percent | 38.5 °C |
+| Tank 3 | 82 percent | 32.2 °C |
+~1
+The night shift had one person less.
+The scale at the filling line was checked with the test weights.
+~1
+? table en :: How full was tank 2 of the pilot plant at the handover in week 6? :: Tank 2 69 percent 38.5 °C
+
+@@ shift_handover_2026-W07.txt | en | safety
+# Shift handover in the pilot plant, week 7 of 2026
+Batch PX-3348 is in the reactor and is expected to be finished within two days.
+The lamp above the control desk flickers.
+The night shift had one person less.
+| Tank | Level | Temperature |
+| Tank 1 | 47 percent | 54.1 °C |
+| Tank 2 | 65 percent | 36.3 °C |
+| Tank 3 | 60 percent | 29.8 °C |
+~1
+Pump 3 was greased as planned.
+A visitor group walked through the hall at noon.
+~1
+
+@@ shift_handover_2026-W08.txt | en | safety
+# Shift handover in the pilot plant, week 8 of 2026
+Batch PX-3367 is in the reactor and is expected to be finished within two days.
+The lamp above the control desk flickers.
+The filter press was cleaned and runs quietly.
+| Tank | Level | Temperature |
+| Tank 1 | 41 percent | 51.7 °C |
+| Tank 2 | 41 percent | 18.6 °C |
+| Tank 3 | 74 percent | 60.5 °C |
+~1
+The delivery of caustic soda came in the afternoon.
+The scale at the filling line was checked with the test weights.
+~1
+? exact en :: batch PX-3367 :: Batch PX-3367 is in the reactor
+
+@@ shift_handover_2026-W09.txt | en | safety
+# Shift handover in the pilot plant, week 9 of 2026
+Batch PX-3386 is in the reactor and is expected to be finished within two days.
+The lamp above the control desk flickers.
+The floor drain by the mixer is slow.
+| Tank | Level | Temperature |
+| Tank 1 | 30 percent | 39.4 °C |
+| Tank 2 | 80 percent | 36.9 °C |
+| Tank 3 | 90 percent | 46.9 °C |
+~1
+The night shift had one person less.
+The filter press was cleaned and runs quietly.
+~1
+
+@@ shift_handover_2026-W10.txt | en | safety
+# Shift handover in the pilot plant, week 10 of 2026
+Batch PX-3405 is in the reactor and is expected to be finished within two days.
+The scale at the filling line was checked with the test weights.
+The key for the acid store is now in the red box behind the control desk.
+| Tank | Level | Temperature |
+| Tank 1 | 91 percent | 51.5 °C |
+| Tank 2 | 18 percent | 41.3 °C |
+| Tank 3 | 83 percent | 38.0 °C |
+~1
+The floor drain by the mixer is slow.
+A visitor group walked through the hall at noon.
+~1
+? filename en :: shift handover W10 key acid store :: The key for the acid store is now in the red box behind the control desk
+
+@@ quotation_QT-5104.pdf | en | admin
+# Quotation QT-5104
+Office furniture, delivered to the kerb within 2 weeks. Prices are without tax and are valid for 30 days.
+| Article | Number | Quantity | Unit price |
+| Coat stand | CS-L593 | 21 | 49.50 euros |
+| Desk lamp | LP-D163 | 7 | 33.82 euros |
+| Meeting table for eight | MT-H313 | 15 | 579.50 euros |
+| Desk, adjustable height | DK-A212 | 11 | 516.60 euros |
+~2
+
+@@ quotation_QT-5127.pdf | en | admin
+# Quotation QT-5127
+Office furniture, delivered to the kerb within 7 weeks. Prices are without tax and are valid for 45 days.
+| Article | Number | Quantity | Unit price |
+| Desk, adjustable height | DK-A472 | 20 | 361.20 euros |
+| Whiteboard on wheels | WB-W172 | 7 | 285.20 euros |
+| Office chair with arms | CH-R485 | 5 | 237.50 euros |
+| Desk lamp | LP-D358 | 12 | 46.74 euros |
+~2
+? exact en :: quotation QT-5127 :: Quotation QT-5127
+
+@@ quotation_QT-5150.pdf | en | admin
+# Quotation QT-5150
+Office furniture, delivered to the kerb within 2 weeks. Prices are without tax and are valid for 30 days.
+| Article | Number | Quantity | Unit price |
+| Desk, adjustable height | DK-A591 | 16 | 436.80 euros |
+| Desk lamp | LP-D187 | 5 | 34.58 euros |
+| Coat stand | CS-L867 | 11 | 45.45 euros |
+| Whiteboard on wheels | WB-W590 | 23 | 218.50 euros |
+~2
+? table en :: unit price desk lamp quotation QT-5150 :: Desk lamp LP-D187 5 34.58 euros
+
+@@ quotation_QT-5173.pdf | en | admin
+# Quotation QT-5173
+Office furniture, delivered to the kerb within 5 weeks. Prices are without tax and are valid for 60 days.
+| Article | Number | Quantity | Unit price |
+| Whiteboard on wheels | WB-W876 | 17 | 239.20 euros |
+| Filing cabinet, four drawers | FC-V758 | 3 | 335.40 euros |
+| Office chair with arms | CH-R965 | 9 | 224.20 euros |
+| Desk, adjustable height | DK-A475 | 6 | 449.40 euros |
+~2
+
+@@ quotation_QT-5196.pdf | en | admin
+# Quotation QT-5196
+Office furniture, delivered to the kerb within 2 weeks. Prices are without tax and are valid for 45 days.
+| Article | Number | Quantity | Unit price |
+| Whiteboard on wheels | WB-W727 | 7 | 230.00 euros |
+| Desk lamp | LP-D937 | 13 | 37.62 euros |
+| Filing cabinet, four drawers | FC-V304 | 17 | 301.60 euros |
+| Office chair with arms | CH-R464 | 24 | 163.40 euros |
+~2
+? exact en :: FC-V304 :: Filing cabinet, four drawers FC-V304 17 301.60 euros
+
+@@ quotation_QT-5219.pdf | en | admin
+# Quotation QT-5219
+Office furniture, delivered to the kerb within 9 weeks. Prices are without tax and are valid for 60 days.
+| Article | Number | Quantity | Unit price |
+| Coat stand | CS-L557 | 24 | 48.15 euros |
+| Filing cabinet, four drawers | FC-V473 | 3 | 257.40 euros |
+| Office chair with arms | CH-R204 | 8 | 218.50 euros |
+| Meeting table for eight | MT-H301 | 11 | 597.80 euros |
+~2
+? table en :: How many pieces of the meeting table for eight are offered in QT-5219? :: Meeting table for eight MT-H301 11 597.80 euros
+
+@@ first_aid_check_floor_1.xlsx | en | none
+# Floor 1
+| Item | Quantity | Use before |
+| Burn dressing | 5 | 01/2029 |
+| Plasters, assorted | 6 | 06/2026 |
+| Triangular bandage | 6 | 02/2029 |
+| Eye rinse bottle | 6 | 04/2029 |
+| Cold pack | 2 | 07/2028 |
+# Box floor 1
+| Field | Value |
+| Seal | FA-79002 |
+| Checked on | 03.02.2026 |
+
+@@ first_aid_check_floor_2.xlsx | en | none
+# Floor 2
+| Item | Quantity | Use before |
+| Burn dressing | 6 | 07/2029 |
+| Plasters, assorted | 4 | 12/2026 |
+| Triangular bandage | 6 | 03/2027 |
+| Eye rinse bottle | 2 | 01/2027 |
+| Cold pack | 5 | 08/2027 |
+# Box floor 2
+| Field | Value |
+| Seal | FA-72482 |
+| Checked on | 20.02.2026 |
+? exact en :: FA-72482 :: Seal FA-72482
+
+@@ first_aid_check_floor_3.xlsx | en | none
+# Floor 3
+| Item | Quantity | Use before |
+| Burn dressing | 5 | 08/2028 |
+| Plasters, assorted | 2 | 09/2030 |
+| Triangular bandage | 2 | 01/2026 |
+| Eye rinse bottle | 6 | 11/2026 |
+| Cold pack | 5 | 12/2027 |
+# Box floor 3
+| Field | Value |
+| Seal | FA-74166 |
+| Checked on | 14.02.2026 |
+? table en :: When does the eye rinse bottle in the first aid box on floor 3 expire? :: Eye rinse bottle 6 11/2026
+
+@@ first_aid_check_floor_4.xlsx | en | none
+# Floor 4
+| Item | Quantity | Use before |
+| Burn dressing | 2 | 04/2026 |
+| Plasters, assorted | 3 | 04/2028 |
+| Triangular bandage | 5 | 04/2030 |
+| Eye rinse bottle | 3 | 05/2030 |
+| Cold pack | 4 | 03/2026 |
+# Box floor 4
+| Field | Value |
+| Seal | FA-77130 |
+| Checked on | 24.02.2026 |
+
+@@ first_aid_check_floor_5.xlsx | en | none
+# Floor 5
+| Item | Quantity | Use before |
+| Burn dressing | 4 | 11/2030 |
+| Plasters, assorted | 5 | 07/2030 |
+| Triangular bandage | 2 | 09/2027 |
+| Eye rinse bottle | 5 | 09/2026 |
+| Cold pack | 4 | 03/2030 |
+# Box floor 5
+| Field | Value |
+| Seal | FA-43185 |
+| Checked on | 01.02.2026 |
+? table en :: first aid box floor 5 number of cold packs :: Cold pack 4 03/2030
