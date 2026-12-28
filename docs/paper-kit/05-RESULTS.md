@@ -918,3 +918,37 @@ covering the A0 through A5 migration) plus the anchor-tier files above;
 provenance, anchor-set size (18 items, 17 runnable, 11 profile-labelled),
 disjointness from the 244-example KNN index, and the cannot-claim list are in
 `docs/ROUTING-EVAL-FACTS.md`.
+
+---
+
+## R8. Search over uploaded documents (new in 2026-12, supports no other claim)
+
+People's own uploads have an index of their own, apart from the paper corpus. Measured 2026-12-28 on
+two invented document sets in one index: 192 files, 463 questions, no language model involved.
+**R1 to R7 do not depend on it**: the account the benchmarks run under holds no uploads.
+
+Percent, right passage in the first ten (R@10), and answer in the text the model is given ("visible"):
+
+| Setup | R@10 new English (n=317) | R@10 old English (64) | R@10 German (63) | R@10 across languages (19) | visible, all (463) |
+|---|---|---|---|---|---|
+| BGE-base, 2,048 characters (before) | 58.7 | 59.4 | 46.0 | 0.0 | 41.0 |
+| **granite-107m, 256 tokens, keywords (chosen)** | 65.0 | 56.2 | 63.5 | 42.1 | 57.9 |
+| BGE-base with keywords | 70.0 | 57.8 | 61.9 | 15.8 | 49.0 |
+
+- **The rule was fixed before the run:** English R@10 must not drop by more than 5 points. On the 317 new
+  questions it rose by 6.3, exact lower bound +1.3; on the 251 about indexed files by 8.0,
+  lower bound +1.6. Passed on both counts.
+- **Why the old setup was weak in German:** 76 percent of the German chunks were longer than the
+  512 tokens BGE reads, and 22 percent of the German text was never encoded.
+
+Caveats that travel with it:
+
+- The setup was chosen from 34 on the first set (146 questions). Only the English result on the new
+  questions is a confirmation; the German and cross-language gains are exploratory.
+- The gain is in questions with exact terms. English paraphrases show none (-3.5 points, -12.7 to +5.6).
+- BGE-base with keywords finds more English passages. The chosen setup won on what the model
+  sees, on questions across languages and on speed.
+- The documents are invented. Nothing was measured on people's real uploads.
+
+Scorecards: `2026-12-28_docsearch-c4b-{today,granite-107m-t256-kw,bge-kw}.json`; the comparison of
+all setups: `2026-12-28_docsearch-c4-*.json`.

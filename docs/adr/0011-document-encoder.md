@@ -1,6 +1,6 @@
 # 0011: Documents get their own encoder and a new collection
 
-- Status: **accepted** (C2, C4 and C5 built; not switched on)
+- Status: **accepted** (C2, C4 and C5 built; both indexes written in the reference deployment since 2026-12-29, the old one searched)
 - Date: 2026-12-27
 - Slices: C2, C4, C5
 
@@ -56,7 +56,7 @@ tell two models of equal size apart.
 
 ## Built in C5 (2026-12-28)
 
-Nothing is switched on: with default settings the service answers as before.
+With default settings the service answers as before.
 
 - **An index is one description** in `backend/retrieval/doc_index.py`: collection, encoder, query
   prefix, size, chunks, keywords and schema version. The collection keeps it, and the start
