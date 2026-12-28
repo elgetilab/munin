@@ -62,6 +62,9 @@ services:
       args:
         INSTALL_TEX: "0"
     read_only: true
+    # Not the base file's volumes: the same paths are in RAM below, and Compose
+    # refuses a path that is mounted twice.
+    volumes: !reset []
     tmpfs:
       - /scratch:size=192m,mode=0711
       # The artifact store, uploaded inputs and run code live here since
