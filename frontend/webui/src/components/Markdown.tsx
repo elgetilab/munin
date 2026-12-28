@@ -4,7 +4,7 @@
  * THREAT MODEL (P1 #18, audit 2026-05-25)
  * ----------------------------------------
  * The model writes arbitrary markdown that we render verbatim. Treat
- * `content` as hostile input. We rely on three guarantees, all
+ * `content` as hostile input. We rely on four guarantees, all
  * enforced below:
  *
  *  1. No raw HTML execution. We do NOT pass `rehype-raw`; with
@@ -27,12 +27,22 @@
  *     has already filtered (className, title, id, etc. — no
  *     `onClick`, no `style` strings from source).
  *
+ *  4. Nothing leaves without the user. An image is loaded only from this
+ *     app's own server; any other becomes a link. A link whose address the
+ *     user or a tool did not bring in shows the full address and asks
+ *     before it opens (lib/knownAddresses.ts). The app's
+ *     Content-Security-Policy (frontend/caddy/chat-csp.caddy) says the same.
+ *
  * Regression coverage in `Markdown.test.tsx` — adding `rehype-raw`,
  * removing `urlTransform`, or relaxing the protocol allowlist will
  * turn that suite red.
  */
-import { useState, type ComponentPropsWithoutRef } from 'react';
+import { useState, type ComponentPropsWithoutRef, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { copyText } from '../lib/copyText';
+import { addressOrigin, isOwnImage, type AddressOrigin } from '../lib/knownAddresses';
+import { useChatStore } from '../stores/chatStore';
+import { useDeepResearchStore } from '../stores/deepResearchStore';
+import { OpenLinkDialog } from './OpenLinkDialog';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -201,8 +211,27 @@ function safeUrlTransform(value: string): string {
 
 
 
+/** Where this address comes from, looked up when the link is used, not on every render. */
+function originOf(href: string): AddressOrigin {
+  const { messages, streaming } = useChatStore.getState();
+  return addressOrigin(href, messages, streaming.toolCalls, useDeepResearchStore.getState().job?.events);
+}
+
 export function Markdown({ content }: { content: string }) {
   const normalized = normalizeMathDelimiters(content);
+  const [asking, setAsking] = useState<{ href: string; origin: AddressOrigin } | null>(null);
+  // Left and middle click, and Enter. The address stays on the link, so it can be copied.
+  const guard = (href: string) => (e: ReactMouseEvent) => {
+    if (e.button > 1 || !/^https?:/i.test(new URL(href, window.location.origin).protocol)) return;
+    const absolute = new URL(href, window.location.origin).href;
+    const origin = originOf(absolute);
+    if (origin === 'known') return;
+    e.preventDefault();
+    setAsking({ href: absolute, origin });
+  };
+  const link = (href: string, children: ReactNode, props: ComponentPropsWithoutRef<'a'> = {}) => (
+    <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline" onClick={guard(href)} onAuxClick={guard(href)}>{children}</a>
+  );
   return (
     <div className="prose-munin">
       <ReactMarkdown
@@ -225,12 +254,14 @@ export function Markdown({ content }: { content: string }) {
             // A stripped (unsafe) or empty href would still open the app
             // itself in a new tab, so show the text without a link.
             if (!href) return <span>{children}</span>;
-            return <a href={href} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline" {...props}>{children}</a>;
+            return link(href, children, props);
           },
           img({ src, alt, ...props }) {
             // Plots and diagrams are often transparent with dark ink, so give them
             // the same white backing as artifact images, in both themes.
             if (!src) return null;
+            // Loading an image is a request, so an outside one waits for a click.
+            if (!isOwnImage(src)) return link(src, `Image: ${alt || src}`);
             return <img src={src} alt={alt ?? ''} loading="lazy" className="max-w-full rounded bg-white" {...props} />;
           },
           table({ children, ...props }) {
@@ -250,6 +281,7 @@ export function Markdown({ content }: { content: string }) {
       >
         {normalized}
       </ReactMarkdown>
+      {asking && <OpenLinkDialog href={asking.href} origin={asking.origin} onClose={() => setAsking(null)} />}
     </div>
   );
 }

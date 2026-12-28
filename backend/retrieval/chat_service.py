@@ -2095,7 +2095,7 @@ async def _run_tool_calls(
         except Exception as e:
             logger.exception("postToolUse dispatch failed for %r: %s", name, e)
         _record_tool_result_urls(
-            result, tc["arguments"], current_search_urls.get(),
+            result, tc["arguments"], current_search_urls.get(), name,
         )
         return {
             "id": tc["id"],
@@ -2232,10 +2232,22 @@ def _extract_urls(obj) -> set[str]:
     return found
 
 
+# Tools that hand back text the model wrote itself: code output, documents it
+# saved, memories, snippets of its earlier answers. An address in such a result
+# is not one that somebody else supplied.
+_MODEL_TEXT_TOOLS = frozenset({
+    "run_python", "edit_python", "compute", "calculate", "compile_latex",
+    "create_artifact", "update_artifact", "read_artifact", "list_artifacts",
+    "save_artifact_to_documents", "llm_summarize", "recall",
+    "search_past_conversations", "set_plan", "update_plan_item",
+})
+
+
 def _seed_search_urls(
     prior_messages: list,
     user_text: str,
     bucket: Optional[set],
+    found_urls: Optional[set] = None,
 ) -> None:
     """Populate the per-request URL allowlist from the conversation's
     prior tool results + the current user message text. Silently
@@ -2247,24 +2259,26 @@ def _seed_search_urls(
     echoed from its own arguments are skipped, except the URL of a
     web_fetch that succeeded. Seeding those used to let
     an invented URL through on the retry one request after the gate
-    rejected it (chat 924de2c6). Message prose stays seeded: a URL
-    `search` recorded in-turn can be missing from its persisted result,
-    and the answer that cited it is then the only record left."""
+    rejected it (chat 924de2c6). The assistant's own prose does not
+    count either, for the same reason. A URL `search` recorded in-turn
+    can be missing from its persisted result; `found_urls` brings those
+    back from the server's own records (source ledger, research jobs)."""
     if bucket is None:
         return
+    bucket.update(found_urls or ())
     if isinstance(user_text, str) and user_text:
         bucket.update(_extract_urls(user_text))
     for msg in prior_messages:
         if not isinstance(msg, dict):
             continue
         content = msg.get("content")
-        if isinstance(content, str) and content:
+        if msg.get("role") == "user" and isinstance(content, str) and content:
             bucket.update(_extract_urls(content))
         for tc in (msg.get("tool_calls") or []):
             if not isinstance(tc, dict):
                 continue
             result, args = tc.get("result"), tc.get("arguments")
-            _record_tool_result_urls(result, args, bucket)
+            _record_tool_result_urls(result, args, bucket, tc.get("name"))
             # A web_fetch that succeeded passed the gate, so its URL was
             # legitimate then and stays fetchable.
             if (tc.get("name") == "web_fetch" and isinstance(args, dict)
@@ -2276,15 +2290,16 @@ def _record_tool_result_urls(
     result,
     arguments,
     bucket: Optional[set],
+    tool: Optional[str] = None,
 ) -> None:
     """Add every URL in a tool's result to the per-request web_fetch
     allowlist as the tool returns, so a URL surfaced by any tool
     (semantic_scholar_search, s2_*, paper_lookup, search, ...) is
     fetchable in the same turn, not only on the next request. Error
     results and URLs the tool merely echoed from its own arguments are
-    skipped so an invented URL cannot whitelist itself. No-op when the
-    bucket is unbound."""
-    if bucket is None:
+    skipped so an invented URL cannot whitelist itself, and so are tools
+    that return the model's own text. No-op when the bucket is unbound."""
+    if bucket is None or tool in _MODEL_TEXT_TOOLS:
         return
     if isinstance(result, dict) and result.get("error"):
         return
@@ -3278,10 +3293,18 @@ async def stream_chat_completion(
     # tool result's URLs, as it returns). Scope is whole-conversation
     # so URLs surfaced in earlier turns remain fetchable; error results
     # and argument echoes never count.
+    found_urls = ledger.web_urls() if ledger is not None else set()
+    if not ephemeral and any(m.get("role") == "assistant" for m in conversation.get("messages") or []):
+        try:
+            import research_store
+            found_urls |= await research_store.read_urls(conversation["id"])
+        except Exception:
+            logger.exception("research addresses not loaded; the model has to search for them again")
     _seed_search_urls(
         conversation.get("messages") or [],
         persisted_text,
         current_search_urls.get(),
+        found_urls,
     )
     # Artifact URLs earlier turns' tools produced, for the phantom-URL audits.
     prior_artifact_urls = _conversation_artifact_urls(conversation.get("messages"))

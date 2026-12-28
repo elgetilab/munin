@@ -148,6 +148,24 @@ async def get_job_for_conversation(conversation_id: str,
     return await get_job(row["job_id"], user_email) if row else None
 
 
+async def read_urls(conversation_id: str) -> set[str]:
+    """Web pages the conversation's research jobs read. The report cites them,
+    so later turns may open them again."""
+    await _ensure_tables()
+    db = await get_db()
+    cur = await db.execute(
+        "SELECT e.event FROM research_events e JOIN research_jobs j ON j.job_id = e.job_id "
+        "WHERE j.conversation_id = ?", (conversation_id,))
+    urls: set[str] = set()
+    for row in await cur.fetchall():
+        event = json.loads(row["event"])
+        if event.get("type") == "tool_result" and event.get("outcome") == "resolved":
+            url = (event.get("ref") or {}).get("url")
+            if isinstance(url, str) and url:
+                urls.add(url)
+    return urls
+
+
 async def list_jobs(user_email: str) -> list[dict]:
     await _ensure_tables()
     db = await get_db()
