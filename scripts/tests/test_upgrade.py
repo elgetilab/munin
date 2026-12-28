@@ -199,7 +199,9 @@ class Install:
             class Index:
                 def scroll(self, **k):
                     return [types.SimpleNamespace(payload=p) for p in {self.qdrant.points!r}], None
-            sys.modules["database"] = types.SimpleNamespace(get_qdrant=Index)
+            sys.modules["database"] = types.SimpleNamespace(
+                get_qdrant=Index, DOC_ENCODER="bge-base", DOC_QUERY_PREFIX="",
+                DOC_ENCODERS={{"bge-base": {{"dim": 768, "query_prefix": ""}}}})
             import chat_store as cs, document_access as da
             da.ensure_collection = lambda: True
             async def go():
