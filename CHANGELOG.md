@@ -37,7 +37,6 @@ addresses to account numbers. Without it people see an empty account.
 - The gateway keeps its last answer about a key's owner while the login service is down.
 - Cluster installs: the limit for chat history follows the model's context window after
   every deploy, not only after a restart of vLLM.
-
 - Replies show images only from Munin itself; an outside image is a link. A link that
   neither the user nor a search brought in shows its full address and asks before it opens.
 - `source` opens a web address only when the user wrote it or a tool found it, as

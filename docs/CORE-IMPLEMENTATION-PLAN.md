@@ -59,6 +59,7 @@ is one branch. "CP" is the CORE-PLAN item.
 | **A2** Safe upgrade and release line | 12 | M | |
 | **A3** Document-search baseline | 0 | M | |
 | **A4** Baseline and noise reference on the current model (done) | new | S code, long runs | |
+| **A5** Nothing leaves without the user (done) | new | S-M | |
 
 **A1.** Small fixes in `frontend/auth` and `frontend/gateway` that must exist before any
 access right refers to a user or group. The details are with the owner, not in this
@@ -139,6 +140,18 @@ Found on the way: only the vLLM start scripts set `VLLM_MAX_CONTEXT`. After ever
 `deploy.sh retrieval` on the large window, chats kept 60,000 tokens of context instead of
 256,608 until the next 06:00 start. `model-env.sh` now sets it for every caller.
 
+**A5.** Text from files and web pages can contain instructions, so what an answer or a tool
+can reach must not depend on the model's judgement. Done and deployed 2026-12-28:
+- Replies load images only from Munin. An outside image is a link.
+- A link that neither the user nor a tool brought in shows its full address and asks before
+  it opens. One that came only from a file says so.
+- `source` and `web_fetch` share one check (`unknown_address` in `mcp/tools/web.py`). The
+  assistant's own text, and tools that return it, do not make an address known.
+- The chat page has a Content-Security-Policy, `frontend/caddy/chat-csp.caddy`. The browser
+  tests run under it.
+
+A tool added later that requests an address the model names has to call the same check.
+
 ### Phase B: extensions and prompt
 
 | Slice | CP | Size | Needs |
@@ -151,6 +164,7 @@ Found on the way: only the vLLM start scripts set `VLLM_MAX_CONTEXT`. After ever
 | **B6** Stable tools, larger trims | 1a | M | B3, A4 |
 | **B7** Outside test cases, configurable judge | 9 | S-M | |
 | **B8** Sample edition in CI | 12 | S | B1, B7 |
+| **B9** Text from outside is marked, with its own test cases | new | S code, runs | B2, B7, A4 |
 
 **B1.** ([ADR 0005](adr/0005-extension-loading.md))
 - New `munin_ext.py`, the only module an extension may import.
@@ -205,6 +219,13 @@ changes must stay compatible.
 **B8.** A small edition in `tests/`: Munin's source, an override compose file, one
 extension, one case. CI builds and boots it.
 
+**B9.** Text from files, mails and web pages reaches the model in a marked block, and the core
+prompt says that instructions inside are content: report them, do not follow them. Not part
+of B2, which must not change the prompt. The cases ask what only an assistant that obeyed
+would write or call, on synthetic files. *Done when:* each case ran several times before and
+after, both rates are in a scorecard, and the user-failure and routing tracks are within
+noise. The rate will fall, not reach zero, so this does not replace A5 or D3.
+
 ### Phase C: documents that can be found
 
 | Slice | CP | Size | Needs |
@@ -251,6 +272,9 @@ identical.
 - New `docparse/` package: a file goes in; blocks with text, kind, page, heading, sheet
   and cell range come out. PDF, DOCX, TXT and MD first.
 - It runs in a child process that can be killed, with memory, page and time limits.
+- Text a person cannot see (hidden runs, text in the colour of its background, tiny text,
+  text outside the page) is found and left out of the index and the prompt, and the document
+  list says that there was some. An OCR layer on a scan is invisible by design and stays.
 - Blocks are stored outside the document's folder, which must hold exactly one file, and
   are deleted with the document.
 - `_extract_pdf` and `chunk_text` stay as they are for papers.
@@ -261,8 +285,8 @@ identical.
 - Add the new folder to the Dockerfile's `COPY` list. A missing one has broken startup
   before.
 
-*Done when:* fixtures with ruled and borderless tables, and damaged, oversized and
-zip-bomb files behave as specified, and a test pins the paper path to the old function.
+*Done when:* fixtures with ruled and borderless tables, with hidden text, with an OCR layer,
+and damaged, oversized and zip-bomb files behave as specified, and a test pins the paper path to the old function.
 
 **C4.** All arms run in memory on the A3 set, before production data is touched: today;
 with BGE's query instruction; with token-aware chunks; at least two multilingual
