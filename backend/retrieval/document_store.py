@@ -9,7 +9,8 @@ Responsibilities:
       optionally by conversation.
 
 Whose document it is, where the file lies and every call to the index are in
-document_access.py. This module extracts, chunks and shapes results.
+document_access.py; reading a file is docparse. This module chunks, embeds and
+shapes results.
 
 Embedding model: database.get_doc_encoder() (DOC_ENCODER), cosine.
 """
@@ -27,7 +28,9 @@ from typing import Optional
 
 import httpx
 
+import docparse
 import document_access
+from docparse import run as docparse_run
 from database import DOC_QUERY_PREFIX, get_doc_encoder
 
 logger = logging.getLogger(__name__)
@@ -86,8 +89,11 @@ def _iso_now() -> str:
 
 
 # ==============================================================================
-# Text extraction
+# Full text of a paper, for `source` and the paper index
 # ==============================================================================
+# Uploaded documents do not come here, see `parsed` below. Paper answers and the
+# paper benchmarks depend on these two and on chunk_text; test_docparse_store.py
+# fails when one of them changes.
 
 async def _extract_pdf(file_bytes: bytes) -> str:
     """Try GROBID first for scientific PDFs; fall back to pypdf."""
@@ -130,12 +136,12 @@ def _extract_pdf_text_layer(file_bytes: bytes) -> str:
 
 # ------------------------------------------------------------------ OCR ----
 # A PDF printed from a browser or scanned to "Print To PDF" has page images and
-# no text layer, so GROBID and pypdf both come back empty and the upload lands
+# no text layer, so there is nothing to parse and the upload lands
 # unsearchable. Two such documents were sitting in the store on 2026-09-01, both
 # reported to their owner as successful uploads. The papers pipeline already
 # OCRs scanned papers with ocrmypdf; user uploads had no such path.
 #
-# OCR is NOT part of `extract_text`. It costs tens of seconds to minutes, and
+# OCR is NOT part of `parsed`. It costs tens of seconds to minutes, and
 # the upload request must not block on it, so `upload_document` returns
 # immediately with reason "no_text_layer" and the endpoint schedules
 # `ocr_and_embed` as a background task. The document becomes searchable a
@@ -149,8 +155,9 @@ def ocr_available() -> bool:
     return shutil.which("ocrmypdf") is not None
 
 
-def ocr_pdf_to_text(file_bytes: bytes) -> str:
-    """OCR a PDF and return its text. BLOCKING: call from a thread.
+def ocr_pdf(file_bytes: bytes) -> bool:
+    """Make the OCR'd copy of a PDF. BLOCKING: call from a thread. True when it is
+    there; `parsed` reads it when the PDF itself has no text.
 
     The OCR'd PDF is cached by content hash, so a retry, a re-upload of the
     same file, or a sweep re-run costs a disk read rather than another minute
@@ -163,13 +170,13 @@ def ocr_pdf_to_text(file_bytes: bytes) -> str:
 
     if not ocr_available():
         logger.warning("ocrmypdf not installed; cannot OCR a PDF with no text layer")
-        return ""
+        return False
 
     try:
         os.makedirs(document_access.OCR_CACHE_DIR, exist_ok=True)
     except OSError as e:
         logger.warning("OCR cache dir %s unusable: %s", document_access.OCR_CACHE_DIR, e)
-        return ""
+        return False
     cached = document_access.ocr_cache_path(file_bytes)
 
     if not os.path.isfile(cached):
@@ -187,126 +194,122 @@ def ocr_pdf_to_text(file_bytes: bytes) -> str:
             if proc.returncode not in (0, 6):
                 logger.warning("ocrmypdf failed rc=%s: %s",
                                proc.returncode, (proc.stderr or "")[:300])
-                return ""
+                return False
             if proc.returncode == 6 and not os.path.isfile(cached):
                 import shutil as _sh
                 _sh.copyfile(src_path, cached)
         except subprocess.TimeoutExpired:
             logger.warning("ocrmypdf timed out after %ss", OCR_TIMEOUT_SEC)
-            return ""
+            return False
         except Exception:
             logger.exception("ocrmypdf raised")
-            return ""
+            return False
         finally:
             try:
                 os.unlink(src_path)
             except OSError:
                 pass
 
-    try:
-        import pypdf
-        with open(cached, "rb") as f:
-            reader = pypdf.PdfReader(f)
-            parts = []
-            for page in reader.pages:
-                try:
-                    parts.append(page.extract_text() or "")
-                except Exception:
-                    continue
-        return "\n\n".join(parts).strip()
-    except Exception:
-        logger.exception("reading OCR output failed")
-        return ""
+    return True
 
 
-def _docx_table_lines(table) -> list[str]:
-    """One line per table row, cells joined with ' | '.
+# ==============================================================================
+# The text of an uploaded document
+# ==============================================================================
 
-    `row.cells` yields the SAME cell object once per grid column it spans, so a
-    horizontally merged cell would otherwise repeat its text across the row.
-    Deduped on the underlying XML element rather than on the string, because two
-    genuinely distinct cells can legitimately hold the same value.
+_parsing: dict[str, asyncio.Task] = {}      # by path: several requests share one parse
+
+
+async def parsed(path: str) -> docparse.Parsed:
+    """The text of a stored document, parsed at most once per parser version.
+
+    ``path`` comes from document_access, which decided that the caller may have
+    it. Never raises: what went wrong is the status. An older result that has
+    text is used as it is; maintenance/reparse_user_docs.py makes it anew.
     """
-    lines: list[str] = []
-    for row in table.rows:
-        seen: set = set()
-        cells: list[str] = []
-        for cell in row.cells:
-            key = id(cell._tc)
-            if key in seen:
-                continue
-            seen.add(key)
-            text = (cell.text or "").strip()
-            if text:
-                cells.append(text)
-        if cells:
-            lines.append(" | ".join(cells))
-    return lines
+    if os.path.splitext(path)[1].lower() not in docparse.EXTENSIONS:
+        return docparse.Parsed("ok")    # a data file or a picture: no text, and that is no failure
+    kept = await asyncio.to_thread(document_access.load_parsed, path)
+    if kept and (kept.status == "ok" or kept.parser == docparse.PARSER):
+        return kept
+    return await parse_again(path)
 
 
-def _extract_docx(file_bytes: bytes) -> str:
-    """Linear text from a .docx, covering paragraphs AND tables.
-
-    Reading only `document.paragraphs` (the shape until 2026-09-01) silently
-    lost every document whose content lives in a table. Measured on one user's
-    uploads: 6 of 7 .docx files extracted to zero characters, each one a valid
-    OOXML file with no paragraph text and a single table holding 187 to 3636
-    characters. They were stored on disk, embedded nowhere, and reported as a
-    successful upload, so `search_user_docs` could never see them and nothing
-    anywhere said why. A form, a questionnaire or a lab record exported to Word
-    is table-shaped far more often than not.
-
-    Walks the body in document ORDER rather than concatenating
-    `document.paragraphs` then `document.tables`, so a table stays next to the
-    prose that introduces it and chunking does not interleave unrelated
-    material.
-
-    Still not covered, and deliberately: headers/footers, text boxes
-    (`w:txbxContent`) and tables nested inside a table cell. None appeared in
-    the observed corpus. `_supported_text_is_empty` below now warns when an
-    extraction comes back empty, so the next shape announces itself instead of
-    going quiet.
-    """
-    try:
-        import docx  # python-docx
-        from docx.oxml.table import CT_Tbl
-        from docx.oxml.text.paragraph import CT_P
-        from docx.table import Table
-        from docx.text.paragraph import Paragraph
-
-        document = docx.Document(io.BytesIO(file_bytes))
-        parts: list[str] = []
-        for child in document.element.body.iterchildren():
-            if isinstance(child, CT_P):
-                text = Paragraph(child, document).text.strip()
-                if text:
-                    parts.append(text)
-            elif isinstance(child, CT_Tbl):
-                parts.extend(_docx_table_lines(Table(child, document)))
-        return "\n\n".join(parts).strip()
-    except Exception:
-        logger.exception("docx extraction failed")
-        return ""
+async def parse_again(path: str) -> docparse.Parsed:
+    """Parse a stored document now and keep the result, a failure too."""
+    task = _parsing.get(path)
+    if task is None:
+        task = _parsing[path] = asyncio.create_task(_parse(path))
+        task.add_done_callback(lambda _: _parsing.pop(path, None))
+    # Shielded: one caller that goes away does not take the result from the others.
+    return await asyncio.shield(task)
 
 
-def _extract_text(file_bytes: bytes) -> str:
-    for encoding in ("utf-8", "latin-1"):
+async def _parse(path: str) -> docparse.Parsed:
+    ext = os.path.splitext(path)[1].lower()
+    owner = os.path.dirname(os.path.dirname(path))      # the folder of the user
+    result = await docparse_run.parse(path, ext, owner)
+    if ext == ".pdf" and result.status == "ok" and not result.blocks:
+        copy = await asyncio.to_thread(_ocr_copy, path)
+        if copy:
+            read = await docparse_run.parse(copy, ext, owner)
+            if read.status in docparse.NOT_STORED:
+                return read
+            if read.blocks:
+                result = read
+                result.meta["ocr"] = True
+    kept = await asyncio.to_thread(document_access.load_parsed, path)
+    if kept and kept.blocks and (result.status != "ok" or kept.meta.get("ocr") and not result.blocks):
+        return kept     # better than nothing: the OCR copy can be gone, a newer parser can fail
+    if result.status not in docparse.NOT_STORED:
         try:
-            return file_bytes.decode(encoding).strip()
-        except UnicodeDecodeError:
-            continue
-    return ""
+            await asyncio.to_thread(document_access.save_parsed, path, result)
+        except (OSError, ValueError) as e:      # it is parsed again next time
+            logger.warning("could not keep the text of a document: %s", type(e).__name__)
+    return result
 
 
-async def extract_text(filename: str, file_bytes: bytes) -> str:
-    ext = os.path.splitext(filename)[1].lower()
-    if ext == ".pdf":
-        return await _extract_pdf(file_bytes)
-    if ext == ".docx":
-        return await asyncio.to_thread(_extract_docx, file_bytes)
-    if ext in (".txt", ".md"):
-        return _extract_text(file_bytes)
-    return ""
+def _ocr_copy(path: str) -> Optional[str]:
+    try:
+        with open(path, "rb") as f:
+            copy = document_access.ocr_cache_path(f.read())
+    except OSError:
+        return None
+    return copy if os.path.isfile(copy) else None
+
+
+async def read_document(path: str) -> Optional[tuple[str, str]]:
+    """The text of a stored document for the prompt, and what the model has to know
+    about it ("" if nothing). None if the file is gone."""
+    if not os.path.isfile(path):
+        return None
+    doc = await parsed(path)
+    text = doc.text()
+    note = describe(doc.header(), path, hidden=False)
+    return text, note or ("" if text.strip() else "no extractable text could be read from this file")
+
+
+def describe(header: dict, filename: str, hidden: bool = True) -> str:
+    """What a user or the model has to know about the text of a document, in full
+    sentences. "" when all of it was read."""
+    kind = os.path.splitext(filename)[1].lstrip(".").upper()
+    said = {
+        "damaged": f"The file is damaged or not a real {kind} file, so its text could not be read.",
+        "password": "The file is protected with a password, so its text could not be read.",
+        "limit": "Reading the file took more time or memory than allowed. A smaller part may work.",
+        "crashed": "The file could not be read.",
+        "failed": "The file could not be read.",
+        "busy": "Other files are being read right now, so its text is not there yet. Try again in a few minutes.",
+    }.get(header["status"], "")
+    if "pages_cut" in header["warnings"]:
+        said = f"Only the first {header['pages_read']} of {header['pages']} pages were read."
+    elif "text_cut" in header["warnings"]:
+        said = "Only the beginning was read."
+    if "page_failed" in header["warnings"]:
+        said = f"{said} Some pages could not be read.".strip()
+    if hidden and header.get("hidden"):
+        said = f"{said} The file contains text that is not visible to a reader. It was left out.".strip()
+    return said
 
 
 # ==============================================================================
@@ -387,21 +390,6 @@ async def count_project_documents(user_email: str, project_id: str) -> int:
         return 0
 
 
-async def read_text(path: str) -> Optional[str]:
-    """The extracted plain text of a stored file, or None if it cannot be read.
-
-    ``path`` comes from document_access, which decided that the caller may have
-    it. Returns ``""`` when the file yields no extractable text (e.g. a scanned
-    PDF), so the caller can distinguish "not found" from "empty".
-    """
-    try:
-        with open(path, "rb") as f:
-            file_bytes = f.read()
-    except OSError:
-        return None
-    return await extract_text(os.path.basename(path), file_bytes)
-
-
 async def upload_document(
     filename: str,
     file_bytes: bytes,
@@ -439,8 +427,9 @@ async def upload_document(
             "upload_time": upload_time,
         }
 
-    text = await extract_text(safe_filename, file_bytes)
-    chunks = await asyncio.to_thread(chunk_text, text)
+    doc = await parsed(target_path)
+    chunks = await asyncio.to_thread(chunk_text, doc.index_text())
+    about = _about(doc.header(), safe_filename)
     if not chunks:
         # A supported TEXT type that yields nothing is a defect, not a
         # property of the file, and it used to be indistinguishable from an
@@ -450,12 +439,15 @@ async def upload_document(
         # in the response AND in the log, so the next unsupported shape
         # (a scanned PDF, a text box, a header-only document) announces
         # itself on the first upload rather than on a complaint.
-        empty = not (text or "").strip()
+        empty = not doc.blocks
         # A PDF that extracts to nothing has page images and no text layer, and
         # OCR is the fix rather than a parser change. Say so specifically: the
         # caller schedules ocr_and_embed, and the user is told the document is
         # being read rather than that it failed.
-        if empty and ext == ".pdf" and ocr_available():
+        # Never for a file that could not be read at all: OCR would fail on it too.
+        if doc.status != "ok":
+            reason = doc.status
+        elif empty and ext == ".pdf" and ocr_available():
             reason = "no_text_layer"
         elif empty:
             reason = "no_text_extracted"
@@ -463,14 +455,15 @@ async def upload_document(
             reason = "no_chunks"
         logger.warning(
             "upload produced no searchable text: file=%r ext=%s bytes=%d "
-            "extracted_chars=%d reason=%s",
-            safe_filename, ext, len(file_bytes), len((text or "")), reason,
+            "reason=%s",
+            safe_filename, ext, len(file_bytes), reason,
         )
         out = {
             "document_id": document_id,
             "filename": safe_filename,
             "chunks": 0,
             "status": "stored",
+            **about,
             "reason": reason,
             "upload_time": upload_time,
         }
@@ -480,6 +473,8 @@ async def upload_document(
             # free of request-lifecycle concerns and remains callable from the
             # maintenance sweep, which schedules nothing.
             out["ocr_pending"] = True
+        if reason == "busy":
+            out["read_pending"] = True      # the same, for read_later
         return out
 
     qdrant = document_access.get_qdrant()
@@ -498,6 +493,7 @@ async def upload_document(
             "filename": safe_filename,
             "chunks": 0,
             "status": "stored",
+            **about,
             "reason": "index_unavailable",
             "upload_time": upload_time,
         }
@@ -513,8 +509,24 @@ async def upload_document(
         "filename": safe_filename,
         "chunks": len(chunks),
         "status": "embedded",
+        **about,
         "upload_time": upload_time,
     }
+
+
+def _about(header: dict, filename: str) -> dict:
+    """What the parser found, for the upload answer and the list. Empty when all
+    text was read and all of it is visible."""
+    out: dict = {}
+    if header["status"] != "ok":
+        out["reason"] = header["status"]
+    elif cut := next((w for w in ("pages_cut", "text_cut", "page_failed") if w in header["warnings"]), None):
+        out["reason"] = cut
+    if header.get("hidden"):
+        out["hidden_text"] = True
+    if note := describe(header, filename):
+        out["note"] = note
+    return out
 
 
 # Chunks encoded per turn on the model. Queries take turns with an upload (see
@@ -603,8 +615,10 @@ async def ocr_and_embed(
 
     filename = os.path.basename(path)
     logger.info("OCR starting for %s (%s, %d bytes)", document_id, filename, len(raw))
-    text = await asyncio.to_thread(ocr_pdf_to_text, raw)
-    chunks = chunk_text(text)
+    # The copy lies in the cache now, and parsing the document finds it there.
+    copied = await asyncio.to_thread(ocr_pdf, raw)
+    doc = await parse_again(path) if copied else docparse.Parsed("ok")
+    chunks = await asyncio.to_thread(chunk_text, doc.index_text())
 
     try:
         mtime = os.path.getmtime(path)
@@ -627,8 +641,38 @@ async def ocr_and_embed(
         # visible, and left as "stored" rather than retried forever.
         logger.warning("OCR produced no text for %s (%s)", document_id, filename)
         return {"document_id": document_id, "ocr": "empty", "chunks": 0}
-    logger.info("OCR embedded %s: %d chunks from %d chars", document_id, n, len(text))
+    logger.info("OCR embedded %s: %d chunks", document_id, n)
     return {"document_id": document_id, "ocr": "embedded", "chunks": n}
+
+
+# Each try waits docparse_run.WAIT_S for a place.
+READ_LATER_TRIES = 20
+
+
+async def read_later(
+    document_id: str,
+    user_email: str,
+    conversation_id: Optional[str] = None,
+    project_id: Optional[str] = None,
+) -> dict:
+    """Read and embed a document that found no free place at its upload. Without this
+    it would stay out of the search until somebody uploads it again. A background task
+    like ocr_and_embed, which it hands a scan to."""
+    path = await document_access.file_path(user_email, document_id)
+    doc = docparse.Parsed("busy")
+    for _ in range(READ_LATER_TRIES):
+        if not path or not os.path.isfile(path):
+            return {"document_id": document_id, "read": "skipped"}
+        doc = await parsed(path)
+        if doc.status != "busy":
+            break
+    if doc.status == "ok" and not doc.blocks and path.lower().endswith(".pdf") and ocr_available():
+        return await ocr_and_embed(document_id, user_email, conversation_id, project_id)
+    chunks = await asyncio.to_thread(chunk_text, doc.index_text())
+    n = await _embed_chunks(chunks, user_email, document_id, os.path.basename(path), _iso_now(),
+                            conversation_id, project_id)
+    logger.info("read later: %s %s, %d chunks", document_id, doc.status, n)
+    return {"document_id": document_id, "read": doc.status, "chunks": n}
 
 
 async def list_documents(
@@ -642,6 +686,7 @@ async def list_documents(
 
 def _list_documents(user_email: str, conversation_id: Optional[str]) -> list[dict]:
     disk_docs = document_access.scan_folder(user_email)
+    headers = document_access.parsed_headers(user_email)
 
     qdrant_docs: dict[str, dict] = {}
     if document_access.get_qdrant() is not None:
@@ -686,6 +731,14 @@ def _list_documents(user_email: str, conversation_id: Optional[str]) -> list[dic
                 "status": "stored",
                 "upload_time": disk_meta["upload_time"],
             })
+
+    for d in documents:
+        name = d["filename"] or ""
+        header = headers.get(d["document_id"])
+        if header:
+            d.update(_about(header, name))
+            if d["status"] == "stored" and "reason" not in d and not header.get("chars"):
+                d["reason"] = "no_text_layer" if name.lower().endswith(".pdf") else "no_text_extracted"
 
     documents.sort(key=lambda d: d.get("upload_time") or "", reverse=True)
     return documents

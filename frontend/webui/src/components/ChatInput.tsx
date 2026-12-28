@@ -727,13 +727,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 <span className="flex-shrink-0">
                   <svg {...ICON}><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" /></svg>
                 </span>
-                <span className="flex-1 truncate">
-                  {uploadState.result.filename}{' '}
-                  {uploadState.result.status === 'embedded'
-                    ? '(ready to send)'
-                    : uploadState.result.reason === 'no_text_layer'
-                    ? '(attached, searchable shortly)'
-                    : '(attached, not searchable)'}
+                <span className="flex-1 min-w-0">
+                  <span className="block truncate">
+                    {uploadState.result.filename}{' '}
+                    {uploadState.result.status === 'embedded'
+                      ? '(ready to send)'
+                      : uploadState.result.reason === 'no_text_layer' || uploadState.result.reason === 'busy'
+                      ? '(attached, searchable shortly)'
+                      : '(attached, not searchable)'}
+                  </span>
+                  {uploadState.result.note && (
+                    <span className="block text-xs text-text-secondary">{uploadState.result.note}</span>
+                  )}
                 </span>
               </>
             )}

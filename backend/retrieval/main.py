@@ -3155,9 +3155,11 @@ async def api_upload_document(
         # list_documents reflects that. Scheduling lives here rather than in
         # document_store so that module stays free of request-lifecycle
         # concerns and remains callable from the maintenance sweep.
-        if result.pop("ocr_pending", False):
+        # A document that found the parser busy is read afterwards in the same way.
+        ocr, later = result.pop("ocr_pending", False), result.pop("read_pending", False)
+        if ocr or later:
             background.add_task(
-                document_store.ocr_and_embed,
+                document_store.ocr_and_embed if ocr else document_store.read_later,
                 document_id=result["document_id"],
                 user_email=user_email,
                 conversation_id=conversation_id,

@@ -75,6 +75,9 @@ COPY mcp /app/mcp/
 # tree, so they cannot see a missing COPY.
 COPY primer /app/primer/
 
+# The parser of uploaded documents, a package of its own like primer.
+COPY docparse /app/docparse/
+
 # Copy in-container test scripts (stress-test.py exec's them via
 # docker exec; see §5.8).
 COPY tests /app/tests/

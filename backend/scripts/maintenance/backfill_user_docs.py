@@ -5,7 +5,7 @@ missing from the `user_docs` Qdrant collection.
 
 WHY. `upload_document` writes the file to disk first and embeds second, and
 until 2026-09-01 an extraction that produced nothing returned status "stored"
-with no log line, indistinguishable from an image upload. `_extract_docx` read
+with no log line, indistinguishable from an image upload. The DOCX reader read
 only `document.paragraphs`, so every .docx whose content lived in a TABLE
 extracted to zero characters: valid file, successful-looking upload, invisible
 to `search_user_docs`, silent everywhere. Six documents belonging to one user
@@ -119,15 +119,16 @@ async def _candidates(embedded: set[str], only_hash: str | None) -> list[dict]:
             if ext not in DS.SUPPORTED_TEXT_EXT:
                 continue  # images are correctly unembedded
             path = os.path.join(doc_dir, filename)
-            with open(path, "rb") as f:
-                raw = f.read()
-            text = await DS.extract_text(filename, raw)
+            # Not DS.parsed: that keeps the result, and --dry-run writes nothing.
+            doc = DA.load_parsed(path) or await DS.docparse_run.parse(path, ext)
+            text = doc.index_text()
             out.append({
                 "user_hash": user_hash,
                 "document_id": doc_id,
                 "filename": filename,
                 "ext": ext,
-                "bytes": len(raw),
+                "bytes": os.path.getsize(path),
+                "status": doc.status,
                 "text": text,
                 "chunks": DS.chunk_text(text),
                 "path": path,
@@ -278,11 +279,12 @@ async def main() -> int:
     # is the fix rather than a parser change. Split it out: an .md or .docx in
     # this bucket means something else is wrong and OCR will not help it.
     ocr_targets = [r for r in empty
-                   if r["ext"] == ".pdf" and r["user_hash"] in emails]
+                   if r["ext"] == ".pdf" and r["status"] == "ok" and r["user_hash"] in emails]
     for r in empty:
         if r in ocr_targets and args.ocr:
             continue
-        hint = ("no text layer; re-run with --ocr" if r["ext"] == ".pdf"
+        hint = (f"could not be read: {r['status']}" if r["status"] != "ok"
+                else "no text layer; re-run with --ocr" if r["ext"] == ".pdf"
                 else "extracts to nothing and is not a PDF; OCR will not help")
         print(f"    [empty]  {r['user_hash']}/{r['document_id']} {r['ext']} "
               f"bytes={r['bytes']} — {hint}")

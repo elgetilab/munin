@@ -588,10 +588,13 @@ async def _resolve_user_content_images(
                     "kind": "data",
                 })
                 continue
-            text = await document_store.read_text(stored_path) if stored_path else None
-            if text is None:
+            read = await document_store.read_document(stored_path) if stored_path else None
+            if read is None:
                 raise vision.VisionError(f"document not found: {doc_id!r}")
-            if (sandbox_note and stored_path
+            text, about = read
+            # Plain text only: a PDF or DOCX with a long table is a document to
+            # read, and code could not parse it any better.
+            if (sandbox_note and stored_path.lower().endswith((".txt", ".md"))
                     and document_store.looks_like_numeric_table(text)):
                 # A table of numbers saved as .txt: an instrument export, not
                 # prose. Same path as a data file (LABKIT-016-PLAN.md).
@@ -610,6 +613,8 @@ async def _resolve_user_content_images(
                 filename_note = f"{filename}. {sandbox_note}"
             else:
                 filename_note = filename
+            if about and text.strip():
+                filename_note += f". {about}"
             n_tok = chat_context.approx_tokens(text) if text.strip() else 0
             limit = doc_outline.outline_threshold()
             if (text.strip() and limit and n_tok > limit and not ephemeral
@@ -635,13 +640,12 @@ async def _resolve_user_content_images(
                     vision.text_block(f"[Attached document: {filename_note}]\n\n{text}")
                 )
             else:
-                # File exists but yields no extractable text (empty, scanned
-                # PDF, or an image mistyped as a document). Note the gap so the
-                # model doesn't proceed as if it had read the file.
+                # File exists but has no text to show (a scan, a damaged or
+                # locked file). Say why, so the model doesn't proceed as if it
+                # had read the file.
                 resolved_blocks.append(
                     vision.text_block(
-                        f"[Attached document: {filename_note} - no extractable text "
-                        f"could be read from this file]"
+                        f"[Attached document: {filename_note} - {about}]"
                     )
                 )
             attachments.append(

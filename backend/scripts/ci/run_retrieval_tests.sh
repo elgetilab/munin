@@ -31,7 +31,8 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 IMAGE="${IMAGE:-munin-retrieval-tests:ci}"
 
-exec docker run --rm --network none \
+# The limits: test_docparse_child opens files made to use up memory.
+exec docker run --rm --network none --memory 6g --pids-limit 2048 \
     -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
     -v "$REPO:/repo:ro" \
     "$IMAGE" \

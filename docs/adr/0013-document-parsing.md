@@ -35,6 +35,134 @@ from the prompt.
 
 ## Consequences
 
-- The child process still shares the service's network access.
-- Papers uploaded as documents no longer go through GROBID, unless the baseline shows a
-  loss.
+- The child process still shares the kernel with the service. It cannot open a socket or a
+  file.
+- Papers uploaded as documents no longer go through GROBID. On the baseline files every
+  PDF answer is in the index now; with GROBID 6 of 37 were not.
+
+## As built (2026-12-28)
+
+**Library.** liteparse says which text belongs to which block, cell and place in the order.
+PDFium (pypdfium2) gives the characters and says for each text object whether a person sees
+it. Tried on the baseline files:
+
+| | pypdf | pdfplumber | liteparse | liteparse with PDFium |
+|---|---|---|---|---|
+| Table rows exactly right, of 154 | 0 | 154 | 113, the rest with marks | 154 |
+| Borderless table | no rows | not found | right | right |
+| Two columns | by line in some files | by line | right | right |
+| `a>b` | right | right | `aftb` | right |
+| 300 pages with 300 tables | 1.0 s | 12.6 s | 2.8 s | 3.4 s |
+| Answer visible to the model, PDF | 0.541 | 0.486 | | 0.541 |
+| Passage in the first five, PDF | 0.568 | 0.541 | | 0.649 |
+
+liteparse is young, so both are pinned exactly. If it fails on a page, the text comes from
+PDFium alone, without tables. Licences: liteparse Apache-2.0, with PDFium (BSD-3), Tesseract
+(Apache-2.0), Leptonica (BSD-2) and permissive Rust crates inside; pypdfium2 BSD-3 or
+Apache-2.0. `NOTICE` names them.
+
+**Justified columns** (`flow.py`, `grid.py`). liteparse finds a table where gaps line up. In
+justified text the gaps between words do that by chance, so half a page could become
+`cell | cell` in a wrong order. A paragraph with two straight edges is the witness against it. If
+such paragraphs stand side by side, or liteparse did not leave one whole in the text or in one
+cell, the page is read again:
+- The text comes in the order in which the file writes its characters. Programs that set text
+  write column after column.
+- A few lines count as running text if they go from edge to edge of a known column, on this page
+  or the one before, and look like text: gaps as between words, or gaps that do not stand below
+  each other. The rows of a table can fill a column too, but with wide gaps in line.
+- Text inside a grid of drawn lines or shaded cells is never a column of the page. If the lines
+  divide all rows and columns, they alone tell the cells. If not, liteparse reads the table.
+- Other tables are looked for only between the running text. Where every row is one line without
+  an empty cell, the gaps tell the cells. All else goes on a scratch copy of the page for
+  liteparse, between filler lines from margin to margin.
+- An item that liteparse put into several cells stands only in the one whose column it is in.
+  This holds for every page.
+
+All other pages are read as before. Measured on generated files, two sets with different fonts,
+sizes and words. "Before" is the first version of this parser, without any of this:
+
+| | before | now |
+|---|---|---|
+| 136 LibreOffice files, 2 to 4 justified columns, numbered sentences: false tables, breaks in the order | 1,120 and 9,394 | 0 and 0 |
+| 80 with ragged columns | 0 and 0 | 0 and 0 |
+| 288 with a table between two justified columns: rows exactly right, of 4,800 | 2,160 | 3,888 |
+| of these, tables of numbers, of 1,728 | 862 | 1,718 |
+| of these, ruled tables, of 1,200 | 815 | 1,143 |
+| of these, tables without lines whose cells have several lines, of 1,008 | 237 | 345 |
+| 192 with a ruled table of long cells, justified or ragged, page with 1 or 2 columns, of 2,304 | 1,668 | 1,940 |
+| 72 with a table between ragged columns, of 1,296 | 838 | 838 |
+| 240 with a table as wide as its justified column (`tabular*`), of 2,160 | 597 | 2,160 |
+| 240 with such a table on a page with one column, of 2,160 | 1,889 | 1,889 |
+
+Of the 1,032 files with a table, 16 lost rows that were right before, 59 in all. In 14 the table
+has no lines, or only shaded rows, and cells with several lines. One is ruled, and in one
+LibreOffice had printed text over the table. In twelve public papers no visible letter is lost
+and none appears twice; before, 6,523 were repeated.
+
+**Child process.** It imports the libraries, then gives up its rights, then reads the document
+from stdin. As root it changes to an empty root folder and to uid 47013. It gets four
+environment variables. No descriptor can be opened, not even in place of a closed one.
+Limits: 768 MB of data (not of addresses, of which PDFium and mimalloc reserve more than a
+gigabyte), 40 s CPU, 45 s in all, 2,000 pages, 20 million characters, 64 MB of output. After
+30 s it returns the pages it has. Two children run at once, one per user. An upload waits
+30 s for a place; after that the document is read in the background. What the child returns
+is checked, and its form is flat, so it cannot grow in the service's memory.
+
+**Text a person cannot see** is judged per text object in a PDF and per run in a DOCX. If a
+part of a PDF object shows, each character is judged. The reasons are `invisible`, `colour`,
+`tiny`, `outside`, `clipped` and `transparent`. The code in `pdf.py` and `word.py` has the
+rules, `test_docparse.py` the cases that must stay and must go. Unclear text stays.
+
+**Storage.** `user_docs_parsed/<user hash>/<document id>.parsed`: a JSON header, then a line
+per block. A failure is stored too; `busy` and a failed start are not. A document without a
+stored text is parsed when it is needed. An older result with text is kept until
+`reparse_user_docs.py` runs.
+
+**Measured** with 2 CPUs in 3 GB: 300 pages with tables 1.2 s and 47 MB, 2,000 pages 9 s
+and 83 MB, two of those at once 10 s and 85 MB each, an 18 MB text file 0.6 s and 144 MB.
+Justified columns cost about twice as much as before: 300 dense pages 11 s (before 4.7 s),
+and of 2,000 such pages 811 are read in the 30 s (before 1,836), with the warning `pages_cut`.
+A page of 230 x 230 coloured cells with labels takes 4 s; before, it cost the whole document.
+
+**Tried on real papers.** 1,000 papers that the parser was not built on, compared with PDFium's
+own text word by word, found what generated files had not: old journals draw a rule as a line
+that is wider than it is long, some scanners write the text in white below the picture of the
+page, and PDFium keeps every image and font it has seen (1.3 GB for a book of 406 pages, now
+0.2 GB because the file is opened anew every 25 pages). All three are fixed and tested.
+A figure of 160,000 shapes needs 512 MB, so the limit is 768 MB: two children that fill it, beside
+550 MB for the encoder, peak at 2.1 GB of the 3 GB that Lite has. After that only the
+11 damaged files end with an error.
+
+**Search track against the baseline.** Passage in the first five: overall 0.349 before, 0.452
+now; PDF 0.243 and 0.649. The criterion "not worse for any format" is **not met** when read
+strictly. DOCX fell from 0.542 to 0.521 (visible to the model 0.417 to 0.396) and scans from
+0.625 to 0.500 (visible the same), one question each. In the first ten MD fell from 0.625 to
+0.562. Their chunks did not change: PDFs that are complete now rank above them.
+
+**Known limits**
+- Text under a later shape and in a layer that is switched off stays in. So does clip-only
+  text (render mode 7), and white text over a picture or a shape that is not a rectangle.
+- A dash at a line end is ambiguous: "beta-/mercaptoethanol" loses it, "Rechen-Zen-/trum" keeps it.
+- liteparse can take the header row of a table with tall equal rows for text. Nothing is lost,
+  but its order can suffer.
+- A file that writes justified columns line by line across the page still gives false tables
+  and a wrong order. One that writes the right column first is read in that order.
+- A figure with rows of labels can still come out as a table, and so can a list of contents or
+  numbered formulas. Labels may stand in the order in which they were drawn.
+- Ragged columns with a table between them can still have breaks: 405 in the 72 files above
+  (before: 418).
+- Tables without lines whose cells have several lines are mostly read wrong: 345 of 1,008 rows
+  are right. If such cells are justified, they look like columns of the page.
+- On a page with one column a table as wide as the text can be cut into pieces: with two columns
+  about 6 of 10 rows are wrong, with more than two about 1 in 60. Nothing changed there.
+- A ruled table with groups of rows between its lines is left to liteparse, and so is one on a
+  page that is not read again.
+- Columns narrower than 4 line heights, and columns between 4 and 8 of which fewer than three
+  stand side by side, are no witness. Such a page is read as before, false tables included.
+- Two justified lines whose words stand below each other can count as a table, and a table of
+  two rows as wide as its column can count as text.
+- A PDF page with tens of thousands of long crossing lines or shapes on top of each other takes
+  liteparse longer than the limit, and it cannot be stopped. The document then has the status
+  `limit` and no text.
+- DOCX headers, footers, footnotes, text boxes and tables inside a cell are not read.

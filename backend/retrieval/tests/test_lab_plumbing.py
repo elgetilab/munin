@@ -54,21 +54,21 @@ def _resolve(content, *, stored_name, data=b"x", put_result=None, doc_text="", e
         return put_result if put_result is not None else {"paths": [f"inputs/{name}"]}
 
     async def fake_text(path):
-        return doc_text
+        return doc_text, ""
 
     async def fake_for_model(user_email, ids):
         return {i: document_access.ForModel("ok", stored_name, stored) for i in ids}
 
-    saved = (document_access.for_model, document_store.read_text,
+    saved = (document_access.for_model, document_store.read_document,
              sandbox.put_input)
     document_access.for_model = fake_for_model
-    document_store.read_text = fake_text
+    document_store.read_document = fake_text
     sandbox.put_input = fake_put
     try:
         blocks, atts = asyncio.run(cs._resolve_user_content_images(
             content=content, user_email="u@x", conversation_id="conv-1", ephemeral=ephemeral))
     finally:
-        (document_access.for_model, document_store.read_text,
+        (document_access.for_model, document_store.read_document,
          sandbox.put_input) = saved
     return blocks, atts, calls
 
@@ -260,6 +260,15 @@ def test_numeric_txt_is_a_data_file_with_a_preview():
     assert "3300.000" in joined and "3399.900" not in joined     # head only
     assert len(joined) < 2500
     assert atts[0]["kind"] == "data" and len(calls) == 1
+
+
+def test_the_same_numbers_in_a_pdf_stay_in_the_prompt():
+    rows = "\n".join(f"{i} | {3300 + i * 0.1:.3f} | {i * 1.5:.2f}" for i in range(50)).replace(" | ", " ")
+    assert document_store.looks_like_numeric_table(rows)
+    for name, kept in (("table.pdf", True), ("table.docx", True), ("table.txt", False), ("table.md", False)):
+        content = [{"type": "document", "document_id": "doc_n", "filename": name}]
+        blocks, atts, _ = _resolve(content, stored_name=name, data=rows.encode(), doc_text=rows)
+        assert ("[Attached data file" not in _text_of(blocks)) is kept and (atts[0].get("kind") != "data") is kept, name
 
 
 def test_numeric_txt_in_a_temporary_chat_is_still_inlined_but_capped():

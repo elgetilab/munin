@@ -26,8 +26,11 @@ import os
 from typing import Optional
 
 from ..context import current_user_email, current_project_id
+import docparse
 import document_access
 
+
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
 # Sentinel so we can distinguish "caller didn't pass project_id" from
 # "caller explicitly passed project_id=None". The model usually won't
@@ -77,6 +80,13 @@ _LIST_LIMIT_DEFAULT = 50
 _LIST_LIMIT_MAX = 200
 
 
+def _why_unsearchable(d: dict) -> str:
+    return (d.get("note") or "").rstrip(".") or {
+        "no_text_layer": "a scan without text",
+        "no_text_extracted": "no text found in it",
+    }.get(d.get("reason") or "", "no text could be read, or it is not indexed yet")
+
+
 async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
     """Enumerate the user's uploaded documents. No query, no ranking.
 
@@ -117,12 +127,14 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
                 "chunks": d.get("chunks"),
                 # "embedded" = searchable via search_user_docs. "stored" = the
                 # file is on disk with no embeddings, which is correct for an
-                # image and a defect for anything else. Surfaced rather than
+                # image or a data file and a defect for a text. Surfaced rather than
                 # flattened, because a document that exists but cannot be
                 # searched is precisely the case the model must not describe
                 # as "you have this" or as "you have nothing".
                 "status": d.get("status"),
                 "uploaded_at": d.get("upload_time"),
+                # Why a text could not be read, or that a part was left out.
+                **({"note": d["note"]} if d.get("note") else {}),
                 **({"withheld": True} if d.get("document_id") in withheld else {}),
             }
             for d in page
@@ -133,29 +145,47 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
     if withheld:
         out["note_withheld"] = f"{len(withheld)} of these are withheld. {document_access.WITHHELD}"
     # Split the unsearchable ones by kind rather than counting them together.
-    # An unembedded IMAGE is correct and needs no explanation; an unembedded
-    # TEXT file is a failed extraction and is worth naming. Reporting one
+    # An unembedded IMAGE is correct and needs no explanation, and so is a data
+    # file (spreadsheet, zip, instrument export), which is there for code. An
+    # unembedded TEXT file could not be read and is worth naming. Reporting one
     # number for both made a healthy account read as a broken one: the user
     # whose six table-shaped .docx were recovered on 2026-09-01 still has six
     # unembedded PNGs, and a combined count said "6 stored but not embedded"
     # both before and after the repair.
-    image_exts = {".png", ".jpg", ".jpeg", ".webp"}
-    unsearchable = [d for d in page if d.get("status") != "embedded"]
-    stuck_text = [d for d in unsearchable
-                  if os.path.splitext(d.get("filename") or "")[1].lower()
-                  not in image_exts]
-    if stuck_text:
-        names = ", ".join(sorted(d.get("filename") or "?" for d in stuck_text)[:5])
-        out["note_unsearchable"] = (
-            f"{len(stuck_text)} text document(s) are stored but NOT embedded, "
-            f"so search_user_docs cannot reach them ({names}). Text extraction "
-            f"failed for these: say so rather than reporting them as available."
+    kinds: dict[str, list] = {"text": [], "image": [], "data": []}
+    for d in page:
+        if d.get("status") != "embedded":
+            ext = os.path.splitext(d.get("filename") or "")[1].lower()
+            kinds["text" if ext in docparse.EXTENSIONS else "image" if ext in _IMAGE_EXTS else "data"].append(d)
+    notes = []
+    if kinds["text"]:
+        names = ", ".join(sorted(f"{d.get('filename') or '?'}: {_why_unsearchable(d)}" for d in kinds["text"])[:5])
+        notes.append(
+            f"{len(kinds['text'])} text document(s) are stored but NOT embedded, "
+            f"so search_user_docs cannot reach them ({names}). "
+            f"Say so rather than reporting them as available."
         )
-    elif unsearchable:
-        out["note_unsearchable"] = (
-            f"{len(unsearchable)} of these are images, stored without "
+    if kinds["data"]:
+        names = ", ".join(sorted(d.get("filename") or "?" for d in kinds["data"])[:5])
+        notes.append(
+            f"{len(kinds['data'])} of these are data files, stored for code ({names}). That is "
+            f"expected: search_user_docs cannot reach them, but run_python can read one "
+            f"that is attached to a message."
+        )
+    if kinds["image"]:
+        notes.append(
+            f"{len(kinds['image'])} of these are images, stored without "
             f"embeddings. That is expected: search_user_docs cannot reach "
             f"image content, but view_attachment can display them."
+        )
+    if notes:
+        out["note_unsearchable"] = " ".join(notes)
+    hidden = sorted(d.get("filename") or "?" for d in page if d.get("hidden_text"))
+    if hidden:
+        out["note_hidden"] = (
+            f"{len(hidden)} of these contain text that is not visible to a reader "
+            f"({', '.join(hidden[:5])}). It was left out when the file was read. Tell the user when "
+            f"they ask about the file."
         )
     if total == 0:
         # Say what an empty result MEANS. The store being genuinely empty and
@@ -177,9 +207,6 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
 # ---------------------------------------------------------------------------
 # view_attachment (§5 deferred re-view capability)
 # ---------------------------------------------------------------------------
-
-_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
-
 
 async def view_attachment(document_id: str) -> dict:
     """

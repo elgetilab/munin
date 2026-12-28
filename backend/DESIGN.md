@@ -188,7 +188,7 @@ Qdrant collection `user_docs`, 768 dimensions (BGE-base), cosine distance.
 
 1. Frontend sends multipart POST to `/api/documents/upload`
 2. Backend stores original file at `/opt/munin/data/user_docs/{email_hash}/{doc_id}/`
-3. Extract text (GROBID for PDF, pdftotext, python-docx, or direct read)
+3. Read the text with `docparse` (PDF, DOCX, TXT, MD) in a separate, limited process, and keep the result under `user_docs_parsed/`. Text a reader cannot see is left out. Papers do not go this way, they are read with GROBID.
 4. Chunk: 512 tokens, 50 token overlap, paragraph-boundary splitting
 5. Embed with BGE-base
 6. Store in Qdrant with payload: `{user_email, conversation_id, filename, chunk_index, chunk_text, total_chunks, upload_time}`

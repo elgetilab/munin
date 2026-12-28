@@ -277,6 +277,17 @@ describe('Knowledge lists', () => {
     expect(await screen.findByText(/ready to send/)).toBeInTheDocument();
     expect(screen.queryByText(/chunks/)).not.toBeInTheDocument();
   });
+
+  it('passes on what the server says about the text of a document', async () => {
+    const note = 'The file contains text that is not visible to a reader. It was left out.';
+    uploadDocumentMock.mockResolvedValueOnce({
+      document_id: 'doc-1', filename: 'paper.pdf', status: 'embedded', chunks: 3, upload_time: '', hidden_text: true, note,
+    } as never);
+    const ref = renderChatInput();
+    await act(async () => { await ref.current!.handleDroppedFiles([file('paper.pdf', 'application/pdf')]); });
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(screen.getByText(/ready to send/)).toBeInTheDocument();
+  });
 });
 
 describe('Deep Research with attachments', () => {
@@ -513,7 +524,7 @@ describe('Composer icons', () => {
   it('uses a line icon, not emoji, once a document is uploaded', async () => {
     const ref = renderChatInput();
     await act(async () => { await ref.current!.handleDroppedFiles([file('paper.pdf', 'application/pdf')]); });
-    const banner = (await screen.findByText(/ready to send/)).parentElement!;
+    const banner = (await screen.findByText(/ready to send/)).closest('div')!;
     expect(banner.querySelector('svg')).not.toBeNull();
     expect(banner.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
   });

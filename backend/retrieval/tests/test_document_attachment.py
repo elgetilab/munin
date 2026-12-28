@@ -30,14 +30,14 @@ async def _fake_for_model(user_email, ids):
     return {i: document_access.ForModel("ok", i, "/stored/doc.pdf") for i in ids}
 
 
-def _resolve(content, doc_text):
+def _resolve(content, doc_text, about=""):
     """Run the resolver with the document and its text stubbed."""
-    orig = document_access.for_model, document_store.read_text
+    orig = document_access.for_model, document_store.read_document
 
     async def fake(path):
-        return doc_text
+        return doc_text if doc_text is None else (doc_text, about)
 
-    document_access.for_model, document_store.read_text = _fake_for_model, fake
+    document_access.for_model, document_store.read_document = _fake_for_model, fake
     try:
         return asyncio.run(
             cs._resolve_user_content_images(
@@ -48,7 +48,7 @@ def _resolve(content, doc_text):
             )
         )
     finally:
-        document_access.for_model, document_store.read_text = orig
+        document_access.for_model, document_store.read_document = orig
 
 
 def _text_of(blocks):
@@ -101,10 +101,17 @@ def test_missing_document_raises():
 
 def test_empty_document_records_attachment_with_note():
     content = [{"type": "document", "document_id": "doc_scan", "filename": "scan.pdf"}]
-    blocks, attachments = _resolve(content, "")  # e.g. a scanned PDF, no text
+    blocks, attachments = _resolve(content, "", "no extractable text could be read from this file")
     joined = _text_of(blocks)
-    assert "no extractable text" in joined
+    assert "[Attached document: scan.pdf - no extractable text could be read from this file]" in joined
     assert len(attachments) == 1 and attachments[0]["document_id"] == "doc_scan"
+
+
+def test_a_document_read_in_part_says_so():
+    content = [{"type": "document", "document_id": "d", "filename": "long.pdf"}]
+    blocks, _ = _resolve(content, "The first page.", "Only the first 2000 of 2400 pages were read.")
+    assert _text_of(blocks) == ("[Attached document: long.pdf. Only the first 2000 of 2400 pages were read.]"
+                                "\n\nThe first page.")
 
 
 def test_reload_marker_skips_text_docs_but_keeps_images():
@@ -144,25 +151,25 @@ def test_reload_marker_skips_text_docs_but_keeps_images():
 
 
 
-def _resolve_persistent(content, doc_text):
+def _resolve_persistent(content, doc_text, about=""):
     """As _resolve, but a saved chat (outlining applies), sandbox stubbed."""
-    orig = (document_store.read_text, document_access.for_model,
+    orig = (document_store.read_document, document_access.for_model,
             cs._attach_to_sandbox)
 
     async def fake_text(path):
-        return doc_text
+        return doc_text if doc_text is None else (doc_text, about)
 
     async def fake_sandbox(*a, **k):
         return ""
 
-    document_store.read_text = fake_text
+    document_store.read_document = fake_text
     document_access.for_model = _fake_for_model
     cs._attach_to_sandbox = fake_sandbox
     try:
         return asyncio.run(cs._resolve_user_content_images(
             content=content, user_email="u@x", conversation_id="c1", ephemeral=False))
     finally:
-        (document_store.read_text, document_access.for_model,
+        (document_store.read_document, document_access.for_model,
          cs._attach_to_sandbox) = orig
 
 
@@ -247,7 +254,7 @@ def _resolve_images(tmp_path, names, monkeypatch, sees=True, size=100):
     async def no_sandbox(*a, **k):
         return ""
 
-    monkeypatch.setattr(document_store, "read_text", no_text)
+    monkeypatch.setattr(document_store, "read_document", no_text)
     monkeypatch.setattr(cs, "_attach_to_sandbox", no_sandbox)
     monkeypatch.setattr(vision, "model_sees_images", lambda: sees)
     content = [{"type": "text", "text": "what do these pages say?"}] + [

@@ -11,7 +11,7 @@ key. It is `backend/docker/lite.yml` layered over the normal compose file.
 | Chat, routing, personas, artifacts, projects, memories | The shared paper corpus and `#tags` |
 | Web search, Semantic Scholar, open-access papers | Citation graph tools |
 | Deep Research, on the web and Semantic Scholar | Knowledge map |
-| Document upload and search, with pypdf instead of GROBID | Paper ingest; uploads wait in `complete/` |
+| Document upload and search | Paper ingest; uploads wait in `complete/` |
 | `run_python`, in a small sandbox | LaTeX compilation |
 
 Answers come from a model the published benchmarks did not measure, and chats and

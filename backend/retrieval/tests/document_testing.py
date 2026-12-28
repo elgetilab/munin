@@ -166,6 +166,7 @@ def run(body, *, store: bool = True):
         chat_store.CHATS_DB_PATH = os.path.join(tmp, "chats.db")
         DA.USER_DOCS_DIR = os.path.join(tmp, "user_docs")
         DA.OCR_CACHE_DIR = os.path.join(tmp, "ocr_cache")
+        DA.PARSED_DIR = os.path.join(tmp, "user_docs_parsed")
         os.makedirs(DA.USER_DOCS_DIR)
         os.makedirs(DA.OCR_CACHE_DIR)
         DA.get_qdrant = lambda: client

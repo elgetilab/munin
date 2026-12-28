@@ -207,7 +207,7 @@ def test_source_reads_an_uploaded_document() -> bool:
     import document_access
     import document_store
     from mcp.context import current_user_email
-    orig = (document_store.read_text, document_access.model_path,
+    orig = (document_store.read_document, document_access.model_path,
             S._vllm_answer)
     seen = {}
 
@@ -216,13 +216,13 @@ def test_source_reads_an_uploaded_document() -> bool:
         return "/x/u/doc_ok/report.pdf" if doc_id == "doc_ok" else None
 
     async def fake_text(path):
-        return "The yield was 42 percent."
+        return "The yield was 42 percent.", ""
 
     async def fake_llm(system, user, **k):
         seen["prompt"] = user
         return {"content": 'Answer: 42 percent\nQuote: "The yield was 42 percent."'}
 
-    document_store.read_text = fake_text
+    document_store.read_document = fake_text
     document_access.model_path = fake_path
     S._vllm_answer = fake_llm
     tok = current_user_email.set("u@x")
@@ -231,7 +231,7 @@ def test_source_reads_an_uploaded_document() -> bool:
         gone = _run(S.source([{"document_id": "doc_gone"}], mode="qa", question="yield?"))
     finally:
         current_user_email.reset(tok)
-        (document_store.read_text, document_access.model_path,
+        (document_store.read_document, document_access.model_path,
          S._vllm_answer) = orig
     return _check("source reads a user upload by document_id",
                   ok["outcome"] == "resolved" and seen["who"] == ("u@x", "doc_gone")
