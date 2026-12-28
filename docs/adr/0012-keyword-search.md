@@ -28,3 +28,27 @@ full-text search, with an English stemmer.
 - Term rarity is computed over all users' documents, which reveals a little about how
   common a word is. Accepted and noted.
 - The trial used an in-memory Qdrant. C4 repeats it on the pinned server version.
+
+## Measured in C4 (2026-12-28)
+
+[DOCSEARCH-ARMS.md](../DOCSEARCH-ARMS.md) has all numbers, `docsearch/keywords.py` the rules.
+
+- **Effect,** averaged over 17 pairs of arms: German Recall@10 +8.5 points (+3.1 to +14.0), English
+  +0.2 (-6.2 to +6.0), across languages -2.8 (-18.0 to +13.9). With today's encoder alone German
+  gains 15.9 points. Exact terms and file names gain most. English paraphrases can lose.
+  The recommended encoder loses across languages: 58 to 42 percent of 19 questions. That number
+  depends much on the fusion constant and the list length, which were not tuned here.
+- **Tried on Qdrant v1.16.3,** the pinned version: one collection with the dense vector unnamed, as
+  today, and a sparse vector with the IDF modifier. The first ten equal those in memory for
+  all 146 questions.
+- **Merge in our code, not on the server.** Near copies often have equal keyword scores. The
+  server then orders them by point id, which is random and new at every upload. Ours lets them
+  share a position. Recall is the same, the order is repeatable. It costs a second query.
+- **One access filter** covers both lists. With two users who hold copies of the same files no
+  passage of the other one came back.
+- **Rarity over all users** is visible in the order: with a second user's files, 20 of 146 questions
+  got another first ten. The newer client library has a setting that counts rarity within
+  a filter. It was not tried, and v1.16.3 may not know it.
+- German compounds are not split and words are not stemmed. The dense list has to cover that.
+- Type, date and folder as filterable fields were not part of the measurement. The file name was
+  used as a keyword field, not as a filter.

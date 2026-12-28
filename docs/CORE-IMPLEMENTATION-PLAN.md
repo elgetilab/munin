@@ -331,6 +331,32 @@ the retrieval container has no GPU. German text averaged about 3 characters per 
 a small sample, so full German chunks probably exceed the encoder's 512 tokens and lose
 their end today. Chunk size and encoder are therefore separate arms. Reranking gets its
 own slice only if the right files are found but ranked too low.
+Measured 2026-12-28, nothing in production changed. 34 arms, all numbers in
+[DOCSEARCH-ARMS.md](DOCSEARCH-ARMS.md); the choice is exploratory because the set is small.
+- 76 percent of today's German chunks are cut by the encoder, and 22 percent of the German text
+  is lost. Token-aware chunks alone do not help BGE.
+- Keywords raise German Recall@10 by 8.5 points on average and leave English level. The fastest
+  multilingual encoder with keywords is level with the large ones.
+- **Recommendation for C5:** granite-embedding-107m-multilingual, stored as a 32-bit file, chunks of
+  256 tokens, keywords, the same on Lite. German Recall@10 46 to 70 percent, across languages 0 to 42, English 66 to
+  67, visible to the model 38 to 56. It costs about 0.4 GB of memory and 1.8 times as many points, and
+  uploads are embedded faster. English paraphrases can get worse, and keywords take this encoder from
+  58 to 42 across languages.
+- **Storing it in 32 bit is a step of C5.** Published in 16 bit and converted at each start, it is
+  at Lite's 3 GB all the time in the worst moment and BGE questions take five times as long. From a
+  32-bit file it fits (measured), with identical vectors. Without this step Lite needs e5-small.
+- **It meets C5's criterion**, on a second English set of 317 questions that was written after the
+  comparison, with the rule fixed before the first run: +6.3 points, exact lower bound +1.3, and +1.6
+  on indexed questions only. On the first set alone the bound was -7.8, too few questions. The gain is
+  in exact terms; English paraphrases do not gain and may lose a little.
+- **The simpler choice** is keywords beside today's encoder. It has 4.5 points more English
+  Recall@10, but the model sees fewer answers (-8.9), it stays at 16 percent across languages and
+  German text is still cut.
+- Chosen on one half of the questions and measured on the other, the gain stays: about +14 points,
+  German +17 to +22, English about even.
+- Reranking: the answer stands on places 6 to 50 for 29 of 146 questions, so it deserves a slice. Its
+  cost on the CPU is not known.
+- Of the 14 DOCX, MD and scan questions that C3 moved down, the recommended arm wins back 8.
 
 **C5.** ([ADR 0011](adr/0011-document-encoder.md),
 [ADR 0012](adr/0012-keyword-search.md))

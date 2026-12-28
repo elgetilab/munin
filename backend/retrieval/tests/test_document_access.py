@@ -465,6 +465,8 @@ EXCEPTIONS = {
     "backend/scripts/maintenance/reparse_user_docs.py": "parses the files of all users again",
     "backend/review/munin_review/act.py": "runs outside the service and asks it first",
     "backend/benchmarks/munin_bench/docsearch/run.py": "builds its own temporary store",
+    "backend/benchmarks/munin_bench/docsearch/arms.py": "switches the search of that temporary store",
+    "backend/benchmarks/munin_bench/docsearch/server_check.py": "copies that store to its own throwaway server",
 }
 # Extracts, indexes and lists for the user; everybody else goes through it or model_path.
 PARTLY = {"backend/retrieval/document_store.py": "a path or index call without the model's right"}

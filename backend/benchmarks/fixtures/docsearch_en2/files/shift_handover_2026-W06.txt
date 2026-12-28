@@ -1,0 +1,28 @@
+Shift handover in the pilot plant, week 6 of 2026
+
+Batch PX-3329 is in the reactor and is expected to be finished within two days.
+
+Pump 3 was greased as planned.
+
+The floor drain by the mixer is slow.
+
+| Tank | Level | Temperature |
+| Tank 1 | 22 percent | 26.5 °C |
+| Tank 2 | 69 percent | 38.5 °C |
+| Tank 3 | 82 percent | 32.2 °C |
+
+New or changed tasks are looked at together before they start. The question is always the same: what could go wrong, how bad would it be, and what can be done about it. The answers are written down in a few words and kept with the other papers for the task.
+
+If the alarm sounds, leave your things where they are and walk out calmly. Help people who need support. Do not go back in before the person in charge gives permission. Relatives and the press are informed by the management only, so please do not post pictures.
+
+Protective equipment is provided free of charge and has to fit the person who wears it. Damaged items are replaced, not repaired with tape. Whoever supervises the work sets a good example and also wears the equipment during short visits, even when only looking on from a distance.
+
+The night shift had one person less.
+
+The scale at the filling line was checked with the test weights.
+
+Everybody has the right and the duty to stop a job that looks dangerous. Nobody will be blamed for an interruption that turns out to be unnecessary. Talk about the concern on the spot, and carry on only when all people involved agree that the situation is under control.
+
+Good order prevents most injuries. Cables do not lie across walkways, heavy objects are kept at knee height, and liquids stand in trays. At the end of the day a short look around the room is enough to find things that could cause trouble overnight.
+
+Examples in this text use invented names and addresses. Replace them with your own values and leave out the angle brackets. Commands are meant to be typed one after the other; if one of them prints an error, stop there and do not simply continue with the next.

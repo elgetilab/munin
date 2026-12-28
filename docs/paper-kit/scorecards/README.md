@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-125 committed scorecard JSONs, copied verbatim from
+138 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 168 JSON plus 117 Markdown twins; the remainder are mostly the
+The full set is 182 JSON plus 131 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -189,6 +189,19 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-12-06_s8-rep2on.json` | Same image with `MUNIN_RUN_REPAIR=on`: 73/78, mean 0.936. Paired vs `s8-rep2off`: 3 fail->pass, 1 pass->fail, p = 0.63 (both rounds 7/3) | none yet |
 | `2026-12-15_quant-qa-r2_toolreliability.json`, `..._quant-qb-r2_...`, `..._quant-qc-r2_...` | T11 over the Qwen4 4-bit quant trial's LitQA2 n=40 agentic run, `egress=off`, one GPU at 64k (`QWEN4-QUANT-TRIAL-PLAN.md`): AWQ 6.75 calls/q, error 0.026; RadixArk NVFP4 5.00, 0.015; Le-Labs abliterated NVFP4 7.28, 0.031; recovery 1.000 on all three. Most errors are the egress guard (web_fetch refused), not tool failures | none yet |
 | `2026-12-27_docsearch-baseline.json` | Document search over user uploads (`munin_bench/docsearch`), before the core rework: 100 invented files, 146 questions (63 German, 64 English, 19 cross-language), BGE-base, no language model involved. Right file in the first 5: 0.452 [0.377, 0.527]; passage with the answer in the first 5: 0.349 [0.274, 0.425]; still visible to the model after the 8,000 character cut: 0.295 [0.226, 0.363]. English 0.500, German 0.302, cross-language 0/19 (passage, first 5). XLSX, PPTX and mail are not indexed and score 0. Deterministic: a second run is identical per question | none yet |
+| `2026-12-28_docsearch-c4-today.json` | Document search over user uploads, code of core slice C3, the reference for the C4 arms (`docs/DOCSEARCH-ARMS.md`): BGE-base, chunks of 2,048 characters, same 146 questions as `2026-12-27_docsearch-baseline`. Passage with the answer in the first 10: 0.486 [0.404, 0.562]; German 0.460, English 0.656, cross-language 0.000; visible to the model 0.377 | none yet |
+| `2026-12-28_docsearch-c4-bge-t512.json` | As `c4-today`, chunks of at most 512 tokens, so no text is cut. Passage with the answer in the first 10: 0.466 [0.384, 0.541]; German 0.413, English 0.656, cross-language 0.000; visible to the model 0.322 | none yet |
+| `2026-12-28_docsearch-c4-bge-kw.json` | As `c4-today`, with a keyword list merged by rank. Passage with the answer in the first 10: 0.582 [0.500, 0.658]; German 0.619, English 0.672, cross-language 0.158; visible to the model 0.486 | none yet |
+| `2026-12-28_docsearch-c4-e5-small-t256-kw.json` | multilingual-e5-small, 256 tokens, keywords. Passage with the answer in the first 10: 0.616 [0.541, 0.692]; German 0.730, English 0.625, cross-language 0.211; visible to the model 0.562 | none yet |
+| `2026-12-28_docsearch-c4-granite-107m-t256.json` | granite-embedding-107m-multilingual, 256 tokens, no keywords. Passage with the answer in the first 10: 0.562 [0.479, 0.637]; German 0.540, English 0.578, cross-language 0.579; visible to the model 0.493 | none yet |
+| `2026-12-28_docsearch-c4-granite-107m-t256-kw.json` | The same with keywords: the arm recommended for C5. Passage with the answer in the first 10: 0.651 [0.575, 0.726]; German 0.698, English 0.672, cross-language 0.421; visible to the model 0.562 | none yet |
+| `2026-12-28_docsearch-c4-arctic-l-t512.json` | snowflake-arctic-embed-l-v2.0, 512 tokens, no keywords. One of two arms that meet C5's criterion on all questions; on indexed ones none does. Passage with the answer in the first 10: 0.664 [0.582, 0.740]; German 0.651, English 0.688, cross-language 0.632; visible to the model 0.445 | none yet |
+| `2026-12-28_docsearch-c4-qwen3-0.6b-t512.json` | Qwen3-Embedding-0.6B, 512 tokens, no keywords. The other one. Passage with the answer in the first 10: 0.644 [0.568, 0.726]; German 0.603, English 0.703, cross-language 0.579; visible to the model 0.479 | none yet |
+| `2026-12-28_docsearch-c4b-today.json` | Both committed document-search sets in one index (192 files, 463 questions, 317 of them new English ones written after the C4 comparison). BGE-base, chunks of 2,048 characters, the reference. Passage with the answer in the first 10: new English 0.587, old English 0.594, German 0.460, cross-language 0.000; visible to the model 0.410 | none yet |
+| `2026-12-28_docsearch-c4b-granite-107m-t256-kw.json` | As `c4b-today`, other arm. The arm recommended for C5. C5's English criterion, fixed before the run, is met: +6.3 points on the new questions, exact lower bound +1.3, limit -5. Passage with the answer in the first 10: new English 0.650, old English 0.562, German 0.635, cross-language 0.421; visible to the model 0.579 | none yet |
+| `2026-12-28_docsearch-c4b-bge-kw.json` | As `c4b-today`, other arm. Keywords beside BGE, for comparison. Passage with the answer in the first 10: new English 0.700, old English 0.578, German 0.619, cross-language 0.158; visible to the model 0.490 | none yet |
+| `2026-12-28_docsearch-c4b-arctic-l-t512.json` | As `c4b-today`, other arm. For comparison. Passage with the answer in the first 10: new English 0.681, old English 0.641, German 0.603, cross-language 0.526; visible to the model 0.415 | none yet |
+| `2026-12-28_docsearch-c4b-e5-small-t256-kw.json` | As `c4b-today`, other arm. For comparison. Passage with the answer in the first 10: new English 0.650, old English 0.500, German 0.730, cross-language 0.158; visible to the model 0.581 | none yet |
 
 ## Cautions when regenerating figures
 
