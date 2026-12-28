@@ -963,6 +963,13 @@ def _scroll(base: str, coll: str, with_vector: Any = True, flt: Optional[dict] =
             return
 
 
+def _built_with(metadata: Optional[dict]) -> dict:
+    """Encoder and query prefix of an index. One without them is from before they
+    were kept (document_access.FIRST_ENCODER)."""
+    m = metadata or {}
+    return {"encoder": m.get("encoder", "bge-base"), "query_prefix": m.get("query_prefix", "")}
+
+
 def cmd_qdrant_export(a: argparse.Namespace) -> int:
     base = _qurl(a)
     info = _collection_info(base, a.collection)
@@ -974,6 +981,7 @@ def cmd_qdrant_export(a: argparse.Namespace) -> int:
     try:
         meta = {"_meta": {"collection": a.collection,
                           "vectors": info["config"]["params"]["vectors"],
+                          "metadata": info["config"].get("metadata") or {},
                           "points_count": info.get("points_count"),
                           "exported_at": utc_stamp(), "since": a.since}}
         out.write(json.dumps(meta) + "\n")
@@ -1022,6 +1030,14 @@ def cmd_qdrant(a: argparse.Namespace) -> int:
         report["target_points_before"] = info.get("points_count")
         if src_vec != tgt_vec:
             report["refused"] = f"vector config differs: source {src_vec} target {tgt_vec}"
+            emit(report, a.report)
+            return EXIT_REFUSED
+        src_enc = _built_with(meta.get("metadata"))
+        tgt_enc = _built_with(info["config"].get("metadata"))
+        if src_enc != tgt_enc:
+            # Equal widths do not make vectors comparable.
+            report["refused"] = (f"encoder differs: source {src_enc} target {tgt_enc}. Copy the files "
+                                 "and index them on the target (backfill_user_docs.py)")
             emit(report, a.report)
             return EXIT_REFUSED
 
@@ -1092,7 +1108,8 @@ def cmd_qdrant(a: argparse.Namespace) -> int:
         emit(report, a.report)
         return EXIT_OK
     if info is None:
-        _q(base, "PUT", f"/collections/{a.collection}", {"vectors": src_vec})
+        _q(base, "PUT", f"/collections/{a.collection}",
+           {"vectors": src_vec, "metadata": meta.get("metadata") or {}})
         report["created_collection"] = True
     for field_name in ("user_email", "conversation_id", "document_id"):
         # Same indexes document_access.ensure_collection creates; idempotent.

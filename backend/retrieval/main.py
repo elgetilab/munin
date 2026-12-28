@@ -4606,6 +4606,8 @@ async def startup():
     # Ensure the Qdrant user_docs collection exists (best-effort)
     try:
         document_access.ensure_collection()
+    except document_access.WrongIndex:
+        raise   # do not start: every document search would be noise
     except Exception as e:
         logger.warning("Failed to ensure user_docs collection: %s", e)
 

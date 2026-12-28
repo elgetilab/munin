@@ -88,13 +88,13 @@ class _SlowBGE:
 def _with_store(run) -> None:
     DS = importlib.import_module("document_store")
     DA = importlib.import_module("document_access")
-    saved = [(DS, "get_bge", DS.get_bge)] + [
+    saved = [(DS, "get_doc_encoder", DS.get_doc_encoder)] + [
         (DA, n, getattr(DA, n)) for n in ("USER_DOCS_DIR", "get_qdrant", "ensure_collection")]
     qdrant, bge = _FakeQdrant(), _SlowBGE()
     with tempfile.TemporaryDirectory() as tmp:
         DA.USER_DOCS_DIR = tmp
         DA.get_qdrant = lambda: qdrant
-        DS.get_bge = lambda: bge
+        DS.get_doc_encoder = lambda: bge
         DA.ensure_collection = lambda: None
         try:
             run(DS, qdrant, bge)

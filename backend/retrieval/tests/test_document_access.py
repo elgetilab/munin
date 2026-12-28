@@ -20,6 +20,48 @@ EXPECTED = json.loads(t.RECORDED.read_text("utf-8"))
 REPO = Path(__file__).resolve().parents[3]
 
 
+# --- the index and its encoder ----------------------------------------------------------
+
+def test_the_index_keeps_its_encoder_and_refuses_another():
+    async def body():
+        def kept():
+            return DA.get_qdrant().get_collection(DA.USER_DOCS_COLLECTION).config.metadata
+        assert kept() == {"encoder": "bge-base", "query_prefix": "", "schema": 1}
+        assert DA.ensure_collection() and kept() == DA.INDEX
+        before = await t.snapshot()
+        for other in ({"encoder": "same-width"}, {"query_prefix": "query: "}, {"schema": 2}):
+            with patch.object(DA, "INDEX", {**DA.INDEX, **other}):
+                try:
+                    DA.ensure_collection()
+                except DA.WrongIndex as e:
+                    assert "DOC_ENCODER" in str(e)
+                else:
+                    raise AssertionError(f"{other} was accepted")
+            assert kept() == DA.INDEX and await t.snapshot() == before
+    t.run(body)
+
+
+def test_an_index_from_before_the_name_was_kept_gets_it():
+    async def body():
+        client, name = DA.get_qdrant(), DA.USER_DOCS_COLLECTION
+        info = client.get_collection(name)
+        real, writes = client.get_collection, []
+        info.config.metadata = None
+        with patch.object(client, "get_collection", lambda n: info), \
+             patch.object(client, "update_collection", lambda n, metadata: writes.append((n, metadata))):
+            with patch.object(DA, "INDEX", {**DA.INDEX, "encoder": "other"}):
+                try:
+                    DA.ensure_collection()
+                except DA.WrongIndex:
+                    pass
+                else:
+                    raise AssertionError("an old index was taken for one of the new encoder")
+            assert not writes
+            assert DA.ensure_collection() and writes == [(name, DA.INDEX)]
+        assert client.get_collection == real
+    t.run(body)
+
+
 # --- the table and the backfill ------------------------------------------------------
 
 def test_a_version_2_database_is_upgraded_and_keeps_its_data():
@@ -358,7 +400,7 @@ def test_delete_while_the_document_is_embedded():
         encoder = t.Encoder()
         pause = Pause(encoder.encode, before=True)
         encoder.encode = pause
-        with patch.object(DS, "get_bge", lambda: encoder):
+        with patch.object(DS, "get_doc_encoder", lambda: encoder):
             task = asyncio.create_task(DS.upload_document("late.txt", b"late zebra", ANN))
             await pause.wait()
             [row] = [r for r in await t.rows() if r["filename"] == "late.txt"]

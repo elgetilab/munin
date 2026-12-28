@@ -151,16 +151,16 @@ class _FakeBGE:
 
 def _run_upload(tmpdir, filename, payload, qdrant=None, bge=None):
     """Call upload_document with the index stubbed and the store redirected."""
-    orig = (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_bge, DA.ensure_collection)
+    orig = (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_doc_encoder, DA.ensure_collection)
     DA.USER_DOCS_DIR = tmpdir
     DA.get_qdrant = lambda: qdrant
-    DS.get_bge = lambda: bge
+    DS.get_doc_encoder = lambda: bge
     DA.ensure_collection = lambda: True
     try:
         return asyncio.run(DS.upload_document(
             filename=filename, file_bytes=payload, user_email="u@example.org"))
     finally:
-        (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_bge, DA.ensure_collection) = orig
+        (DA.USER_DOCS_DIR, DA.get_qdrant, DS.get_doc_encoder, DA.ensure_collection) = orig
 
 
 def test_unreadable_text_upload_reports_a_reason():

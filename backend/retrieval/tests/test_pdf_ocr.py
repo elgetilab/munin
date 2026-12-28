@@ -77,10 +77,10 @@ def _patched(tmpdir, *, qdrant=None, bge=None, extract="", ocr_text=None,
     """Swap the module's collaborators. Returns a restore callable."""
     saved = {(m, n): getattr(m, n) for m, names in (
         (DA, ("USER_DOCS_DIR", "get_qdrant", "ensure_collection")),
-        (DS, ("get_bge", "extract_text", "ocr_pdf_to_text", "ocr_available"))) for n in names}
+        (DS, ("get_doc_encoder", "extract_text", "ocr_pdf_to_text", "ocr_available"))) for n in names}
     DA.USER_DOCS_DIR = tmpdir
     DA.get_qdrant = lambda: qdrant
-    DS.get_bge = lambda: bge
+    DS.get_doc_encoder = lambda: bge
     DA.ensure_collection = lambda: True
 
     async def _extract(filename, file_bytes):

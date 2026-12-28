@@ -140,12 +140,13 @@ async def _embed(row: dict, user_email: str) -> int:
     import uuid
     from qdrant_client.http import models as qm
 
-    bge = DS.get_bge()
-    if DA.get_qdrant() is None or bge is None:
-        raise SystemExit("Qdrant or BGE unavailable; refusing to write")
+    encoder = DS.get_doc_encoder()
+    DA.ensure_collection()   # raises when the index was built with another encoder
+    if DA.get_qdrant() is None or encoder is None:
+        raise SystemExit("Qdrant or the encoder unavailable; refusing to write")
 
     chunks = row["chunks"]
-    vectors = bge.encode(chunks, show_progress_bar=False).tolist()
+    vectors = encoder.encode(chunks, show_progress_bar=False).tolist()
     # Upload time is taken from the FILE, not from now: the document was
     # uploaded when the user uploaded it, and list_documents sorts on this.
     try:

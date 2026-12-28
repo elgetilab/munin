@@ -34,7 +34,7 @@ from typing import Any, Iterable, Iterator, Optional
 
 import chat_store
 import extension_loader
-from database import get_qdrant
+from database import DOC_ENCODER, DOC_ENCODERS, DOC_QUERY_PREFIX, get_qdrant
 from extension_loader import Document
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,10 @@ OCR_CACHE_DIR = os.getenv(
     os.path.join(os.path.dirname(USER_DOCS_DIR.rstrip("/")) or "/data", "ocr_cache"),
 )
 USER_DOCS_COLLECTION = "user_docs"
-BGE_DIM = 768
+# What the index was built with, kept on the collection itself. A collection from
+# before that has none and was built with FIRST_ENCODER.
+INDEX = {"encoder": DOC_ENCODER, "query_prefix": DOC_QUERY_PREFIX, "schema": 1}
+FIRST_ENCODER = {"encoder": "bge-base", "query_prefix": "", "schema": 1}
 
 # All document checks of one question together. They run while the user waits.
 CHECK_LIMIT_S = 3.0
@@ -201,11 +204,16 @@ def evict_ocr_cache(file_bytes: bytes) -> bool:
 # The index. The functions here block: call them in a thread.
 # ==============================================================================
 
+class WrongIndex(RuntimeError):
+    """The index was built with something else than what is configured. Vectors of
+    two encoders do not compare, and equal widths would hide it."""
+
+
 def ensure_collection() -> bool:
     """
     Create the `user_docs` Qdrant collection if it doesn't already exist, and
     add payload indexes for user_email / conversation_id so filtered searches
-    are fast. Safe to call repeatedly.
+    are fast. Safe to call repeatedly. Raises WrongIndex.
     """
     qdrant = get_qdrant()
     if qdrant is None:
@@ -220,10 +228,19 @@ def ensure_collection() -> bool:
             qdrant.create_collection(
                 collection_name=USER_DOCS_COLLECTION,
                 vectors_config=qm.VectorParams(
-                    size=BGE_DIM, distance=qm.Distance.COSINE
+                    size=DOC_ENCODERS[DOC_ENCODER]["dim"], distance=qm.Distance.COSINE
                 ),
+                metadata=INDEX,
             )
             logger.info("Created Qdrant collection: %s", USER_DOCS_COLLECTION)
+        else:
+            found = qdrant.get_collection(USER_DOCS_COLLECTION).config.metadata or {}
+            built_with = {k: found.get(k, FIRST_ENCODER[k]) for k in INDEX}
+            if built_with != INDEX:
+                raise WrongIndex(f"The index {USER_DOCS_COLLECTION} was built with {built_with}, but "
+                                 f"{INDEX} is configured. Set DOC_ENCODER back, or build a new index.")
+            if built_with.items() - found.items():
+                qdrant.update_collection(USER_DOCS_COLLECTION, metadata=INDEX)
 
         for field_name in ("user_email", "conversation_id", "document_id"):
             try:
@@ -237,6 +254,8 @@ def ensure_collection() -> bool:
                 pass
 
         return True
+    except WrongIndex:
+        raise
     except Exception:
         logger.exception("Failed to set up user_docs collection")
         return False

@@ -282,6 +282,8 @@ services:
       - PAPER_ENCODER=${PAPER_ENCODER:-bge-large}
       - PAPERS_COLLECTION=${PAPERS_COLLECTION:-papers_bge}
       - BGE_LARGE_MODEL_PATH=${BGE_LARGE_MODEL_PATH:-/models/bge-large}
+      # Encoder of uploaded documents; the index remembers it (ADR 0011)
+      - DOC_ENCODER=${DOC_ENCODER:-bge-base}
       - QWEN_TOKENIZER_PATH=/models/qwen/tokenizer.json
       - PAPERS_PDF_DIR=/papers
       # Chat persistence + user docs

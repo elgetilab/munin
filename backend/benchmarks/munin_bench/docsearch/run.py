@@ -270,7 +270,7 @@ def main() -> None:
     if not grobid and not a.allow_no_grobid:
         sys.exit("GROBID does not answer. Production uses it for PDFs; --allow-no-grobid runs without.")
     import database
-    if database.get_bge() is None:
+    if database.get_doc_encoder() is None:
         sys.exit("the encoder did not load")
     result = asyncio.run(run(ds, client, manifest, questions, fix))
     now = datetime.now(timezone.utc)
