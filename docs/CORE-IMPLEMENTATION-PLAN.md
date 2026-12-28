@@ -216,6 +216,12 @@ longest prompt of the turn. Trimming frees a larger block once the limit is cros
 categories, an output folder and a judge endpoint. The scorecard records the judge.
 Defaults stay. The review worker imports this schema (`review/munin_review/act.py`), so
 changes must stay compatible.
+Built 2026-12-28; how to use it: [benchmarks README](../backend/benchmarks/README.md),
+"Your own cases". The other judge is any server with the OpenAI chat API, so private data
+can stay in house. One run has one judge, and `compare` refuses scorecards from different
+judges, as [ADR 0004](adr/0004-regression-evidence.md) asks. Outside ids need their own
+prefix, never `uf` or `gr`. `compare`'s noise reference holds only for Munin's own cases
+and the default judge, and is refused for others.
 
 **B8.** A small edition in `tests/`: Munin's source, an override compose file, one
 extension, one case. CI builds and boots it.

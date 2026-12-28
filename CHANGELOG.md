@@ -30,6 +30,8 @@ addresses to account numbers. Without it people see an empty account.
   router examples without changing Munin ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 - Approval of single actions: an extension's tool that changes something outside Munin runs
   only after the user approved that exact call. Munin's own tools never ask.
+- The user-failure test track runs cases, checks and a judge model of your own
+  ([backend/benchmarks/README.md](backend/benchmarks/README.md), "Your own cases").
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 
