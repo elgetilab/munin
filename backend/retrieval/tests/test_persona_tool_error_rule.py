@@ -36,6 +36,10 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import personas  # noqa: E402
+
 # Persona files live under shared/personas/. In the deployed
 # retrieval container they're mounted at /opt/munin/personas; in the
 # repo they're under shared/personas/ relative to the repo root.
@@ -76,7 +80,8 @@ def _check(name: str, ok: bool, detail: str = "") -> bool:
 
 def _system_prompt(persona_name: str) -> str:
     raw = json.loads(_persona_path(persona_name).read_text())
-    return raw.get("params", {}).get("system", "")
+    return personas.build_system_prompt(
+        personas.join_core_prompt(raw, personas.load_core_prompt()))
 
 
 # ── Tests ───────────────────────────────────────────────────────────────
@@ -87,7 +92,7 @@ def test_chat_persona_has_tool_error_rule() -> bool:
     return _check(
         "chat: CORE RULE 6 TOOL-ERROR DIAGNOSIS present",
         "TOOL-ERROR DIAGNOSIS" in sp,
-        "marker absent from chat.json params.system",
+        "marker absent from the composed chat prompt",
     )
 
 
@@ -96,7 +101,7 @@ def test_code_persona_has_tool_error_rule() -> bool:
     return _check(
         "code: CORE RULE 6 TOOL-ERROR DIAGNOSIS present",
         "TOOL-ERROR DIAGNOSIS" in sp,
-        "marker absent from code.json params.system",
+        "marker absent from the composed code prompt",
     )
 
 

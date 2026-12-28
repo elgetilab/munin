@@ -37,6 +37,10 @@ addresses to account numbers. Without it people see an empty account.
 
 - Data is stored per account number (`u<id>`), so an address can change without losing it.
 - The number of a deleted account is never used again.
+- The rules all personas share are stored once, in `backend/retrieval/core_prompt.txt`, and
+  the shipped persona files hold only their own part (`params.domain`). Own persona files
+  with a complete `params.system` keep working. Update the image and the persona files
+  together: an older image skips the new files.
 - The monthly API quota counts input tokens at a tenth (`input_weight` in `quotas.yml`).
 - The gateway keeps its last answer about a key's owner while the login service is down.
 - Cluster installs: the limit for chat history follows the model's context window after

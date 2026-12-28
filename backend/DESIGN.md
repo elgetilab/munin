@@ -120,7 +120,8 @@ backend/                              ← cluster half of the monorepo
 ```
 
 Persona definitions are now in `../shared/personas/` (cross-cut;
-deployed via `deploy.sh personas`). The static UI directory once
+deployed via `deploy.sh personas`); the rules they share are in
+`retrieval/core_prompt.txt` and ship with the image. The static UI directory once
 listed here was deleted in `CLEANUP.md` Tier 6 — Caddy on the VPS
 serves the user-facing UIs from `../frontend/static/`.
 

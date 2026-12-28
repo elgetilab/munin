@@ -190,6 +190,13 @@ the tool schemas and capabilities block are byte-identical to before.
 splits at fixed markers. Store them once and join them at load.
 ([ADR 0010](adr/0010-core-prompt.md)) *Done when:* the persona hashes in
 `test_persona_render.py` do not change.
+Built 2026-12-28: `backend/retrieval/core_prompt.txt` holds the core rules and ships in the
+image; a persona file holds `params.domain`, or a complete `params.system` as before. The
+nine pairs the router can compose are byte-identical to before. A missing or damaged core
+file stops the start. Retrieval and the persona files must be deployed together. Found
+on the way: six test files, `test_persona_render.py` among them, were imported in CI but
+never run, and its hashes were out of date. They run now, and `run_suite.py` refuses such a
+file.
 
 **B3.** Add `--enable-prompt-tokens-details` to the vLLM start scripts, keep
 `cached_tokens` in `usage_tracker.py`, and show the cached share per call on the

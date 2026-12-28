@@ -1,6 +1,6 @@
 # 0010: One core prompt file plus a domain block
 
-- Status: **proposed**
+- Status: **accepted**
 - Date: 2026-12-27
 - Slices: B2, G7
 
@@ -25,6 +25,10 @@ equal by a test. They still contain science: "researchers", DOI rules, citation 
 
 ## Consequences
 
-- An edition inherits fixes to the core rules automatically.
+- An edition inherits fixes to the core rules automatically. For that the core is part of
+  the retrieval image (`backend/retrieval/core_prompt.txt`), not of the persona directory,
+  which an edition replaces.
+- Persona files with a domain block need a retrieval image that knows them. An older one
+  rejects the file and logs it, so the two are deployed together.
 - Until G7, an edition's prompt still mentions research. Tool descriptions, the wrap-up
   text and the capabilities block do too, and are part of G7.

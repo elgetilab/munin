@@ -24,6 +24,7 @@ manifest and the directory disagree.
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib.util
 import os
 import subprocess
@@ -39,6 +40,17 @@ ROOT = HERE.parent
 MANIFEST = HERE / "suite.txt"
 TIERS = {"hermetic", "live", "manual"}
 RUNNERS = {"", "pytest"}
+
+
+def _runs_nothing(source: str) -> bool:
+    """Test functions, but nothing at the top level that could call them: run as
+    a script, the file would pass without a test."""
+    body = ast.parse(source).body
+    return (any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test_")
+                for n in body)
+            and not any(isinstance(n, (ast.If, ast.For, ast.With, ast.Try)) or
+                        isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) for n in body
+                        if "sys.path" not in ast.unparse(n)))
 
 
 def load_manifest(path: Path = MANIFEST) -> tuple[dict, list[str]]:
@@ -63,6 +75,9 @@ def load_manifest(path: Path = MANIFEST) -> tuple[dict, list[str]]:
             problems.append(f"suite.txt:{n}: {name} listed twice")
         entries[name] = (tiers, runner)
     on_disk = {p.name for p in HERE.glob("test_*.py")} | {p.name for p in HERE.glob("smoke_*.py")}
+    for name in sorted(on_disk & set(entries)):
+        if entries[name][1] != "pytest" and _runs_nothing((HERE / name).read_text(encoding="utf-8")):
+            problems.append(f"{name} defines tests but never runs them (add the pytest runner in suite.txt)")
     for name in sorted(on_disk - set(entries)):
         problems.append(f"{name} is not classified in suite.txt (add it as hermetic, live or manual)")
     for name in sorted(set(entries) - on_disk):
