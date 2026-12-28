@@ -20,6 +20,8 @@ import difflib
 import re
 from typing import Any, Iterable, Optional
 
+import tool_traits
+
 # Below this, an answer is too thin to stand alone: keep the narration in the
 # message (the model said everything before its last tool call).
 MIN_ANSWER_CHARS = 40
@@ -28,8 +30,6 @@ MIN_ANSWER_CHARS = 40
 # the reported redraw turns (2026-11-04): 0.78 to 1.0.
 REDRAW_SIMILARITY = 0.75
 
-_WIDGET_TOOLS = ("create_artifact", "show_protein", "design_primers")
-_SANDBOX_TOOLS = ("run_python", "edit_python", "compile_latex", "compute")
 
 
 def artifacts_of(entry: dict) -> list[dict]:
@@ -38,11 +38,11 @@ def artifacts_of(entry: dict) -> list[dict]:
     res = entry.get("result")
     if not isinstance(res, dict) or res.get("error"):
         return []
-    if name in _WIDGET_TOOLS:
+    if name in tool_traits.RECORD_TOOLS:
         aid = res.get("id")
         return [{"id": aid, "content_type": res.get("content_type") or "",
                  "filename": res.get("title")}] if isinstance(aid, str) else []
-    if name in _SANDBOX_TOOLS:
+    if tool_traits.lists_files(name):
         out = []
         for a in res.get("artifacts") or []:
             if isinstance(a, dict) and isinstance(a.get("registered_artifact_id"), str):

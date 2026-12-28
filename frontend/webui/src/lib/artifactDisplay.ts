@@ -178,7 +178,8 @@ function refsFromResult(name: string, result: unknown): ArtifactRef[] {
   }
 
   // run_python, edit_python, compile_latex and compute all return registered
-  // sandbox files in this shape. list_artifacts also has an `artifacts` key,
+  // sandbox files in this shape, and so does an extension's tool (its text
+  // artifacts say `model_written`). list_artifacts also has an `artifacts` key,
   // but its rows have no registered_artifact_id and are not new to this turn.
   if (!Array.isArray(result.artifacts)) return [];
   return result.artifacts.flatMap((art: unknown): ArtifactRef[] => {
@@ -187,7 +188,8 @@ function refsFromResult(name: string, result: unknown): ArtifactRef[] {
       id: art.registered_artifact_id,
       title: typeof art.filename === 'string' ? art.filename : 'unnamed',
       content_type: typeof art.content_type === 'string' ? art.content_type : 'application/octet-stream',
-      source: 'sandbox_generated',
+      source: art.source === 'model_written' ? 'model_written' : 'sandbox_generated',
+      version: typeof art.version === 'number' && art.source === 'model_written' ? art.version : undefined,
       size_bytes: typeof art.size_bytes === 'number' ? art.size_bytes : undefined,
       external_url: typeof art.external_url === 'string' ? art.external_url : undefined,
     }];

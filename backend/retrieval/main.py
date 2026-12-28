@@ -4534,6 +4534,48 @@ async def startup():
     print("MUNIN RETRIEVAL SERVICE")
     print("=" * 60)
 
+    # Tools, hooks and personas come first: what is wrong with them stops the
+    # start, and once the chat store is open its thread keeps the failed process
+    # alive, so the container would hang instead of restarting.
+    #
+    # Load hooks (P2 #23). Auto-imports every hooks/*.py so module-
+    # level @register decorators populate the registry. Hook
+    # exceptions during import are logged but don't block startup.
+    try:
+        import hooks as hooks_pkg
+
+        n_hooks = hooks_pkg.load_all()
+        logger.info("Loaded %d hooks", n_hooks)
+    except Exception:
+        logger.exception("Failed to load hooks")
+
+    # Extensions (MUNIN_EXTENSIONS, ADR 0005): after the core hooks, so theirs run
+    # last, and before the personas, which may name an extension's tool. A broken
+    # one raises and the service does not start.
+    import extension_loader
+
+    extension_loader.load_all()
+
+    # Load persona definitions from disk
+    try:
+        loaded = persona_module.load_personas()
+        logger.info(
+            "Loaded %d personas from %s", len(loaded), persona_module.PERSONAS_DIR
+        )
+    except Exception:
+        logger.exception("Failed to load personas")
+
+    # MCP dispatch registry consistency check (P2 #19). Catches the
+    # three drift modes the old if/elif chain allowed: schema entry
+    # with no executor branch, executor branch with no schema entry,
+    # duplicate registration. Failure raises — internal developer
+    # invariant, container restarts until fixed.
+    from mcp._dispatch import verify_dispatch_registry
+
+    verify_dispatch_registry()
+    extension_loader.verify(persona_module.persona_ids())
+    logger.info("MCP dispatch registry verified")
+
     # Initialize database connections
     logger.info("Initializing database connections...")
     qdrant = get_qdrant()
@@ -4557,15 +4599,6 @@ async def startup():
                 by_address)
     except Exception:
         logger.exception("Failed to initialize chat store")
-
-    # Load persona definitions from disk
-    try:
-        loaded = persona_module.load_personas()
-        logger.info(
-            "Loaded %d personas from %s", len(loaded), persona_module.PERSONAS_DIR
-        )
-    except Exception:
-        logger.exception("Failed to load personas")
 
     # Ensure the Qdrant user_docs collection exists (best-effort)
     try:
@@ -4599,17 +4632,6 @@ async def startup():
     except Exception as e:
         logger.warning("Failed to ensure papers payload indexes: %s", e)
 
-    # Load hooks (P2 #23). Auto-imports every hooks/*.py so module-
-    # level @register decorators populate the registry. Hook
-    # exceptions during import are logged but don't block startup.
-    try:
-        import hooks as hooks_pkg
-
-        n_hooks = hooks_pkg.load_all()
-        logger.info("Loaded %d hooks", n_hooks)
-    except Exception:
-        logger.exception("Failed to load hooks")
-
     # P1 #11: pull contributors.yml from the VPS auth service. The
     # auth DB is the source of truth; we mirror its YAML projection
     # to CONTRIBUTORS_CONFIG every CONTRIBUTORS_SYNC_INTERVAL_SECS
@@ -4621,16 +4643,6 @@ async def startup():
         contributors_sync.start_sync_task()
     except Exception:
         logger.exception("Failed to start contributors_sync")
-
-    # MCP dispatch registry consistency check (P2 #19). Catches the
-    # three drift modes the old if/elif chain allowed: schema entry
-    # with no executor branch, executor branch with no schema entry,
-    # duplicate registration. Failure raises — internal developer
-    # invariant, container restarts until fixed.
-    from mcp._dispatch import verify_dispatch_registry
-
-    verify_dispatch_registry()
-    logger.info("MCP dispatch registry verified")
 
     # Eager-load embedding models so /api/status reflects real
     # readiness instead of "unavailable" (which used to mean

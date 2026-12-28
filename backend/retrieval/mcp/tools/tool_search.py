@@ -17,9 +17,12 @@ only governs what's *visible in the schema*.
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import re
+
+import tool_traits
 
 from ..context import current_unlocked_tools
 from ..schemas import MCP_TOOLS, CORE_TOOLS
@@ -119,7 +122,7 @@ _NOT_SEARCHABLE = frozenset({"guide"})
 
 def _build_idf() -> dict[str, float]:
     """Inverse document frequency over the full tool registry (name +
-    description tokens), computed once at import. Rare terms score higher."""
+    description tokens). Rare terms score higher."""
     docs: list[set[str]] = []
     for n, spec in MCP_TOOLS.items():
         if n in _NOT_SEARCHABLE:
@@ -134,18 +137,21 @@ def _build_idf() -> dict[str, float]:
     return {t: math.log((nd + 1) / (1 + c)) + 1.0 for t, c in df.items()}
 
 
-_IDF: dict[str, float] = _build_idf()
-# A term absent from the corpus is maximally rare -> highest weight.
-_DEFAULT_IDF = math.log((len(set(MCP_TOOLS) - _NOT_SEARCHABLE) + 1) / 1) + 1.0
+@functools.cache
+def _idf() -> tuple[dict[str, float], float]:
+    """The weights, and the one for a term no tool has: maximally rare, so the
+    highest. Built on the first search, when extensions have added their tools."""
+    return _build_idf(), math.log(len(set(MCP_TOOLS) - _NOT_SEARCHABLE) + 1) + 1.0
 
 
 def _score(query_terms: list[str], name: str, description: str) -> float:
     """IDF-weighted relevance. A term in the tool NAME counts more than the
     same term in the description; rare terms count more than common ones."""
     name_toks, desc_toks = _doc_tokens(name, description)
+    idf, default = _idf()
     score = 0.0
     for t in set(query_terms):
-        w = _IDF.get(t, _DEFAULT_IDF)
+        w = idf.get(t, default)
         if t in name_toks:
             score += _NAME_W * w
         elif t in desc_toks:
@@ -163,10 +169,11 @@ async def tool_search(query: str) -> dict:
     # nothing is walled off).
     universe = set(MCP_TOOLS.keys())
 
+    resident = tool_traits.resident()
     query_terms = _tokenize(query)
     candidates: list[tuple[float, str, dict]] = []
     for name in universe:
-        if name in CORE_TOOLS:
+        if name in CORE_TOOLS or name in resident:
             continue  # already in the schema — nothing to unlock
         if name in _NOT_SEARCHABLE:
             continue

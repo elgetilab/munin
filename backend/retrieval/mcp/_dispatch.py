@@ -57,6 +57,43 @@ def register_tool(name: str):
     return decorator
 
 
+def compile_validator(name: str, schema: dict):
+    """A Draft 2020-12 validator for a tool's arguments. Checks the schema
+    itself first, so a typo (``"type": "intgeer"``) stops the start with a clear
+    message instead of silently passing every payload."""
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import SchemaError
+
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as e:
+        raise RuntimeError(
+            f"MCP_TOOLS[{name!r}].inputSchema is not a valid "
+            f"Draft 2020-12 schema: {e.message}"
+        ) from e
+    return Draft202012Validator(schema)
+
+
+def add_tool(name: str, spec: dict, handler: Dispatcher) -> bool:
+    """Add a tool while the service starts: catalog entry, argument validator
+    and dispatcher together, so none of the three can be missing. ``spec`` is
+    an ``MCP_TOOLS`` entry. Raises RuntimeError for a name that is taken or a
+    schema that is not valid. Returns False, adding nothing, for a tool listed
+    in MUNIN_DISABLED_TOOLS."""
+    from .executor import _VALIDATORS
+    from .schemas import DISABLED_TOOLS, MCP_TOOLS
+
+    if name in _REGISTRY or name in MCP_TOOLS:
+        raise RuntimeError(f"a tool named {name!r} already exists")
+    validator = compile_validator(name, spec["inputSchema"])
+    if name in DISABLED_TOOLS:
+        return False
+    MCP_TOOLS[name] = spec
+    _VALIDATORS[name] = validator
+    _REGISTRY[name] = handler
+    return True
+
+
 def get_dispatcher(name: str) -> Optional[Dispatcher]:
     """Lookup. Returns None if no dispatcher is registered for ``name``."""
     return _REGISTRY.get(name)

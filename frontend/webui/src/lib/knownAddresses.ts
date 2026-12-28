@@ -14,7 +14,8 @@ import type { ResearchEvent } from '../stores/deepResearchStore';
 
 export type AddressOrigin = 'known' | 'file' | 'unknown';
 
-// Keep in step with _MODEL_TEXT_TOOLS in backend/retrieval/chat_service.py.
+// Keep in step with _MODEL_TEXT in backend/retrieval/tool_traits.py. An
+// extension's tool marks its results with `model_text` instead.
 const MODEL_TEXT_TOOLS = new Set([
   'run_python', 'edit_python', 'compute', 'calculate', 'compile_latex',
   'create_artifact', 'update_artifact', 'read_artifact', 'list_artifacts',
@@ -86,7 +87,7 @@ export function addressOrigin(
   const inFiles = new Set<string>();
   const addCall = (call: ToolCall) => {
     const result = call.result as Record<string, unknown> | null | undefined;
-    if (!result || MODEL_TEXT_TOOLS.has(call.name) || (typeof result === 'object' && result.error)) return;
+    if (!result || MODEL_TEXT_TOOLS.has(call.name) || (typeof result === 'object' && (result.error || result.model_text === true))) return;
     const urls = new Set<string>();
     const asked = new Set<string>();
     collect(result, urls);

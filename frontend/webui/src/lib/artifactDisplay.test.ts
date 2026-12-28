@@ -57,6 +57,13 @@ describe('artifactRefsFromToolCalls', () => {
     expect(artifactRefsFromToolCalls([])).toEqual([]);
   });
 
+  it('reads a text document an extension tool saved', () => {
+    const doc = { registered_artifact_id: 'art_doc', filename: 'Part A-100', content_type: 'text/markdown', source: 'model_written', version: 1 };
+    expect(artifactRefsFromToolCalls([call('part_lookup', { artifacts: [doc] })])).toMatchObject([
+      { id: 'art_doc', title: 'Part A-100', source: 'model_written', version: 1 },
+    ]);
+  });
+
   it.each(['run_python', 'edit_python', 'compile_latex', 'compute'])('reads sandbox files from %s', name => {
     expect(artifactRefsFromToolCalls([call(name, { artifacts: [plot] })])).toEqual([{
       id: 'art_plot',

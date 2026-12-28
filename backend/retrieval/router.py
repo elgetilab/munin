@@ -68,6 +68,9 @@ DATA_FILE_EXTENSIONS = frozenset({
 TEXT_FILE_EXTENSIONS = frozenset({"txt", "json", "xml", "log", "out"})
 
 _EXAMPLES_PATH = os.path.join(os.path.dirname(__file__), "router_examples.json")
+# {"query", "profile"} from extensions, added while the service starts. The
+# index is built on the first routed message, so it includes them.
+EXTENSION_EXAMPLES: list = []
 
 EmbedFn = Callable[[list], "np.ndarray"]
 
@@ -152,7 +155,7 @@ class RouterIndex:
     def from_file(cls, embed_fn: EmbedFn, path: str = _EXAMPLES_PATH) -> "RouterIndex":
         with open(path) as f:
             doc = json.load(f)
-        return cls.from_examples(doc["examples"], embed_fn)
+        return cls.from_examples(doc["examples"] + EXTENSION_EXAMPLES, embed_fn)
 
 
 def _l2_normalise(m: "np.ndarray") -> "np.ndarray":

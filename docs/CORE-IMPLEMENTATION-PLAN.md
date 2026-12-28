@@ -166,7 +166,8 @@ A tool added later that requests an address the model names has to call the same
 | **B8** Sample edition in CI | 12 | S | B1, B7 |
 | **B9** Text from outside is marked, with its own test cases | new | S code, runs | B2, B7, A4 |
 
-**B1.** ([ADR 0005](adr/0005-extension-loading.md))
+**B1.** ([ADR 0005](adr/0005-extension-loading.md)) Built 2026-12-28; how to use it:
+[EXTENSIONS.md](EXTENSIONS.md). Not enforced yet: effect (D2, D3) and limits (D1).
 - New `munin_ext.py`, the only module an extension may import.
 - `mcp/_dispatch.py` gets one `add_tool()` that rejects duplicates, honours
   `MUNIN_DISABLED_TOOLS`, checks the schema and fills the catalog and the validators

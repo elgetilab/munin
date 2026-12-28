@@ -40,6 +40,12 @@ class HookContext:
     conversation_id: Optional[str]
     persona_id: Optional[str]
 
+    @property
+    def user_id(self) -> Optional[str]:
+        """The account key. ``user_email`` holds the same value: the name is
+        from before accounts had numbers (user_key.py)."""
+        return self.user_email
+
     def emit_sse(self, event_name: str, data: dict) -> None:
         """Push an SSE event via the active emitter (no-op if unset)."""
         # Lazy import: mcp/context imports cleanly but the hooks package

@@ -1,0 +1,134 @@
+"""The interface for extensions. An extension imports this module and nothing
+else from Munin; everything else may change in any release (docs/adr/0002, 0005).
+
+An extension is a Python package named in ``MUNIN_EXTENSIONS``:
+
+    import munin_ext
+
+    MUNIN_EXT_API = "1.0"
+
+    async def _lookup(args: dict) -> dict:
+        return {"part": args["part_no"], "stock": 3}
+
+    def register() -> None:
+        munin_ext.register_tool(
+            name="part_lookup",
+            description="Look up a part by its number and return the stock.",
+            input_schema={"type": "object", "required": ["part_no"],
+                          "properties": {"part_no": {"type": "string"}}},
+            handler=_lookup,
+            effect="read", timeout_s=10, max_output=8000,
+        )
+
+Extensions are trusted code: they run inside the service with its rights. A
+broken one stops the start with a message that names it. How to write, install
+and test one: docs/EXTENSIONS.md.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Iterable, Optional
+
+import extension_loader as _loader
+from hooks import HookContext
+
+API_VERSION = _loader.API_VERSION
+ExtensionError = _loader.ExtensionError
+
+__all__ = [
+    "API_VERSION", "Caller", "ExtensionError", "HookContext", "caller",
+    "register_hook", "register_router_example", "register_tool", "save_artifact",
+]
+
+
+def register_tool(
+    name: str,
+    *,
+    description: str,
+    input_schema: dict,
+    handler: Callable[[dict], Awaitable[dict]],
+    effect: str,
+    timeout_s: float,
+    max_output: int,
+    resident: bool = False,
+    parallel_safe: bool = False,
+    produces_artifact: bool = False,
+    backs_claims: Iterable[str] = (),
+    returns_model_text: bool = False,
+) -> None:
+    """Add a tool. Only valid while ``register()`` runs.
+
+    ``description``: what the model reads. Its first sentence is what
+    ``tool_search`` and the capability list show.
+    ``input_schema``: JSON Schema (draft 2020-12) of type ``object``. Arguments
+    are checked against it before the handler runs.
+    ``handler``: ``async def handler(args: dict) -> dict``. Return
+    ``{"error": "..."}`` for a failure the model should react to.
+    ``effect``: ``"read"``; ``"workspace"``, which changes only the user's own
+    chat, artifacts, documents or sandbox; or ``"external"``, anything else.
+    ``timeout_s``, ``max_output`` (characters): the limits the tool needs.
+    In API 1.0 the effect and both limits are recorded but NOT enforced: an
+    external tool runs without asking anyone, so do not ship one yet.
+    ``resident``: in the model's tool list from the start. Otherwise the model
+    has to find the tool with ``tool_search``, which it often does not do. Each
+    resident tool costs prompt space in every message.
+    ``parallel_safe``: may run at the same time as other calls of the turn.
+    ``produces_artifact``: results may carry ``{"artifacts": [...]}`` with
+    entries from ``save_artifact``; they are then shown beside the chat.
+    ``backs_claims``: ``"artifact"`` if a call justifies the reply saying that a
+    document was written, ``"read"`` if it justifies saying that something was
+    read. Without it such a sentence gets a note.
+    ``returns_model_text``: the result repeats text the model wrote earlier.
+    Web addresses in it then do not count as found.
+    """
+    _loader.add_tool(
+        name, description=description, input_schema=input_schema, handler=handler,
+        effect=effect, timeout_s=timeout_s, max_output=max_output, resident=resident,
+        parallel_safe=parallel_safe, produces_artifact=produces_artifact,
+        backs_claims=backs_claims, returns_model_text=returns_model_text)
+
+
+def register_hook(
+    kind: str,
+    func: Callable[..., Awaitable[Any]],
+    *,
+    match_tools: Optional[Iterable[str]] = None,
+) -> None:
+    """Add a hook. It runs after the core hooks of the same kind.
+
+    ``"preToolUse"``: ``async (ctx, tool, args) -> dict | None``. A dict is used
+    as the result and the tool does not run.
+    ``"postToolUse"``: ``async (ctx, tool, args, result, duration_ms) -> dict |
+    None``. A dict replaces the result.
+    ``"stop"``: ``async (ctx, reason) -> None``, once per turn.
+    ``match_tools`` limits a tool hook to these tools. ``ctx`` has ``user_id``,
+    ``conversation_id``, ``persona_id`` and ``emit_sse``; rely on nothing else.
+
+    An exception in a hook is logged and the turn goes on, and calls made
+    directly to ``/mcp`` skip hooks. A hook is therefore not a safety gate.
+    """
+    _loader.add_hook(kind, func, match_tools=match_tools)
+
+
+def register_router_example(query: str, profile: str) -> None:
+    """Add an example message for the choice of profile (persona id)."""
+    _loader.add_router_example(query, profile)
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who the running tool call is for. ``user_id`` is the account key data is
+    stored under (``u<number>``), not an e-mail address."""
+    user_id: Optional[str]
+    conversation_id: Optional[str]
+
+
+def caller() -> Caller:
+    """The user and chat of the current call. Fields are None outside a chat."""
+    return Caller(**_loader.current_caller())
+
+
+async def save_artifact(title: str, content: str, content_type: str = "text/markdown") -> dict:
+    """Save text as an artifact of the current chat. Put the returned entry in
+    the ``artifacts`` list of the tool's result."""
+    return await _loader.save_artifact(title, content, content_type)

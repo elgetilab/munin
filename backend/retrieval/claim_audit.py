@@ -35,19 +35,7 @@ import json
 import re
 from typing import Iterable, Optional
 
-# Tools whose call backs a claim of each class. Anything that writes the
-# document (or a file the reply may be describing) backs an artifact claim.
-ARTIFACT_BACKING = frozenset({
-    "create_artifact", "update_artifact", "save_artifact_to_documents",
-    "run_python", "edit_python", "compile_latex",
-})
-READ_BACKING = frozenset({
-    "source", "web_fetch", "web_search", "search", "paper_search",
-    "paper_lookup", "semantic_scholar_search", "s2_get_citations",
-    "s2_get_references", "search_user_docs", "view_attachment", "run_python",
-    "edit_python", "compute", "read_artifact", "search_past_conversations",
-    "deep_research",
-})
+import tool_traits
 
 _F = re.IGNORECASE | re.MULTILINE
 
@@ -185,6 +173,10 @@ def _backing_names(tool_calls: Optional[Iterable], cls: str) -> set:
     return names
 
 
+def _backed(tool_calls: Optional[Iterable], cls: str) -> bool:
+    return any(tool_traits.backs(n, cls) for n in _backing_names(tool_calls, cls))
+
+
 def claimed_actions(content: str, tool_calls: Optional[Iterable] = None) -> list[str]:
     """Classes of unbacked action claims in ``content``: ``artifact`` and/or
     ``read``. ``tool_calls`` is every call made in the turn so far."""
@@ -192,9 +184,9 @@ def claimed_actions(content: str, tool_calls: Optional[Iterable] = None) -> list
         return []
     text = _claim_text(content)
     out = []
-    if not (_backing_names(tool_calls, "artifact") & ARTIFACT_BACKING) and _has_claim(_ARTIFACT_RE, text):
+    if not _backed(tool_calls, "artifact") and _has_claim(_ARTIFACT_RE, text):
         out.append("artifact")
-    if not (_backing_names(tool_calls, "read") & READ_BACKING) and _has_claim(_READ_RE, text):
+    if not _backed(tool_calls, "read") and _has_claim(_READ_RE, text):
         out.append("read")
     return out
 

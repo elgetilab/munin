@@ -24,6 +24,11 @@ describe('addressOrigin', () => {
     expect(addressOrigin(URL_A, [reply('', call('web_fetch', { error: `no ${URL_A}` }))])).toBe('unknown');
   });
 
+  it('counts what an extension tool found, unless it says the text is the model\'s', () => {
+    expect(addressOrigin(URL_A, [reply('', call('part_lookup', { url: URL_A }))])).toBe('known');
+    expect(addressOrigin(URL_A, [reply('', call('part_lookup', { url: URL_A, model_text: true }))])).toBe('unknown');
+  });
+
   it('a known page with something added is another address', () => {
     const found = [reply('', call('search', { results: [{ url: 'https://example.org/page' }] }))];
     expect(addressOrigin('https://example.org/page?d=secret', found)).toBe('unknown');

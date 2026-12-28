@@ -1,6 +1,6 @@
 # 0005: Extensions register at startup through one module
 
-- Status: **proposed**
+- Status: **accepted**
 - Date: 2026-12-27
 - Slices: B1
 
@@ -15,9 +15,13 @@ the same name as the official MCP SDK, so an extension that used both would coll
 
 - `MUNIN_EXTENSIONS` lists Python packages. Each has a `register()` that uses only
   `munin_ext`.
-- `register_tool(name, schema, handler, effect, timeout_s, max_output, resident,
-  produces_artifact, backs_claims)` and `register_hook(...)`. `effect` and the limits are
-  required from the first version, even before they are enforced (ADR 0006, 0008).
+- `register_tool(name, description, input_schema, handler, effect, timeout_s, max_output,
+  resident, parallel_safe, produces_artifact, backs_claims, returns_model_text)`,
+  `register_hook(...)` and `register_router_example(...)`. `effect` and the limits are
+  required from the first version, even before they are enforced (ADR 0006, 0008). Until
+  then an external tool logs a warning at startup.
+- An extension gets the account key and the chat of the current call, not the e-mail
+  address, and can save a text artifact.
 - Order at startup: core hooks, extensions, personas, verification.
 - A broken extension, a duplicate name or an unknown API version stops startup with a
   clear message.

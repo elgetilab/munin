@@ -268,6 +268,10 @@ def get_persona(persona_id: str) -> Optional[dict]:
     return _personas.get(persona_id)
 
 
+def persona_ids() -> frozenset[str]:
+    return frozenset(_personas)
+
+
 def persona_display_name(persona_id: Optional[str]) -> str:
     """Short, human display name for a persona id (e.g. 'Turing').
 
