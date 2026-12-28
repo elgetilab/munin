@@ -103,7 +103,7 @@ and none appears twice; before, 6,523 were repeated.
 **Child process.** It imports the libraries, then gives up its rights, then reads the document
 from stdin. As root it changes to an empty root folder and to uid 47013. It gets four
 environment variables. No descriptor can be opened, not even in place of a closed one.
-Limits: 512 MB of data (not of addresses, of which PDFium and mimalloc reserve more than a
+Limits: 768 MB of data (not of addresses, of which PDFium and mimalloc reserve more than a
 gigabyte), 40 s CPU, 45 s in all, 2,000 pages, 20 million characters, 64 MB of output. After
 30 s it returns the pages it has. Two children run at once, one per user. An upload waits
 30 s for a place; after that the document is read in the background. What the child returns
@@ -130,6 +130,9 @@ own text word by word, found what generated files had not: old journals draw a r
 that is wider than it is long, some scanners write the text in white below the picture of the
 page, and PDFium keeps every image and font it has seen (1.3 GB for a book of 406 pages, now
 0.2 GB because the file is opened anew every 25 pages). All three are fixed and tested.
+A figure of 160,000 shapes needs 512 MB, so the limit is 768 MB: two children that fill it, beside
+550 MB for the encoder, peak at 2.1 GB of the 3 GB that Lite has. After that only the
+11 damaged files end with an error.
 
 **Search track against the baseline.** Passage in the first five: overall 0.349 before, 0.452
 now; PDF 0.243 and 0.649. The criterion "not worse for any format" is **not met** when read

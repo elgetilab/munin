@@ -19,7 +19,7 @@ import tempfile
 import time
 
 UID = 47013             # used by nobody else in the image, so nobody shares its limits
-MEMORY = 512 * 1024 * 1024
+MEMORY = 768 * 1024 * 1024
 CPU_S = 40
 READ_S = 30.0           # then the child returns what it has, see run.LIMIT_S
 EXIT_MEMORY = 4         # as in run.py
