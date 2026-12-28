@@ -184,7 +184,7 @@ def test_lookups_do_not_block_the_event_loop():
          patch.object(database, "get_qdrant", lambda: b), \
          patch.object(database, "get_paper_encoder", lambda: b), \
          patch.object(document_access, "get_qdrant", lambda: b), \
-         patch.object(document_store, "get_bge", lambda: b):
+         patch.object(document_store, "get_doc_encoder", lambda: b):
         current_user_email.set("u1")
         for name, call in calls.items():
             t0 = time.monotonic()

@@ -74,7 +74,7 @@ def main() -> int:
     manifest = [m for m in manifest if m["file"] in keep]
     questions = [q for q in questions if q["file"] in keep]
     ds, client = run.isolate()
-    ds.get_bge = lambda: ToyEncoder()
+    ds.get_doc_encoder = lambda: ToyEncoder()
     result = asyncio.run(run.run(ds, client, manifest, questions))
     fix = own_folder()
     own_manifest, own_questions = run.load(fix)

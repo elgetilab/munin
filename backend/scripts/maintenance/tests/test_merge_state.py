@@ -484,6 +484,14 @@ def test_qdrant_export_merge_idempotent_and_conflicts(tmp_path, capsys):
         code, rep = run(capsys, *args, "--on-conflict", "keep-target")
         assert rep["documents_indexed_differently"] == 1
 
+        # An index of another encoder, though the vectors are equally wide. One
+        # without a name is from the first encoder.
+        M._q(QURL, "PATCH", f"/collections/{tgt_c}", {"metadata": {"encoder": "bge-base", "query_prefix": ""}})
+        assert run(capsys, *args, "--on-conflict", "keep-target")[0] == 0
+        M._q(QURL, "PATCH", f"/collections/{tgt_c}", {"metadata": {"encoder": "other"}})
+        code, rep = run(capsys, *args, "--on-conflict", "keep-target", "--apply")
+        assert code == 2 and "encoder differs" in rep["refused"]
+
         # Into a target without the collection.
         new_c = f"t_new_{tag}"
         code, rep = run(capsys, "qdrant", "--url", QURL, "--collection", new_c,

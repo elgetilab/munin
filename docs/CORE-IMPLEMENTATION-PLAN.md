@@ -286,6 +286,10 @@ withholds.
 compared. `merge_state.py` and `backfill_user_docs.py` compare it too. The default stays
 BGE-base. *Done when:* the A3 scores and the router's decisions on a fixed query set are
 identical.
+Built 2026-12-28: the collection's metadata keeps encoder, query prefix and schema version,
+and a mismatch stops the start. An index without them counts as BGE-base and gets them at
+the next start. The A3 track gives the same result for every question; the router still uses
+`get_bge()`, which did not change. C4 and C5 add encoders to `DOC_ENCODERS` in `database.py`.
 
 **C3.** ([ADR 0013](adr/0013-document-parsing.md))
 - New `docparse/` package: a file goes in; blocks with text, kind, page, heading, sheet

@@ -48,6 +48,8 @@ addresses to account numbers. Without it people see an empty account.
 - Every uploaded document has a record in `chats.db`. The first start adds the records for
   existing documents in the background. Deleting a document id that was never yours now
   returns 404.
+- The index of uploaded documents remembers its encoder. Munin does not start when
+  `DOC_ENCODER` names another one.
 - The monthly API quota counts input tokens at a tenth (`input_weight` in `quotas.yml`).
 - The gateway keeps its last answer about a key's owner while the login service is down.
 - Cluster installs: the limit for chat history follows the model's context window after

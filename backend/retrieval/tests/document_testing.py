@@ -77,10 +77,10 @@ class Encoder:
     def encode(self, texts, show_progress_bar=False):
         import numpy as np
         one = isinstance(texts, str)
-        out = np.zeros((1 if one else len(texts), DA.BGE_DIM), dtype="float32")
+        out = np.zeros((1 if one else len(texts), 768), dtype="float32")
         for row, text in zip(out, [texts] if one else texts):
             for word in re.findall(r"\w+", text.lower()):
-                row[int(hashlib.sha256(word.encode()).hexdigest(), 16) % DA.BGE_DIM] += 1
+                row[int(hashlib.sha256(word.encode()).hexdigest(), 16) % 768] += 1
         return out[0] if one else out
 
 
@@ -169,7 +169,7 @@ def run(body, *, store: bool = True):
         os.makedirs(DA.USER_DOCS_DIR)
         os.makedirs(DA.OCR_CACHE_DIR)
         DA.get_qdrant = lambda: client
-        DS.get_bge = lambda: Encoder()
+        DS.get_doc_encoder = lambda: Encoder()
         if hasattr(DS, "get_document_file_path"):       # the old code
             DS.USER_DOCS_DIR, DS.get_qdrant = DA.USER_DOCS_DIR, DA.get_qdrant
         use_check(False)

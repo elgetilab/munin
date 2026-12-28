@@ -11,7 +11,7 @@ Responsibilities:
 Whose document it is, where the file lies and every call to the index are in
 document_access.py. This module extracts, chunks and shapes results.
 
-Embedding model: BGE-base (768 dims, cosine), reused from database.py.
+Embedding model: database.get_doc_encoder() (DOC_ENCODER), cosine.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from typing import Optional
 import httpx
 
 import document_access
-from database import get_bge
+from database import DOC_QUERY_PREFIX, get_doc_encoder
 
 logger = logging.getLogger(__name__)
 
@@ -483,15 +483,15 @@ async def upload_document(
         return out
 
     qdrant = document_access.get_qdrant()
-    bge = get_bge()
-    if qdrant is None or bge is None:
+    encoder = get_doc_encoder()
+    if qdrant is None or encoder is None:
         # File is saved; embedding will be unavailable until infra is ready.
         # Distinct from the branch above: the document is fine, the index is
         # not, and the fix is operational rather than a parser change.
         logger.warning(
             "upload stored without embedding, index unavailable: file=%r "
-            "qdrant=%s bge=%s",
-            safe_filename, qdrant is not None, bge is not None,
+            "qdrant=%s encoder=%s",
+            safe_filename, qdrant is not None, encoder is not None,
         )
         return {
             "document_id": document_id,
@@ -539,8 +539,8 @@ async def _embed_chunks(
     payload shape; a difference there is invisible until a filter stops
     matching. 0 too when the document was deleted meanwhile.
     """
-    bge = get_bge()
-    if document_access.get_qdrant() is None or bge is None or not chunks:
+    encoder = get_doc_encoder()
+    if document_access.get_qdrant() is None or encoder is None or not chunks:
         return 0
 
     def build() -> list:
@@ -548,7 +548,7 @@ async def _embed_chunks(
         vectors: list = []
         for start in range(0, len(chunks), EMBED_BATCH_SIZE):
             batch = chunks[start:start + EMBED_BATCH_SIZE]
-            vectors.extend(bge.encode(batch, show_progress_bar=False).tolist())
+            vectors.extend(encoder.encode(batch, show_progress_bar=False).tolist())
         points = []
         for i, (chunk, vec) in enumerate(zip(chunks, vectors)):
             payload = {
@@ -704,8 +704,8 @@ async def search_user_docs(
     project_fallback: bool = True,
 ) -> dict:
     """
-    Semantic search over the user's uploaded documents (BGE-base
-    embeddings in Qdrant, collection ``user_docs``).
+    Semantic search over the user's uploaded documents (Qdrant
+    collection ``user_docs``).
 
     Project scoping (§21):
       * ``project_id=None`` (default) means the caller is not inside a
@@ -722,8 +722,8 @@ async def search_user_docs(
     ``withheld`` and ``note`` say so. If the project search found only such
     passages, that is the answer: other documents do not stand in for them.
     """
-    bge = get_bge()
-    if document_access.get_qdrant() is None or bge is None or not query:
+    encoder = get_doc_encoder()
+    if document_access.get_qdrant() is None or encoder is None or not query:
         return {"results": [], "sources_used": []}
 
     try:
@@ -731,10 +731,11 @@ async def search_user_docs(
         limit = max(50, 5 * top_k) if document_access.checks_registered() else top_k
 
         def _query(with_project: Optional[str]) -> list[dict]:
+            vector = encoder.encode(DOC_QUERY_PREFIX + query).tolist()
             where = document_access.search_filter(
                 user_email, conversation_id=conversation_id, project_id=with_project)
             out = []
-            for hit in document_access.query_points(bge.encode(query).tolist(), where, limit):
+            for hit in document_access.query_points(vector, where, limit):
                 payload = hit.payload or {}
                 out.append({
                     "score": float(hit.score),

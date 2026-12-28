@@ -16,7 +16,7 @@ document every option.
 |---|---|---|
 | `chats.db` rows | `merge_state.py db` | Source snapshotted and target backed up with the SQLite backup API; one transaction; refuses on schema mismatch, differing primary-key collisions, a message index slot already taken, or orphans; FTS checked before commit |
 | `user_docs/<user-hash>/<doc_id>/` | `merge_state.py files` | Never overwrites; sha256 per file; a doc id owned by another user is refused |
-| Qdrant `user_docs` points | `merge_state.py qdrant` | Vector config must match; differing point ids refused; a document already indexed under other point ids is refused, so chunks are never duplicated |
+| Qdrant `user_docs` points | `merge_state.py qdrant` | Vector config and encoder must match; differing point ids refused; a document already indexed under other point ids is refused, so chunks are never duplicated |
 
 Every step is a dry run until you add `--apply`, and a second run is a no-op.
 Reports print counts, ids and user hashes, never message text or addresses.
