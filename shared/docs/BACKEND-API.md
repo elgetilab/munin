@@ -2838,7 +2838,9 @@ prompt splits at its `=== END OUTPUT STYLE ===` and `=== TASK PLANNING ===`
 markers, and the turn uses `prefix(pin) + fragment(routed) + suffix(pin)`,
 i.e. the pinned (or base, when auto-routed) profile's voice and rules
 around the routed profile's task guidance. When pin and routed profile
-are the same this is just that profile's `params.system`. Around it,
+are the same this is just that profile's full prompt: `core_prompt.txt`
+with the profile's `params.domain` in it, or its `params.system` when the
+file carries a complete one. Around it,
 top to bottom:
 
 ```

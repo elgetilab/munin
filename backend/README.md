@@ -331,8 +331,13 @@ backbone beside production instead of swapping.
 three files in `../shared/personas/` (`chat`, `code`, `research`) are
 internal profiles the router picks per turn; users can force one for
 a turn with `/chat`, `/code` or `/research`. A new JSON file there
-does not appear in the UI. To change a profile's prompt or tools,
-edit its JSON and run `sudo ./deploy.sh personas && sudo ./deploy.sh
+does not appear in the UI. The general rules are the same for all
+profiles and live once, in `retrieval/core_prompt.txt`. A profile's JSON
+holds only its own part (`params.domain`), which takes the place of
+`{{DOMAIN}}` in the core when retrieval starts. A JSON file with a
+complete prompt in `params.system` also works and is used as it is.
+Retrieval does not start when the core file is missing or damaged.
+To change the rules, a profile's part or its tools, edit the file and run `sudo ./deploy.sh personas && sudo ./deploy.sh
 retrieval`. Personas are loaded once, when retrieval starts, so the
 restart is what makes the change live (and the persona files and the code
 must change together: the files carry placeholders the code fills in).

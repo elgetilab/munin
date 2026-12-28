@@ -4564,6 +4564,8 @@ async def startup():
         logger.info(
             "Loaded %d personas from %s", len(loaded), persona_module.PERSONAS_DIR
         )
+    except persona_module.CorePromptError:
+        raise  # do not start: the model would run with half a prompt
     except Exception:
         logger.exception("Failed to load personas")
 

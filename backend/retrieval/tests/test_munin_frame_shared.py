@@ -1,11 +1,12 @@
-"""Drift guard: the three Munin routing-profile files share ONE identical frame.
+"""The three Munin routing profiles share ONE identical frame.
 
 After consolidating Meitner/Turing/Curie into a single Munin identity
-(docs/paper-track/done/PERSONA-CONSOLIDATION-PLAN.md), chat/code/research.json carry the SAME
+(docs/paper-track/done/PERSONA-CONSOLIDATION-PLAN.md), chat/code/research have the SAME
 frame (prefix = identity + CORE RULES + OUTPUT STYLE; suffix = TASK PLANNING +
 DISCOVERING TOOLS) and differ ONLY in the per-profile fragment, sampling, and
-resident_tools. We keep three hand-maintained files (not one), so this test is
-the safeguard: edit the frame in one and forget the others -> CI fails.
+resident_tools. The frame is stored once, in core_prompt.txt; a persona file holds
+only its fragment (`params.domain`). This test fails when a complete prompt is
+pasted back into one of them.
 
 Run standalone or under pytest:
     python backend/retrieval/tests/test_munin_frame_shared.py
@@ -49,6 +50,10 @@ def _load(pid: str) -> dict:
     return json.loads((_SHARED / f"{pid}.json").read_text())
 
 
+def _load_joined(pid: str) -> dict:
+    return personas.join_core_prompt(_load(pid), personas.load_core_prompt())
+
+
 def test_all_three_are_named_munin():
     for pid in _PROFILES:
         assert _load(pid)["name"] == "Munin", f"{pid}.json name must be 'Munin'"
@@ -63,18 +68,19 @@ def test_internal_ids_unchanged():
 def test_frames_byte_identical():
     frames = {}
     for pid in _PROFILES:
-        pre, _frag, suf = personas.split_system_prompt(_load(pid))
+        assert "system" not in _load(pid)["params"], (
+            f"{pid}.json carries a complete prompt; it must hold only params.domain")
+        pre, _frag, suf = personas.split_system_prompt(_load_joined(pid))
         assert pre and suf, f"{pid}.json: empty frame (split markers missing?)"
         frames[pid] = (pre, suf)
     assert frames["chat"] == frames["code"] == frames["research"], (
-        "Munin frame has DRIFTED across the three profile files. Edit the frame "
-        "(prefix/suffix) identically in chat.json, code.json, AND research.json."
+        "Munin frame differs between the profiles. Edit it in core_prompt.txt only."
     )
 
 
 def test_fragments_differ():
     # the whole point: same frame, DIFFERENT task fragment per profile.
-    frags = {pid: personas.split_system_prompt(_load(pid))[1] for pid in _PROFILES}
+    frags = {pid: personas.split_system_prompt(_load_joined(pid))[1] for pid in _PROFILES}
     assert len({frags["chat"], frags["code"], frags["research"]}) == 3
 
 
