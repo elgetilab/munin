@@ -43,5 +43,11 @@ Operation: [DOCUMENT-INDEX.md](../ops/DOCUMENT-INDEX.md).
 
 The kit and PAPER.md say production serves Qwen3.8-27B. Since 2026-12-07 it serves
 Qwen4-35B-A3B (`qwen4-35b-a3b-nvfp4-abl`). The measured numbers stay valid for the backbone they name, but
-"what production serves" and "the production backbone" are no longer true. Whether the paper
-keeps Qwen3.8 as its headline or is measured again on Qwen4 is the authors' decision.
+"what production serves" and "the production backbone" are no longer true.
+
+**Decided 2026-12-29:** the eval suite will be changed and then everything is run again. So the
+old numbers and sentences are not patched one by one. For that run:
+
+- Name the backbone, the paper encoder and the document encoder in every scorecard's header.
+- Run it after the search switch above, so that one state of the system is measured.
+- Keep the benchmark account free of uploads, or say so where a track needs them.
