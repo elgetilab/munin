@@ -14,13 +14,14 @@ from typing import Any, Optional
 
 FORMAT = 1      # of the stored form below
 PARSER = 1      # raise it whenever the output for some file changes
-EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
+EXTENSIONS = (".pdf", ".docx", ".txt", ".md", ".eml")
 
 MAX_PAGES = 2000
 MAX_CHARS = 20_000_000
 MAX_BLOCKS = 200_000    # each is an object in the service's memory
 MAX_HEADING = 160       # every block repeats it; its own block has all of it
 MAX_HEADER = 1 << 12    # bytes
+MAX_NAMES = 2000        # bytes of it for the names of attachments
 
 _FIELD, _LINE = "\x1f", "\x1e"
 _ESCAPE = {0x1f: " ", 0x1e: " ", 0x0a: _LINE}
@@ -30,7 +31,10 @@ _ESCAPE = {0x1f: " ", 0x1e: " ", 0x0a: _LINE}
 STATUSES = ("ok", "damaged", "password", "limit", "crashed", "busy", "failed")
 NOT_STORED = ("busy", "failed")
 KINDS = ("text", "heading", "table")
-WARNINGS = ("pages_cut", "text_cut", "page_failed", "plain")
+# Of mails: the text is encrypted, or packed into the signature, or its plain version says
+# something else than the HTML that is read.
+WARNINGS = ("pages_cut", "text_cut", "page_failed", "plain", "encrypted", "sealed", "other_text")
+META = ("pages", "pages_read", "ocr", "hidden", "mail", "attachments", "attachment_names")
 REASONS = ("invisible", "colour", "tiny", "outside", "clipped", "transparent")
 
 
@@ -62,7 +66,9 @@ class Block:
 @dataclass
 class Parsed:
     """``meta``: ``pages`` and ``pages_read`` of a PDF, ``ocr`` if the text comes
-    from an OCR copy, ``hidden`` with the number of characters left out per reason."""
+    from an OCR copy, ``hidden`` with the number of characters left out per reason.
+    ``mail`` if it is one, with the number of its ``attachments`` and as many
+    ``attachment_names`` as fit."""
     status: str
     blocks: list[Block] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
@@ -106,15 +112,15 @@ def load_header(line: bytes) -> dict:
     h = json.loads(line)
     if not isinstance(h, dict) or h.get("format") != FORMAT:
         raise ValueError("not a stored document")
-    hidden, warnings = h.get("hidden") or {}, h.get("warnings")
+    hidden, warnings, names = h.get("hidden") or {}, h.get("warnings"), h.get("attachment_names") or []
     if not (_is(h.get("parser"), int, False) and h.get("status") in STATUSES
-            and all(_is(h.get(k), int) for k in ("pages", "pages_read")) and _is(h.get("chars"), int, False)
-            and _is(h.get("ocr"), bool)
+            and all(_is(h.get(k), int) for k in ("pages", "pages_read", "attachments")) and _is(h.get("chars"), int, False)
+            and _is(h.get("ocr"), bool) and _is(h.get("mail"), bool)
+            and isinstance(names, list) and all(isinstance(n, str) for n in names)
             and isinstance(hidden, dict) and all(k in REASONS and _is(v, int, False) for k, v in hidden.items())
             and isinstance(warnings, list) and all(w in WARNINGS for w in warnings)):
         raise ValueError("a header with wrong values")
-    return {k: h[k] for k in ("parser", "status", "pages", "pages_read", "chars", "ocr", "hidden", "warnings")
-            if h.get(k) is not None}
+    return {k: h[k] for k in ("parser", "status", *META, "chars", "warnings") if h.get(k) is not None}
 
 
 def load(data: bytes) -> Parsed:
@@ -133,5 +139,5 @@ def load(data: bytes) -> Parsed:
         blocks.append(Block(text, kind, int(page) if page else None, heading or None, sheet or None, cells or None))
     if sum(len(b.text) for b in blocks) != h["chars"]:
         raise ValueError("a part of the text is missing")
-    return Parsed(h["status"], blocks, {k: h[k] for k in ("pages", "pages_read", "ocr", "hidden") if k in h},
+    return Parsed(h["status"], blocks, {k: h[k] for k in META if k in h},
                   h["warnings"], h["parser"])

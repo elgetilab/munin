@@ -40,6 +40,10 @@ addresses to account numbers. Without it people see an empty account.
   limits on memory, time and pages. Table rows of a PDF stay rows. Text a reader cannot see
   is left out of the search and the prompt, and the document list says so. The list and the
   upload line say why a file could not be read.
+- Uploaded mails (`.eml`) are read and searchable: subject, people, date, text and the names of the
+  attachments. The attachments themselves are not read, and Munin says so. Mails uploaded
+  before need `reindex_user_docs.py` once
+  ([docs/ops/DOCUMENT-INDEX.md](docs/ops/DOCUMENT-INDEX.md), "Mails from before").
 - `reparse_user_docs.py` reads documents from before the upgrade again (`--dry-run` first).
   Without it each is read when it is next used. The search index does not change; a document
   is searchable by its new text after it is uploaded again.

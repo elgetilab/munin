@@ -45,6 +45,15 @@ def _small_docx() -> bytes:
     return out.getvalue()
 
 
+_SMALL_MAIL = b"""Subject: =?utf-8?B?d2FybQ==?=
+Date: Mon, 6 Oct 2025 09:12:00 +0200
+Content-Type: text/html; charset=cp1252
+Content-Transfer-Encoding: quoted-printable
+
+<style>p {color: #000}</style><p>warm=20up</p>
+"""
+
+
 def lock_down(parent: int) -> None:
     """After the imports: /root, where the packages lie, is closed to other users."""
     with open("/proc/self/oom_score_adj", "w") as f:
@@ -89,6 +98,12 @@ def main() -> int:
             from docparse import word
             read = word.parse
             if read(_small_docx()).text() != "warm up":
+                return EXIT_NOT_READY
+        elif ext == ".eml":
+            from docparse import mail
+            mail.prepare()
+            read = mail.parse
+            if not read(_SMALL_MAIL).text().endswith("warm up"):
                 return EXIT_NOT_READY
         else:
             from docparse import plain

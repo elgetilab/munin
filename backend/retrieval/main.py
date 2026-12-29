@@ -1841,7 +1841,7 @@ async def api_chat_completions(request: Request):
                     )
             elif btype == "document":
                 # A reference to an already-uploaded text document
-                # (.pdf/.txt/.md/.docx). chat_service resolves it to the
+                # (.pdf/.txt/.md/.docx/.eml). chat_service resolves it to the
                 # document's extracted text. Deliberately NOT counted
                 # against the image cap. See chat_service.py
                 # _resolve_user_content_images.
@@ -3125,8 +3125,9 @@ async def api_upload_document(
             status_code=400,
             detail={"error": {"message": "Uploaded file is empty"}},
         )
-    is_data = document_store.is_data_file(file.filename)
-    limit = MAX_DATA_UPLOAD_BYTES if is_data else MAX_UPLOAD_BYTES
+    # A mail is a document, but its attachments are inside, and they are not read.
+    is_large = document_store.is_data_file(file.filename) or file.filename.lower().endswith(".eml")
+    limit = MAX_DATA_UPLOAD_BYTES if is_large else MAX_UPLOAD_BYTES
     if len(contents) > limit:
         raise HTTPException(
             status_code=413,

@@ -166,3 +166,83 @@ strictly. DOCX fell from 0.542 to 0.521 (visible to the model 0.417 to 0.396) an
   liteparse longer than the limit, and it cannot be stopped. The document then has the status
   `limit` and no text.
 - DOCX headers, footers, footnotes, text boxes and tables inside a cell are not read.
+
+## Mails (F6, built 2026-12-29)
+
+`mail.py` and `html.py`, with Python's `email` package and lxml, both there before. A mail is a
+document like a DOCX: it is searched, and its text is pasted into the prompt under the usual
+limits. Code gets the file as it was uploaded, so a script can still take an attachment out.
+
+- **One text:** subject, from, to, cc, date, the names of the attachments, then what the mail says.
+  Mails that were forwarded as a file (`message/rfc822`) follow in the same way.
+- **HTML goes before plain text** where a mail has both. The task asked for the opposite. Mail programs show the
+  HTML, so the plain part can carry words that no reader ever sees, and it has lost the rows of the
+  tables. The plain part is taken when the HTML has no text. When most words of the plain part are not in
+  the HTML ("Please view this mail as plain text"), it is still left out, but Munin says so (`other_text`).
+- **Nothing is fetched.** Pictures, styles and links are never opened, and the child has no network.
+- **Text a person cannot see** counts under the same reasons as in PDF and DOCX, also when a
+  `<style>` rule hides it. What is not understood hides nothing; the ways to hide text that are not
+  recognised are listed below.
+- **Tables** keep their rows. A table that only places things on the page is read as text.
+- **Attachments** are named, not read. The names are in the text, so they can be searched, and in the stored
+  header (`attachments`, `attachment_names`), so the upload line and the list say "This mail has 2
+  attachments that were not read: a.pdf, b.xlsx." Munin's own line above the text in the prompt
+  gives only their number: the sender chose the names, and there they would read like words of
+  Munin. The model has them from the text. Pictures shown in the text are named there, not
+  counted: most are logos.
+- **Who, when and about what** is the `heading` of every block. `doc_chunks.by_message` cuts each
+  message of a thread on its own and puts that line before every passage that does not say it
+  itself. So a hit shows it with both indexes, without a new field. An older mail below the answer
+  is recognised by the header lines that Outlook and others write, or by a line with a date and a
+  colon above a quote. Where answers stand between quoted lines nothing is divided. After 500 messages
+  in one mail the rest is cut like one text, without that line: each message makes a passage, and
+  a small file could make tens of thousands.
+- **Quoted text stays.** Twenty answers bring the first mail twenty times. No rule was found that is simple
+  and never removes the only copy.
+- **Encrypted mails** say so, and only their header is read. So does a mail whose text is packed into its
+  S/MIME signature. This is also a line of the text, because a search hit and the `source` tool show nothing else.
+- **Character sets** often have the wrong name. A name is taken for the larger set that programs
+  mean by it (`gb2312` for GB18030, `shift_jis` for cp932), and single broken letters do not change the set.
+- **Size limit** 100 MB as for data files, because the attachments are inside. Their content is cut
+  out before the mail is taken apart: 97 MB take 0.6 s and about 300 MB of memory.
+
+**Search track.** Of the 13 questions about mails, 13 answers are in the index (before: 0) and 11 are among the
+first ten passages, with both encoders. These are only 4 mails, written by one program, all short plain
+text. HTML, threads, attachments and damaged mails are tested on invented mails in
+`test_docparse_mail.py`, built the way common programs write them. No real mail was tried.
+"No other format gets worse" is **not met** when read strictly, on both sets together:
+
+| Encoder | Lost | Why |
+|---|---|---|
+| granite-107m | ds015 (PDF), first five and first ten | "Are domestic flights reimbursed for business trips?": the mail about a rejected travel claim is a new hit on the same subject and takes place 2. That alone costs the right passage one step of its score. It had the same score as 11 passages of two files whose names share a word with the question, and stood first among them, so now all 11 are above it: place 5 to 17, its file 2 to 3 |
+| bge-base | en2-109 and en2-111 (PDF), first five | two mails, about travel money and a guest, stand above: place 4 to 6 |
+| bge-base | en2-282 (TXT), first five | one mail stands above: place 5 to 6. A file name is asked for, which this index finds badly |
+
+In return a DOCX question came into the first ten with granite-107m, and with bge-base the model sees the
+answer to three more DOCX questions. All other formats have the same passages as before.
+
+Two files also left the first ten files with bge-base, because mails stand above them now (place 10 to 12). Their right passage was
+not among the first ten before either: en2-274 (TXT, both sets) and ds064 (DOCX, first set alone).
+
+**Open, for the search and not for mails:** many passages of one file can have equal scores, and
+any new file above such a group can push a good hit out of the first ten, as in ds015.
+
+**Known limits of mails**
+- Addresses behind links are not in the text, as in DOCX.
+- Text that is only in the plain part of a mail with HTML is not read. Munin says so only when most of the
+  words are missing, so a single added sentence goes unnoticed.
+- Hidden text is not recognised when it is hidden by its place, by layers, `clip`, `transform`, `mso-hide`
+  (only Outlook hides it), a colour in `hsl()` or in percent, the colour of a picture, or
+  a rule inside `@media`. If such a rule sets a background, white text of that mail counts as visible.
+- An attachment is not cut out first when it is stored without base64, or when it is plain text or HTML
+  and only its name shows that it is an attachment. 80 MB of it were read, 95 MB ended with `limit`.
+- Outlook's own format inside a mail (`winmail.dat`) is an attachment. So is an invitation (`text/calendar`).
+- Header lines above older mails are known in English, German, French, Spanish, Italian and Dutch.
+- What a mail asks for reaches the model like the text of any document. Nothing in the prompt
+  says yet that such text is no instruction: that is B9, which has to include mails.
+
+**What later slices can use.** F2: `mail._read` is the one place where a part is found to be an
+attachment. Its bytes are in the part, but `_without_content` removes them first, so F2 has to keep those it
+wants to read, within the memory of the child. MSG can fill the same fields and use `_Reader.body`
+and `html.read`. G3: a connector can store each message as an `.eml` and gets all of this. Threads across
+several files are not joined, and `Message-ID` and `References` are not kept.

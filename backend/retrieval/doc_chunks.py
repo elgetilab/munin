@@ -8,10 +8,15 @@ from __future__ import annotations
 import re
 from bisect import bisect_right
 from dataclasses import dataclass, field
-from typing import Iterator
+from typing import Callable, Iterator
 
+import doc_keywords
 import docparse
 
+# Kept free for the line that by_message adds. It has at most docparse.MAX_HEADING characters,
+# and nearly always fewer tokens than this; if not, the encoder leaves out the end of a passage.
+TITLE_TOKENS = 64
+MAX_MESSAGES = 500      # of one mail that are cut on their own: each makes a passage or more
 OVERLAP = 0.1   # as chunk_text: 50 of 512
 # The tokenizer returns a Python object per token. For a 20 MB text that would be a gigabyte
 # at once, so longer ones are cut in pieces of this many characters, without an overlap there.
@@ -114,6 +119,30 @@ def split(doc: docparse.Parsed, tokenizer, max_tokens: int) -> list[Passage]:
                      "heading": a[2].text[:docparse.MAX_HEADING] if own else a[2].heading,
                      "sheet": a[2].sheet}
             out.append(Passage(text[start:end], {k: v for k, v in place.items() if v is not None}))
+    return out
+
+
+def by_message(doc: docparse.Parsed, cut: Callable[[docparse.Parsed], list[Passage]]) -> list[Passage]:
+    """The passages of a mail. None spans two messages of a thread, and each says who wrote
+    it, when and about what: the title of the message (Block.heading) goes before those that
+    do not. ``start`` and ``end`` are the place of the text without the title. What comes
+    after MAX_MESSAGES is cut like one text without a title."""
+    messages: list[tuple[str, list]] = []
+    for b in doc.blocks:
+        if len(messages) <= MAX_MESSAGES and (not messages or messages[-1][0] != (b.heading or "")):
+            messages.append((b.heading or "" if len(messages) < MAX_MESSAGES else "", []))
+        messages[-1][1].append(b)
+    out, at = [], 0
+    for title, blocks in messages:
+        message = docparse.Parsed("ok", blocks)
+        for p in cut(message):
+            if not set(doc_keywords.terms(title)) <= set(doc_keywords.terms(p.text)):
+                p.text = f"{title}\n\n{p.text}"
+            for end in ("start", "end"):
+                if end in p.place:
+                    p.place[end] += at
+            out.append(p)
+        at += len(message.text()) + 2
     return out
 
 

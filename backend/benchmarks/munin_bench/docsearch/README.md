@@ -131,6 +131,9 @@ MODELS=/some/folder DOC_ENCODER=granite-107m backend/benchmarks/munin_bench/docs
 ```
 
 In C5 this gave the same result for every question as the arm chosen in C4, on both sets.
+Since F6 mails (`.eml`) are read: `2026-12-29_docsearch-f6-{granite-107m,bge-base}.json`, both sets.
+The two sets have 4 mails with 13 questions, all short plain text from one program, so they say little about
+real mails. What moved and why: [ADR 0013](../../../../docs/adr/0013-document-parsing.md), "Mails".
 
 ## Arms
 
