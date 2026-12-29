@@ -110,6 +110,8 @@ Terms used throughout, in the sense the repository uses them.
 - **Retrieval encoder**: BGE-large-en-v1.5 (1024d, Qdrant collection `papers_bge`)
   since the 2026-07-06 production cutover; SPECTER-v1 (768d, collection `papers`)
   before it. **The two are never pooled.** Every results table states its encoder.
+  Uploaded documents have an encoder of their own, which changed on 2026-12-29 (`01-SYSTEM.md`,
+  `05-RESULTS.md` R8); no other result depends on it.
 - **Corpus**: 68,462 papers at the 2026-07 runs (68,436 at the 2026-08-03
   author audit); 68,863 entries at 2026-08-28, the nearest recorded count to
   the 2026-08-26 re-measurement.

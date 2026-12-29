@@ -29,6 +29,10 @@ encoder throughout is BGE-large-en-v1.5
 because the two are not comparable and were never meant to be pooled.
 Corpus at time of writing: 68,462 papers.
 
+Uploaded documents have an encoder of their own, which changed on 2026-12-29. No claim below
+depends on it; what the paper has to say differently is in
+[DOCUMENT-ENCODER-CHANGE.md](docs/paper-track/DOCUMENT-ENCODER-CHANGE.md).
+
 **A third backbone from a different lab was measured on 2026-09-16:**
 `gpt-oss-20b` (`openai/gpt-oss-20b`, 21B MoE with 3.6B active, native
 MXFP4, text only), run as an eval-only instance beside production with the
