@@ -203,10 +203,18 @@ file.
 dashboard, first call and later calls apart. A missing figure is "unknown", not zero.
 Collect a baseline before B4. This also answers the open question in the weighted-quota
 decision (DECISIONS.md, 2026-12).
+Built 2026-12-29, without a store change: the counter `munin_prompt_cache_tokens_total` in
+Prometheus and two charts on the Metrics tab. `/v1` requests are counted apart. vLLM before
+0.33 leaves the figure out when nothing was cached, so there a cold call is "unknown" and
+the share reads too high. Open: figures from production. A baseline from before B4 needs B3
+to be deployed first, on its own.
 
 **B4.** Date instead of minute. Drop the handoff note when both profiles carry the same
 name. Keep memory in a fixed order. Remove advice to "switch personas", which users can
 no longer do (`capabilities.py:54` and two personas).
+Built 2026-12-29. The exact time comes from `run_python`; where that is missing or refused
+(private chats) the prompt says the model cannot see it. `test_prompt_stability.py` drives
+real turns and fails when the start of the prompt changes between them.
 
 **B5.** One builder returns the stable part and the per-turn part. The per-turn part goes
 into the new user message for the model only and is never saved. Move one block per
@@ -214,10 +222,17 @@ commit: scripts, sources, artifacts, plan. Then put project, profile and memory 
 persona. Token budgeting has to count the new part. *Done when:* the cached share of a
 normal follow-up turn is clearly above B3's baseline and the checks in ADR 0004 hold. If
 B3 shows little to gain, stop after B4.
+Not built. Measured offline 2026-12-29, the recommendation is not to move blocks into the
+user message. Placing project, profile, memory, artifacts and plan (all five, in this order)
+after the persona gives the same gain except for a pasted paper, and can be a small slice of
+its own, with a run of the evals. Without artifacts and plan, tool chats gain little:
+[ADR 0009](adr/0009-prompt-layout.md), "Measured".
 
 **B6.** Keep tools the conversation has actually called. The final round keeps the tool
 list and forbids calls, instead of dropping the list, which misses the cache on the
 longest prompt of the turn. Trimming frees a larger block once the limit is crossed.
+Not built. Measured offline 2026-12-29, the recommendation is to build only the final round:
+[ADR 0009](adr/0009-prompt-layout.md), "Measured".
 
 **B7.** `userfail` accepts an outside folder, id prefix, registered checks and
 categories, an output folder and a judge endpoint. The scorecard records the judge.
@@ -605,7 +620,7 @@ otherwise.
 | 1 | Version of the first milestone? | **Decided 2026-12-27:** v1.1.0 if one command upgrades v1.0.0 without loss, else v2.0.0 |
 | 2 | Publish images or packages? | **Decided 2026-12-27:** images from v1.1.0 on, no Python packages |
 | 3 | May GPU time go to the Qwen4 baseline (A4)? | **Decided 2026-12-27:** yes, and SLURM jobs on the second node may serve a model for it |
-| 4 | When may vLLM restart for the cache figures (B3)? | At the next planned restart |
+| 4 | When may vLLM restart for the cache figures (B3)? | At the next planned restart. Until then the charts say "unknown" |
 | 5 | Re-parse documents uploaded before C3? | Yes, by an operator command with a dry run |
 | 6 | Allow GPL or AGPL in newly shipped dependencies? | No. This rules out PyMuPDF and `extract-msg` |
 | 7 | Who may share with a group, and with everyone? | Members with their own groups; admins with everyone |

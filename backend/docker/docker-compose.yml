@@ -894,6 +894,7 @@ services:
       --max-num-seqs ${VLLM_MAX_NUM_SEQS:-2}
       --kv-cache-dtype ${VLLM_KV_CACHE_DTYPE:-fp8}
       --enable-auto-tool-choice
+      --enable-prompt-tokens-details
       --tool-call-parser ${VLLM_TOOL_PARSER:-qwen3_xml}
       --reasoning-parser ${VLLM_REASONING_PARSER:-qwen3}
       ${VLLM_EXTRA_ARGS:-}

@@ -58,6 +58,15 @@ vllm_tokens_total = Counter(
     labelnames=("purpose", "kind"),  # kind = prompt | completion
 )
 
+prompt_cache_tokens_total = Counter(
+    "munin_prompt_cache_tokens_total",
+    "Prompt tokens by what the server's prefix cache did with them. unknown: the "
+    "server did not say (vLLM needs --enable-prompt-tokens-details).",
+    # call = first | later | wrap_up (of a chat turn) | other | api (/v1)
+    # state = cached | uncached | unknown
+    labelnames=("call", "model", "state"),
+)
+
 # Phase 3.4: a role mapped to another model (the orchestrator on Flash).
 llm_role_fallback_total = Counter(
     "munin_llm_role_fallback_total",
@@ -156,6 +165,22 @@ def observe_vllm_tokens(purpose: str, prompt: int, completion: int) -> None:
         vllm_tokens_total.labels(purpose=purpose, kind="prompt").inc(prompt)
     if completion:
         vllm_tokens_total.labels(purpose=purpose, kind="completion").inc(completion)
+
+
+def observe_prompt_cache(call: str, model: Optional[str], prompt: int,
+                         cached: Optional[int]) -> None:
+    """``cached`` None is counted as unknown, never as zero. A known figure
+    touches both states, so a share of 0 % is drawn and not missing."""
+    def add(state: str, n: int) -> None:
+        prompt_cache_tokens_total.labels(
+            call=call, model=model if isinstance(model, str) and model else "unknown",
+            state=state).inc(n)
+    if cached is None:
+        add("unknown", max(0, prompt))
+    else:
+        cached = min(cached, prompt)
+        add("cached", cached)
+        add("uncached", prompt - cached)
 
 
 def observe_tool(name: str, outcome: str, duration: float) -> None:

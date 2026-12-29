@@ -61,6 +61,8 @@ addresses to account numbers. Without it people see an empty account.
   is searchable by its new text after it is uploaded again.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
+- The admin page shows how much of each prompt the model server had in its cache. The figures
+  start after a restart of vLLM with the new start scripts; until then they are "unknown".
 
 ### Changed
 
@@ -93,6 +95,9 @@ addresses to account numbers. Without it people see an empty account.
   `web_fetch` does.
 - Every tool call has a time limit (1 to 15 minutes, by tool) and a size limit for its
   stored result. Database lookups, encoding and page parsing no longer hold up other chats.
+- The prompt names the date and no longer the minute, so a follow-up question reuses the
+  history the model server has read. For the exact time the model runs code.
+- Munin no longer advises switching personas, which people cannot do.
 - `compute` no longer runs at the same time as `run_python` in one chat.
 - The chat page has a Content-Security-Policy (`frontend/caddy/chat-csp.caddy`).
 

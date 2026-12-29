@@ -37,12 +37,14 @@ REFERENCE_ENV = {
 # every version is bumped.
 # Renewed 2026-12-28 for the persona changes of November: this file was imported
 # but never run in CI until then.
+# chat and research changed on purpose 2026-12-29: they told the user to switch
+# to another persona, which the user cannot do (B4).
 MEASURED_SHA256 = {
-    "chat.json": "eb06ce3a8d4f20a1ff16d79e4cce3a5bc43b77851095be2f3c8e0ddec747e0cc",
+    "chat.json": "e1ecf82ef158f43ddb02ec5981c2149a8332db4cbd38b09b142886350fc4f590",
     "code.json": "a87a0e0e6ccc52a37b383201c81e7bc03957be57d8d43f678be6bf604bb98e58",
     # Changed on purpose 2026-10-15: `search` is the primary search tool, so
     # the "ALWAYS pass `queries`" and "paper_search first" guidance went.
-    "research.json": "aa0d3fd4effb7513eecd334e499ba1783fadc1336a37f7172cb4e3655c1c0a32",
+    "research.json": "cf1887645c67ae7a5002b499774acd1fa587893af738579e58c94eaeeca5d194",
 }
 
 

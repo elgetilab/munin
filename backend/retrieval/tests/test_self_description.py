@@ -141,6 +141,13 @@ def test_every_faq_topic_is_well_formed():
     return _check("every faq topic has a question and an answer", not bad, f"bad: {bad}")
 
 
+def test_faq_does_not_offer_a_persona():
+    """Munin routes each message; there is no persona left to pick or pin."""
+    bad = [k for k, v in _topics().items()
+           if "persona" in (v.get("question", "") + v.get("answer", "")).lower()]
+    return _check("no faq topic offers a persona", not bad, f"bad: {bad}")
+
+
 def test_faq_answers_stay_within_budget():
     """The whole file is not injected into the prompt, but a long answer still
     costs a tool result. The existing corpus sits at 500-660 chars; this catches
@@ -151,6 +158,7 @@ def test_faq_answers_stay_within_budget():
 
 
 TESTS = [
+    test_faq_does_not_offer_a_persona,
     test_features_mention_tag_scoping,
     test_features_mention_the_knowledge_page,
     test_features_say_tags_scope_corpus_only,

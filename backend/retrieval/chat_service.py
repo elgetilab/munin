@@ -2863,11 +2863,20 @@ async def _build_full_system_prompt(
                 else project_block
             )
 
+    # The date, not the time: everything after a changing minute, the whole
+    # history included, was read again on every turn (ADR 0009).
     now_local = datetime.now().astimezone()
+    exact_time = (
+        "Only if the exact time matters, get it with run_python "
+        "(datetime.now(timezone.utc)). "
+        if not ephemeral and "run_python" in MCP_TOOLS else
+        "You cannot see the exact time; say so if it matters. "
+    )
     ambient = (
         f"Current date: {now_local.strftime('%A, %B %d, %Y')} "
-        f"({now_local.strftime('%Y-%m-%d %H:%M %Z')}). "
+        f"({now_local.strftime('%Y-%m-%d, time zone %Z')}). "
         "Use this directly — do not search the web for the date. "
+        f"{exact_time}"
         "The full history of THIS conversation is provided above; you can "
         "read every earlier turn in it. Do not tell the user you have no "
         "memory of the current conversation (you may lack access to other, "

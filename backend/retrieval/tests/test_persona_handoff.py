@@ -24,6 +24,7 @@ import shutil
 import tempfile
 import traceback
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -94,6 +95,17 @@ def test_handoff_note_dedups_and_filters() -> bool:
     )
     return _check("handoff note dedups priors and excludes the active persona",
                   ok, repr(note))
+
+
+def test_handoff_note_none_when_the_names_are_the_same() -> bool:
+    """Munin's three profiles are all called Munin: there is no hand-off to tell."""
+    named = {"chat": {"name": "Munin"}, "code": {"name": "Munin"}, "lab": {"name": "Lab - Bench"}}
+    with patch.object(personas, "_personas", named):
+        same = persona_handoff_note("code", ["chat", "code"])
+        other = persona_handoff_note("lab", ["chat", "code"])
+    return _check("no note between profiles of one name; one name listed once",
+                  same is None and other is not None and "authored by Munin; you are now Lab" in other,
+                  f"same={same!r} other={other!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -212,6 +224,7 @@ TESTS = [
     test_handoff_note_replayed_history,
     test_handoff_note_none_when_single_persona,
     test_handoff_note_dedups_and_filters,
+    test_handoff_note_none_when_the_names_are_the_same,
     test_assemble_context_injects_marker_on_mixed_persona,
     test_assemble_context_no_marker_single_persona,
     test_assemble_context_no_marker_legacy_null_persona,
