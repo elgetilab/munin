@@ -131,6 +131,9 @@ MODELS=/some/folder DOC_ENCODER=granite-107m backend/benchmarks/munin_bench/docs
 ```
 
 In C5 this gave the same result for every question as the arm chosen in C4, on both sets.
+Since F6 mails (`.eml`) are read: `2026-12-29_docsearch-f6-{granite-107m,bge-base}.json`, both sets.
+The two sets have 4 mails with 13 questions, all short plain text from one program, so they say little about
+real mails. What moved and why: [ADR 0013](../../../../docs/adr/0013-document-parsing.md), "Mails".
 
 ## Arms
 
@@ -180,6 +183,8 @@ ARM_MODELS=... backend/benchmarks/munin_bench/docsearch/server.sh --encoder NAME
 
 ## Limits
 
+- Spreadsheets: 19 XLSX files with 42 questions in both sets, all from one generator, all small
+  lists. There is no XLS or CSV file and no large export. `test_docparse_sheets.py` covers those.
 - One question is worth 0.7 points overall and 1.6 points within one language. Slices by
   format have as few as 5 questions: read them as hints.
 - Files are short (at most a few pages) and there are only 100. Large collections are harder.

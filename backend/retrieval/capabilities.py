@@ -47,7 +47,7 @@ _NO_CORPUS_FEATURES = (
     "instance. Papers are found through web search and Semantic Scholar instead",
 )
 _STATIC_FEATURES = (
-    "Upload documents (PDF, TXT, MD, DOCX, PNG, JPG, WEBP) via the + button",
+    "Upload documents (PDF, TXT, MD, DOCX, EML, XLSX, XLS, CSV, PNG, JPG, WEBP) via the + button",
     "Show proteins in an interactive 3D viewer in the chat, from a PDB id or an "
     "AlphaFold model",
     *(_CORPUS_FEATURES if os.getenv("MUNIN_CORPUS", "1") != "0" else _NO_CORPUS_FEATURES),

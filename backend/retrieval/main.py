@@ -1841,7 +1841,7 @@ async def api_chat_completions(request: Request):
                     )
             elif btype == "document":
                 # A reference to an already-uploaded text document
-                # (.pdf/.txt/.md/.docx). chat_service resolves it to the
+                # (.pdf/.txt/.md/.docx/.eml). chat_service resolves it to the
                 # document's extracted text. Deliberately NOT counted
                 # against the image cap. See chat_service.py
                 # _resolve_user_content_images.
@@ -3076,7 +3076,7 @@ async def api_get_bundle(conversation_id: str, request: Request, ids: Optional[s
 # ==============================================================================
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # Frontend enforces 50 MB; mirror on server.
 # Data files (instrument exports, spreadsheets, zipped NMR experiments) go to
-# the code sandbox, which takes up to 100 MB per file.
+# the code sandbox (spreadsheets are searchable too), which takes up to 100 MB per file.
 MAX_DATA_UPLOAD_BYTES = 100 * 1024 * 1024
 _UPLOAD_ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 upload_tracker = UploadTracker()
@@ -3125,8 +3125,9 @@ async def api_upload_document(
             status_code=400,
             detail={"error": {"message": "Uploaded file is empty"}},
         )
-    is_data = document_store.is_data_file(file.filename)
-    limit = MAX_DATA_UPLOAD_BYTES if is_data else MAX_UPLOAD_BYTES
+    # A mail is a document, but its attachments are inside, and they are not read.
+    is_large = document_store.is_data_file(file.filename) or file.filename.lower().endswith(".eml")
+    limit = MAX_DATA_UPLOAD_BYTES if is_large else MAX_UPLOAD_BYTES
     if len(contents) > limit:
         raise HTTPException(
             status_code=413,
@@ -3140,6 +3141,7 @@ async def api_upload_document(
             user_email=user_email,
             conversation_id=conversation_id,
             project_id=project_id,
+            wait=False,
         )
         if upload_id:
             if upload_tracker.is_cancelled(user_email, upload_id):
@@ -3156,7 +3158,8 @@ async def api_upload_document(
         # list_documents reflects that. Scheduling lives here rather than in
         # document_store so that module stays free of request-lifecycle
         # concerns and remains callable from the maintenance sweep.
-        # A document that found the parser busy is read afterwards in the same way.
+        # A document that found the parser busy is read afterwards in the same way, and so is
+        # a large spreadsheet.
         ocr, later = result.pop("ocr_pending", False), result.pop("read_pending", False)
         if ocr or later:
             background.add_task(

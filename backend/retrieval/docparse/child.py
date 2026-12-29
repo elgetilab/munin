@@ -36,13 +36,35 @@ _SMALL = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type
           b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n")
 
 
-def _small_docx() -> bytes:
+def _zipped(parts: dict) -> bytes:
     import io
     import zipfile
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("word/document.xml", "<d><body><p><r><t>warm up</t></r></p></body></d>")
+        for name, content in parts.items():
+            z.writestr(name, content)
     return out.getvalue()
+
+
+def _small_docx() -> bytes:
+    return _zipped({"word/document.xml": "<d><body><p><r><t>warm up</t></r></p></body></d>"})
+
+
+def _small_xlsx() -> bytes:
+    return _zipped({
+        "_rels/.rels": '<r><a Id="a" Type="/officeDocument" Target="b.xml"/></r>',
+        "_rels/b.xml.rels": '<r><a Id="s" Type="/worksheet" Target="s.xml"/></r>',
+        "b.xml": '<workbook><sheets><sheet name="s" id="s"/></sheets></workbook>',
+        "s.xml": '<w xmlns="x"><row><c t="inlineStr"><is><t>warm up</t></is></c></row></w>'})
+
+
+_SMALL_MAIL = b"""Subject: =?utf-8?B?d2FybQ==?=
+Date: Mon, 6 Oct 2025 09:12:00 +0200
+Content-Type: text/html; charset=cp1252
+Content-Transfer-Encoding: quoted-printable
+
+<style>p {color: #000}</style><p>warm=20up</p>
+"""
 
 
 def lock_down(parent: int) -> None:
@@ -74,9 +96,11 @@ def lock_down(parent: int) -> None:
 
 def main() -> int:
     ext, parent = sys.argv[1], int(sys.argv[2])
+    started = time.monotonic()
     try:
         # Appended: a module of the service must not stand in for one of a library.
         sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from docparse import SHEETS
         for name in ("utf_16_le", "latin_1", "idna", "cp437"):
             codecs.lookup(name)
         if ext == ".pdf":
@@ -89,6 +113,24 @@ def main() -> int:
             from docparse import word
             read = word.parse
             if read(_small_docx()).text() != "warm up":
+                return EXIT_NOT_READY
+        elif ext in SHEETS:
+            for name in ("utf_8_sig", "utf_16", "utf_16_be", "ascii", "mac_roman", "mac_greek", "mac_cyrillic",
+                         "mac_latin2", "mac_iceland", "mac_turkish"):
+                codecs.lookup(name)
+            # An XLS of Excel 95 or a small program names one of these for its texts.
+            for page in (437, 850, 852, 855, 857, 860, 861, 862, 863, 865, 866, 869, 874,
+                         932, 936, 949, 950, *range(1250, 1259)):
+                codecs.lookup(f"cp{page}")
+            from docparse import sheets
+            if sheets.parse(_small_xlsx(), started + 5).text() != "warm up":
+                return EXIT_NOT_READY
+            read = lambda data: sheets.parse(data, started + READ_S)  # noqa: E731
+        elif ext == ".eml":
+            from docparse import mail
+            mail.prepare()
+            read = mail.parse
+            if not read(_SMALL_MAIL).text().endswith("warm up"):
                 return EXIT_NOT_READY
         else:
             from docparse import plain

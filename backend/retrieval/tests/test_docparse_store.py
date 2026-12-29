@@ -312,7 +312,7 @@ def test_a_scan_shows_its_ocr_text_once_it_is_there():
 def test_the_list_says_what_was_left_out_and_why():
     async def body():
         for name, data in (("good.pdf", GOOD), ("hidden.pdf", HIDDEN), ("bad.pdf", b"nothing"), ("empty.docx", docx(p(r("")))),
-                           ("plate.xlsx", b"PK"), ("nmr.zip", b"PK"), ("gel.png", t.PNG)):
+                           ("plate.h5", b"PK"), ("nmr.zip", b"PK"), ("gel.png", t.PNG)):
             up = await upload(name, data)
             if name == "hidden.pdf":
                 assert up["hidden_text"] is True and up["note"].endswith("It was left out.") and "reason" not in up
@@ -320,7 +320,7 @@ def test_the_list_says_what_was_left_out_and_why():
         assert by["hidden.pdf"]["hidden_text"] is True and by["hidden.pdf"]["status"] == "embedded"
         assert by["bad.pdf"]["reason"] == "damaged" and "not a real PDF" in by["bad.pdf"]["note"]
         assert by["empty.docx"]["reason"] == "no_text_extracted"
-        assert not {"reason", "note", "hidden_text"} & (set(by["good.pdf"]) | set(by["plate.xlsx"]) | set(by["gel.png"]))
+        assert not {"reason", "note", "hidden_text"} & (set(by["good.pdf"]) | set(by["plate.h5"]) | set(by["gel.png"]))
         token = current_user_email.set(ANN)
         try:
             got = await documents.list_documents()
@@ -329,7 +329,7 @@ def test_the_list_says_what_was_left_out_and_why():
             current_user_email.reset(token)
         note = got["note_unsearchable"]
         assert note.startswith("2 text document(s)") and "bad.pdf: The file is damaged" in note
-        assert "2 of these are data files, stored for code (nmr.zip, plate.xlsx)" in note
+        assert "2 of these are data files, stored for code (nmr.zip, plate.h5)" in note
         assert "1 of these are images" in note and "extraction failed" not in note.lower()
         assert got["note_hidden"].startswith("1 of these") and "hidden.pdf" in got["note_hidden"]
         assert "SECRETWORD" not in json.dumps([got, found, t.points_of(by["hidden.pdf"]["document_id"])])
@@ -338,7 +338,7 @@ def test_the_list_says_what_was_left_out_and_why():
 
 def test_a_data_file_is_not_a_failed_text():
     async def body():
-        up = await upload("plate.xlsx", b"PK")
+        up = await upload("nmr.zip", b"PK")
         with counted() as seen:
             text, about = await DS.read_document(await DA.file_path(ANN, up["document_id"]))
         assert (text, about) == ("", "no extractable text could be read from this file") and not seen

@@ -60,12 +60,15 @@ async def search_user_docs(
     else:
         effective_project = project_id
 
-    return await document_store.search_user_docs(
+    found = await document_store.search_user_docs(
         query=query,
         user_email=user_email,
         top_k=top_k,
         project_id=effective_project,
     )
+    if any(document_store.is_spreadsheet(r.get("filename") or "") for r in found["results"]):
+        found["note_spreadsheets"] = document_store.SHEET_NOTE
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -146,17 +149,19 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
         out["note_withheld"] = f"{len(withheld)} of these are withheld. {document_access.WITHHELD}"
     # Split the unsearchable ones by kind rather than counting them together.
     # An unembedded IMAGE is correct and needs no explanation, and so is a data
-    # file (spreadsheet, zip, instrument export), which is there for code. An
+    # file (zip, instrument export), which is there for code. A spreadsheet is
+    # embedded, unless it is damaged, locked, being read or older than 1.1.0. An
     # unembedded TEXT file could not be read and is worth naming. Reporting one
     # number for both made a healthy account read as a broken one: the user
     # whose six table-shaped .docx were recovered on 2026-09-01 still has six
     # unembedded PNGs, and a combined count said "6 stored but not embedded"
     # both before and after the repair.
-    kinds: dict[str, list] = {"text": [], "image": [], "data": []}
+    kinds: dict[str, list] = {"text": [], "image": [], "sheet": [], "data": []}
     for d in page:
         if d.get("status") != "embedded":
             ext = os.path.splitext(d.get("filename") or "")[1].lower()
-            kinds["text" if ext in docparse.EXTENSIONS else "image" if ext in _IMAGE_EXTS else "data"].append(d)
+            kinds["sheet" if ext in docparse.SHEETS else "text" if ext in docparse.EXTENSIONS else
+                  "image" if ext in _IMAGE_EXTS else "data"].append(d)
     notes = []
     if not answered:
         out["note_index"] = (
@@ -170,6 +175,14 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
             f"{len(kinds['text'])} text document(s) are stored but NOT embedded, "
             f"so search_user_docs cannot reach them ({names}). "
             f"Say so rather than reporting them as available."
+        )
+    if kinds["sheet"] and answered:
+        # A cut text says nothing about why it is not in the index.
+        names = ", ".join(sorted("{}: {}".format(d.get("filename") or "?", "it is not in the search index yet"
+                                 if d.get("reason") in (None, "text_cut") else _why_unsearchable(d)) for d in kinds["sheet"])[:5])
+        notes.append(
+            f"{len(kinds['sheet'])} spreadsheet(s) cannot be reached by search_user_docs ({names}). "
+            f"run_python can still read one that is attached to a message."
         )
     if kinds["data"]:
         names = ", ".join(sorted(d.get("filename") or "?" for d in kinds["data"])[:5])

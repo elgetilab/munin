@@ -478,9 +478,33 @@ On a set of 69 office questions, 22 have their answer in a spreadsheet or a mail
 them score 0 today. *Done when:* on such a set more than 90 percent of the answers in both
 formats are indexed, and no other format gets worse.
 
+- **F1 and F6 together**, 463 questions with the index of production: right passage in the first ten
+  62.6 percent before, 74.3 now; spreadsheets 41 of 42 and mails 12 of 13, before 0. The other formats
+  keep their sums, except PDF with 87 instead of 88. Two questions left the first ten (ds015 PDF,
+  en2-018 DOCX) and three entered. "No other format gets worse" is therefore missed by one
+  question. With the old index it is missed by more: PDF 79 instead of 83 in the first five.
+  Scorecard `docsearch-f1f6-granite-107m`.
+- **F6** ([ADR 0013](adr/0013-document-parsing.md), "Mails"). Built 2026-12-29. Mails are read like a
+  DOCX, HTML before plain text, with subject, sender and date in every hit; attachments are named
+  and not read. All 13 answers in mails are in the index with both encoders, 11 among the first
+  ten passages. "No other format gets worse" is not met when read strictly: with granite-107m one PDF question
+  fell out of the first ten (and one DOCX question came in); with bge-base two PDF and one TXT question fell
+  out of the first five. No passage was lost in the first ten there; one TXT file fell from place 10 to 12.
+  The mails are new competitors; the other passages did not change. The large fall
+  of the first question (place 5 to 17) comes from equal scores in the search, not from mails. **Open:** mails uploaded before need
+  `reindex_user_docs.py` once ([DOCUMENT-INDEX.md](ops/DOCUMENT-INDEX.md)); no real mail was tried,
+  and the sets have only 4 mails; B9 must include mails.
 - **F1**: `is_data_file` decides indexing, size limit, prompt text and API type at once.
   Split it, or spreadsheets get pasted into prompts. Index names, headers and text, not
   columns of numbers.
+  *Built 2026-12-29* (rule and limits in [ADR 0013](adr/0013-document-parsing.md)). On both
+  sets, 42 questions about 19 XLSX files: all answers indexed, 41 among the first ten with
+  granite-107m and 35 with bge-base, 0 before. "No other format gets worse" holds per format for
+  granite-107m, where one DOCX question fell out of the first ten and three others came in. It is
+  **not met for bge-base**: PDF lost one question among the first ten and two among the first
+  five, MD one among the first five, because short lists of numbers and codes now rank above them.
+  *Open:* no XLS or CSV in the committed sets; formulas without a stored value; charts and
+  text boxes; XLSB and ODS.
 - **F3, F4** ([ADR 0018](adr/0018-office-output.md)): skills cannot carry code, so the
   checks live in a sandbox package, as `labkit` does.
 - **F5**: off by default, and never on for Deep Research without a separate choice,

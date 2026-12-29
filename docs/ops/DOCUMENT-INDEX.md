@@ -93,10 +93,16 @@ that are the only copy of a text are never replaced.
 | Without a record and a file, and not in the searched index | Left alone and listed, see below. |
 | Points under another user than the record names | Left from a move of user keys that missed an index. Removed where the owner has the whole document. |
 | Of a user who is not known | Listed. `backfill_user_docs.py --email` can add it. |
-| Picture, data file, scan without OCR text | Counted. `backfill_user_docs.py --ocr` reads scans. |
+| Spreadsheet (XLSX, XLSM, XLS, CSV, TSV) from before it was searchable | It is read once and goes into every index that is written. |
+| Picture, other data file, scan without OCR text | Counted. `backfill_user_docs.py --ocr` reads scans. |
 
 Chat and project come from the document's record, otherwise from its old points. So do not remove
 the old collection before `--check` is clean.
+
+**Spreadsheets after the switch.** The version that made them searchable reads new uploads by
+itself. For the ones already there run the commands of step 4 once after its deploy. `--dry-run`
+lists them as `missing`. A version from before it still finds and deletes what was indexed; it only
+stores new spreadsheets. Run the script again after coming back.
 
 **No record, no file, and not in the searched index.** Two users held this id, so its deletion could
 leave no mark, and one index missed it. The user does not see the document. If it was deleted, remove
@@ -130,6 +136,20 @@ sudo docker exec munin-retrieval python -c "from database import get_qdrant; pri
 
 After this there is no quick way back: the old index would have to be filled again by steps 3 to 5
 with the names swapped, which works, but documents without a file then come from the joined passages.
+
+## Mails from before
+
+Since 1.1.0 a mail (`.eml`) is a document. One that was uploaded before was stored as a data file. After the
+update nothing happens to it by itself: when it is attached again the model gets its text, but
+the search does not find it. To put all of them into every index that is written, run step 4 once:
+`--dry-run` names them (`missing, from: file`), the run writes them, `--check` ends with `Everything is
+in place.` Chat and project come from the record.
+
+*Back:* start the older image. Tried on Qdrant 1.16.3 with both indexes: it starts, still finds the mails
+that are in the index, and deletes them from both. It treats an attached mail as a data
+file again and stores new ones that way, so run step 4 again after the next update.
+
+## Going back further
 
 **Going back to an older version of Munin** with the new collection present: an older version
 does not clean it when a document is deleted. Versions with document records (after 1.0.0) mark

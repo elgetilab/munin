@@ -881,11 +881,13 @@ Multipart form upload.
 
 **Form fields**:
 
-- `file` (required), any file type (since 2026-11). PDF / TXT / MD / DOCX
-  are extracted and embedded as below; PNG / JPG / JPEG / WEBP are stored;
+- `file` (required), any file type (since 2026-11). PDF / TXT / MD / DOCX,
+  and since 1.1.0 EML, are extracted and embedded as below; PNG / JPG / JPEG / WEBP are stored;
   every other type is a **data file** (instrument export, spreadsheet, a
-  zipped NMR experiment, ...): stored as uploaded, never embedded, and
-  answered with `"kind": "data"` and `size_bytes`.
+  zipped NMR experiment, ...): stored as uploaded and answered with
+  `"kind": "data"` and `size_bytes`. Of these only spreadsheets (XLSX, XLSM,
+  XLS, CSV, TSV) are embedded too, since 1.1.0, so `kind: "data"` can come
+  with `status: "embedded"` and `chunks`.
 - `conversation_id` (optional), associates the upload with a conversation
   for the `payload.conversation_id` filter
 - `upload_id` (optional, added 2026-11-06), a browser-chosen id
@@ -895,7 +897,7 @@ Multipart form upload.
   `{"error": {"message": "Upload was cancelled"}}`.
 
 **Server-side limit**: 50 MB for documents and images, 100 MB for data
-files, same as the frontend. **413** if exceeded.
+files and mails (their attachments are inside), same as the frontend. **413** if exceeded.
 
 **Attaching to a message**: a `{"type": "document", "document_id": ...}`
 content block (§4.8) also copies the file into the conversation's code
@@ -923,7 +925,7 @@ Not available in temporary chats, which have no sandbox.
     images, zero-chunk documents, or uploads that occurred before the BGE
     model / Qdrant was reachable.
 - `reason` (optional, added 2026-09-01) is present only for a TEXT file
-  type, and says why nothing was embedded or what is missing:
+  type or a spreadsheet, and says why nothing was embedded or what is missing:
   - `"no_text_layer"`, a PDF made of page images (a scan, or anything
     printed to PDF). OCR has been scheduled as a background task; the
     document flips to `embedded` a minute or so later without any further
@@ -939,11 +941,15 @@ Not available in temporary chats, which have no sandbox.
   - Since 1.1.0, the file could not be read: `"damaged"`, `"password"`,
     `"limit"` (more time or memory than allowed), `"crashed"` or `"failed"`
     (the parser ended without a result, or could not start), `"busy"`
-    (other files were being read; the document is read and embedded in the
-    background, as with `"no_text_layer"`).
+    (the document is read and embedded in the background, as with
+    `"no_text_layer"`: other files were being read, or it is a spreadsheet
+    that takes more than about 5 seconds, which code can use at once).
   - Since 1.1.0, also with `"embedded"`: `"pages_cut"` (only the first 2,000
     pages, or as many as fit into the time limit) and `"text_cut"` (only the
-    beginning of a very long text), `"page_failed"` (some pages are damaged).
+    beginning of a very long text, or a part of a spreadsheet's rows),
+    `"page_failed"` (some pages are damaged), `"encrypted"` and `"sealed"`
+    (the text of a mail is encrypted, or packed into its S/MIME signature:
+    only its header was read).
   An image upload carries NO `reason`: storing without embedding is the
   correct outcome there, and a reason string would read as a defect. Before
   this field, every one of these cases returned a bare `"stored"`, which is
@@ -951,10 +957,15 @@ Not available in temporary chats, which have no sandbox.
   indistinguishable from a screenshot and stayed silently unsearchable.
 - `hidden_text` (optional, since 1.1.0): `true` when the file has text a
   reader cannot see (hidden or tiny text, text in the colour of its
-  background, outside the page). It is neither searchable nor given to a
-  model. The text layer of a scan is not meant by this and stays.
+  background, outside the page), or a spreadsheet has hidden sheets, rows,
+  columns or cells. It is neither searchable nor given to a model. The
+  original of a spreadsheet that is attached to a message does go to the code
+  sandbox with them, and the prompt says so. The text layer of a scan is not
+  meant by this and stays.
 - `note` (optional, since 1.1.0): the two fields above for the user, in full
-  sentences.
+  sentences, and for a mail which attachments were not read ("This mail has 2
+  attachments that were not read: a.pdf, b.xlsx.") and whether its plain
+  version says something else than the HTML that was read.
 - `chunks` reflects the number of Qdrant points written (0 for `stored`).
 
 Extraction strategy:
@@ -964,6 +975,8 @@ Extraction strategy:
 | `.pdf` | `docparse`: liteparse for the layout, PDFium for the characters | table rows stay one line each, cells joined with ` \| ` |
 | `.txt`, `.md` | `docparse`: direct read (`utf-8` → `latin-1` fallback) | |
 | `.docx` | `docparse`: paragraphs and table rows in order | |
+| `.xlsx`, `.xlsm`, `.xls`, `.csv`, `.tsv` | `docparse`: lxml, xlrd, csv; told apart by content, not by name | names, headers and rows with words, at most 200,000 characters; `kind: "data"` |
+| `.eml` | `docparse`: subject, people, date, names of the attachments, then the text; forwarded mails too | attachments are named, not read. HTML is read as it is shown, and nothing is fetched |
 | `.png`, `.jpg`, `.jpeg`, `.webp` | none | file saved, `status: "stored"` |
 | anything else | none | data file: saved, `status: "stored"`, `kind: "data"` |
 
@@ -973,7 +986,10 @@ An upload waits at most 75 seconds for it.
 
 Chunking: ~512 tokens (2048 chars) per chunk, ~50-token overlap, respects
 paragraph boundaries, splits oversized paragraphs on sentence then on
-character. Embeddings via BGE-base (768-dim, cosine).
+character. Embeddings via BGE-base (768-dim, cosine). A spreadsheet is cut
+between rows (1000 chars per chunk, no overlap), and each chunk begins with
+the file name, the sheet, the title and the column names. With another
+`DOC_ENCODER` the sizes are those of its index (`doc_index.py`).
 
 File storage: `/data/user_docs/{sha256(email)[:16]}/{document_id}/{filename}`
 inside the container (`/opt/munin/data/user_docs/...` on the host). The text

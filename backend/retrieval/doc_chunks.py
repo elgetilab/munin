@@ -5,13 +5,19 @@ which papers need as it is.
 """
 from __future__ import annotations
 
+import os
 import re
 from bisect import bisect_right
 from dataclasses import dataclass, field
-from typing import Iterator
+from typing import Callable, Iterator
 
+import doc_keywords
 import docparse
 
+# Kept free for the line that by_message adds. It has at most docparse.MAX_HEADING characters,
+# and nearly always fewer tokens than this; if not, the encoder leaves out the end of a passage.
+TITLE_TOKENS = 64
+MAX_MESSAGES = 500      # of one mail that are cut on their own: each makes a passage or more
 OVERLAP = 0.1   # as chunk_text: 50 of 512
 # The tokenizer returns a Python object per token. For a 20 MB text that would be a gigabyte
 # at once, so longer ones are cut in pieces of this many characters, without an overlap there.
@@ -114,6 +120,100 @@ def split(doc: docparse.Parsed, tokenizer, max_tokens: int) -> list[Passage]:
                      "heading": a[2].text[:docparse.MAX_HEADING] if own else a[2].heading,
                      "sheet": a[2].sheet}
             out.append(Passage(text[start:end], {k: v for k, v in place.items() if v is not None}))
+    return out
+
+
+def _pieces(line: str, count: Callable[[str], int], limit: int) -> Iterator[tuple[int, str]]:
+    """The line, in parts only if it does not fit. With the place of each in it."""
+    if count(line) <= limit:
+        yield 0, line
+        return
+    start = end = 0
+    for word in re.finditer(r"\S+\s*", line):
+        if end > start and count(line[start:word.end()]) > limit:
+            yield start, line[start:end]
+            start = end
+        end = word.end()
+        # One word that is too long. Not counted whole each time: it can have 100,000 characters.
+        while end - start > 8 * limit or count(line[start:end]) > limit:
+            yield start, line[start:start + limit // 2]
+            start += limit // 2
+    if start < end:
+        yield start, line[start:end]
+
+
+def split_rows(doc: docparse.Parsed, filename: str, count: Callable[[str], int], limit: int) -> list[Passage]:
+    """The passages of a spreadsheet, for every index. A row is never cut if it fits. Each
+    passage begins with the names of file and sheet and, inside a table, its title and header:
+    a row alone does not say what its numbers are. ``count``: the size of a text, in the unit
+    of ``limit``. ``start`` and ``end`` are the place of the rows, without what is repeated."""
+    out: list[Passage] = []
+    lines: list[str] = []
+    place: dict = {}
+    used = at = 0
+    sheet, header = None, ""
+    stem = os.path.splitext(filename)[0].replace("_", " ")
+    share = limit // 4      # for each thing that is repeated, so that a row always has as much
+
+    def close() -> None:
+        nonlocal lines, used
+        if lines:
+            out.append(Passage("\n".join(lines), {k: v for k, v in place.items() if v is not None}))
+        lines, used = [], 0
+
+    def add(line: str, size: int) -> None:
+        nonlocal used
+        lines.append(line)
+        used += size + 1
+
+    for block in doc.blocks:
+        if block.sheet != sheet:
+            close()
+        sheet = block.sheet
+        if block.kind == "header" and used > 0.7 * limit:
+            close()     # rather than a header without rows
+        repeat = [r for r in (block.heading, header) if r and count(r) <= share] if block.kind == "table" else []
+        name = next(p for _, p in _pieces(f"{stem}, sheet {sheet}" if sheet else stem, count, share))
+        room = limit - sum(count(r) + 1 for r in (name, *repeat))
+        for line in block.text.split("\n"):
+            for offset, piece in _pieces(line, count, room):
+                size = count(piece)
+                if lines and used + size > limit:
+                    close()
+                if not lines:
+                    for r in (name, *repeat):
+                        add(r, count(r))
+                    place = {"start": at + offset, "heading": block.heading, "sheet": sheet}
+                add(piece, size)
+                place["end"] = at + offset + len(piece)
+            at += len(line) + 1
+        at += 1
+        header = block.text if block.kind == "header" else "" if block.kind != "table" else header
+    close()
+    return out
+
+
+def by_message(doc: docparse.Parsed, cut: Callable[[docparse.Parsed], list[Passage]]) -> list[Passage]:
+    """The passages of a mail. None spans two messages of a thread, and each says who wrote
+    it, when and about what: the title of the message (Block.heading) goes before those that
+    do not. ``start`` and ``end`` are the place of the text without the title. What comes
+    after MAX_MESSAGES is cut like one text without a title."""
+    messages: list[tuple[str, list]] = []
+    for b in doc.blocks:
+        if len(messages) <= MAX_MESSAGES and (not messages or messages[-1][0] != (b.heading or "")):
+            messages.append((b.heading or "" if len(messages) < MAX_MESSAGES else "", []))
+        messages[-1][1].append(b)
+    out, at = [], 0
+    for title, blocks in messages:
+        message = docparse.Parsed("ok", blocks)
+        for p in cut(message):
+            if not set(doc_keywords.terms(title)) <= set(doc_keywords.terms(p.text)):
+                p.text = f"{title}\n\n{p.text}"
+            for end in ("start", "end"):
+                if end in p.place:
+                    p.place[end] += at
+            out.append(p)
+        at += len(message.text()) + 2
     return out
 
 

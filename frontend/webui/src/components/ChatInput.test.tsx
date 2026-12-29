@@ -453,7 +453,7 @@ describe('ChatInput drag-and-drop routing (handleDroppedFiles)', () => {
     expect(screen.queryByText(/Some files were skipped/i)).not.toBeInTheDocument();
   });
 
-  it('caps data files at 100 MB and documents at 50 MB', async () => {
+  it('caps data files and mails at 100 MB and other documents at 50 MB', async () => {
     const big = (name: string, mb: number) => {
       const f = new File(['x'], name);
       Object.defineProperty(f, 'size', { value: mb * 1024 * 1024 });
@@ -461,12 +461,14 @@ describe('ChatInput drag-and-drop routing (handleDroppedFiles)', () => {
     };
     const ref = renderChatInput();
     await act(async () => { await ref.current!.handleDroppedFiles([big('spectra.zip', 80)]); });
-    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+    // A mail carries its attachments, so it has the larger limit too.
+    await act(async () => { await ref.current!.handleDroppedFiles([big('offer.eml', 80)]); });
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(2);
     await act(async () => { await ref.current!.handleDroppedFiles([big('paper.pdf', 80)]); });
     expect(screen.getByText(/max 50 MB/i)).toBeInTheDocument();
     await act(async () => { await ref.current!.handleDroppedFiles([big('huge.h5', 120)]); });
     expect(screen.getByText(/max 100 MB/i)).toBeInTheDocument();
-    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(2);
   });
 
   it('blocks document upload in temporary chats', async () => {
