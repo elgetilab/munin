@@ -174,7 +174,9 @@ table of more than 1,000 rows only when fewer than 20 rows before it had the sam
 numbers and dates are not taken: the header above is, plus a line "[N more rows are only in the
 file]"; a row of more than 20 cells gives only its words, each with its column's name.
 
-At most 100,000 characters per sheet and 200,000 per file are taken. The list then says that only a
+At most 100,000 characters per sheet and 200,000 per file are taken. If a table does not
+fit, rows that differ from others only in their numbering (P4720, P4721) give way first, so that a
+remark at the end of a long export stays. The list then says that only a
 part of the rows is searchable. A chunk begins with the file name, the sheet, the title and the
 header, each at most a quarter of it, and never cuts a row that fits. Search results with a
 spreadsheet tell the model that the numbers are in the file.

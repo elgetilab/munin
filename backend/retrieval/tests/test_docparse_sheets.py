@@ -133,6 +133,18 @@ def test_the_limit_of_a_sheet_and_of_a_file():
     assert about == {"reason": "text_cut", "note": "The file is long, so only a part of its rows is searchable."}
 
 
+def test_a_remark_at_the_end_of_a_long_export_stays():
+    # Sample numbers are names, so they fill the limit alone.
+    export = "sample,value,remark\n" + "".join(f"P{n},{n / 7:.3f},\n" for n in range(1000, 60_000))
+    got = sheets.parse(f"{export}P7,0.1,cuvette scratched\n".encode(), NOW)
+    assert got.warnings == ["text_cut"] and len(got.text()) <= rows.MAX_SHEET + 1000
+    kept = got.blocks[-1].text.split("\n")
+    assert kept[0].startswith("P1000 |") and kept[-2] == "P7 | 0.1 | cuvette scratched"
+    # What fits is not touched: the place of sample 2,900 can be asked for.
+    places = "sample,place\n" + "".join(f"LP-{n},Freezer 3 box {n % 90}\n" for n in range(3000))
+    assert "LP-2900 | Freezer 3 box 20" in lines(places.encode())
+
+
 def test_titles_headers_and_several_tables():
     got = sheets.parse(xlsx(("Plan", row("Costs 2026") + row() + row(None, "Plan", None, "Real", number=3)
                              + row("Item", "Q1", "Q2", "Q1", number=4) + row("Travel", 1, 2, 3, number=5)

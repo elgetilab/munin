@@ -3,7 +3,8 @@
 The rule: a row is taken as it stands, with its numbers, when a cell of it has words or
 a name in it; in a table of more than SMALL rows only when fewer than REPEATS rows before
 it had the same words. Rows of numbers and dates are not taken: the header above them is,
-and a line that says how many rows there are.
+and a line that says how many rows there are. If a table does not fit, rows that differ from
+others only in their numbering (P4720, P4721) give way to those with other words.
 
 So a list of orders is searchable row by row, and an export of 100,000 measurements is one
 or two passages. A row of more than WIDE cells gives only its words, each with the name of
@@ -41,6 +42,7 @@ _DATE = re.compile(rf"(?:\d{{4}}-\d\d-\d\d|\d{{4}}/\d{{1,2}}/\d{{1,2}}|\d{{1,2}}
                    rf"|\d\d-\d\d-\d{{4}}|\d{{1,2}}[ .-]+[^\W\d_]{{3,9}}\.?[ ,.-]+\d{{2,4}})(?:[T ,]\s*{_TIME})?|{_TIME}")
 _YEAR = re.compile(r"(?:19|20)\d\d")
 _NOTHING = {"nan", "na", "n/a", "inf", "-inf", "+inf", "true", "false", "wahr", "falsch", "null", "none"}
+_DIGITS = re.compile(r"\d+")
 _ERROR = re.compile(r"#[A-Z/0]+[!?]?")
 
 
@@ -79,9 +81,10 @@ class _Table:
         self.most = 0           # cells in a row, so far
         self.count = 0          # rows below the header
         self.single = True      # no row has two cells: a title or notes
-        self.rows: list[tuple[str, bool]] = []      # and whether its words are new
-        self.size = 0
+        self.rows: list[tuple[str, bool, bool]] = []    # are its words new, also without their digits
+        self.size = self.rare_size = 0
         self.seen: Counter = Counter()
+        self.shapes: Counter = Counter()
         self.comments: list[str] = []
 
 
@@ -188,17 +191,23 @@ class Taker:
         t.last, t.most, t.count = number, max(t.most, len(cells)), t.count + 1
         t.left, t.right = min(t.left, cells[0][0]), max(t.right, cells[-1][0])
         t.single = t.single and len(cells) == 1
-        if not words or t.size > self.room:     # nothing to keep: only count it
+        if not words or t.rare_size > self.room:    # nothing to keep: only count it
             return
+        full = t.size > self.room       # then only a rare row can still get a place
+        new = rare = False
         words = [w for _, w in words if is_words(w)]
-        new = False
         for word in words:
-            t.seen[word] += 1
-            new = new or t.seen[word] <= REPEATS
-        if new or words and t.count <= SMALL:
+            shape = _DIGITS.sub("0", word)
+            t.shapes[shape] += 1
+            rare = rare or t.shapes[shape] <= REPEATS
+            if not full:
+                t.seen[word] += 1
+                new = new or t.seen[word] <= REPEATS
+        if rare or new or words and t.count <= SMALL and not full:
             line = self._line(t, cells)
-            t.rows.append((line, new))
-            t.size += len(line) + 1 if new else 0
+            t.rows.append((line, new or rare, rare))
+            t.size += len(line) + 1 if new or rare else 0
+            t.rare_size += len(line) + 1 if rare else 0
 
     def _is_header(self, cells: list) -> bool:
         """No number but a year, and not only dates."""
@@ -242,7 +251,7 @@ class Taker:
         t, self.table = self.table, None
         if t is None:
             return
-        rows = [line for line, new in t.rows if new or t.count <= SMALL]
+        rows = [(line, rare) for line, new, rare in t.rows if new or t.count <= SMALL]
         title, where = self.title, f"{letters(t.left)}{t.first}:{letters(t.right)}{t.last}"
         if t.header:
             self._block("\n".join(t.header), "header", where, title)
@@ -257,16 +266,19 @@ class Taker:
         if t.comments:
             self._block("\n".join(t.comments), "text", where, title)
         # Lines alone above a table are its title, also with an empty row between.
-        self.title = " / ".join(rows) if t.single and 0 < len(rows) <= 5 else None
+        self.title = " / ".join(line for line, _ in rows) if t.single and 0 < len(rows) <= 5 else None
 
-    def _fit(self, rows: list[str]) -> list[str]:
-        size, out = 0, []
-        for line in rows:
-            size += len(line) + 1
-            if size > self.room:
-                break
-            out.append(line)
-        return out
+    def _fit(self, rows: list[tuple[str, bool]]) -> list[str]:
+        """The rare ones first, then the others from the top. In the order of the file."""
+        size, kept = 0, set()
+        for wanted in (True, False):
+            for i, (line, rare) in enumerate(rows):
+                if rare == wanted:
+                    size += len(line) + 1
+                    if size > self.room:
+                        break
+                    kept.add(i)
+        return [line for i, (line, _) in enumerate(rows) if i in kept]
 
     def _block(self, text: str, kind: str, cells: Optional[str], title: Optional[str] = None) -> None:
         if self.room <= 0:
