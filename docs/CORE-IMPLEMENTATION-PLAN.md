@@ -478,6 +478,12 @@ On a set of 69 office questions, 22 have their answer in a spreadsheet or a mail
 them score 0 today. *Done when:* on such a set more than 90 percent of the answers in both
 formats are indexed, and no other format gets worse.
 
+- **F1 and F6 together**, 463 questions with the index of production: right passage in the first ten
+  62.6 percent before, 74.3 now; spreadsheets 41 of 42 and mails 12 of 13, before 0. The other formats
+  keep their sums, except PDF with 87 instead of 88. Two questions left the first ten (ds015 PDF,
+  en2-018 DOCX) and three entered. "No other format gets worse" is therefore missed by one
+  question. With the old index it is missed by more: PDF 79 instead of 83 in the first five.
+  Scorecard `docsearch-f1f6-granite-107m`.
 - **F6** ([ADR 0013](adr/0013-document-parsing.md), "Mails"). Built 2026-12-29. Mails are read like a
   DOCX, HTML before plain text, with subject, sender and date in every hit; attachments are named
   and not read. All 13 answers in mails are in the index with both encoders, 11 among the first

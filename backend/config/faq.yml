@@ -22,12 +22,11 @@ topics:
     answer: |
       Click the paperclip (+) button in the chat input, pick a PDF, TXT,
       MD, DOCX, EML, XLSX, XLS, CSV, PNG, JPG, or WEBP, and send your
-      message. The file is embedded into a per-user knowledge store and
-      becomes searchable in future chats via `search_user_docs` (of a
-      spreadsheet: names, headers and rows with words; code reads the
-      numbers). Size limit is 50 MB per file, 100 MB for spreadsheets,
-      data files and e-mails (.eml). Attachments of an e-mail are named
-      but not read: upload them on their own. If you are inside a project, the doc is
+      message. The text becomes searchable in future chats via
+      `search_user_docs` (of a spreadsheet: names, headers and rows with
+      words; code reads the numbers). Limit: 50 MB per file, 100 MB for
+      spreadsheets, data files and e-mails. Attachments of an e-mail are
+      named but not read: upload them too. If you are inside a project, the doc is
       automatically scoped to that project so searches inside the
       project return it first before falling back to the user-global
       store. Ask "list my documents" for an inventory rather than a

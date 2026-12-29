@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-142 committed scorecard JSONs, copied verbatim from
+143 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 186 JSON plus 135 Markdown twins; the remainder are mostly the
+The full set is 187 JSON plus 136 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -204,6 +204,7 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-12-28_docsearch-c4b-e5-small-t256-kw.json` | As `c4b-today`, other arm. For comparison. Passage with the answer in the first 10: new English 0.650, old English 0.500, German 0.730, cross-language 0.158; visible to the model 0.581 | none yet |
 | `2026-12-29_docsearch-f1-granite-107m.json` | Both document-search sets with the production index, after spreadsheets became searchable (core slice F1). Passage with the answer in the first 10: 0.719 [0.678, 0.758], before 0.626 (`c4b-granite-107m-t256-kw`); XLSX 41 of 42 questions, before 0. One DOCX question left the first ten, two DOCX and one TXT entered. | none yet |
 | `2026-12-29_docsearch-f1-bge-base.json` | The same with the old index. Passage with the answer in the first 10: 0.620 [0.575, 0.661], before 0.546 (`c4b-today`); XLSX 35 of 42, before 0. PDF lost one question there, so "no other format worse" is not met. | none yet |
+| `2026-12-29_docsearch-f1f6-granite-107m.json` | Both document-search sets with the production index, spreadsheets and mails together (core slices F1 and F6): the state to compare with next. Passage with the answer in the first 10: 0.743, before 0.626 (`c4b-granite-107m-t256-kw`); XLSX 41 of 42, mails 12 of 13, before 0; PDF 87 of 116, before 88 | none yet |
 | `2026-12-29_docsearch-f6-granite-107m.json` | Both document-search sets, core slice F6: mails (.eml) are read and searchable. The index of production; the reference is `2026-12-28_docsearch-c4b-granite-107m-t256-kw`, which the code before F6 reproduces for every question. Answers of the 13 mail questions in the index: 0 before, 13 now; passage in the first 10: 11 of 13; other formats: one PDF question lost, one DOCX question won | none yet |
 | `2026-12-29_docsearch-f6-bge-base.json` | The same with the default index; the reference is `2026-12-28_docsearch-c4b-today`. Mails: 13 of 13 in the index, 11 in the first 10. Other formats: no passage lost in the first 10, one TXT file fell from place 10 to 12, two PDF and one TXT question in the first 5 | none yet |
 
