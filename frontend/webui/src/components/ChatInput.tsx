@@ -203,6 +203,8 @@ const ACCEPTED_IMAGE_TYPES = '.png,.jpg,.jpeg,.webp';
 // (instrument export, spreadsheet, zipped NMR experiment, ...) that goes to the
 // code sandbox under inputs/. Same split as document_store.is_data_file. A
 // spreadsheet is a data file too, and the server also makes its text searchable.
+// Mails (.eml) are read like documents, but their attachments are inside, so they
+// have the larger limit, here and in the upload route.
 const DOC_EXTS = ['pdf', 'txt', 'md', 'docx'];
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB, documents
 const MAX_DATA_FILE_SIZE = 100 * 1024 * 1024; // 100 MB, data files
@@ -276,7 +278,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const [uploadState, setUploadState] = useState<FileUploadState | null>(null);
   const [slashHighlight, setSlashHighlight] = useState(0);
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
-  // Uploaded text documents (.pdf/.txt/.md/.docx) awaiting send. On submit each
+  // Uploaded text documents (.pdf/.txt/.md/.docx/.eml) awaiting send. On submit each
   // becomes a { type:'document', document_id } content block so the backend can
   // inline the file's text into the turn. Distinct from pendingImages (images
   // are sent inline as data URLs).

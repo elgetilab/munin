@@ -478,6 +478,16 @@ On a set of 69 office questions, 22 have their answer in a spreadsheet or a mail
 them score 0 today. *Done when:* on such a set more than 90 percent of the answers in both
 formats are indexed, and no other format gets worse.
 
+- **F6** ([ADR 0013](adr/0013-document-parsing.md), "Mails"). Built 2026-12-29. Mails are read like a
+  DOCX, HTML before plain text, with subject, sender and date in every hit; attachments are named
+  and not read. All 13 answers in mails are in the index with both encoders, 11 among the first
+  ten passages. "No other format gets worse" is not met when read strictly: with granite-107m one PDF question
+  fell out of the first ten (and one DOCX question came in); with bge-base two PDF and one TXT question fell
+  out of the first five. No passage was lost in the first ten there; one TXT file fell from place 10 to 12.
+  The mails are new competitors; the other passages did not change. The large fall
+  of the first question (place 5 to 17) comes from equal scores in the search, not from mails. **Open:** mails uploaded before need
+  `reindex_user_docs.py` once ([DOCUMENT-INDEX.md](ops/DOCUMENT-INDEX.md)); no real mail was tried,
+  and the sets have only 4 mails; B9 must include mails.
 - **F1**: `is_data_file` decides indexing, size limit, prompt text and API type at once.
   Split it, or spreadsheets get pasted into prompts. Index names, headers and text, not
   columns of numbers.

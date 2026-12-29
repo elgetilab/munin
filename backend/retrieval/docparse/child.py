@@ -58,6 +58,15 @@ def _small_xlsx() -> bytes:
         "s.xml": '<w xmlns="x"><row><c t="inlineStr"><is><t>warm up</t></is></c></row></w>'})
 
 
+_SMALL_MAIL = b"""Subject: =?utf-8?B?d2FybQ==?=
+Date: Mon, 6 Oct 2025 09:12:00 +0200
+Content-Type: text/html; charset=cp1252
+Content-Transfer-Encoding: quoted-printable
+
+<style>p {color: #000}</style><p>warm=20up</p>
+"""
+
+
 def lock_down(parent: int) -> None:
     """After the imports: /root, where the packages lie, is closed to other users."""
     with open("/proc/self/oom_score_adj", "w") as f:
@@ -117,6 +126,12 @@ def main() -> int:
             if sheets.parse(_small_xlsx(), started + 5).text() != "warm up":
                 return EXIT_NOT_READY
             read = lambda data: sheets.parse(data, started + READ_S)  # noqa: E731
+        elif ext == ".eml":
+            from docparse import mail
+            mail.prepare()
+            read = mail.parse
+            if not read(_SMALL_MAIL).text().endswith("warm up"):
+                return EXIT_NOT_READY
         else:
             from docparse import plain
             read = lambda data: plain.parse(data, ext)  # noqa: E731

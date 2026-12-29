@@ -881,8 +881,8 @@ Multipart form upload.
 
 **Form fields**:
 
-- `file` (required), any file type (since 2026-11). PDF / TXT / MD / DOCX
-  are extracted and embedded as below; PNG / JPG / JPEG / WEBP are stored;
+- `file` (required), any file type (since 2026-11). PDF / TXT / MD / DOCX,
+  and since 1.1.0 EML, are extracted and embedded as below; PNG / JPG / JPEG / WEBP are stored;
   every other type is a **data file** (instrument export, spreadsheet, a
   zipped NMR experiment, ...): stored as uploaded and answered with
   `"kind": "data"` and `size_bytes`. Of these only spreadsheets (XLSX, XLSM,
@@ -897,7 +897,7 @@ Multipart form upload.
   `{"error": {"message": "Upload was cancelled"}}`.
 
 **Server-side limit**: 50 MB for documents and images, 100 MB for data
-files, same as the frontend. **413** if exceeded.
+files and mails (their attachments are inside), same as the frontend. **413** if exceeded.
 
 **Attaching to a message**: a `{"type": "document", "document_id": ...}`
 content block (§4.8) also copies the file into the conversation's code
@@ -946,7 +946,10 @@ Not available in temporary chats, which have no sandbox.
     that takes more than about 5 seconds, which code can use at once).
   - Since 1.1.0, also with `"embedded"`: `"pages_cut"` (only the first 2,000
     pages, or as many as fit into the time limit) and `"text_cut"` (only the
-    beginning of a very long text, or a part of a spreadsheet's rows), `"page_failed"` (some pages are damaged).
+    beginning of a very long text, or a part of a spreadsheet's rows),
+    `"page_failed"` (some pages are damaged), `"encrypted"` and `"sealed"`
+    (the text of a mail is encrypted, or packed into its S/MIME signature:
+    only its header was read).
   An image upload carries NO `reason`: storing without embedding is the
   correct outcome there, and a reason string would read as a defect. Before
   this field, every one of these cases returned a bare `"stored"`, which is
@@ -960,7 +963,9 @@ Not available in temporary chats, which have no sandbox.
   sandbox with them, and the prompt says so. The text layer of a scan is not
   meant by this and stays.
 - `note` (optional, since 1.1.0): the two fields above for the user, in full
-  sentences.
+  sentences, and for a mail which attachments were not read ("This mail has 2
+  attachments that were not read: a.pdf, b.xlsx.") and whether its plain
+  version says something else than the HTML that was read.
 - `chunks` reflects the number of Qdrant points written (0 for `stored`).
 
 Extraction strategy:
@@ -971,6 +976,7 @@ Extraction strategy:
 | `.txt`, `.md` | `docparse`: direct read (`utf-8` → `latin-1` fallback) | |
 | `.docx` | `docparse`: paragraphs and table rows in order | |
 | `.xlsx`, `.xlsm`, `.xls`, `.csv`, `.tsv` | `docparse`: lxml, xlrd, csv; told apart by content, not by name | names, headers and rows with words, at most 200,000 characters; `kind: "data"` |
+| `.eml` | `docparse`: subject, people, date, names of the attachments, then the text; forwarded mails too | attachments are named, not read. HTML is read as it is shown, and nothing is fetched |
 | `.png`, `.jpg`, `.jpeg`, `.webp` | none | file saved, `status: "stored"` |
 | anything else | none | data file: saved, `status: "stored"`, `kind: "data"` |
 

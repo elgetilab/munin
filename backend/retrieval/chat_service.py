@@ -529,7 +529,7 @@ async def _resolve_user_content_images(
         if btype == "document":
             # A reference to an already-uploaded document. A data file, a
             # spreadsheet too, is only described (below). Of a text
-            # (.pdf/.txt/.md/.docx) inline its extracted text so the model
+            # (.pdf/.txt/.md/.docx/.eml) inline its extracted text so the model
             # can act on the file the user attached (translate/summarise/...).
             # Unlike images this is NOT count-capped; a huge doc is truncated
             # to MAX_DOC_INLINE_CHARS instead. The injected text block flows

@@ -1063,14 +1063,16 @@ export interface UploadedDocument {
   // (operational). Images store with no reason, since that is the correct
   // outcome for them. The rest say that the file could not be read, or only its
   // beginning ('pages_cut', 'text_cut', or without some pages 'page_failed': also when
-  // embedded). 'busy' is read in the background, like a scan, and so is a long
-  // spreadsheet. See BACKEND-API.md 4.9.
+  // embedded), or only the header of a mail ('encrypted', 'sealed' in a signature).
+  // 'busy' is read in the background, like a scan, and so is a long spreadsheet.
+  // See BACKEND-API.md 4.9.
   reason?: 'no_text_layer' | 'no_text_extracted' | 'no_chunks' | 'index_unavailable'
     | 'damaged' | 'password' | 'limit' | 'crashed' | 'failed' | 'busy' | 'pages_cut' | 'text_cut'
-    | 'page_failed';
+    | 'page_failed' | 'encrypted' | 'sealed';
   // The file has text a reader cannot see; it is not in the search or the prompt.
   hidden_text?: true;
-  // What to tell the user about the two fields above, in full sentences.
+  // What to tell the user about the two fields above, and which attachments of a mail
+  // were not read, in full sentences.
   note?: string;
   // 'data': any non-document type (instrument export, spreadsheet, zip).
   // Attached to a message it is copied to the code sandbox's inputs/. Of these only
