@@ -96,6 +96,30 @@ def pdf(*pages, page: str = "", form: str = "") -> bytes:
     return assemble(objects)
 
 
+def scans(*pages, dpi: int = 150) -> bytes:
+    """``pages``: content streams, or pairs of the content that becomes a picture as large as the
+    page, as a scanner makes it, and the content over it."""
+    import pypdfium2 as pdfium
+    out = []
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"", b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"]
+    for page in pages:
+        picture, over = page if isinstance(page, tuple) else (None, page)
+        image = b""
+        if picture is not None:
+            drawn = pdfium.PdfDocument(pdf(picture))[0].render(scale=dpi / 72, grayscale=True).to_numpy()
+            raw = zlib.compress(drawn.tobytes())
+            objects.append(b"<</Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray/BitsPerComponent 8"
+                           b"/Filter/FlateDecode/Length %d>>stream\n%s\nendstream" % (*drawn.shape[1::-1], len(raw), raw))
+            image, over = b"/XObject<</Scan %d 0 R>>" % len(objects), f"q {W} 0 0 {H} 0 0 cm /Scan Do Q\n{over}"
+        raw = over.encode("cp1252")
+        objects.append(b"<</Length %d>>stream\n%s\nendstream" % (len(raw), raw))
+        objects.append(b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d %d]/Resources<</Font<</F 3 0 R>>%s>>/Contents %d 0 R>>" % (
+            W, H, image, len(objects)))
+        out.append(len(objects))
+    objects[1] = b"<</Type/Pages/Kids[%s]/Count %d>>" % (b" ".join(b"%d 0 R" % k for k in out), len(out))
+    return assemble(objects)
+
+
 def assemble(objects: list[bytes]) -> bytes:
     out, where = bytearray(b"%PDF-1.7\n"), []
     for n, body in enumerate(objects, 1):

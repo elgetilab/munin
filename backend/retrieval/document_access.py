@@ -187,31 +187,51 @@ def scan_folder(user: str) -> dict[str, dict]:
     return out
 
 
-def ocr_cache_path(file_bytes: bytes) -> str:
-    """Where the OCR output for these bytes lives. Content-addressed, so the same
-    bytes uploaded twice OCR once. The only place that derives the name:
-    writing and evicting have to agree on it."""
-    digest = hashlib.sha256(file_bytes).hexdigest()[:16]
-    return os.path.join(OCR_CACHE_DIR, f"{digest}_ocr.pdf")
+def ocr_cache_path(file_bytes: bytes, made_with: str, last: int) -> str:
+    """Where the OCR copy of these bytes lies, made with these languages and this version
+    (doc_ocr.made_with), with the scans up to page ``last`` read. The same bytes uploaded
+    twice are read once."""
+    return os.path.join(OCR_CACHE_DIR, f"{ocr_digest(file_bytes)}_{made_with}_{last}_ocr.pdf")
 
 
-def evict_ocr_cache(file_bytes: bytes) -> bool:
-    """Drop the OCR'd copy of a document that is being deleted. True if one went.
+def ocr_copy(file_bytes: bytes, made_with: str) -> tuple[str, int]:
+    """The copy that is there and its last page that was read. ("", 0) without one."""
+    try:
+        names = os.listdir(OCR_CACHE_DIR)
+    except FileNotFoundError:
+        return "", 0
+    start = f"{ocr_digest(file_bytes)}_{made_with}_"
+    pages = [n[len(start):-len("_ocr.pdf")] for n in names if n.startswith(start) and n.endswith("_ocr.pdf")]
+    last = max((int(p) for p in pages if p.isdecimal()), default=0)
+    return (ocr_cache_path(file_bytes, made_with, last), last) if last else ("", 0)
 
-    The copy holds the full content as searchable text, so leaving it means a
+
+def ocr_digest(file_bytes: bytes) -> str:
+    """How the name of every copy of these bytes begins, before 1.1.0 too."""
+    return hashlib.sha256(file_bytes).hexdigest()[:16]
+
+
+def evict_ocr_cache(file_bytes: bytes, but: str = "") -> bool:
+    """Drop the OCR copies of a document that is being deleted, except ``but``. True if one went.
+
+    A copy holds the full content as searchable text, so leaving it means a
     readable copy of a deleted document stays on the server. If two users
     uploaded identical bytes this evicts the entry of both. That is fine: it is
     derived data, and the surviving document is already embedded.
     """
-    path = ocr_cache_path(file_bytes)
+    gone = False
     try:
-        if os.path.isfile(path):
-            os.unlink(path)
-            logger.info("evicted OCR cache entry %s", os.path.basename(path))
-            return True
+        for entry in os.listdir(OCR_CACHE_DIR):
+            path = os.path.join(OCR_CACHE_DIR, entry)
+            if entry.startswith(ocr_digest(file_bytes) + "_") and path != but:
+                os.unlink(path)
+                logger.info("evicted OCR cache entry %s", entry)
+                gone = True
+    except FileNotFoundError:
+        pass
     except OSError as e:
-        logger.warning("could not evict OCR cache entry %s: %s", path, e)
-    return False
+        logger.warning("could not evict OCR cache entries: %s", e)
+    return gone
 
 
 # ==============================================================================

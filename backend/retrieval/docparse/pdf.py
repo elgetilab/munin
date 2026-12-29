@@ -19,7 +19,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as fz
 from liteparse import LiteParse
 
-from . import MAX_BLOCKS, MAX_CHARS, MAX_PAGES, Block, Parsed, flow, grid, table_row
+from . import MAX_BLOCKS, MAX_CHARS, MAX_PAGES, MAX_SCANS, Block, Parsed, flow, grid, ranges, table_row
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,11 @@ CLEAR = 5           # alpha of 255
 MAX_SHEETS = 4
 LATE_S = 5.0        # a page that has begun may take this much longer; the child has 40 s
 WHITE = (255, 255, 255)
+SCAN_AREA = 0.8     # of the page: a figure inside normal margins covers about 0.6
+SCAN_LETTERS = 100  # a page number, a stamp or a header may stand on a scan
+UNSEEN_LETTERS = 20 # so many are the layer of an earlier OCR. Some programs leave single unseen ones
+SCAN_PIXELS = 50e6  # as OCR draws it. A4 with 600 dpi has 35 million and takes 0.7 GB
+SCAN_DPI = 300      # OCR draws at least with this, see doc_ocr.COMMAND
 
 # A hyphen at a line end is kept before these: "Kosten- und Zeitplan".
 _AND = {"und", "oder", "bzw", "bzw.", "sowie", "bis", "and", "or", "to", "nor", "et", "ou"}
@@ -184,6 +189,14 @@ def _clip(obj, outer: Matrix) -> tuple[Optional[Box], bool]:
     return box, exact
 
 
+def _letter_count(obj, tp) -> int:
+    """How many letters and digits a text object has."""
+    length = fz.FPDFTextObj_GetText(obj, tp, None, 0)
+    text = (ctypes.c_ushort * (length // 2 + 1))()
+    fz.FPDFTextObj_GetText(obj, tp, text, length)
+    return sum(chr(c).isalnum() for c in text)
+
+
 def _address(obj) -> int:
     return ctypes.cast(obj, ctypes.c_void_p).value or 0
 
@@ -218,6 +231,7 @@ class _Page:
         self.texts: list[tuple] = []        # order, object, matrix around it, clip around it
         self.paths: list[tuple] = []        # object, its matrix, filled, stroked
         self.images: list[tuple[int, Box]] = []     # order, place
+        self.pixels = SCAN_DPI ** 2                 # of the finest image, per square inch
         self.order = 0
         self._walk(fz.FPDFPage_CountObjects(raw), lambda i: fz.FPDFPage_GetObject(raw, i), _PLAIN, None, 0)
         self.solid = [s.box for s in self.shapes if s.solid]
@@ -246,6 +260,10 @@ class _Page:
                 self.shapes.append(Shape(self.order, box, None, kind == fz.FPDF_PAGEOBJ_IMAGE))
                 if kind == fz.FPDF_PAGEOBJ_IMAGE:
                     self.images.append((self.order, box))
+                    wide, high = ctypes.c_uint(), ctypes.c_uint()
+                    if fz.FPDFImageObj_GetImagePixelSize(obj, wide, high) and box.right > box.left and box.top > box.bottom:
+                        self.pixels = max(self.pixels, wide.value * high.value * 5184
+                                          / ((box.right - box.left) * (box.top - box.bottom)))
 
     def _path(self, obj, outer: Matrix, around: Optional[Box]) -> None:
         fill, stroke = ctypes.c_int(), fz.FPDF_BOOL()
@@ -279,6 +297,22 @@ class _Page:
         if alpha < 255 or not exact or fz.FPDFPageObj_HasTransparency(obj):
             colour = None
         self.shapes.append(Shape(self.order, box, colour, False))
+
+    def is_scan(self, letters: int, tp) -> bool:
+        """A picture as large as the page and next to no text, also not an unseen one: that is
+        the layer of an earlier OCR, over the picture or behind it."""
+        def area(b: Box) -> float:
+            return max(0.0, b.right - b.left) * max(0.0, b.top - b.bottom)
+        if letters >= SCAN_LETTERS or sum(area(b.cut(self.paper)) for _, b in self.images) < SCAN_AREA * area(self.paper):
+            return False
+        return UNSEEN_LETTERS > sum(
+            _letter_count(obj, tp) for order, obj, outer, _ in self.texts
+            if fz.FPDFTextObj_GetTextRenderMode(obj) == fz.FPDF_TEXTRENDERMODE_INVISIBLE
+            or (box := _bounds(obj, outer)) and any(n > order and image.has(*_middle(box)) for n, image in self.images))
+
+    def fits_ocr(self) -> bool:
+        p = self.paper
+        return self.pixels * (p.right - p.left) * (p.top - p.bottom) / 5184 <= SCAN_PIXELS
 
     def rules(self) -> list[Box]:
         """Drawn lines and the edges of filled rectangles, where they are upright."""
@@ -451,10 +485,7 @@ def _tiny(obj, outer: Matrix, tp) -> bool:
         return True
     # A Type 3 font has no name, and its size says nothing: dvips with ps2pdf writes 0.12
     # for normal text. So the drawn size counts. A dot is small in any font.
-    length = fz.FPDFTextObj_GetText(obj, tp, None, 0)
-    text = (ctypes.c_ushort * (length // 2 + 1))()
-    fz.FPDFTextObj_GetText(obj, tp, text, length)
-    count = sum(chr(c).isalnum() for c in text)
+    count = _letter_count(obj, tp)
     quad = fz.FS_QUADPOINTSF()
     if not count or not fz.FPDFPageObj_GetRotatedBounds(obj, quad):
         return False
@@ -1013,6 +1044,8 @@ def parse(data: bytes, lite: LiteParse, until: float) -> Parsed:
     blocks: list[Block] = []
     size, done, heading = 0, 0, None
     columns: list[flow.Edges] = []
+    scans: list[tuple[int, bool]] = []      # page, small enough for OCR
+    drawn: list[tuple[int, bool]] = []      # the same for all pages with anything on them
     for numbers, found, seconds in _layouts(lite, data, min(total, MAX_PAGES)):
         if numbers[0] > 1 and numbers[0] % REOPEN == 1:
             pdf.close()
@@ -1021,7 +1054,7 @@ def parse(data: bytes, lite: LiteParse, until: float) -> Parsed:
             # Up to MAX_SHEETS more pages like this one, and liteparse cannot be stopped.
             in_time = time.monotonic() + MAX_SHEETS * seconds < until
             try:
-                new, plain = _page(pdf, number, found.get(number), hidden, heading,
+                new, plain, picture = _page(pdf, number, found.get(number), hidden, heading,
                                    lite if in_time else None, max(until, time.monotonic()) + LATE_S, columns)
             except TimeoutError:
                 break
@@ -1031,6 +1064,11 @@ def parse(data: bytes, lite: LiteParse, until: float) -> Parsed:
                 continue
             if plain:
                 warnings.add("plain")
+            if picture:
+                scan, fits = picture
+                drawn.append((number, fits))
+                if scan:
+                    scans.append((number, fits))
             for b in new:
                 if size + len(b.text) > MAX_CHARS or len(blocks) == MAX_BLOCKS:
                     warnings.add("text_cut")
@@ -1047,7 +1085,11 @@ def parse(data: bytes, lite: LiteParse, until: float) -> Parsed:
             break
     if done < total and "text_cut" not in warnings:
         warnings.add("pages_cut")
-    meta = {"pages": total, "pages_read": done}
+    if not blocks:      # a file without any text can also be drawn letters or half a page of picture
+        scans = drawn
+    meta = {"pages": total, "pages_read": done, "scans": ranges([n for n, fits in scans if fits][:MAX_SCANS])}
+    if scans:
+        meta["scan_pages"] = len(scans)
     if hidden:
         meta["hidden"] = dict(hidden)
     return Parsed("ok", blocks, meta, sorted(warnings))
@@ -1072,8 +1114,10 @@ def _checked(pdf, page, tp, number: int, lite: Optional[LiteParse], laid_out, bl
 
 
 def _page(pdf, number: int, laid_out, hidden: Counter, heading: Optional[str],
-          lite: Optional[LiteParse], until: float, columns: list[flow.Edges]) -> tuple[list[Block], bool]:
-    """``columns``: those of the page before, then those of this one."""
+          lite: Optional[LiteParse], until: float, columns: list[flow.Edges]) -> tuple[list[Block], bool, Optional[tuple[bool, bool]]]:
+    """``columns``: those of the page before, then those of this one. Returned: the blocks, whether
+    they are without layout, and of a page that is not empty whether it is a scan and small
+    enough for OCR."""
     page = pdf[number - 1]
     try:
         tp = page.get_textpage()
@@ -1098,6 +1142,8 @@ def _page(pdf, number: int, laid_out, hidden: Counter, heading: Optional[str],
                 raise
             except Exception as e:      # better this page as liteparse has it than no document
                 logger.warning("no second look at a page: %s", type(e).__name__)
-        return blocks, laid_out is None
+        # Asked here: the objects are gone when the page is closed.
+        scan = drawn.is_scan(sum(c.isalnum() for b in blocks for c in b.text), tp.raw)
+        return blocks, laid_out is None, (scan, drawn.fits_ocr()) if drawn.order else None
     finally:
         page.close()

@@ -872,7 +872,7 @@ async def _fetch_user_document(doc_id: str, tr: AgentTrace) -> dict:
     ref_resolved["title"] = os.path.basename(path)
     tr.source(ref_resolved)
     return {"outcome": "resolved", "read_depth": "full_text", "ref_resolved": ref_resolved,
-            "abstract": "", "full_text": text,
+            "abstract": "", "full_text": text, **({"note": about} if about else {}),
             "source": {"origin": "user_upload", "url": None,
                        "extraction_method": "document_text"}}
 
@@ -979,7 +979,7 @@ async def _run_mode(ext: dict, mode: str, question: Optional[str], focus: Option
                               or (mode == "findings" and not body.get("findings"))) else "resolved"
     env = {"outcome": outcome, "ref_resolved": ext["ref_resolved"],
            "source": ext["source"], "read_depth": ext.get("read_depth"),
-           "ref_generated": ref_generated, **body}
+           "ref_generated": ref_generated, **({"note": ext["note"]} if ext.get("note") else {}), **body}
     env["trace"] = tr.finish(outcome=outcome, candidates=candidates)
     return env
 

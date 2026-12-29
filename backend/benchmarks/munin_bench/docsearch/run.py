@@ -200,7 +200,7 @@ async def upload_all(ds, manifest, fix: Path = FIX) -> list[dict]:
         r = await ds.upload_document(m["file"], (fix / "files" / m["file"]).read_bytes(), USER)
         if r.get("ocr_pending"):   # the upload route does this in the background
             r["ocr"] = await ds.ocr_and_embed(r["document_id"], USER)
-            r["chunks"] = r["ocr"].get("chunks", 0)
+            r["chunks"] = r["ocr"].get("chunks") or r["chunks"]
         out.append({"file": m["file"], "format": m["format"], "status": r["status"],
                     "reason": r.get("reason"), "chunks": r["chunks"]})
     return out

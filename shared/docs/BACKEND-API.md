@@ -202,6 +202,7 @@ Polled by the frontend's `useStatus` hook every 60 s.
     "query_prefix": true
   },
   "document_index": {"searched": "user_docs", "also_written": []},
+  "document_ocr": {"languages": ["deu", "eng"], "not_installed": []},
   "timestamp": "2026-04-13T16:30:00Z"
 }
 ```
@@ -927,13 +928,17 @@ Not available in temporary chats, which have no sandbox.
 - `reason` (optional, added 2026-09-01) is present only for a TEXT file
   type or a spreadsheet, and says why nothing was embedded or what is missing:
   - `"no_text_layer"`, a PDF made of page images (a scan, or anything
-    printed to PDF). OCR has been scheduled as a background task; the
+    printed to PDF), or whose pages are drawings without letters. OCR has
+    been scheduled as a background task; the
     document flips to `embedded` a minute or so later without any further
     request, and `GET /api/documents` reflects that. Only returned when
-    `ocrmypdf` is available in the service image.
+    `ocrmypdf` and a language of `OCR_LANGUAGES` are in the service image. A
+    PDF in which only some pages are scans has no such reason: it is
+    `"embedded"` with the text of the others, and `note` says that the rest
+    follows.
   - `"no_text_extracted"`, the extractor read the file and got nothing, and
     no recovery path applies. A document shape the parser does not cover, or
-    a text-less PDF on a build without OCR. The file is intact and
+    a text-less PDF on a build without OCR, or an empty one. The file is intact and
     re-extractable once the parser handles it.
   - `"no_chunks"`, text came out but chunked to nothing (very short input).
   - `"index_unavailable"`, the document is fine, Qdrant or the BGE model was
@@ -965,14 +970,16 @@ Not available in temporary chats, which have no sandbox.
 - `note` (optional, since 1.1.0): the two fields above for the user, in full
   sentences, and for a mail which attachments were not read ("This mail has 2
   attachments that were not read: a.pdf, b.xlsx.") and whether its plain
-  version says something else than the HTML that was read.
+  version says something else than the HTML that was read. For scanned pages of
+  a PDF: that OCR is still running, that they or some of them were not read
+  (over a limit, or OCR stopped early), or that OCR found no text on some.
 - `chunks` reflects the number of Qdrant points written (0 for `stored`).
 
 Extraction strategy:
 
 | Extension | Extractor | Notes |
 |---|---|---|
-| `.pdf` | `docparse`: liteparse for the layout, PDFium for the characters | table rows stay one line each, cells joined with ` \| ` |
+| `.pdf` | `docparse`: liteparse for the layout, PDFium for the characters | table rows stay one line each, cells joined with ` \| `. Scanned pages: OCRmyPDF after the answer, ten pages at a time |
 | `.txt`, `.md` | `docparse`: direct read (`utf-8` → `latin-1` fallback) | |
 | `.docx` | `docparse`: paragraphs and table rows in order | |
 | `.xlsx`, `.xlsm`, `.xls`, `.csv`, `.tsv` | `docparse`: lxml, xlrd, csv; told apart by content, not by name | names, headers and rows with words, at most 200,000 characters; `kind: "data"` |
@@ -1049,7 +1056,8 @@ Sources of truth:
    `conversation_id` is not specified.
 3. The stored text, adds `reason`, `hidden_text` and `note` as in §4.9, for
    documents that have been read since 1.1.0. For a PDF without text the
-   reason is `"no_text_layer"`, whether OCR is available or not.
+   reason is `"no_text_layer"`, whether OCR is available or not, unless its
+   pages are empty.
    Data files carry `"kind": "data"`.
 
 ### 4.11 `DELETE /api/documents/{id}`

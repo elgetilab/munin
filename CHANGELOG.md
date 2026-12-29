@@ -49,6 +49,10 @@ addresses to account numbers. Without it people see an empty account.
   attachments. The attachments themselves are not read, and Munin says so. Mails uploaded
   before need `reindex_user_docs.py` once
   ([docs/ops/DOCUMENT-INDEX.md](docs/ops/DOCUMENT-INDEX.md), "Mails from before").
+- Text recognition of scanned uploads in German and English instead of English only;
+  `OCR_LANGUAGES` sets others. Single scanned pages inside a normal PDF are read too. While it
+  runs the model and the upload line say so. For scans from before the upgrade run `reread_scans.py`
+  ([docs/ops/OCR.md](docs/ops/OCR.md)). The retrieval image needs a rebuild (3 MB more).
 - `reparse_user_docs.py` reads documents from before the upgrade again (`--dry-run` first).
   Without it each is read when it is next used. The search index does not change; a document
   is searchable by its new text after it is uploaded again.
@@ -70,6 +74,9 @@ addresses to account numbers. Without it people see an empty account.
   `DOC_ENCODER` names another one.
 - When the search in uploaded documents fails, the model is told so. It used to look like
   "nothing found".
+- Scanned uploads are read on one core, at most 300 pages of each. Users take turns after every ten
+  pages, and what is read stays when the time (4 hours for a file) is over. Before, each file took all
+  cores for at most 5 minutes, and then nothing of it was kept.
 - PDFs uploaded in the chat no longer go through GROBID. Papers still do.
 - The model is no longer told that the text extraction failed for a stored spreadsheet or
   archive.

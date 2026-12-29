@@ -120,6 +120,12 @@ questions.jsonl    {"id": "v1", "group": "en", "type": "exact", "format": "md", 
 compare only runs with the same `fixture_sha256`. Five questions say little: see the
 limits below.
 
+## Scans
+
+The sets have only 7 scans, all clean. `ocr_quality.py` draws invented German, English and mixed letters in twelve
+qualities and counts the words that are read right, with several languages, and time and memory.
+The command is in its first lines. It takes about twelve minutes. Results: [ADR 0013](../../../../docs/adr/0013-document-parsing.md), "Scans".
+
 ## Another index of production
 
 `DOC_ENCODER` picks one of the indexes in `backend/retrieval/doc_index.py`, with the model

@@ -94,7 +94,7 @@ that are the only copy of a text are never replaced.
 | Points under another user than the record names | Left from a move of user keys that missed an index. Removed where the owner has the whole document. |
 | Of a user who is not known | Listed. `backfill_user_docs.py --email` can add it. |
 | Spreadsheet (XLSX, XLSM, XLS, CSV, TSV) from before it was searchable | It is read once and goes into every index that is written. |
-| Picture, other data file, scan without OCR text | Counted. `backfill_user_docs.py --ocr` reads scans. |
+| Picture, other data file, scan without OCR text | Counted. `reread_scans.py` reads scans ([OCR.md](OCR.md)). |
 
 Chat and project come from the document's record, otherwise from its old points. So do not remove
 the old collection before `--check` is clean.

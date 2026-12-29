@@ -395,6 +395,12 @@ Built 2026-12-28, **not switched on** (as built: end of ADR 0011; moving and goi
 **C6.** A language setting, German data in the image, and OCR for single scanned pages
 inside a normal PDF. The cache key gains language and version. Attachments and `source`
 read OCR text too; today only search does.
+*Built 2026-12-29* (as built: [ADR 0013](adr/0013-document-parsing.md), "Scans"; use:
+[OCR.md](ops/OCR.md)). German and English by default, `OCR_LANGUAGES` for others. Invented German scans: 93 percent
+of the words right and in order, with English data alone 70; English scans are not worse. Attachments and `source` have read
+the text since C3; new is that they say when it is still missing. **Open:** scans from before need
+`reread_scans.py` once; no real scan was tried; two columns, tables and pages skewed by
+3 degrees or more come out badly ordered or incomplete.
 
 **C7.** Three tools behind `tool_search`, all using C1's check. Search results carry the
 place, so answers can cite it.
@@ -552,6 +558,7 @@ Found during the review, small, and each inside a slice above:
 - The document list reports every stored XLSX or ZIP as "Text extraction failed" (C3).
   Fixed 2026-12-28.
 - A scanned PDF that search can find reads as empty when attached (C6).
+  Fixed 2026-12-28 with C3.
 - A persona that gates a tool can leave the user without approval buttons (D3).
   Fixed 2026-12-28 in the web UI.
 - Lite shows the Sources and Knowledge pages for a corpus it does not have (E6).
@@ -602,7 +609,7 @@ document may be given to the model. There is no route that opens a stored file f
 | `source` with a document | `mcp/tools/source.py` `_fetch_user_document` | `model_path`, then the text of that file | yes |
 | `compute` with rows extracted from a document | `mcp/tools/compute_agent.py` `_handle_withheld` | `model_status` for `provenance.document_id` | yes |
 | OCR task | `document_store.ocr_and_embed` | `file_path`, `add_points` | |
-| OCR cache | `document_store.ocr_pdf`, `_ocr_copy` | `ocr_cache_path`: found only by the hash of bytes one already has | |
+| OCR cache | `doc_ocr.ocr_pdf`, `document_store._ocr_copy` | `ocr_cache_path`: found only by the hash of bytes one already has | |
 | Stored text | `document_store.parsed`, `parse_again` | `load_parsed`, `save_parsed`: take the path that one of the calls above handed out | |
 | What the list says about it | `document_store.list_documents` | `parsed_headers`: no text, only what was found | |
 | Artifact saved as document | `mcp/tools/artifacts.py` | through `upload_document`; the result has id and name only | |

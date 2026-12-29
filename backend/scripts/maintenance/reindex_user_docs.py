@@ -27,7 +27,7 @@ Where the text comes from, in this order:
        Points that are the only copy of a text are never replaced. If some of them are
        missing, the rest goes into the other index and --check keeps naming the document.
 A document without text anywhere is counted and left: a picture-only PDF needs
-backfill_user_docs.py --ocr.
+reread_scans.py.
 
 What it compares: the number of the passages, their parser, chat and project. Not the text.
 

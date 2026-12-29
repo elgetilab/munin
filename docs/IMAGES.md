@@ -30,6 +30,8 @@ keeps the list with the run. Licence texts are inside the images: Debian package
 
 Worth knowing:
 
+- **Tesseract's language data** (Apache-2.0) for German and English is in `munin-retrieval`. For other
+  languages see [ops/OCR.md](ops/OCR.md).
 - **Ghostscript** (AGPL-3.0) is in `munin-retrieval`, unmodified from Debian, called by
   OCRmyPDF as a separate program. Source: the Debian package in the version the list names.
 - **pingouin** (GPL-3.0) is in `munin-sandbox`, unmodified from PyPI, as Python source.

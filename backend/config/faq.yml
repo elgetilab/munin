@@ -26,10 +26,10 @@ topics:
       `search_user_docs` (of a spreadsheet: names, headers and rows with
       words; code reads the numbers). Limit: 50 MB per file, 100 MB for
       spreadsheets, data files and e-mails. Attachments of an e-mail are
-      named but not read: upload them too. If you are inside a project, the doc is
-      automatically scoped to that project so searches inside the
-      project return it first before falling back to the user-global
-      store. Ask "list my documents" for an inventory rather than a
+      named but not read: upload them too. Scanned pages are read
+      by text recognition: minutes, for long ones hours. Inside a project
+      the doc is scoped to it, so searches there return it first before
+      falling back to the user-global store. Ask "list my documents" for an inventory rather than a
       search - the assistant enumerates them with `list_documents`.
       Uploads are scoped by account and project, never by #tag.
 

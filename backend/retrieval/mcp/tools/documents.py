@@ -68,6 +68,9 @@ async def search_user_docs(
     )
     if any(document_store.is_spreadsheet(r.get("filename") or "") for r in found["results"]):
         found["note_spreadsheets"] = document_store.SHEET_NOTE
+    if n := await document_store.being_read(user_email):
+        found["note_scans"] = (f"Text recognition (OCR) is still running for {n} uploaded document(s), so their scanned "
+                               "pages are not searched yet. Say so if the answer may be there.")
     return found
 
 

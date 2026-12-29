@@ -312,7 +312,7 @@ def test_out_of_time_inside_a_page():
         got = module.parse(pdf(text(72, 760, LINE), text(72, 760, "Two")), module.reader(), time.monotonic() + 60)
     finally:
         module._Page.hidden = real
-    assert got.text() == LINE and got.warnings == ["pages_cut"] and got.meta == {"pages": 2, "pages_read": 1}, got
+    assert got.text() == LINE and got.warnings == ["pages_cut"] and got.meta == {"pages": 2, "pages_read": 1, "scans": ""}, got
 
 
 def test_words_split_at_a_line_end():
