@@ -51,6 +51,16 @@ set, it can no longer confirm anything.
 The scorer compares letters and digits only, so spaces, line breaks and cell borders do not
 matter. For scans it accepts OCR slips (90 percent of the quote, in order).
 
+## Which file, where exactly, reading on
+
+`run.sh <tag> --tools` also calls the other modes of the document tools for every question
+(`tools_check.py`) and adds `document_tools` to the scorecard: is the right file in the answer of
+`files` and of `exact`, and does reading on from the best place show the quote? The ranking
+numbers above do not change by it.
+
+Whether a model uses these modes well needs a running Munin. `tool_cases.py` writes 15 cases
+with invented files for the user-failure runner; its first lines have the commands.
+
 ## Your own files
 
 The same track runs on a folder of your own, for example to see how search does on the kind

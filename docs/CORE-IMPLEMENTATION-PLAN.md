@@ -405,6 +405,38 @@ the text since C3; new is that they say when it is still missing. **Open:** scan
 **C7.** Three tools behind `tool_search`, all using C1's check. Search results carry the
 place, so answers can cite it.
 
+*Built 2026-12-29, without a new tool.* The three things are modes of tools the model already
+has, so there is no further name to choose from and no further entry in the time and effect lists.
+
+| Need | Call |
+|---|---|
+| Which files are about it | `search_user_docs(mode="files")`: each document once, with its best passage; 10, or up to 20, shortened so that they fit into the answer |
+| Where exactly is this word, number or code | `search_user_docs(mode="exact")`: goes over the whole stored texts, not the index |
+| What does it say there | `source(refs=[{"document_id": ..., "start": ...}], mode="text")`, or `"page"`: the text itself, about 7,000 characters at a time, with the next call to make |
+
+- Search results name page, sheet, heading and `start`. The old index (`bge-base`) stores no
+  places, so its passages have none. Exact search and reading have them with both.
+- The phrase of an exact search is text, never a pattern. What counts as the same (case, ä and ae,
+  ligatures, dashes, a word divided at a line end) stands at the top of `doc_reading.py`.
+- An exact search does not open withheld documents and names all of them, whether the phrase is in
+  them or not: anything else would tell something about their text. It also says what it could not
+  cover: texts cut at upload, mails with attachments, documents not read yet, time up after 20 s.
+  The right is asked before and again after the search: it can take a while.
+- **No limit on passages per file.** Computed from the ranked lists of both sets and both indexes:
+  a limit of 2 loses questions everywhere (production index: 4 lost and 1 won in the first ten of the
+  first set, 11 lost and none won in the second), 3 still loses some, 5 changes nothing. ds015 stays as it is.
+- **Measured** (`docsearch-c7-granite-107m`, 463 questions): the ranking is the same for every question.
+  The right file is in the answer for 393 with `files` and for 367 with the default; reading on from
+  the best place shows the quote for 370, the default passages for 316. A copied code finds its file in 72 of 74
+  cases with `exact` and in 68 with the default. The two missing are in slides, which are not read (F2).
+- 500 documents of 40,000 characters: exact search about 0.5 to 0.8 s, files 4 ms plus encoding.
+- The tool list of every turn grew by 129 characters (`source`), the deferred
+  `search_user_docs` by 340.
+- **Open:** whether the model picks the right mode. 15 cases for that are in
+  `munin_bench/docsearch/tool_cases.py` and need a running model. A phrase that crosses table cells is
+  not found, because cells are divided by a bar. Searching attachments of mails and slides needs
+  F2 and later slices.
+
 **First milestone, tagged as a release:** phases A, B and C. B5 and B6 may slip without
 blocking it.
 
@@ -598,6 +630,7 @@ document may be given to the model. There is no route that opens a stored file f
 | List for the model | `mcp/tools/documents.py` `list_documents` | the same, then `model_status` for the page shown | marks |
 | Delete | `main.py` route | `delete` | |
 | Search | `document_store.search_user_docs` | `query_points`, then `model_status` for all hits | yes |
+| Exact search | `mcp/tools/documents.py` `_exact`, `document_store.search_texts` | `own_documents`, `for_model` for all of them, then `load_parsed`; `for_model` again at the end | yes |
 | Project count, unfile | `document_store.count_project_documents`, `main.py` route | `scroll_points` and `drop_unreadable`; `unfile_project` | |
 | Attach text, image, data file, `document:` image | `chat_service._resolve_user_content_images` | one `for_model` for all blocks | yes |
 | Pasted image | the same | stored, then `for_model` for the new id | yes |
@@ -607,6 +640,7 @@ document may be given to the model. There is no route that opens a stored file f
 | Its image, read again | `vision.build_view_attachment_followup` | `for_model` for all ids | yes |
 | `transcribe_equation` | `mcp/tools/equation.py` | `model_path` | yes |
 | `source` with a document | `mcp/tools/source.py` `_fetch_user_document` | `model_path`, then the text of that file | yes |
+| `source` with mode `text` | `mcp/tools/source.py` `_read_part` | `for_model` at every part, then the stored text | yes |
 | `compute` with rows extracted from a document | `mcp/tools/compute_agent.py` `_handle_withheld` | `model_status` for `provenance.document_id` | yes |
 | OCR task | `document_store.ocr_and_embed` | `file_path`, `add_points` | |
 | OCR cache | `doc_ocr.ocr_pdf`, `document_store._ocr_copy` | `ocr_cache_path`: found only by the hash of bytes one already has | |
@@ -622,6 +656,6 @@ Listing gives the model names, not content, and marks withheld documents. The re
 runs outside the service. It asks the service as the owner of the chat and copies only what
 is listed without the withheld mark; without an answer the case waits.
 
-New in later slices: exact search and part reading (C7), the `search`
+New in later slices: the `search`
 tier (F5), connectors (G1), the document-search endpoint (G5). Those that bring content to
 the model ask for the model right too.

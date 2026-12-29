@@ -631,9 +631,9 @@ async def _resolve_user_content_images(
                 if len(text) > MAX_DOC_INLINE_CHARS or n_tok > cap:
                     keep = min(MAX_DOC_INLINE_CHARS,
                                int(len(text) * min(1.0, cap / max(1, n_tok))))
-                    where = ("; the whole file is in the code sandbox (see above) and "
-                             "search_user_docs finds passages" if sandbox_note
-                             else "; search_user_docs finds passages")
+                    where = "; the whole file is in the code sandbox (see above)" if sandbox_note else ""
+                    where += (f'; source(refs=[{{"document_id": "{doc_id}", "start": {keep}}}], mode="text") '
+                              "reads on; search_user_docs finds passages")
                     text = (
                         text[:keep]
                         + f"\n\n[document truncated to fit the context window{where}]"

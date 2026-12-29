@@ -68,6 +68,7 @@ test_document_attachment.py              hermetic
 test_document_access.py                  hermetic
 test_document_model_right.py             hermetic
 test_document_id_guard.py                hermetic
+test_document_tools.py                   hermetic
 test_docparse.py                         hermetic
 test_docparse_child.py                   hermetic
 test_docparse_mail.py                    hermetic

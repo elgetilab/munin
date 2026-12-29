@@ -79,7 +79,7 @@ Stored with each passage, and what for:
 | Field | For |
 |---|---|
 | `user_email`, `document_id`, `conversation_id`, `project_id`, `filename`, `chunk_text`, `chunk_index`, `total_chunks` | today's search, list and deletion; file-level results (C7) |
-| `type`, `upload_time` | filters (C7), both with a payload index |
+| `type`, `upload_time` | filters (not used yet), both with a payload index |
 | `start`, `end` | the place in the stored text, for reading on from a hit (C7) |
 | `page`, `page_end`, `heading`, `sheet` | naming the place in an answer (C7), where the parser knows it. Slides follow with F2 as pages |
 | `parser` | the script notices documents that a newer parser has read again |

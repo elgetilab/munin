@@ -561,9 +561,9 @@ async def _readable(user: Optional[str], ids: Iterable[Any]) -> dict[str, dict]:
     rows = await _rows(ids)
     out: dict[str, dict] = {}
     for doc_id in ids:
-        if doc_id in rows:
-            if _owns(rows[doc_id], user):
-                out[doc_id] = rows[doc_id]
+        row = rows.get(doc_id)
+        if row and _owns(row, user):
+            out[doc_id] = row
             continue
         path = _stored_file(user, doc_id)
         # A check gets the chat and the project, which only the index knows here.
@@ -573,7 +573,9 @@ async def _readable(user: Optional[str], ids: Iterable[Any]) -> dict[str, dict]:
                 point = await asyncio.to_thread(_one_point, user, doc_id)
             except IndexFailed:
                 unsure = True
-        if path or point is not None:
+        # Somebody else's, or deleted. Not decided earlier: an answer that comes faster than
+        # for an id that does not exist would say that there is such a document.
+        if row is None and (path or point is not None):
             point = point or {}
             out[doc_id] = {"filename": os.path.basename(path) if path else point.get("filename"),
                            "conversation_id": point.get("conversation_id"),
@@ -596,6 +598,21 @@ async def drop_unreadable(user: str, ids: Iterable[Any]) -> list:
     ids = list(ids)
     rows = await _rows(ids)
     return [i for i in ids if i not in rows or _owns(rows[i], user)]
+
+
+async def own_documents(user: str) -> dict[str, dict]:
+    """``{id: {filename, project_id}}`` of the user's documents, newest first, without
+    asking the index. One without a record and without a file is only there, so it is
+    not in this list."""
+    cur = await (await chat_store.get_db()).execute(
+        "SELECT id, filename, project_id, created_at FROM documents WHERE user_email = ? AND deleted_at IS NULL",
+        (_norm(user),))
+    out = {r["id"]: dict(r) for r in await cur.fetchall()}
+    on_disk = await asyncio.to_thread(scan_folder, user)
+    rows = await _rows(on_disk)
+    out.update({i: {"filename": d["filename"], "project_id": None, "created_at": d["upload_time"]}
+                for i, d in on_disk.items() if i not in rows})
+    return dict(sorted(out.items(), key=lambda d: (d[1]["created_at"], d[0]), reverse=True))
 
 
 async def file_path(user: Optional[str], doc_id: Any) -> Optional[str]:
