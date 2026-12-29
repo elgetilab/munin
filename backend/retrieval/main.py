@@ -105,6 +105,7 @@ from maintenance import read_maintenance
 import stream_registry as stream_registry_module
 import metrics as metrics_module
 import metrics_proxy
+from usage_tracker import record_api_usage
 from logging_config import configure_logging
 import logging
 
@@ -1568,6 +1569,7 @@ async def _raw_chat_proxy(
             return _vllm_unavailable_response(exc)
         finally:
             await client.aclose()
+        record_api_usage(r.content)
         return Response(
             content=r.content,
             status_code=r.status_code,
@@ -1620,10 +1622,13 @@ async def _raw_chat_proxy(
         )
 
     async def _relay():
+        tail = b""   # the usage chunk is the last one before [DONE]
         try:
             async for chunk in upstream.aiter_raw():
                 if chunk:
+                    tail = (tail + chunk)[-4096:]
                     yield chunk
+            record_api_usage(tail)
         except Exception as e:
             yield (
                 b"data: "

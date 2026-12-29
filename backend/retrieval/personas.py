@@ -372,20 +372,22 @@ def persona_handoff_note(
     in this same conversation were authored by a different persona.
 
     Returns ``None`` when there is no cross-persona history (so legacy
-    chats with NULL persona, or single-persona chats, get no marker).
+    chats with NULL persona, or single-persona chats, get no marker), and
+    when the other profiles carry the active one's name: Munin's three are
+    all "Munin", and "written by Munin, you are now Munin" says nothing.
 
     ``reason`` is set on the live delegation hop (phrased as a deliberate
     just-now handoff); left ``None`` for replayed history on later turns.
     """
+    active_name = persona_display_name(active_persona_id)
     prior: list[str] = []
     for pid in prior_persona_ids or []:
-        if pid and pid != active_persona_id and pid not in prior:
-            prior.append(pid)
+        name = persona_display_name(pid) if pid and pid != active_persona_id else active_name
+        if name != active_name and name not in prior:
+            prior.append(name)
     if not prior:
         return None
-
-    active_name = persona_display_name(active_persona_id)
-    prior_names = ", ".join(persona_display_name(p) for p in prior)
+    prior_names = ", ".join(prior)
     if reason:
         lead = (
             f"[persona handoff] You ({active_name}) have just taken over this "

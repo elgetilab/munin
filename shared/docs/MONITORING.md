@@ -363,7 +363,7 @@ Response: Prometheus's `/api/v1/query_range` body verbatim.
 ### Auth on both
 - Caller's `X-Munin-Email` (set by Caddy forward-auth) must resolve to
   `role == "admin"` in the auth service.
-- Lookup is cached 30 s per email so a dashboard tick (~8 panels)
+- Lookup is cached 30 s per email so a dashboard tick (~10 panels)
   costs one auth round-trip.
 - Errors:
   - `401` - missing or empty `X-Munin-Email`
@@ -378,6 +378,7 @@ Response: Prometheus's `/api/v1/query_range` body verbatim.
 | `munin_vllm_request_total` | `purpose`, `outcome` | vLLM HTTP calls by call site + final outcome |
 | `munin_vllm_request_duration_seconds` | `purpose` | wall time of one successful vLLM call |
 | `munin_vllm_tokens_total` | `purpose`, `kind` (`prompt` / `completion`) | tokens billed per call site |
+| `munin_prompt_cache_tokens_total` | `call`, `model`, `state` (`cached` / `uncached` / `unknown`) | prompt tokens by what the prefix cache did with them |
 | `munin_mcp_tool_total` | `name`, `outcome` | MCP tool dispatches |
 | `munin_mcp_tool_duration_seconds` | `name` | wall time of one MCP tool dispatch |
 | `munin_actions_total` | `tool`, `event` | actions of external tools: proposed, refused, approved and how they ended |

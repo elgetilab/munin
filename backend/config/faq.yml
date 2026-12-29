@@ -4,7 +4,7 @@
 # Each entry is a snake_case topic id with a short `question` and a
 # longer `answer`. The model calls `faq(topic=...)` or
 # `faq(search=...)` when the user asks how-to questions like "how do I
-# upload a document?" or "what's the difference between the personas?".
+# upload a document?" or "what are chat, code and research?".
 #
 # The answers here are administrator-curated: edit them to match the
 # actual UI, then `./deploy.sh agents` to sync into the container.
@@ -48,19 +48,18 @@ topics:
       through the collection and tells you its true size.
 
   personas:
-    question: "What's the difference between the personas?"
+    question: "What are chat, code and research?"
     answer: |
-      Munin ships three personas you can pick from the sidebar:
-      - **Meitner (chat)**: general-purpose assistant for day-to-day
-        tasks, writing, web search, and quick lookups.
-      - **Turing (code)**: code-focused. Scientific Python, PyTorch,
-        HPC/SLURM, debugging, code review. Can self-test Python via the
-        sandbox.
-      - **Curie (research)**: thorough literature review, paper
-        analysis, citation exploration. Higher effort, more tools,
-        always prefers tool-grounded answers over general knowledge.
-      Each persona has the same tool access but different system
-      prompts, sampling parameters, and output style.
+      Three ways of working. Munin picks one for each message; there is
+      nothing to switch.
+      - **chat**: everyday questions, writing, web search, quick lookups.
+      - **code**: scientific Python, HPC/SLURM, debugging, data files. It
+        can run code in the sandbox.
+      - **research**: literature review, paper analysis, citations. It
+        takes more steps and answers from sources.
+      To decide yourself, start the message with `/chat`, `/code` or
+      `/research`; that holds for this one message. For a long
+      investigation use Deep Research in the "+" menu.
 
   agents:
     question: "What are agents?"
@@ -92,15 +91,14 @@ topics:
     question: "What are projects?"
     answer: |
       Projects are top-level workspaces that group conversations and
-      documents under one set of instructions and an optional default
-      persona. Create one from the sidebar's Projects section, add an
-      instruction block (max 2000 chars) describing the research
-      focus, and start a new chat inside it. The project's
-      instructions are auto-injected into every turn, its default
-      persona is used when you do not pin one, and uploaded documents
-      are auto-scoped so `search_user_docs` finds them first. Deleting
-      a project unfiles its conversations and docs back to the default
-      bucket - they are preserved, not deleted.
+      documents under one set of instructions. Create one from the
+      sidebar's Projects section, add an instruction block (max 2000
+      chars) describing the research focus, and start a new chat inside
+      it. The project's instructions are auto-injected into every turn,
+      and uploaded documents are auto-scoped so `search_user_docs`
+      finds them first. Deleting a project unfiles its conversations
+      and docs back to the default bucket - they are preserved, not
+      deleted.
 
   artifacts:
     question: "What are artifacts and where do I see them?"
@@ -134,9 +132,8 @@ topics:
     answer: |
       Munin maintains TWO complementary stores of facts about you:
       - **User profile** (you curate): set via the settings page.
-        Fields like `about_me`, `response_format`, `default_persona`,
-        `timezone`. Cap of 1500 chars per field. Applied to every
-        persistent chat automatically.
+        Fields: `about_me`, `response_format`, `timezone`. Cap of 1500
+        chars per field. Applied to every persistent chat automatically.
       - **User memory** (you confirm): after a turn, Munin may propose
         a fact worth keeping across sessions, shown as a pill under the
         reply with accept and reject buttons. Accepted facts are stored

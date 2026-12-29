@@ -26,7 +26,8 @@ the same weighted unit, so the 100M default stayed.
 
 Counting cache hits exactly (vLLM's cached-token figure per request) would be
 fairer to the rare uncached long prompt, and is the next step if the flat
-weight turns out to be wrong. Rows logged without an input/output split count
+weight turns out to be wrong. `munin_prompt_cache_tokens_total{call="api"}` now
+shows the real share for API requests; the quota does not use it. Rows logged without an input/output split count
 their total as input.
 
 ## 2026-11: the standalone Deep Research path is removed
