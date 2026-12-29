@@ -1466,7 +1466,7 @@ export default function App() {
                     <line x1="12" y1="3" x2="12" y2="15" />
                   </svg>
                   <span className="text-sm font-medium">Drop files to attach</span>
-                  <span className="text-xs text-text-secondary">PDF, TXT, MD, DOCX, or images</span>
+                  <span className="text-xs text-text-secondary">PDF, TXT, MD, DOCX, XLSX, CSV, or images</span>
                 </div>
               </div>
             )}

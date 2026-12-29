@@ -166,3 +166,47 @@ strictly. DOCX fell from 0.542 to 0.521 (visible to the model 0.417 to 0.396) an
   liteparse longer than the limit, and it cannot be stopped. The document then has the status
   `limit` and no text.
 - DOCX headers, footers, footnotes, text boxes and tables inside a cell are not read.
+
+## Spreadsheets, as built (2026-12-29)
+
+**Rule.** A row is taken as it stands, with its numbers, when a cell has words or a name in it (in a
+table of more than 1,000 rows only when fewer than 20 rows before it had the same words). Rows of
+numbers and dates are not taken: the header above is, plus a line "[N more rows are only in the
+file]"; a row of more than 20 cells gives only its words, each with its column's name.
+
+At most 100,000 characters per sheet and 200,000 per file are taken. The list then says that only a
+part of the rows is searchable. A chunk begins with the file name, the sheet, the title and the
+header, each at most a quarter of it, and never cuts a row that fits. Search results with a
+spreadsheet tell the model that the numbers are in the file.
+
+**Still a data file.** `is_data_file` keeps deciding the size limit, the prompt text, the sandbox and
+`kind`. Whether a file is read is decided by `docparse.EXTENSIONS`. The prompt text of an attached
+spreadsheet has one new sentence when the file has hidden content, because code reads the original,
+or when that is not known. The tool `source` refuses a spreadsheet and names `run_python`: it
+would see only the kept rows and call that the full text.
+
+**Upload.** The answer waits up to 5 seconds for the text, and for the index only if the text has at
+most 5,000 characters. The rest is done after the answer (`reason: "busy"`), so a long list can be
+sent to code at once. If the service restarts meanwhile, `reindex_user_docs.py` adds the file.
+
+**Libraries.** XLSX is read from its XML with lxml, which was there already: number formats, hidden
+rows and comments are needed, and python-calamine (1.2 MB) does not give them. XLS is read with
+xlrd (97 KB, no dependencies, BSD, with an acknowledgment clause in its oldest part, see `NOTICE`).
+CSV uses Python's `csv`. The content decides, so an XLSX called `.csv` is read.
+
+**Left out and said so:** hidden sheets, rows (also by a filter) and columns, cells whose format hides
+them, white text without a background and text of 1 point, also when it is only a part of a cell.
+
+**Passages per file** (granite-107m / bge-base): list of chemicals 37 / 18, budget 1 / 1, plate reader
+export 3 / 1, 500,000 sensor rows as CSV 14 / 7, 200 columns 17 / 11, 20,000 genes 212 / 109
+(cut), 100,000 rows of numbers 1 / 1. A million empty rows take 1.6 s and give one passage.
+A file that never ends stops at 30 s, with what was read so far or with no text.
+
+**Known limits**
+- A formula that was never calculated (files written by scripts) has no value and stays blank.
+- Two tables side by side are read as one.
+- Charts, text boxes, headers and footers and defined names are not read, nor XLSB and ODS.
+- Dates in the short system format come out as 2026-02-28, and numbers without thousands marks.
+- What lies beyond the limits cannot be found, not even by its exact code.
+- A long list is searchable only some time after its upload: 100,000 characters of text take about
+  a minute on 3 cores while two indexes are written.

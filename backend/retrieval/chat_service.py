@@ -527,8 +527,9 @@ async def _resolve_user_content_images(
             resolved_blocks.append(vision.text_block(block.get("text") or ""))
             continue
         if btype == "document":
-            # A reference to an already-uploaded text document
-            # (.pdf/.txt/.md/.docx). Inline its extracted text so the model
+            # A reference to an already-uploaded document. A data file, a
+            # spreadsheet too, is only described (below). Of a text
+            # (.pdf/.txt/.md/.docx) inline its extracted text so the model
             # can act on the file the user attached (translate/summarise/...).
             # Unlike images this is NOT count-capped; a huge doc is truncated
             # to MAX_DOC_INLINE_CHARS instead. The injected text block flows
@@ -579,7 +580,8 @@ async def _resolve_user_content_images(
                 # and the model must read them with code, not by eye.
                 size = os.path.getsize(stored_path)
                 resolved_blocks.append(_data_file_block(
-                    filename, size, sandbox_note, _text_preview(stored_path, filename)))
+                    filename, size, sandbox_note + await document_store.hidden_note(stored_path),
+                    _text_preview(stored_path, filename)))
                 attachments.append({
                     "document_id": doc_id,
                     "filename": filename,

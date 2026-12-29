@@ -201,7 +201,8 @@ export interface ChatInputHandle {
 const ACCEPTED_IMAGE_TYPES = '.png,.jpg,.jpeg,.webp';
 // Documents are read and searched; every other file type is a data file
 // (instrument export, spreadsheet, zipped NMR experiment, ...) that goes to the
-// code sandbox under inputs/. Same split as document_store.is_data_file.
+// code sandbox under inputs/. Same split as document_store.is_data_file. A
+// spreadsheet is a data file too, and the server also makes its text searchable.
 const DOC_EXTS = ['pdf', 'txt', 'md', 'docx'];
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB, documents
 const MAX_DATA_FILE_SIZE = 100 * 1024 * 1024; // 100 MB, data files

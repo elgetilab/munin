@@ -14,12 +14,14 @@ from typing import Any, Optional
 
 FORMAT = 1      # of the stored form below
 PARSER = 1      # raise it whenever the output for some file changes
-EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
+SHEETS = (".xlsx", ".xlsm", ".xls", ".csv", ".tsv")     # data files too, see document_store.is_data_file
+EXTENSIONS = (".pdf", ".docx", ".txt", ".md", *SHEETS)
 
 MAX_PAGES = 2000
 MAX_CHARS = 20_000_000
 MAX_BLOCKS = 200_000    # each is an object in the service's memory
 MAX_HEADING = 160       # every block repeats it; its own block has all of it
+MAX_SHEET_NAME = 100    # Excel allows 31; every passage repeats it
 MAX_HEADER = 1 << 12    # bytes
 
 _FIELD, _LINE = "\x1f", "\x1e"
@@ -29,7 +31,7 @@ _ESCAPE = {0x1f: " ", 0x1e: " ", 0x0a: _LINE}
 # neither does "busy", so neither is stored.
 STATUSES = ("ok", "damaged", "password", "limit", "crashed", "busy", "failed")
 NOT_STORED = ("busy", "failed")
-KINDS = ("text", "heading", "table")
+KINDS = ("text", "heading", "table", "header")
 WARNINGS = ("pages_cut", "text_cut", "page_failed", "plain")
 REASONS = ("invisible", "colour", "tiny", "outside", "clipped", "transparent")
 
@@ -46,7 +48,8 @@ def table_row(cells: list[str]) -> str:
 class Block:
     """``text`` of a table: a row per line, ``cell | cell``, an empty cell stays
     empty. ``page`` counts from 1, PDF only. ``heading``: the last one before the
-    block, cut to MAX_HEADING. ``sheet`` and ``cells`` are for spreadsheets, later."""
+    block, cut to MAX_HEADING. ``sheet`` and ``cells`` (A3:F120): spreadsheets only, and so
+    is the kind "header", the names of the columns of the table that follows."""
     text: str
     kind: str = "text"
     page: Optional[int] = None
@@ -57,6 +60,8 @@ class Block:
     def __post_init__(self):
         if self.heading:
             self.heading = self.heading[:MAX_HEADING]
+        if self.sheet:
+            self.sheet = self.sheet[:MAX_SHEET_NAME]
 
 
 @dataclass

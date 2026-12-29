@@ -838,6 +838,10 @@ async def _mode_evidence(question: str, refs: list, tags, tr) -> dict:
     return {"evidence": out[:EVIDENCE_TOP_K], "n_candidates": len(cands),
             "scored": bool(n_scored), "n_scored": n_scored, "judge": judge}
 
+SHEET = ("a spreadsheet is not read as a text here: read the file with run_python (it is there if the file is attached to "
+         "this chat, else ask the user to attach it), or find rows with words with search_user_docs")
+
+
 async def _fetch_user_document(doc_id: str, tr: AgentTrace) -> dict:
     """An upload of the current user, read like a paper (Phase 2.3: a long
     attachment is outlined in the prompt and read here, in this agent's own
@@ -854,6 +858,10 @@ async def _fetch_user_document(doc_id: str, tr: AgentTrace) -> dict:
     except document_access.Withheld as w:
         return {"outcome": "withheld", "reason": document_access.WITHHELD,
                 "ref_resolved": {**ref_resolved, "title": w.filename}}
+    if path and document_store.is_spreadsheet(path):
+        # Only some of its rows are kept as text, and an answer from those would look complete.
+        return {"outcome": "extraction_failed", "reason": SHEET,
+                "ref_resolved": {**ref_resolved, "title": os.path.basename(path)}}
     read = await document_store.read_document(path) if path else None
     if read is None:
         return {"outcome": "unresolved", "reason": "no uploaded document with this id",

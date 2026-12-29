@@ -47,7 +47,7 @@ without merge conflicts.
 | Paper search | Much stronger than document search, but separate from it. |
 | PDF text | Every uploaded PDF goes to GROBID, a parser for papers. Its output is stripped to one line of text: no pages, no paragraphs, no table structure. |
 | No-corpus mode | Exists: `MUNIN_CORPUS=0` with `backend/docker/lite.yml`, covered by `test_no_corpus_mode.py`. |
-| Formats | PDF, TXT, MD and DOCX are searchable. Everything else is stored and handed to the sandbox. |
+| Formats | PDF, TXT, MD, DOCX, XLSX, XLS and CSV are searchable. Everything else is stored and handed to the sandbox. |
 | Prompt order | Built newest-first: project, plan, artifacts, memory and profile come before the long persona text; the clock time (to the minute) after it. Works against the prefix cache. |
 | Tool calls | Good: checked against the schema, common slips repaired, clear error back to the model. |
 | Context trimming | Good: old tool results are cut by rule before any LLM summary. |

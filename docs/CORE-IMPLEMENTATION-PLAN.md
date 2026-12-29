@@ -481,6 +481,14 @@ formats are indexed, and no other format gets worse.
 - **F1**: `is_data_file` decides indexing, size limit, prompt text and API type at once.
   Split it, or spreadsheets get pasted into prompts. Index names, headers and text, not
   columns of numbers.
+  *Built 2026-12-29* (rule and limits in [ADR 0013](adr/0013-document-parsing.md)). On both
+  sets, 42 questions about 19 XLSX files: all answers indexed, 41 among the first ten with
+  granite-107m and 35 with bge-base, 0 before. "No other format gets worse" holds per format for
+  granite-107m, where one DOCX question fell out of the first ten and three others came in. It is
+  **not met for bge-base**: PDF lost one question among the first ten and two among the first
+  five, MD one among the first five, because short lists of numbers and codes now rank above them.
+  *Open:* no XLS or CSV in the committed sets; formulas without a stored value; charts and
+  text boxes; XLSB and ODS.
 - **F3, F4** ([ADR 0018](adr/0018-office-output.md)): skills cannot carry code, so the
   checks live in a sandbox package, as `labkit` does.
 - **F5**: off by default, and never on for Deep Research without a separate choice,

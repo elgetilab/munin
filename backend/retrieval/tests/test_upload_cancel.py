@@ -178,7 +178,7 @@ def test_cancel_routes() -> None:
     deleted: list[str] = []
     gate = {"release": None}
 
-    async def fake_upload(filename, file_bytes, user_email, conversation_id=None, project_id=None):
+    async def fake_upload(filename, file_bytes, user_email, conversation_id=None, project_id=None, wait=True):
         if gate["release"] is not None:
             await gate["release"].wait()
         return {"document_id": f"doc_{uuid.uuid4().hex[:12]}", "filename": filename,

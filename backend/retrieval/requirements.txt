@@ -44,8 +44,11 @@ python-docx>=1.1.0
 # differently, so raise docparse.PARSER and run the document-search track with it.
 liteparse==2.26.0
 pypdfium2==5.16.1
-# DOCX is read from its XML with it.
+# DOCX and XLSX are read from their XML with it.
 lxml>=5.0
+# Old .xls files (docparse/xls.py). Pure Python, no dependencies. Pinned for the same
+# reason as liteparse.
+xlrd==2.0.2
 
 # Agent configuration
 pyyaml>=6.0

@@ -180,6 +180,8 @@ ARM_MODELS=... backend/benchmarks/munin_bench/docsearch/server.sh --encoder NAME
 
 ## Limits
 
+- Spreadsheets: 19 XLSX files with 42 questions in both sets, all from one generator, all small
+  lists. There is no XLS or CSV file and no large export. `test_docparse_sheets.py` covers those.
 - One question is worth 0.7 points overall and 1.6 points within one language. Slices by
   format have as few as 5 questions: read them as hints.
 - Files are short (at most a few pages) and there are only 100. Large collections are harder.

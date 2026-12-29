@@ -58,6 +58,9 @@ unmodified, as separate programs, unless noted.
                                                under permissive licenses (list in its SBOM)
   pypdfium2, PDFium                Apache-2.0 / BSD-3-Clause  retrieval image; the
                                                licenses of PDFium's parts are in the package
+  xlrd                             BSD-3-Clause; earlier parts BSD with an acknowledgment clause.
+                                               retrieval image. This product includes software
+                                               developed by David Giffin (full text in the package)
   autossh, OpenSSH client          BSD-style   the optional tunnel container
   tusd                             MIT
   Uppy                             MIT         loaded from a CDN by the upload page

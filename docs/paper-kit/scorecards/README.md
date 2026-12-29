@@ -1,11 +1,11 @@
 # Scorecards behind the headline claims
 
-138 committed scorecard JSONs, copied verbatim from
+140 committed scorecard JSONs, copied verbatim from
 `backend/benchmarks/scorecards/`. These are the raw data behind every number in
 `05-RESULTS.md`, so figures and paired tests can be regenerated without the
 repository.
 
-The full set is 182 JSON plus 131 Markdown twins; the remainder are mostly the
+The full set is 184 JSON plus 133 Markdown twins; the remainder are mostly the
 routing-tuning runs from the A0 through A5 migration, which no paper section
 cites.
 
@@ -202,6 +202,8 @@ facts live in top-level fields backfilled on 2026-09-15 (see
 | `2026-12-28_docsearch-c4b-bge-kw.json` | As `c4b-today`, other arm. Keywords beside BGE, for comparison. Passage with the answer in the first 10: new English 0.700, old English 0.578, German 0.619, cross-language 0.158; visible to the model 0.490 | none yet |
 | `2026-12-28_docsearch-c4b-arctic-l-t512.json` | As `c4b-today`, other arm. For comparison. Passage with the answer in the first 10: new English 0.681, old English 0.641, German 0.603, cross-language 0.526; visible to the model 0.415 | none yet |
 | `2026-12-28_docsearch-c4b-e5-small-t256-kw.json` | As `c4b-today`, other arm. For comparison. Passage with the answer in the first 10: new English 0.650, old English 0.500, German 0.730, cross-language 0.158; visible to the model 0.581 | none yet |
+| `2026-12-29_docsearch-f1-granite-107m.json` | Both document-search sets with the production index, after spreadsheets became searchable (core slice F1). Passage with the answer in the first 10: 0.719 [0.678, 0.758], before 0.626 (`c4b-granite-107m-t256-kw`); XLSX 41 of 42 questions, before 0. One DOCX question left the first ten, two DOCX and one TXT entered. | none yet |
+| `2026-12-29_docsearch-f1-bge-base.json` | The same with the old index. Passage with the answer in the first 10: 0.620 [0.575, 0.661], before 0.546 (`c4b-today`); XLSX 35 of 42, before 0. PDF lost one question there, so "no other format worse" is not met. | none yet |
 
 ## Cautions when regenerating figures
 

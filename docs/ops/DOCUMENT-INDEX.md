@@ -93,10 +93,16 @@ that are the only copy of a text are never replaced.
 | Without a record and a file, and not in the searched index | Left alone and listed, see below. |
 | Points under another user than the record names | Left from a move of user keys that missed an index. Removed where the owner has the whole document. |
 | Of a user who is not known | Listed. `backfill_user_docs.py --email` can add it. |
-| Picture, data file, scan without OCR text | Counted. `backfill_user_docs.py --ocr` reads scans. |
+| Spreadsheet (XLSX, XLSM, XLS, CSV, TSV) from before it was searchable | It is read once and goes into every index that is written. |
+| Picture, other data file, scan without OCR text | Counted. `backfill_user_docs.py --ocr` reads scans. |
 
 Chat and project come from the document's record, otherwise from its old points. So do not remove
 the old collection before `--check` is clean.
+
+**Spreadsheets after the switch.** The version that made them searchable reads new uploads by
+itself. For the ones already there run the commands of step 4 once after its deploy. `--dry-run`
+lists them as `missing`. A version from before it still finds and deletes what was indexed; it only
+stores new spreadsheets. Run the script again after coming back.
 
 **No record, no file, and not in the searched index.** Two users held this id, so its deletion could
 leave no mark, and one index missed it. The user does not see the document. If it was deleted, remove
