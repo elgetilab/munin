@@ -23,6 +23,7 @@ import io
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -30,6 +31,7 @@ import httpx
 
 import doc_chunks
 import doc_keywords
+import doc_reading
 import docparse
 import document_access
 from doc_chunks import Passage
@@ -908,6 +910,9 @@ SEARCH_FAILED = (
 )
 
 
+FILE_DEPTH = 400        # passages looked at to find enough different documents
+
+
 async def search_user_docs(
     query: str,
     user_email: str,
@@ -915,11 +920,16 @@ async def search_user_docs(
     top_k: int = 5,
     project_id: Optional[str] = None,
     project_fallback: bool = True,
+    document_id: Optional[str] = None,
+    by_file: bool = False,
 ) -> dict:
     """
     Search over the user's uploaded documents, by meaning and, if the index
     has them, by keywords (doc_index.py). ``score`` only orders the hits of one
     answer: its scale depends on the index.
+
+    ``document_id`` searches one document. With ``by_file`` each document is there once,
+    with its best passage, and ``top_k`` counts documents.
 
     When the search could not be done, ``error`` says so. Empty results without
     it mean that nothing was found.
@@ -948,12 +958,12 @@ async def search_user_docs(
         if document_access.get_qdrant() is None or encoder is None:
             raise document_access.IndexFailed("no index or no encoder")
         # Withheld passages must not push out the others, so look further then.
-        limit = max(50, 5 * top_k) if document_access.checks_registered() else top_k
+        limit = max(50, 5 * top_k) if by_file or document_access.checks_registered() else top_k
 
-        def _query(with_project: Optional[str]) -> list[dict]:
+        def _query(with_project: Optional[str], limit: int) -> list[dict]:
             vector = encoder.encode(index.query_prefix + query).tolist()
             where = document_access.search_filter(
-                user_email, conversation_id=conversation_id, project_id=with_project)
+                user_email, conversation_id=conversation_id, project_id=with_project, document_id=document_id)
             out = []
             for hit in document_access.query_points(query, vector, where, limit):
                 payload = hit.payload or {}
@@ -964,16 +974,33 @@ async def search_user_docs(
                     "chunk_index": payload.get("chunk_index"),
                     "content": payload.get("chunk_text", ""),
                     "project_id": payload.get("project_id"),
+                    # The place, if the index knows it.
+                    **{k: payload[k] for k in ("page", "sheet", "heading", "start") if payload.get(k) is not None},
                 })
             return out
 
+        def best(hits: list[dict]) -> list[dict]:
+            if by_file:
+                first: dict = {}
+                for h in hits:
+                    first.setdefault(h["document_id"], h)
+                hits = list(first.values())
+            return hits[:top_k]
+
         async def _run(with_project: Optional[str]) -> tuple[list[dict], dict]:
             """The passages, and what to say about withheld ones."""
-            hits = await asyncio.to_thread(_query, with_project)
+            found = await _look(with_project, limit)
+            if by_file and len(found[0]) < top_k:
+                # Long documents can fill the list with their passages.
+                found = await _look(with_project, FILE_DEPTH)
+            return found
+
+        async def _look(with_project: Optional[str], limit: int) -> tuple[list[dict], dict]:
+            hits = await asyncio.to_thread(_query, with_project, limit)
             ids = [h["document_id"] for h in hits]
             if not document_access.checks_registered():
                 readable = set(await document_access.drop_unreadable(user_email, ids))
-                return [h for h in hits if h["document_id"] in readable], {}
+                return best([h for h in hits if h["document_id"] in readable]), {}
             status = await document_access.model_status(user_email, ids)
             withheld: dict[str, str] = {}
             for h in hits:
@@ -985,7 +1012,7 @@ async def search_user_docs(
                 "note": "Passages from these documents matched but are withheld. "
                         + document_access.WITHHELD,
             }
-            return [h for h in hits if status.get(h["document_id"]) == "ok"][:top_k], told
+            return best([h for h in hits if status.get(h["document_id"]) == "ok"]), told
 
         if project_id:
             scoped, told = await _run(project_id)
@@ -1023,3 +1050,14 @@ async def search_user_docs(
     except Exception:
         logger.exception("search_user_docs failed")
         return {"results": [], "sources_used": [], "error": SEARCH_FAILED}
+
+
+# Two at once: each has a whole text in memory, which can be 20 million characters.
+_TEXT_SEARCHERS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="text-search")
+
+
+async def search_texts(docs: dict[str, str], phrase: doc_reading.Wanted, keep: int, until: float) -> dict[str, dict]:
+    """Every place of a phrase in the stored texts. ``docs``: {id: path}, both from
+    document_access.for_model, which decided that a model may have them."""
+    return await asyncio.get_running_loop().run_in_executor(_TEXT_SEARCHERS, lambda: dict(
+        doc_reading.search(docs, document_access.load_parsed, phrase, keep, until)))

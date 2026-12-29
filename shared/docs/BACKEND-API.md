@@ -1585,6 +1585,9 @@ model can honestly tell the user whether a hit came from their
 project or from the broader corpus. Two-phase fallback: if the
 scoped search returns zero, a user-global search is run and its
 results are returned alongside `sources_used: ["project", "global"]`.
+With `mode="exact"` everything is searched at once: hits in the project are shown, and
+`outside_the_project` says how many more documents have the phrase. A given `document_id` is
+searched wherever it is filed.
 
 ### 4.17 `GET /api/artifacts/{conversation_id}/{artifact_id}` (sandbox)
 
@@ -2951,7 +2954,8 @@ agent-style tools, each running its own multi-step loop and returning
 a grounded result:
 
 - `source`: read one or more documents and answer from their full text
-  (`mode` is `summary`, `qa`, `findings`, `extract` or `compare`). It supersedes the retired
+  (`mode` is `summary`, `qa`, `findings`, `extract` or `compare`), or show the text of an
+  uploaded one in parts (`text`, with `start` or `page` in the ref). It supersedes the retired
   `read_paper` and `compare_papers` tools.
 - `search`: find and rank evidence across three tiers in one call (the
   local corpus, open-access papers via Semantic Scholar, the web), each
@@ -2965,7 +2969,7 @@ a grounded result:
 |---|---|
 | Papers and citation graph | `paper_search` (local corpus, active paper encoder, BGE-large by default), `semantic_scholar_search`, `paper_lookup`, `get_citations` / `get_references` (Neo4j), `s2_get_citations` / `s2_get_references`, `get_author_papers`, `get_paper_pdf`, `check_papers_availability`, `browse_tag_papers`, `export_citations` |
 | Web | `web_search` (Brave Search API first when `BRAVE_API_KEY` is set, SearXNG multi-query fan-out as supplement), `web_fetch` |
-| User documents and attachments | `search_user_docs` (auto-filters by `X-Munin-Email` via contextvar, never pass a user id), `list_documents`, `view_attachment`, `transcribe_equation` |
+| User documents and attachments | `search_user_docs` (auto-filters by `X-Munin-Email` via contextvar, never pass a user id; `mode` is `passages`, `files` for which documents, or `exact` for every place of a phrase; hits carry `document_id`, `start` and, where known, `page`, `sheet`, `heading`), `list_documents`, `view_attachment`, `transcribe_equation` |
 | Artifacts | `create_artifact`, `read_artifact`, `update_artifact`, `list_artifacts`, `save_artifact_to_documents` |
 | Memory, projects, history | `recall`, `list_projects`, `get_current_project`, `search_past_conversations` |
 | Code and sandbox | `run_python`, `edit_python`, `sandbox_reset`, `compile_latex`, `calculate` |

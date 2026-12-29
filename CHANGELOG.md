@@ -49,6 +49,9 @@ addresses to account numbers. Without it people see an empty account.
   attachments. The attachments themselves are not read, and Munin says so. Mails uploaded
   before need `reindex_user_docs.py` once
   ([docs/ops/DOCUMENT-INDEX.md](docs/ops/DOCUMENT-INDEX.md), "Mails from before").
+- In uploaded documents the assistant can list which files are about a topic, find every place of
+  an exact word, number or code, and read the text itself in parts. Results name the page, sheet or
+  heading. Nothing needs to be indexed again.
 - `reparse_user_docs.py` reads documents from before the upgrade again (`--dry-run` first).
   Without it each is read when it is next used. The search index does not change; a document
   is searchable by its new text after it is uploaded again.

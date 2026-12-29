@@ -12,6 +12,8 @@ consolidates and supersedes `read_paper` (summary) and `compare_papers`
   mode=extract  pull structured rows against a schema; returns a HANDLE + a
                 5-row preview, never the rows (the model can't transcribe values
                 it never held). Feeds the Compute agent.
+  mode=text     the words of an uploaded document themselves, in parts, from a
+                character or a page on. No LLM call (core slice C7).
 
 Design contract (AGENT-IMPLEMENTATION-PLAN.md, D14-D18):
   - Named `source` (not paper/document): neutral across corpus papers,
@@ -877,6 +879,68 @@ async def _fetch_user_document(doc_id: str, tr: AgentTrace) -> dict:
                        "extraction_method": "document_text"}}
 
 
+async def _read_part(ref: dict, tr: AgentTrace) -> dict:
+    """mode="text": the words of an upload themselves, from ``start`` or ``page`` on, as
+    much as fits into one tool result. No model reads it before."""
+    import doc_reading
+    import document_access
+    import document_store
+    from tool_result import TOOL_RESULT_CHAR_LIMIT, _dumps
+
+    doc_id = str(ref["document_id"]).strip()
+    place = {}
+    for key in ("start", "page"):
+        try:
+            place[key] = max(0, int(ref.get(key) or 0))
+        except (TypeError, ValueError):
+            return {"error": f"`{key}` in refs must be a number"}
+    known = (await document_access.for_model(document_access.caller(), [doc_id]))[doc_id]
+    env = {"outcome": "unresolved", "mode": "text", "document_id": doc_id}
+    if known.status == "withheld":
+        env.update(outcome="withheld", filename=known.filename, reason=document_access.WITHHELD)
+    elif known.status == "missing":
+        env["reason"] = "no uploaded document with this id"
+    elif not known.path:
+        env.update(filename=known.filename, reason="its file is not stored any more: only search_user_docs finds passages of it")
+    else:
+        doc = await document_store.parsed(known.path)
+        env.update(outcome="resolved", filename=known.filename)
+        # What the reader has to know about the whole text: cut, attachments not read.
+        if about := document_store.describe(doc.header(), known.path, for_model=True):
+            env["note"] = about
+        if document_store.is_spreadsheet(known.path):
+            env["note_spreadsheets"] = document_store.SHEET_NOTE
+        total, pages = len(doc.text()), doc.meta.get("pages_read")
+        start = place["start"]
+        if place["page"] and not start:
+            start = await asyncio.to_thread(doc_reading.page_start, doc, place["page"])
+        if not total:
+            env.update(outcome="extraction_failed", reason=about or "no text could be read from this file")
+        elif start is None:
+            env.update(outcome="not_found", reason=f"it has {pages} pages" if pages else
+                       "the pages of this file are not known: use `start`, a character position")
+        elif start >= total:
+            env.update(outcome="not_found", reason=f"the text ends at character {total}")
+        else:
+            env |= {"text": "", "read": "", "not_read": "", "next": None}
+            text, end = await asyncio.to_thread(
+                doc_reading.part, doc, start, TOOL_RESULT_CHAR_LIMIT - len(_dumps(env)) - 500)
+            where = doc_reading.Places(doc)
+            first, last = where.name(start).get("page"), where.name(end - 1).get("page")
+            on = f", page {first} to {last} of {pages}" if first and last else ""
+            env["text"] = text
+            env["read"] = f"characters {start} to {end} of {total}{on}"
+            env["not_read"] = " and ".join(
+                [f"{start} characters before this"] * bool(start) + [f"{total - end} characters after this"] * (end < total)) or "nothing"
+            if end < total:
+                env["next"] = {"document_id": doc_id, "start": end}
+            else:
+                env["next"] = "This is the end of the document."
+    tr.source({"document_id": doc_id, **place})
+    tr.finish(outcome=env["outcome"], reason=env.get("reason"))
+    return env
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -884,9 +948,9 @@ async def _fetch_user_document(doc_id: str, tr: AgentTrace) -> dict:
 async def source(refs: list, mode: str = "summary", question: Optional[str] = None,
                  focus: Optional[str] = None, schema: Optional[list] = None) -> dict:
     """Read 1..N documents and return a grounded result. See module docstring."""
-    if mode not in ("summary", "qa", "findings", "extract", "compare", "evidence"):
+    if mode not in ("summary", "qa", "findings", "extract", "compare", "evidence", "text"):
         return {"error": f"unknown mode {mode!r}; expected "
-                         "summary|qa|findings|extract|compare|evidence"}
+                         "summary|qa|findings|extract|compare|evidence|text"}
     if mode in ("qa", "findings", "evidence") and not question:
         return {"error": f"mode={mode} requires a question"}
     # evidence searches the chunk index, so refs are OPTIONAL there (they scope
@@ -915,6 +979,11 @@ async def source(refs: list, mode: str = "summary", question: Optional[str] = No
 
     # An upload of the user's (Phase 2.3): read directly, no DOI audit.
     upload_id = ref.get("document_id")
+    if mode == "text":
+        if not upload_id:
+            return {"error": "mode='text' reads documents the user uploaded: refs=[{\"document_id\": \"...\"}]. "
+                             "For papers and web pages use mode='qa' or 'summary'."}
+        return await _read_part(ref, tr)
     if upload_id:
         ext = await _fetch_user_document(str(upload_id).strip(), tr)
         return await _run_mode(ext, mode, question, focus, schema, tr, False, None)
