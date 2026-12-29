@@ -15,8 +15,7 @@ Operation: [DOCUMENT-INDEX.md](../ops/DOCUMENT-INDEX.md).
 
 | Date | Step |
 |---|---|
-| 2026-12-29 | Code live (`3ab74985`), both indexes written, the old one still searched |
-| open | Search switched to the new index. **Enter the date here and in paper-kit 01-SYSTEM and R8** |
+| 2026-12-29 | Code live (`3ab74985`), all 478 documents with text written to the new index, search switched to it. The old index is still written, as the way back |
 
 ## What does not change
 
@@ -49,5 +48,5 @@ Qwen4-35B-A3B (`qwen4-35b-a3b-nvfp4-abl`). The measured numbers stay valid for t
 old numbers and sentences are not patched one by one. For that run:
 
 - Name the backbone, the paper encoder and the document encoder in every scorecard's header.
-- Run it after the search switch above, so that one state of the system is measured.
+- The search switch above is done, so one state of the system can be measured. Do not switch back in between.
 - Keep the benchmark account free of uploads, or say so where a track needs them.

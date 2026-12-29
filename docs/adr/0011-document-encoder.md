@@ -1,6 +1,6 @@
 # 0011: Documents get their own encoder and a new collection
 
-- Status: **accepted** (C2, C4 and C5 built; both indexes written in the reference deployment since 2026-12-29, the old one searched)
+- Status: **accepted** (C2, C4 and C5 built; searched in the reference deployment since 2026-12-29)
 - Date: 2026-12-27
 - Slices: C2, C4, C5
 

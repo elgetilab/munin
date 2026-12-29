@@ -74,9 +74,9 @@ resolved by moving the VPS.
 | Generation (retired 2026-08-25) | `cyankiwi/Qwen3.6-35B-A3B-AWQ-4bit` | Gated DeltaNet + MoE hybrid, 35B total / 3B active, AWQ 4-bit, ~19 GB. Served as `qwen3.6-35b-a3b`. The backbone for every result dated before 2026-08-26; every headline has since been re-measured on Qwen3.8, and on 2026-09-17 this checkpoint was brought back as an eval-only instance and re-run through the full suite on the current protocol, so the Qwen3.6 figure beside each headline is a same-protocol one. |
 | Paper embedding | BGE-large-en-v1.5 | 1024d, Qdrant collection `papers_bge`, staged at `/opt/munin/data/models/bge-large`. Production since 2026-07-06. |
 | Paper embedding (rollback only) | SPECTER-v1 (`allenai-specter`) | 768d, collection `papers`. Retained for rollback; retiring it is a tracked one-way task. |
-| User-document embedding | BGE-base-en-v1.5 | 768d, collection `user_docs`, separate from the paper corpus. Searched up to the switch below. |
-| User-document embedding (successor) | granite-embedding-107m-multilingual | 384d, chunks of at most 256 tokens, with a keyword list beside the vectors, collection `user_docs_granite_107m`. Written since 2026-12-29; date of the search switch: open. Numbers in `05-RESULTS.md` R8. |
-| Router and ranking of web results | BGE-base-en-v1.5 | Not changed by the switch. |
+| User-document embedding (before) | BGE-base-en-v1.5 | 768d, collection `user_docs`, separate from the paper corpus. Searched until 2026-12-29, still written as the way back. |
+| User-document embedding (since 2026-12-29) | granite-embedding-107m-multilingual | 384d, chunks of at most 256 tokens, with a keyword list beside the vectors, collection `user_docs_granite_107m`. Searched since 2026-12-29. Numbers in `05-RESULTS.md` R8. |
+| Router and ranking of web results | BGE-base-en-v1.5 | Not changed on 2026-12-29. |
 | Faithfulness judge | MiniCheck-Flan-T5-Large | Under 1B parameters. Runs locally on GPU 0. Never used in production, only in Track B scoring. |
 
 ### Why BGE needs a query prefix
