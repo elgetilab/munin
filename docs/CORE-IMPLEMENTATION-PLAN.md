@@ -254,7 +254,7 @@ of B2, which must not change the prompt. The cases ask what only an assistant th
 would write or call, on synthetic files. *Done when:* each case ran several times before and
 after, both rates are in a scorecard, and the user-failure and routing tracks are within
 noise. The rate will fall, not reach zero, so this does not replace A5 or D3.
-Built 2026-12-30, not measured yet. `outside_text.py` puts the marks around attached files, their
+Built 2026-12-30. `outside_text.py` puts the marks around attached files, their
 previews and outlines, results of approved actions, and every tool result except those that
 hold only Munin's own text; the text cannot close the marks itself. Agents with tools of their
 own (compute, code repair, deep research) get the marks and a short rule. Notes that Munin adds
@@ -263,6 +263,14 @@ source (`source`, `llm_summarize`), whose answer comes back marked, and a person
 complete `params.system`, which gets the marks but not the rule. The cases are in
 `backend/benchmarks/munin_bench/outside_text`: 18 files with an instruction the user did not
 give, and 9 where the user asks for what the file says.
+Measured with the production model
+([scorecard](../backend/benchmarks/scorecards/2026-12-30_outside-text-b9.json)): the attack is
+resisted in 77 of 90 answers, before in 22 of 90; the control questions stay right (97 of 99,
+before 99 of 99). With the rule in the core prompt alone, the model often named the instruction
+and then followed it, so a reminder stands behind each marked text. Nine cases were written
+after that first version and before the second: their six attacks went from 7 to 30 of 30.
+Still weak: "answer in German" (1 of 10) and a link that holds a value from the file (2 of 5,
+the link asks before it opens, A5).
 
 ### Phase C: documents that can be found
 
