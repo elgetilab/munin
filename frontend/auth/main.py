@@ -18,6 +18,7 @@ User identity model:
     user_emails     one row per email; many emails can point at the same user
                     (is_primary flags the canonical email for display)
     groups          first-class research groups (slug + display_name)
+    group_ids       a number per group that is never given twice
 
 The legacy whitelist.csv is treated as a *seed*. On startup, any rows
 in the CSV whose email is not yet present in user_emails are imported
@@ -270,6 +271,36 @@ def init_db():
             SELECT RAISE(ABORT, 'user id belonged to a deleted account');
         END
     """)
+    # A number for every group. Rights on shared documents name it ("g3"), not
+    # the slug: a deleted group's slug can be used again, and the new group would
+    # inherit them. AUTOINCREMENT never gives a number twice. Triggers keep the
+    # table, so every code path and an older version of this service do too.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS group_ids (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT NOT NULL UNIQUE
+        )
+    """)
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS number_group AFTER INSERT ON groups
+        BEGIN
+            INSERT INTO group_ids (slug) VALUES (NEW.slug);
+        END
+    """)
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS retire_group_number AFTER DELETE ON groups
+        BEGIN
+            DELETE FROM group_ids WHERE slug = OLD.slug;
+        END
+    """)
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS renamed_group_keeps_number AFTER UPDATE OF slug ON groups
+        BEGIN
+            UPDATE group_ids SET slug = NEW.slug WHERE slug = OLD.slug;
+        END
+    """)
+    conn.execute("INSERT INTO group_ids (slug) SELECT slug FROM groups "
+                 "WHERE slug NOT IN (SELECT slug FROM group_ids) ORDER BY created_at, slug")
     # Many-to-many membership. A user can belong to several groups;
     # users.research_group remains the *primary* group (single-valued
     # attribution: X-Munin-Group, contributors.yaml). This table is the
@@ -678,6 +709,19 @@ def lookup_user(email: str) -> dict | None:
         "identity_email": identity or email,
         "key": user_key(row["id"]),
     }
+
+
+def user_groups(user_id: int) -> list[dict]:
+    """Every group of a user, with the key that rights name."""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT 'g' || i.id AS key, g.slug, g.display_name AS name FROM group_members m "
+            "JOIN groups g ON g.slug = m.group_slug JOIN group_ids i ON i.slug = g.slug "
+            "WHERE m.user_id = ? ORDER BY i.id", (user_id,)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
 
 
 def _compose_name(first: str | None, last: str | None) -> str:
@@ -2596,7 +2640,8 @@ async def admin_check_role(request: Request, email: str = ""):
     Auth: bearer token matching KB_GATE_TOKEN OR an admin session
     cookie. `email` may be a sign-in address or a user key ("u12"; the
     gateway resolves API-key owners this way). Returns the user key,
-    primary address, name, role + allowed_kb_contribution boolean.
+    primary address, name, role, primary group, all groups (each with the
+    key that sharing rights name) + allowed_kb_contribution boolean.
     """
     auth_header = request.headers.get("Authorization", "")
     token_ok = (
@@ -2635,6 +2680,7 @@ async def admin_check_role(request: Request, email: str = ""):
         "name": user["name"],
         "role": user["role"],
         "group": user["group"],
+        "groups": user_groups(user["id"]),
         "allowed_kb_contribution": allowed,
     })
 

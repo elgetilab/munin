@@ -130,7 +130,8 @@ addresses to account numbers. Without it people see an empty account.
   same policy.
 - **On by default now:** skills (`MUNIN_SKILLS=off` turns them off).
 - **Schema versions:** `chats.db` and `gateway.db` carry one in `PRAGMA user_version`,
-  now 2 for `chats.db` (new table `pending_actions`) and 1 for `gateway.db`.
+  now 4 for `chats.db` (new tables `pending_actions`, `documents`, `collections`) and 1 for
+  `gateway.db`. The auth database gets a table `group_ids`, a permanent number per group.
 - **External tools:** `munin_ext.register_tool` needs a `preview` for `effect="external"`.
 - **Update the gateway together with retrieval.** It says whether a request comes from a
   browser (`X-Munin-Auth-Source`); without that, approving and rejecting are refused.

@@ -73,6 +73,7 @@ test_document_tools.py                   hermetic
 test_docparse.py                         hermetic
 test_docparse_child.py                   hermetic
 test_docparse_mail.py                    hermetic
+test_document_sharing.py                 hermetic
 test_docparse_store.py                   hermetic
 test_docparse_sheets.py                  hermetic
 test_doc_index.py                        hermetic

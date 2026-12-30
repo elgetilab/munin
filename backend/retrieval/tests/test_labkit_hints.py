@@ -833,4 +833,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    result = main()
+    import chat_store
+    asyncio.run(chat_store.close_db())      # the tools opened it, and its thread keeps the process alive
+    sys.exit(result)

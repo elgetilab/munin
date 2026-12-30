@@ -1,6 +1,7 @@
 # 0014: Rights live in SQL, with a copy in the search index
 
-- Status: **accepted** 2026-12-28. C1 is built; C5, D4 and D5 follow.
+- Status: **accepted** 2026-12-28, amended 2026-12-31 (two points, see "Sharing"). C1, C5 and the
+  rights of D4 are built; keeping shared text from hosted models (D4) and the UI (D5) follow.
 - Date: 2026-12-27
 - Slices: C1, C5, D4, D5
 
@@ -16,14 +17,14 @@ find, but whose text must not go to any language model.
 - A `documents` table is the truth for owner, collection and rights.
 - One module builds the search filter and answers "may read", "may manage" and "may be
   given to the model". Every path uses it, and a test forbids going around it.
-- Qdrant points carry a copy of the readers for filtering inside the query. Each hit is
-  checked against SQL again, so a late update cannot leak. No readers means owner only.
+- Qdrant points carry the document's collection for filtering inside the query. Each hit is
+  checked against SQL again, so a late update cannot leak. No collection means owner only.
 - The unit of sharing is a **collection** with one audience: users, groups or everyone.
   Projects stay private; they carry chats and instructions.
 - A right names a group by an id that is never reused, not by its slug, which can be
   deleted and created again.
 - Readers search and open. Only the owner or an admin deletes or shares.
-- Auth sends the full group list as a header. If it cannot be determined, the user has no
+- Retrieval asks auth for the user's groups. If there is no answer, the user has no
   groups. Rights are read again on each tool call, so long turns notice a change.
 - Revoking stops new reads at once. Text already in a chat stays, and the UI says so.
   Collections marked restricted store a reference instead of the text, and those chats
@@ -45,6 +46,30 @@ find, but whose text must not go to any language model.
 - Older code ignores the table, so going back works. The next start of the newer version
   adds what is missing.
 - If `chats.db` cannot be read, the check raises. A guess could show a deleted document.
+
+### Sharing (D4)
+
+- Two points were changed when this was built:
+  - **Retrieval asks auth instead of trusting a header.** API keys, background turns, Deep
+    Research and approved actions have no header of the browser. It is the lookup that the admin
+    check uses. The answer is kept for 60 seconds, so a changed membership takes up to a minute.
+    Auth is asked only if a collection is shared with a group.
+  - **Points carry the collection, not its readers.** Changing readers then changes no point.
+- A document is in at most one collection, and only in one of its owner's. The readers are
+  accounts (`u12`), groups (`g3`) or `everyone`. A collection without readers is private.
+- A group's number comes from a table in auth that never gives one twice.
+- Members share with single people and with groups they are in; only an admin with everyone.
+  Taking a reader away needs no answer from auth, so it works while auth is down. An owner who
+  leaves a group does not end what is shared with it.
+- An admin can change, end or delete what is shared, without being able to read it. A private
+  document or collection of somebody else does not exist for an admin either.
+- Search includes shared documents and says whose they are. A search inside a chat or project
+  does not, because both ids come from the client that uploaded.
+- A document without a record is never shared.
+- Copies that code made of a shared document are removed from the sandbox before the next run
+  once the right has ended, as for a withdrawn model right.
+- If the index does not take a change, nothing leaks. A new reader may not find the document
+  by search until the next start corrects the points.
 
 ### May be given to the model
 
@@ -86,7 +111,8 @@ find, but whose text must not go to any language model.
 
 ## Consequences
 
-- Auth, Caddy, gateway and retrieval change together in D4.
+- D4 changes auth and retrieval, not Caddy or the gateway. Auth first: an older auth names no
+  groups, and then nobody has any.
 - C1 changes no behaviour, so it can land long before sharing does.
 - The model right is in C1's interface from the start. Its hook needs B1.
 - What earlier code wrote into other sandbox files stays, like text in the chat. So do the

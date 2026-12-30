@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
 import sys
+import tempfile
 import traceback
 import zipfile
 from pathlib import Path
@@ -22,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+os.environ.setdefault("CHATS_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="munin-test-ret-"), "chats.db"))
 import retype_check as rc  # noqa: E402
 
 THURBER = (
@@ -211,4 +214,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    result = main()
+    import chat_store
+    asyncio.run(chat_store.close_db())      # the tools opened it, and its thread keeps the process alive
+    sys.exit(result)

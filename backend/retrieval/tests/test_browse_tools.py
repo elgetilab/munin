@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import os
 import sys
+import tempfile
 import traceback
 
 sys.path.insert(0, "/app")
@@ -35,6 +37,7 @@ sys.path.insert(0, ".")
 D = importlib.import_module("mcp.tools.documents")
 K = importlib.import_module("mcp.tools.knowledge")
 TB = importlib.import_module("tag_browse")
+os.environ.setdefault("CHATS_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="munin-test-bro-"), "chats.db"))
 from mcp.context import current_user_email, current_query_tags  # noqa: E402
 
 
@@ -373,4 +376,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    result = main()
+    import chat_store
+    asyncio.run(chat_store.close_db())      # the tools opened it, and its thread keeps the process alive
+    sys.exit(result)

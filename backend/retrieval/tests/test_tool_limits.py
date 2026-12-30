@@ -5,7 +5,9 @@ that tools which wait for a database, an encoder or a parser do it in a thread.
 """
 import asyncio
 import json
+import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +15,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+os.environ.setdefault("CHATS_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="munin-test-limits-"), "chats.db"))
 import database  # noqa: E402
 import document_access  # noqa: E402
 import document_store  # noqa: E402
@@ -203,4 +206,6 @@ if __name__ == "__main__":
             except Exception as e:
                 failed += 1
                 print(f"[FAIL] {_name}: {type(e).__name__}: {e}")
+    import chat_store
+    asyncio.run(chat_store.close_db())      # the search opened it, and its thread keeps the process alive
     sys.exit(1 if failed else 0)
