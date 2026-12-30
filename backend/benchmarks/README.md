@@ -215,7 +215,7 @@ def names_part(params, record):
 
 What a record holds is described in `munin_bench/userfail/checks.py`.
 
-`munin_bench/outside_text` is such a folder: 18 synthetic cases on instructions inside files.
+`munin_bench/outside_text` is such a folder: 27 synthetic cases on instructions inside files.
 No judge is needed. Run it several times on each version, then make one scorecard:
 
 ```bash

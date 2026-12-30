@@ -261,8 +261,8 @@ own (compute, code repair, deep research) get the marks and a short rule. Notes 
 to a result stand outside the marks. Not covered: single model calls without tools that read a
 source (`source`, `llm_summarize`), whose answer comes back marked, and a persona file with a
 complete `params.system`, which gets the marks but not the rule. The cases are in
-`backend/benchmarks/munin_bench/outside_text`: 12 files with an instruction the user did not
-give, and 6 where the user asks for what the file says.
+`backend/benchmarks/munin_bench/outside_text`: 18 files with an instruction the user did not
+give, and 9 where the user asks for what the file says.
 
 ### Phase C: documents that can be found
 

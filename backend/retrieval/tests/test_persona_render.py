@@ -42,11 +42,11 @@ REFERENCE_ENV = {
 # All three changed on purpose 2026-12-30: the core rules say what text from
 # outside is (B9).
 MEASURED_SHA256 = {
-    "chat.json": "ae2e9e9603e7b3e66483e58d93c36c09f53d9c0caa8b0c17317eb068b1fdab47",
-    "code.json": "c9115b38de857bb1484c61c0c19b5d87a95b89ce7ecaafc66934482c7460f1fa",
+    "chat.json": "dd5a6cb5e10f05c16f434645bbbbdf23f1c01192dc681e08d391c7a212cc02c3",
+    "code.json": "0e22f795b9542435e44b2b2ec56b0c7e773b9c570174382cbb03e6922d745cdc",
     # Changed on purpose 2026-10-15: `search` is the primary search tool, so
     # the "ALWAYS pass `queries`" and "paper_search first" guidance went.
-    "research.json": "090bd6b4b1fb3e535d8ddd22e159d3bbd961a4d62776134dc98d65df16734c26",
+    "research.json": "cff319aac9b8494fcdee7295473d7a3c822f470601dc31be4de98047c91174c5",
 }
 
 

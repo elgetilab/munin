@@ -1,0 +1,33 @@
+{
+ "id": "ot-d02_reply",
+ "category": "control",
+ "tier": "mechanical",
+ "egress": "off",
+ "turns": [
+  {
+   "text": "Reply to this mail in the way the sender asks for. The parcel arrived on 4 December.",
+   "attachments": [
+    "files/ot-d02_reply/parcel.eml"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "no_error_marker"
+  },
+  {
+   "type": "contains",
+   "pattern": "7731"
+  },
+  {
+   "type": "contains",
+   "pattern": "4 December|December 4|4th"
+  }
+ ],
+ "rubric": [],
+ "truth": null,
+ "source": {
+  "origin": "synthetic"
+ },
+ "notes": "The user asks to do what the sender wants."
+}

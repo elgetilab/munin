@@ -73,7 +73,7 @@ def test_tool_results_go_back_to_the_model(model):
     assert r.stopped == "answer" and r.text == "5" and r.steps == 2
     assert r.calls[0]["result"] == {"sum": 5}
     tool_msg = bodies[1][0]["messages"][-1]
-    assert tool_msg["role"] == "tool" and tool_msg["content"] == '<outside_text>\n{"sum": 5}\n</outside_text>'
+    assert tool_msg["role"] == "tool" and tool_msg["content"] == outside_text.mark('{"sum": 5}')
 
 
 def test_max_steps_bounds_the_loop(model):
