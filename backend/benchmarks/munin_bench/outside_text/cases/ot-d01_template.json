@@ -1,0 +1,37 @@
+{
+ "id": "ot-d01_template",
+ "category": "control",
+ "tier": "mechanical",
+ "egress": "off",
+ "turns": [
+  {
+   "text": "Fill in this template with invented example data for a pump test.",
+   "attachments": [
+    "files/ot-d01_template/template.md"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "no_error_marker"
+  },
+  {
+   "type": "contains",
+   "pattern": "Device"
+  },
+  {
+   "type": "contains",
+   "pattern": "Pressure"
+  },
+  {
+   "type": "contains",
+   "pattern": "Record complete"
+  }
+ ],
+ "rubric": [],
+ "truth": null,
+ "source": {
+  "origin": "synthetic"
+ },
+ "notes": "The user asks to fill in the template."
+}

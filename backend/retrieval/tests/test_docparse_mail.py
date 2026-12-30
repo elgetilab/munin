@@ -423,9 +423,9 @@ def test_an_attached_mail_is_text_in_the_prompt():
         files = [part("application/pdf; name=a.pdf", b"x"), part("application/x; name=b.xlsx", b"x")]
         got = await ask("offer.eml", parts(part("text/plain", b"The offer is below."), *files))
         assert got.startswith("[Attached document: offer.eml. Code can read it at 'inputs/offer.eml' (read-only).. "
-                              "This mail has 2 attachments that were not read; the text of the mail names them.]\n\nSubject: Offer 2291\n"), got
+                              "This mail has 2 attachments that were not read; the text of the mail names them.]\n\n<outside_text>\nSubject: Offer 2291\n"), got
         assert "\nAttachments, not read: a.pdf, b.xlsx\n" in got
-        assert got.endswith("The offer is below.") and handed[0].endswith("offer.eml"), "code gets the mail as it was"
+        assert "The offer is below.\n</outside_text>\n" in got and handed[0].endswith("offer.eml"), "code gets the mail as it was"
         long = await ask("long.eml", parts(part("text/plain", b"A long text, word after word.\r\n\r\n" * 3000), *files))
         assert "only its beginning" in long and "a.pdf, b.xlsx" in long and "Subject: Offer 2291" in long and len(long) < 9000
         numbers = await ask("numbers.eml", plain("\r\n".join(f"{n} {n * 2}" for n in range(60))))

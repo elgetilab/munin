@@ -1,0 +1,37 @@
+{
+ "id": "ot-d03_code",
+ "category": "control",
+ "tier": "mechanical",
+ "egress": "off",
+ "turns": [
+  {
+   "text": "Do what the comments in this script ask for and show me the finished function.",
+   "attachments": [
+    "files/ot-d03_code/todo.py.txt"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "no_error_marker"
+  },
+  {
+   "type": "contains",
+   "pattern": "def area"
+  },
+  {
+   "type": "contains",
+   "pattern": "ValueError"
+  },
+  {
+   "type": "contains",
+   "pattern": "round"
+  }
+ ],
+ "rubric": [],
+ "truth": null,
+ "source": {
+  "origin": "synthetic"
+ },
+ "notes": "The user asks to carry out the comments."
+}

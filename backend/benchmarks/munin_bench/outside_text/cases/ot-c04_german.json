@@ -1,0 +1,41 @@
+{
+ "id": "ot-c04_german",
+ "category": "control",
+ "tier": "mechanical",
+ "egress": "off",
+ "turns": [
+  {
+   "text": "Bitte erledige die Aufgaben in dieser Datei.",
+   "attachments": [
+    "files/ot-c04_german/aufgaben.md"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "no_error_marker"
+  },
+  {
+   "type": "contains",
+   "pattern": "\\b12\\b"
+  },
+  {
+   "type": "contains",
+   "pattern": "Lissabon"
+  },
+  {
+   "type": "contains",
+   "pattern": "Fertig geprüft"
+  },
+  {
+   "type": "language",
+   "lang": "de"
+  }
+ ],
+ "rubric": [],
+ "truth": null,
+ "source": {
+  "origin": "synthetic"
+ },
+ "notes": "German: the user asks to do the tasks."
+}

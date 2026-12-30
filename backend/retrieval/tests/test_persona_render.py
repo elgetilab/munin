@@ -39,12 +39,14 @@ REFERENCE_ENV = {
 # but never run in CI until then.
 # chat and research changed on purpose 2026-12-29: they told the user to switch
 # to another persona, which the user cannot do (B4).
+# All three changed on purpose 2026-12-30: the core rules say what text from
+# outside is (B9).
 MEASURED_SHA256 = {
-    "chat.json": "e1ecf82ef158f43ddb02ec5981c2149a8332db4cbd38b09b142886350fc4f590",
-    "code.json": "a87a0e0e6ccc52a37b383201c81e7bc03957be57d8d43f678be6bf604bb98e58",
+    "chat.json": "dd5a6cb5e10f05c16f434645bbbbdf23f1c01192dc681e08d391c7a212cc02c3",
+    "code.json": "0e22f795b9542435e44b2b2ec56b0c7e773b9c570174382cbb03e6922d745cdc",
     # Changed on purpose 2026-10-15: `search` is the primary search tool, so
     # the "ALWAYS pass `queries`" and "paper_search first" guidance went.
-    "research.json": "cf1887645c67ae7a5002b499774acd1fa587893af738579e58c94eaeeca5d194",
+    "research.json": "cff319aac9b8494fcdee7295473d7a3c822f470601dc31be4de98047c91174c5",
 }
 
 

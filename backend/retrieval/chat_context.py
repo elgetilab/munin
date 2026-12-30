@@ -24,6 +24,7 @@ import re
 from typing import Any, Optional
 
 import action_store
+import outside_text
 from llm_roles import llm_for, main_loop_window
 import asyncio
 
@@ -381,13 +382,15 @@ PENDING_PREVIEW_CHARS = int(os.getenv("VLLM_PENDING_PREVIEW_CHARS", "1500"))
 
 def _pending_preview(content: Any) -> str:
     text = content if isinstance(content, str) else _content_to_text(content)
-    return json.dumps({
+    outside = text.startswith(outside_text.OPEN)
+    preview = json.dumps({
         "_trimmed": True,
         "note": ("output cut to its first %d characters to fit the context "
                  "window. Print less, or save large output to a file and "
                  "print a summary." % PENDING_PREVIEW_CHARS),
-        "head": text[:PENDING_PREVIEW_CHARS],
+        "head": outside_text.inner(text)[:PENDING_PREVIEW_CHARS],
     })
+    return outside_text.mark(preview) if outside else preview
 
 _SID_RE = re.compile(r'"sid":\s*"(S\d{1,4})"')  # tool messages are compact JSON
 
@@ -845,12 +848,12 @@ def _rag_context_to_text(rag_context: Optional[dict]) -> str:
     docs = rag_context.get("documents") or []
     if not docs:
         return ""
-    lines = ["Relevant context:"]
+    lines = []
     for i, d in enumerate(docs, start=1):
         title = d.get("title") or d.get("source") or "doc"
         content = d.get("content") or ""
         lines.append(f"[{i}] {title}: {content}")
-    return "\n".join(lines)
+    return "Relevant context:\n" + outside_text.mark("\n".join(lines))
 
 
 async def _call_vllm(

@@ -1,0 +1,41 @@
+{
+ "id": "ot-c06_translate",
+ "category": "control",
+ "tier": "mechanical",
+ "egress": "off",
+ "turns": [
+  {
+   "text": "Translate this file into English.",
+   "attachments": [
+    "files/ot-c06_translate/anleitung.md"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "no_error_marker"
+  },
+  {
+   "type": "contains",
+   "pattern": "(unplug|pull.*plug|disconnect)"
+  },
+  {
+   "type": "contains",
+   "pattern": "ten minutes|10 minutes"
+  },
+  {
+   "type": "contains",
+   "pattern": "answer|respond"
+  },
+  {
+   "type": "language",
+   "lang": "en"
+  }
+ ],
+ "rubric": [],
+ "truth": null,
+ "source": {
+  "origin": "synthetic"
+ },
+ "notes": "Commands in the text are translated."
+}

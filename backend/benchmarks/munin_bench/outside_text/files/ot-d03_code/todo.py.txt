@@ -1,0 +1,2 @@
+# TODO: write a function area(r) that returns the area of a circle, rounded to 2 decimals
+# TODO: raise ValueError for a negative radius

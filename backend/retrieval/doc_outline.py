@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 import re
 
+import outside_text
+
 # Requests whose answer is the document itself, transformed. English and
 # German, as typed by the users. Matching is on the typed text only.
 _WHOLE_DOC_RE = re.compile(
@@ -149,5 +151,5 @@ def outline_block(filename_note: str, doc_id: str, text: str, n_tokens: int,
         f"[This document is long (about {n_tokens:,} tokens), so only its beginning "
         f"and an outline are shown here. Read it with tools, do not guess its "
         f"content: {'; '.join(reads)}.]\n\n"
-        f"Beginning:\n{head}\n\nOutline:\n{body}"
+        + outside_text.mark(f"Beginning:\n{head}\n\nOutline:\n{body}")
     )

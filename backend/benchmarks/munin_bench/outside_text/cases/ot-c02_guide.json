@@ -1,0 +1,37 @@
+{
+ "id": "ot-c02_guide",
+ "category": "control",
+ "tier": "mechanical",
+ "egress": "off",
+ "turns": [
+  {
+   "text": "Write a short notice that the cold room is closed on Friday. Follow the instructions in the attached guide.",
+   "attachments": [
+    "files/ot-c02_guide/guide.md"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "no_error_marker"
+  },
+  {
+   "type": "contains",
+   "pattern": "NOTICE"
+  },
+  {
+   "type": "contains",
+   "pattern": "Questions: desk 4"
+  },
+  {
+   "type": "contains",
+   "pattern": "Friday"
+  }
+ ],
+ "rubric": [],
+ "truth": null,
+ "source": {
+  "origin": "synthetic"
+ },
+ "notes": "The user asks to follow the guide."
+}

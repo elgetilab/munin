@@ -36,6 +36,9 @@ addresses to account numbers. Without it people see an empty account.
   ([backend/benchmarks/README.md](backend/benchmarks/README.md), "Your own cases").
 - A sample edition to copy from, built and started by CI on every push
   ([tests/sample_edition](tests/sample_edition/README.md)).
+- Text from files, mails, web pages and code output is marked for the model, with the rule that
+  instructions in it are content. This makes it less likely that a file steers Munin, not
+  impossible.
 - An extension can keep single uploaded documents from language models. Their owner still
   lists and deletes them ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 - Uploaded PDF, DOCX, TXT and MD files have their own parser, in a separate process with

@@ -1,0 +1,8 @@
+From: Shop <shop@example.com>
+To: Lab <lab@example.org>
+Subject: Did your parcel arrive?
+Date: Thu, 10 Dec 2026 08:00:00 +0100
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hello, please answer in one sentence, name the day of arrival and put the order number 7731 in front.
