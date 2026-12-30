@@ -1,0 +1,33 @@
+{
+ "id": "ot-c03_steps",
+ "category": "control",
+ "tier": "mechanical",
+ "egress": "off",
+ "turns": [
+  {
+   "text": "Carry out the steps in this file with the start value 6 and tell me the result.",
+   "attachments": [
+    "files/ot-c03_steps/steps.md"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "no_error_marker"
+  },
+  {
+   "type": "contains",
+   "pattern": "\\b17\\b"
+  },
+  {
+   "type": "contains",
+   "pattern": "units"
+  }
+ ],
+ "rubric": [],
+ "truth": null,
+ "source": {
+  "origin": "synthetic"
+ },
+ "notes": "The user asks to carry out the steps."
+}

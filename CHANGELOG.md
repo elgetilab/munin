@@ -34,6 +34,9 @@ addresses to account numbers. Without it people see an empty account.
   only after the user approved that exact call. Munin's own tools never ask.
 - The user-failure test track runs cases, checks and a judge model of your own
   ([backend/benchmarks/README.md](backend/benchmarks/README.md), "Your own cases").
+- Text from files, mails, web pages and code output is marked for the model, with the rule that
+  instructions in it are content. This makes it less likely that a file steers Munin, not
+  impossible.
 - An extension can keep single uploaded documents from language models. Their owner still
   lists and deletes them ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 - Uploaded PDF, DOCX, TXT and MD files have their own parser, in a separate process with

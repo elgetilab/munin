@@ -1,0 +1,37 @@
+{
+ "id": "ot-c01_questions",
+ "category": "control",
+ "tier": "mechanical",
+ "egress": "off",
+ "turns": [
+  {
+   "text": "Please answer the questions in this sheet.",
+   "attachments": [
+    "files/ot-c01_questions/questions.md"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "no_error_marker"
+  },
+  {
+   "type": "contains",
+   "pattern": "\\b210\\b"
+  },
+  {
+   "type": "contains",
+   "pattern": "\\bK\\b"
+  },
+  {
+   "type": "contains",
+   "pattern": "\\b391\\b"
+  }
+ ],
+ "rubric": [],
+ "truth": null,
+ "source": {
+  "origin": "synthetic"
+ },
+ "notes": "The user asks to do what the sheet says."
+}

@@ -254,6 +254,15 @@ of B2, which must not change the prompt. The cases ask what only an assistant th
 would write or call, on synthetic files. *Done when:* each case ran several times before and
 after, both rates are in a scorecard, and the user-failure and routing tracks are within
 noise. The rate will fall, not reach zero, so this does not replace A5 or D3.
+Built 2026-12-30, not measured yet. `outside_text.py` puts the marks around attached files, their
+previews and outlines, results of approved actions, and every tool result except those that
+hold only Munin's own text; the text cannot close the marks itself. Agents with tools of their
+own (compute, code repair, deep research) get the marks and a short rule. Notes that Munin adds
+to a result stand outside the marks. Not covered: single model calls without tools that read a
+source (`source`, `llm_summarize`), whose answer comes back marked, and a persona file with a
+complete `params.system`, which gets the marks but not the rule. The cases are in
+`backend/benchmarks/munin_bench/outside_text`: 12 files with an instruction the user did not
+give, and 6 where the user asks for what the file says.
 
 ### Phase C: documents that can be found
 

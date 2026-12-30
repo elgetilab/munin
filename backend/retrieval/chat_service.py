@@ -49,6 +49,7 @@ import stream_registry
 import capabilities as capabilities_module
 import vision
 import doc_outline
+import outside_text
 import site_config
 from database import VLLM_MODEL_NAME, reasoning_effort_fields, thinking_budget_fields
 import database
@@ -388,7 +389,7 @@ def _text_preview(path: str, filename: str) -> str:
         what = f"the first {k} lines (the first {r} of {n_rows} data rows)"
     else:
         what = f"the first {k}"
-    return f" It has {n_lines} lines; {what}:\n```\n{shown}\n```\n"
+    return f" It has {n_lines} lines; {what}:\n" + outside_text.mark(f"```\n{shown}\n```") + "\n"
 
 
 def _data_file_block(filename: str, size: int, sandbox_note: str, preview: str) -> dict:
@@ -627,19 +628,17 @@ async def _resolve_user_content_images(
                     filename_note, doc_id, text, n_tok, bool(sandbox_note))))
                 logger.info("doc_outline doc=%s tokens=%d", doc_id, n_tok)
             elif text.strip():
-                cap = _inline_cap_tokens()
+                cap, cut = _inline_cap_tokens(), ""
                 if len(text) > MAX_DOC_INLINE_CHARS or n_tok > cap:
                     keep = min(MAX_DOC_INLINE_CHARS,
                                int(len(text) * min(1.0, cap / max(1, n_tok))))
                     where = "; the whole file is in the code sandbox (see above)" if sandbox_note else ""
                     where += (f'; source(refs=[{{"document_id": "{doc_id}", "start": {keep}}}], mode="text") '
                               "reads on; search_user_docs finds passages")
-                    text = (
-                        text[:keep]
-                        + f"\n\n[document truncated to fit the context window{where}]"
-                    )
+                    text = text[:keep]
+                    cut = f"\n\n[document truncated to fit the context window{where}]"
                 resolved_blocks.append(
-                    vision.text_block(f"[Attached document: {filename_note}]\n\n{text}")
+                    vision.text_block(f"[Attached document: {filename_note}]\n\n{outside_text.mark(text)}{cut}")
                 )
             else:
                 # File exists but has no text to show (a scan, a damaged or
@@ -4240,6 +4239,7 @@ async def stream_chat_completion(
                     res.get("name") or "",
                     ledger.annotate(res["result"], int(time.time())) if ledger is not None
                     else res["result"]))
+                _content = outside_text.tool_content(res.get("name") or "", _content)
                 # The first ids of a turn that started without a sources
                 # block bring the citing rule with them (Ledger.block).
                 _note = ledger.rule_note(_n_before) if ledger is not None else None

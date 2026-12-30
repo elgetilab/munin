@@ -11,7 +11,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import inner_loop  # noqa: E402
+import inner_loop
+import outside_text  # noqa: E402
 import vllm_client  # noqa: E402
 from inner_loop import InnerTool, run_inner_loop  # noqa: E402
 
@@ -62,7 +63,7 @@ def test_a_direct_answer_ends_the_loop(model):
     assert (r.text, r.stopped, r.steps, r.calls) == ("done", "answer", 1, [])
     body, kw = bodies[0]
     assert kw["role"] == "repair" and body["tools"][0]["function"]["name"] == "add"
-    assert body["messages"][0] == {"role": "system", "content": "sys"}
+    assert body["messages"][0] == {"role": "system", "content": f"sys\n\n{outside_text.RULE}"}
 
 
 def test_tool_results_go_back_to_the_model(model):
@@ -72,7 +73,7 @@ def test_tool_results_go_back_to_the_model(model):
     assert r.stopped == "answer" and r.text == "5" and r.steps == 2
     assert r.calls[0]["result"] == {"sum": 5}
     tool_msg = bodies[1][0]["messages"][-1]
-    assert tool_msg["role"] == "tool" and json.loads(tool_msg["content"]) == {"sum": 5}
+    assert tool_msg["role"] == "tool" and tool_msg["content"] == '<outside_text>\n{"sum": 5}\n</outside_text>'
 
 
 def test_max_steps_bounds_the_loop(model):

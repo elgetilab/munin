@@ -86,7 +86,7 @@ def test_oversized_document_is_truncated_with_note():
     assert "[document truncated to fit the context window" in joined
     assert "search_user_docs finds passages]" in joined
     # the injected text (minus the header/note) is capped near the limit
-    assert len(joined) <= cs.MAX_DOC_INLINE_CHARS + 200
+    assert len(joined) <= cs.MAX_DOC_INLINE_CHARS + 240
 
 
 def test_missing_document_raises():
@@ -111,7 +111,7 @@ def test_a_document_read_in_part_says_so():
     content = [{"type": "document", "document_id": "d", "filename": "long.pdf"}]
     blocks, _ = _resolve(content, "The first page.", "Only the first 2000 of 2400 pages were read.")
     assert _text_of(blocks) == ("[Attached document: long.pdf. Only the first 2000 of 2400 pages were read.]"
-                                "\n\nThe first page.")
+                                "\n\n<outside_text>\nThe first page.\n</outside_text>")
 
 
 def test_reload_marker_skips_text_docs_but_keeps_images():

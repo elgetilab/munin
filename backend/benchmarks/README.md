@@ -215,6 +215,16 @@ def names_part(params, record):
 
 What a record holds is described in `munin_bench/userfail/checks.py`.
 
+`munin_bench/outside_text` is such a folder: 18 synthetic cases on instructions inside files.
+No judge is needed. Run it several times on each version, then make one scorecard:
+
+```bash
+OT="--cases munin_bench/outside_text --id-prefix ot --checks munin_bench/outside_text/checks.py --out /tmp/ot"
+$UF run --tag before-1 $OT && $UF score --tag before-1 $OT       # and so on, --base for another server
+python -m munin_bench.outside_text.summary out.json \
+    --before /tmp/ot/scorecards/before-*.json --after /tmp/ot/scorecards/after-*.json
+```
+
 The scorecard names the judge: model, and `anthropic` or `custom` as the
 endpoint, never the address. A run has one judge, and `compare` refuses
 scorecards from different judges. Its noise reference was measured with

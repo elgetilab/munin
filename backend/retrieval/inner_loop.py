@@ -30,6 +30,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
+import outside_text
 import vllm_client
 from llm_roles import llm_for
 from usage_tracker import record_usage
@@ -130,7 +131,7 @@ async def run_inner_loop(
     by_name = {t.name: t for t in tools}
     schema = [t.schema() for t in tools]
     schema_tokens = chat_context.approx_tokens(json.dumps(schema)) if schema else 0
-    messages: list = [{"role": "system", "content": system},
+    messages: list = [{"role": "system", "content": f"{system}\n\n{outside_text.RULE}"},
                       {"role": "user", "content": task}]
     calls: list = []
     seen_errors: set[str] = set()
@@ -181,7 +182,7 @@ async def run_inner_loop(
                       else {"error": f"unknown tool {name!r}; available: {sorted(by_name)}"})
             calls.append({"name": name, "arguments": fn.get("arguments"), "result": result})
             messages.append({"role": "tool", "tool_call_id": tc.get("id") or name,
-                             "content": _as_text(result)})
+                             "content": outside_text.mark(_as_text(result))})
             sig = _signature(name, result)
             if sig is not None:
                 if sig in seen_errors:
