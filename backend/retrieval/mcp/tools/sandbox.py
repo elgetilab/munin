@@ -15,8 +15,10 @@ Per-conversation kernel binding:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import re
 from typing import Optional
 
 import httpx
@@ -300,6 +302,112 @@ async def drop_withheld_inputs(conv_id: str) -> dict:
     return {"inputs_note": note + "The kernel was restarted, so variables are gone. Tell the user."}
 
 
+MAX_DOCUMENTS = 10      # that one run can bring in
+
+
+async def bring_documents(user: str, conv_id: str, wanted: object) -> dict:
+    """Put stored documents of the user into ``inputs/``, as if they were attached to this
+    chat. Returns ``{"inputs_added": [...]}`` or ``{"error": ...}``, and then nothing may run:
+    the code was written for all of them. drop_withheld_inputs asks about each again."""
+    names = [wanted] if isinstance(wanted, str) else wanted
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        return {"error": "document_ids must be a list of document ids"}
+    names = list(dict.fromkeys(n.strip() for n in names if n.strip()))
+    if not names:
+        return {}
+    if len(names) > MAX_DOCUMENTS:
+        return {"error": f"The code did not run: at most {MAX_DOCUMENTS} documents in one call. "
+                         "They stay in inputs/, so bring the others with the next call."}
+    ids, problems = [], []
+    known = await document_access.for_model(user, names)
+    for name in names:
+        if known[name].status == "missing" and (same := await _uploads_named(user, name)):
+            # The model has often seen only the file name. One that is clear is as good as an id.
+            if len(same) > 1:
+                problems.append(f"{len(same)} documents are named {os.path.basename(name)!r}, newest first: "
+                                f"{', '.join(same[:5])}")
+                continue
+            name = same[0]
+            known |= await document_access.for_model(user, [name])
+        doc = known[name]
+        if doc.status == "withheld":
+            problems.append(f"{doc.filename} ({name}): {document_access.WITHHELD}")
+        elif doc.status == "missing":
+            problems.append(f"{name}: no uploaded document with this id. list_documents gives the ids.")
+        elif not doc.path:
+            problems.append(f"{doc.filename} ({name}): its file is not stored any more")
+        else:
+            ids.append(name)
+    if problems:
+        return {"error": "The code did not run. " + "; ".join(problems)}
+
+    try:
+        async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
+            r = await client.get(f"{SANDBOX_URL}/inputs/{conv_id}")
+            r.raise_for_status()
+            there = [i for i in r.json()["inputs"] if isinstance(i, dict)]
+    except Exception as e:
+        logger.warning("listing the sandbox inputs of %s failed: %s", conv_id, e)
+        return dict(_INPUTS_UNCHECKED)
+    taken = {i["path"].split("/")[0].lower(): i.get("document_id") for i in there}
+    added = []
+    for doc_id in dict.fromkeys(ids):
+        doc = known[doc_id]
+        paths = [f"inputs/{i['path']}" for i in there if i.get("document_id") == doc_id]
+        reader = ""
+        if not paths:
+            stem, ext = os.path.splitext(os.path.basename(doc.path))
+            # Never over a file of another document: the code may mean that one. A zip becomes
+            # a folder of its name.
+            if {f"{stem}{ext}".lower(), stem.lower() if ext.lower() == ".zip" else ""} & set(taken):
+                stem = f"{stem}_{doc_id.removeprefix('doc_')}"
+            try:
+                data = await asyncio.to_thread(_read_file, doc.path)
+            except OSError:
+                return {"error": f"The code did not run: {doc.filename} could not be read."}
+            put = await put_input(conv_id, stem + ext, data, document_id=doc_id)
+            if put.get("error"):
+                return {"error": f"The code did not run: {doc.filename} is not in inputs/: {put['error']}."}
+            paths = put["paths"]
+            taken |= {p.split("/")[1].lower(): doc_id for p in paths}
+            remember_input(conv_id, doc.filename, data, paths)
+            reader = labkit_hints.upload_hint(doc.filename, data, paths)
+        more = {"more_files": len(paths) - 20} if len(paths) > 20 else {}
+        added.append({"document_id": doc_id, "filename": doc.filename, "paths": paths[:20], **more,
+                      **({"hint": reader} if reader else {})})
+    return {"inputs_added": added}
+
+
+def _read_file(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
+
+
+async def _uploads_named(user: str, name: str) -> list[str]:
+    """Ids of the user's documents with this file name, newest first. ``inputs/a.csv`` is a.csv."""
+    base = os.path.basename(name).lower()
+    return [i for i, d in (await document_access.own_documents(user)).items()
+            if base and (d["filename"] or "").lower() == base]
+
+
+_NO_FILE = re.compile(r"No such file or directory: b?['\"]([^'\"\n]{1,300})['\"]")
+
+
+async def _missing_upload(user: str, payload: dict) -> str:
+    """Code that failed because an upload of an earlier chat is not in inputs/: how to get it."""
+    if not payload.get("error") and not payload.get("stderr"):
+        return ""
+    found = _NO_FILE.findall(f"{payload.get('error')}\n{payload.get('stderr')}")
+    if not found:
+        return ""
+    ids = await _uploads_named(user, found[-1])
+    if not ids:
+        return ""
+    return (f"{os.path.basename(found[-1])} was uploaded, but not to this chat. Run the code again with "
+            f"document_ids={ids[:1]!r}, then it is in inputs/."
+            + (f" {len(ids)} uploads have this name, newest first: {', '.join(ids[:5])}." if len(ids) > 1 else ""))
+
+
 async def _exec(conv_id: str, code: str, timeout_s: int) -> dict:
     """One run in the conversation's kernel: the raw sandbox payload, or an
     ``{"error": ...}`` without ``stderr`` when the sandbox itself failed."""
@@ -323,8 +431,9 @@ async def _exec(conv_id: str, code: str, timeout_s: int) -> dict:
     return {**r.json(), **told}
 
 
-async def run_python(code: str, timeout_s: int = 30, repair: bool = True) -> dict:
-    """Run ``code`` in the conversation's kernel.
+async def run_python(code: str, timeout_s: int = 30, repair: bool = True,
+                     document_ids: Optional[list] = None) -> dict:
+    """Run ``code`` in the conversation's kernel. ``document_ids``: see bring_documents.
 
     ``repair`` (not in the tool schema): with MUNIN_RUN_REPAIR on, a script
     that raises is repaired inside the tool (code_repair.py, Phase 3.2) and
@@ -345,6 +454,9 @@ async def run_python(code: str, timeout_s: int = 30, repair: bool = True) -> dic
         return refusal
     assert user_email is not None and conv_id is not None
 
+    brought = await bring_documents(user_email, conv_id, document_ids) if document_ids else {}
+    if brought.get("error"):
+        return brought
     payload = await _exec(conv_id, code, timeout_s)
     if "stderr" not in payload and payload.get("error"):
         return payload   # the sandbox failed, not the code
@@ -393,6 +505,12 @@ async def run_python(code: str, timeout_s: int = 30, repair: bool = True) -> dic
     payload["conversation_id"] = conv_id
     if inputs_note:   # a repaired run found nothing left to remove
         payload["inputs_note"] = inputs_note
+    payload.update(brought)
+    try:
+        if missing := await _missing_upload(user_email, payload):
+            payload["inputs_hint"] = missing
+    except Exception as e:  # only a hint
+        logger.info("missing upload hint skipped: %s", type(e).__name__)
     _slim_artifacts(payload)
     await _outline_json(conv_id, payload)
     _remember_source(conv_id, code)

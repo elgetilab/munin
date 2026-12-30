@@ -306,6 +306,97 @@ def test_a_withdrawn_input_that_another_file_replaced():
     run(body)
 
 
+def bring(*ids, code="print(1)"):
+    return sandbox.run_python(code, document_ids=list(ids))
+
+
+def test_code_reads_documents_of_earlier_chats():
+    async def body(box):
+        with as_user("c1"):
+            out = await bring(doc(26))
+            assert out["inputs_added"] == [{"document_id": doc(26), "filename": "open.csv", "paths": ["inputs/open.csv"]}]
+            assert OPEN in out["stdout"] and box.inputs["open.csv"][0] == doc(26)
+            # Again: it is there, so nothing is sent. By its name, as code calls it, too.
+            sent = len([r for r in box.requests if r[0] == "POST" and "/inputs/" in r[1]])
+            for name in (doc(26), "open.csv", "inputs/open.csv", "OPEN.csv"):
+                assert (await bring(name, name))["inputs_added"][0]["paths"] == ["inputs/open.csv"]
+            assert sent == len([r for r in box.requests if r[0] == "POST" and "/inputs/" in r[1]]) == 1
+            assert "inputs_added" not in await sandbox.run_python("print(1)")
+            assert "inputs_added" not in await bring(" ")
+    run(body)
+
+
+def test_no_code_runs_when_a_document_is_not_there_for_it():
+    async def body(box):
+        with as_user("c1"):
+            out = await bring(doc(26), doc(25))
+            assert DA.WITHHELD in out["error"] and not has(SECRET, out) and not box.runs and not box.inputs
+            assert DA.WITHHELD in (await bring("secret.csv"))["error"]
+            assert "no uploaded document" in (await bring("doc_nothing"))["error"]
+            assert "at most" in (await bring(*map(str, range(11))))["error"]
+            for bad in ({"a": 1}, [1]):
+                assert "must be a list" in (await sandbox.run_python("1", document_ids=bad))["error"]
+            box.broken = "GET"
+            assert await bring(doc(26)) == sandbox._INPUTS_UNCHECKED
+            assert not box.runs and not box.inputs
+        # Another user's document looks like none, by id and by name.
+        with as_user("c2", BEN):
+            box.broken = None
+            for name in (doc(26), "open.csv"):
+                assert (await bring(name))["error"] == (await bring("doc_x"))["error"].replace("doc_x", name)
+            assert not box.runs and not box.inputs
+        with as_user("ephemeral-1"):
+            assert (await bring(doc(26))).get("error") and not box.runs
+    run(body)
+
+
+def test_withheld_between_the_copy_and_the_run():
+    async def body(box):
+        real = sandbox.put_input
+
+        async def put(*a, **k):
+            out = await real(*a, **k)
+            withhold_ext.WITHHELD.add(doc(26))
+            return out
+        with as_user("c1"), patch.object(sandbox, "put_input", put):
+            out = await bring(doc(26))
+        assert OPEN not in out["stdout"] and "Removed from inputs/" in out["inputs_note"] and not box.inputs
+    try:
+        run(body)
+    finally:
+        withhold_ext.WITHHELD.discard(doc(26))
+
+
+def test_files_with_the_same_name_stay_apart():
+    async def body(box):
+        two = (await DS.upload_document("Open.csv", b"time,SECOND\n1,2\n", ANN))["document_id"]
+        with as_user("c1"):
+            out = await bring("open.csv")
+            assert "2 documents are named" in out["error"] and out["error"].index(two) < out["error"].index(doc(26))
+            out = await bring(doc(26), two)
+            paths = [a["paths"][0] for a in out["inputs_added"]]
+            assert paths == ["inputs/open.csv", f"inputs/Open_{two[4:]}.csv"]
+            assert OPEN in out["stdout"] and "SECOND" in out["stdout"] and not box.replaced
+            assert [a["paths"][0] for a in (await bring(two, doc(26)))["inputs_added"]] == paths[::-1]
+    run(body)
+
+
+def test_code_that_misses_an_upload_is_told_how_to_get_it():
+    async def body(box):
+        async def failed(*_):
+            return {"stdout": "", "stderr": "", "artifacts": [],
+                    "error": f"FileNotFoundError: [Errno 2] No such file or directory: '{name}'"}
+        with as_user("c1"), patch.object(sandbox, "_exec", failed):
+            name = "inputs/open.csv"
+            assert f"document_ids=['{doc(26)}']" in (await sandbox.run_python("1"))["inputs_hint"]
+            name = "inputs/other.csv"
+            assert "inputs_hint" not in await sandbox.run_python("1")
+        with as_user("c1", BEN), patch.object(sandbox, "_exec", failed):
+            name = "inputs/open.csv"
+            assert "inputs_hint" not in await sandbox.run_python("1")
+    run(body)
+
+
 def test_a_check_is_not_asked_without_the_project_when_the_index_fails():
     """No record yet: only the index knows the project a check may go by."""
     async def not_from_p(user, docs):

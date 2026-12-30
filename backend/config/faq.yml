@@ -24,7 +24,8 @@ topics:
       MD, DOCX, EML, XLSX, XLS, CSV, PNG, JPG, or WEBP, and send your
       message. The text becomes searchable in future chats via
       `search_user_docs` (of a spreadsheet: names, headers and rows with
-      words; code reads the numbers). Ask which files are about a topic,
+      words; code reads the numbers, in
+      later chats too). Ask which files are about a topic,
       or for an exact word. Limit: 50 MB per file, 100 MB for
       spreadsheets, data files and e-mails. Attachments of an e-mail are
       named but not read: upload them too. Scanned pages are read

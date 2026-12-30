@@ -56,6 +56,8 @@ addresses to account numbers. Without it people see an empty account.
 - In uploaded documents the assistant can list which files are about a topic, find every place of
   an exact word, number or code, and read the text itself in parts. Results name the page, sheet or
   heading. Nothing needs to be indexed again.
+- Code can read files uploaded in earlier chats, a spreadsheet for example, without attaching them
+  again: `run_python` takes their ids in `document_ids`.
 - `reparse_user_docs.py` reads documents from before the upgrade again (`--dry-run` first).
   Without it each is read when it is next used. The search index does not change; a document
   is searchable by its new text after it is uploaded again.
