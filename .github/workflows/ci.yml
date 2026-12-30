@@ -175,6 +175,23 @@ jobs:
       - name: Hermetic tier (the same command reproduces this locally)
         run: backend/scripts/ci/run_retrieval_tests.sh
 
+  sample-edition:
+    name: sample edition (built on Munin, booted against a stub LLM)
+    # Every push and PR: a change here that breaks a repo building on Munin
+    # (docs/adr/0001-pinning-munin.md) fails before it is released. Builds the
+    # real retrieval image with the CPU build of torch (2.6 GB, not 10), and
+    # starts only retrieval and Qdrant.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: pip install httpx
+      - name: Build, boot, and run the edition's own case
+        run: backend/scripts/ci/run_sample_edition.sh
+
   sandbox-live:
     name: sandbox live suite (artifacts, inputs, bundles)
     # The code sandbox in a standalone container with no network: artifacts

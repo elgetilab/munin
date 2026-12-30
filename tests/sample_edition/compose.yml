@@ -1,0 +1,19 @@
+# What this edition changes in Munin's compose file. Needs Docker Compose 2.24
+# or newer (!override).
+services:
+  retrieval:
+    image: ${MUNIN_PREFIX}-retrieval-edition:latest
+    build: !override
+      context: ../../..      # this folder, see .env.example
+      args:
+        EDITION_BASE_IMAGE: ${EDITION_BASE_IMAGE}
+    depends_on: !override    # not Neo4j; web search and sandbox may come later
+      - qdrant
+    environment:
+      MUNIN_CORPUS: "0"
+      NEO4J_PASSWORD: ""
+  # No paper corpus, so neither of these starts.
+  neo4j:
+    profiles: [corpus]
+  grobid:
+    profiles: [corpus]

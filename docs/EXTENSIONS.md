@@ -139,6 +139,9 @@ The log says `Loaded extension my_extension`. If something is wrong with an exte
 retrieval does not start, and the log names the extension and the reason.
 Removing it from `MUNIN_EXTENSIONS` starts Munin without it.
 
+[tests/sample_edition](../tests/sample_edition/README.md) is a whole small repo that builds on
+Munin this way: settings, compose file, image, one extension and one test case.
+
 Names of Munin's own tools cannot be taken, also not while they are switched off.
 Munin's internal package is called `mcp`, like the official MCP SDK. An extension
 therefore cannot import that SDK.

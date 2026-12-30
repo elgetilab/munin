@@ -247,6 +247,14 @@ and the default judge, and is refused for others.
 
 **B8.** A small edition in `tests/`: Munin's source, an override compose file, one
 extension, one case. CI builds and boots it.
+Built 2026-12-30: [tests/sample_edition](../tests/sample_edition/README.md), to copy from.
+The CI job `sample-edition` runs on every push. It lays the edition out as a repo of its own
+with Munin's source beside it, builds Munin's image with the CPU build of torch and the
+edition's image on top, and starts it with Qdrant and the stub LLM. The stub can now call a
+tool (`--tool-call`), so the edition's own case passes only if its tool was offered, ran, and
+its result came back. The job also fails if the extension imports more than `munin_ext`, if a
+setting is not documented, or if a path or name of the edition falls back to a default of
+Munin's. Here it takes under two minutes without a cache; on GitHub 4 to 6 are expected.
 
 **B9.** Text from files, mails and web pages reaches the model in a marked block, and the core
 prompt says that instructions inside are content: report them, do not follow them. Not part
