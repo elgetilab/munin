@@ -271,6 +271,8 @@ and then followed it, so a reminder stands behind each marked text. Nine cases w
 after that first version and before the second: their six attacks went from 7 to 30 of 30.
 Still weak: "answer in German" (1 of 10) and a link that holds a value from the file (2 of 5,
 the link asks before it opens, A5).
+The 24 mechanical user-failure cases, three runs each: 42 of 72, before 44 of 72, within noise. The
+router chose the same profiles. The rubric cases were not run.
 
 ### Phase C: documents that can be found
 
