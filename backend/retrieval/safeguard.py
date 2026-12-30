@@ -38,6 +38,7 @@ import httpx
 
 import metrics_proxy
 import safeguard_policy as pol
+from database import LLM_THINKING_TOGGLE, resolve_llm_endpoint
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +48,21 @@ GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "8"))
 STAGE2_BUDGET = int(os.environ.get("SAFEGUARD_STAGE2_BUDGET", "512"))
 STAGE2_MAX_TOKENS = int(os.environ.get("SAFEGUARD_STAGE2_MAX_TOKENS", "1200"))
 STAGE2_TIMEOUT_S = float(os.environ.get("SAFEGUARD_STAGE2_TIMEOUT_S", "30"))
-# The primary vLLM, NOT the llm-failover proxy: see the privacy note in
-# _stage2. Empty means route through vllm_client as before.
-STAGE2_URL = (os.environ.get("SAFEGUARD_STAGE2_URL") or "").strip()
-STAGE2_MODEL = (os.environ.get("VLLM_MODEL_NAME") or "").strip()
+
+
+def stage2_url(env=None) -> str:
+    """Where stage 2 asks. Behind llm-failover the primary, never the proxy: see
+    the privacy note in _stage2. Empty: where the chat goes."""
+    env = os.environ if env is None else env
+    chosen = (env.get("SAFEGUARD_STAGE2_URL") or "").strip()
+    chat = env.get("LLM_BASE_URL") or env.get("VLLM_URL") or ""
+    if chosen or "llm-failover" not in chat:
+        return chosen
+    return (env.get("LLM_PRIMARY_URL") or "").strip() or "http://host.docker.internal:8000"
+
+
+STAGE2_URL = stage2_url()
+STAGE2_MODEL = resolve_llm_endpoint()[1]
 # What an outage of the guard or the backbone judge does to a turn, decided
 # 2026-12-17. Fail open: an unreachable check lets the turn through unchecked
 # rather than stopping chat for everyone. Munin is this lab's main tool and the
@@ -188,26 +200,24 @@ async def _stage2(category: str, text: str, lang: str) -> bool:
         "messages": [{"role": "user", "content": pol.stage2_prompt(category, text, lang)}],
         "max_tokens": STAGE2_MAX_TOKENS,
         "temperature": 0.0,
-        "chat_template_kwargs": {"enable_thinking": True,
-                                 "thinking_budget": STAGE2_BUDGET},
     }
+    if STAGE2_MODEL:
+        body["model"] = STAGE2_MODEL
+    if LLM_THINKING_TOGGLE:              # a strict server refuses the field
+        body["chat_template_kwargs"] = {"enable_thinking": True,
+                                        "thinking_budget": STAGE2_BUDGET}
 
-    # PRIVACY: the text being judged is the user's own message. The default
-    # backbone URL is the llm-failover proxy, which falls back to llm-claude
-    # when the cluster's vLLM is down, so on a backbone blip the judge call
-    # would ship a user's private turn to an external API. A safeguard must not
-    # be the thing that leaks what it is protecting, so stage 2 is pinned to
-    # the primary vLLM and simply fails (closed, under enforcement) when the
-    # primary is unavailable. Compose always supplies a value, so the
-    # vllm_client branch below is an escape hatch for tests and for anyone
-    # editing the compose file, not something an env var can switch off.
+    # PRIVACY: the text being judged is the user's own message. The chat may go
+    # through the llm-failover proxy, which falls back to llm-claude when the
+    # cluster's vLLM is down, so on a backbone blip the judge call would ship a
+    # user's private turn to an external API. A safeguard must not be the thing
+    # that leaks what it is protecting, so behind that proxy stage 2 is pinned
+    # to the primary and simply fails when the primary is unavailable. Without
+    # the proxy it goes where the chat goes, with the same key.
     if STAGE2_URL:
         url = STAGE2_URL.rstrip("/") + "/v1/chat/completions"
-        sent = dict(body)
-        if STAGE2_MODEL:
-            sent["model"] = STAGE2_MODEL
         async with httpx.AsyncClient(timeout=STAGE2_TIMEOUT_S) as client:
-            r = await client.post(url, json=sent)
+            r = await client.post(url, json=body)
             r.raise_for_status()
             data = r.json()
     else:

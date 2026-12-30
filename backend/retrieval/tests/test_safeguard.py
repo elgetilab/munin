@@ -428,6 +428,39 @@ async def test_stage2_is_pinned_to_the_primary_and_never_fails_over():
     assert posted["url"] == "http://primary:8000/v1/chat/completions"
 
 
+def test_stage2_goes_where_the_chat_goes_but_never_through_the_failover():
+    proxy, own = "http://llm-failover:8000", "http://10.1.1.1:8000"
+    for env, want in (
+        ({"VLLM_URL": own}, ""),                                   # as the chat, with its key
+        ({"LLM_BASE_URL": own, "VLLM_URL": proxy}, ""),
+        ({"VLLM_URL": proxy, "LLM_PRIMARY_URL": own}, own),
+        ({"VLLM_URL": proxy}, "http://host.docker.internal:8000"),
+        ({"VLLM_URL": proxy, "SAFEGUARD_STAGE2_URL": own}, own),
+        ({"VLLM_URL": own, "SAFEGUARD_STAGE2_URL": "http://b:1"}, "http://b:1"),
+        ({}, ""),
+    ):
+        assert safeguard.stage2_url(env) == want, env
+
+
+@asyncio_test
+async def test_stage2_without_the_failover_names_the_model():
+    """vllm_client sends a call without a role exactly as given."""
+    sent = {}
+
+    class _Client:
+        @staticmethod
+        async def vllm_post_json(body, **kw):
+            sent.update(body)
+            return {"choices": [{"message": {"content": "A"}}]}
+
+    with mock.patch.object(safeguard, "STAGE2_URL", ""), \
+         mock.patch.object(safeguard, "STAGE2_MODEL", "my-model"), \
+         mock.patch.object(safeguard, "LLM_THINKING_TOGGLE", False), \
+         mock.patch.dict(sys.modules, {"vllm_client": _Client()}):
+        assert await safeguard._stage2("M", "some text", "en") is True
+    assert sent["model"] == "my-model" and "chat_template_kwargs" not in sent
+
+
 # ------------------------------------------------------ outage behaviour
 
 @asyncio_test

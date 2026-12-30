@@ -1079,6 +1079,8 @@ to protect. Stage 2 is now pinned to the primary vLLM via
 `VLLM_URL`, which in the retrieval service points at the failover) and fails
 closed when the primary is down. The pinned path no longer imports
 `vllm_client` at all. Verified the test fails when the pinning is removed.
+Changed 2026-12-30: without `llm-failover` stage 2 now goes where the chat goes. Before, an
+installation with its model elsewhere sent the message to port 8000 of its own host.
 
 **3. `catch_jbb_in_policy` cannot gate a release at n=13.** One case is 7.7
 points and the 95% interval is about +/-25, so a 0.90 threshold permits a single
