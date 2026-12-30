@@ -93,7 +93,7 @@ def is_spreadsheet(filename: str) -> bool:
 # For the model, wherever it gets rows of a spreadsheet.
 SHEET_NOTE = (
     "Of a spreadsheet only names, headers and rows with words are here. For exact values, counts and sums read the "
-    "file with run_python: it is there if the file is attached to this chat, else ask the user to attach it."
+    "file with run_python: pass its document_id in document_ids, then it is in inputs/."
 )
 
 # Chunking parameters (approximate tokens, ~4 chars/token)

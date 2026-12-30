@@ -417,6 +417,7 @@ async def _run_python(arguments: dict) -> dict:
     return await run_python(
         code=arguments.get("code", ""),
         timeout_s=arguments.get("timeout_s", 30),
+        document_ids=arguments.get("document_ids"),
     )
 
 

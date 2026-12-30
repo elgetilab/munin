@@ -525,6 +525,12 @@ goes too.
 | **F4** Word and Excel skills | 5 | S-M | F3 |
 | **F5** Uploads as a `search` tier | 2 | M | C7, E4 |
 | **F6** EML searchable, without attachments | 4 | S | C5 |
+| **F7** Code reads files of earlier chats | 4 | S | C3, F1 |
+
+F7 was added on 2026-12-30. In a trial of round 4 with the real model, the only wrong answers (0 of 3) asked for a
+number in a spreadsheet from an earlier chat: search has only its rows with words, and code saw only attached files.
+`run_python` now takes `document_ids` and copies those files into `inputs/` first. If one is withheld or missing, no
+code runs. Two files with the same name stay apart. Code that fails because such a file is missing is told its id.
 
 **Order, decided 2026-12-27:** F1 and F6 come directly after C5, ahead of phases D and E.
 On a set of 69 office questions, 22 have their answer in a spreadsheet or a mail, and all of
@@ -650,6 +656,7 @@ document may be given to the model. There is no route that opens a stored file f
 | Attach text, image, data file, `document:` image | `chat_service._resolve_user_content_images` | one `for_model` for all blocks | yes |
 | Pasted image | the same | stored, then `for_model` for the new id | yes |
 | Copy into the sandbox, reader hint, retyping hint | `chat_service._attach_to_sandbox` | gets the path from the row above, sends the document id along | yes |
+| Copy of an earlier upload for code | `mcp/tools/sandbox.py` `bring_documents` | `for_model` for all ids, and `own_documents` for a file name; the row below asks again | yes |
 | Before code runs | `mcp/tools/sandbox.py` `drop_withheld_inputs`, used by `run_python`, `edit_python`, `compute`, `compile_latex` | `model_status` for the inputs and the files they replaced | yes |
 | `view_attachment` | `mcp/tools/documents.py` | `model_path` | yes |
 | Its image, read again | `vision.build_view_attachment_followup` | `for_model` for all ids | yes |
