@@ -340,11 +340,13 @@ def test_one_at_a_time_and_nobody_waits_behind_all_files_of_another():
             users[(await DS.upload_document(f"{pages}.pdf", scan_of(pages), user))["document_id"]] = user
         with patch.object(DS, "ocr_pdf", one):
             await asyncio.gather(*(DS.ocr_and_embed(i, user) for i, user in users.items()))
-        assert order == [25, 3, 25, 25, 2], order
+        # Whose file is ready first differs. Ben waits for one portion of Ann's at most.
+        assert order in ([25, 3, 25, 25, 2], [3, 25, 25, 25, 2]), order
         assert not DS._reading
     with ocr() as asked:
         t.run(body, store=False)
-    assert [p for _, p in asked] == ["1-10", "1-3", "11-20", "21-25", "1-2"]
+    pages = [p for _, p in asked]
+    assert pages.index("1-3") < 2 and [p for p in pages if p != "1-3"] == ["1-10", "11-20", "21-25", "1-2"], pages
 
 
 def test_what_is_read_when_the_time_is_over_stays_and_the_next_call_goes_on():
@@ -461,14 +463,16 @@ def test_nobody_is_told_that_ocr_runs_when_it_does_not():
                 assert "ocr_pending" not in out and await said()
                 await asyncio.gather(*DS._ocr_tasks)
                 assert t.points_of(out["document_id"]) and not await said()
-                # Deleted while it waits.
+                # Deleted while it waits. Another file: the text of the first is there already.
                 await DS._ocr_place.acquire()
-                DS.start_ocr(out["document_id"], ANN)
+                out = await main.api_upload_document(
+                    None, BackgroundTasks(), UploadFile(io.BytesIO(scan_of(2)), filename="new.pdf"), None, None, None)
                 assert await said()
                 await DA.delete(ANN, out["document_id"])
                 assert not await said()
                 DS._ocr_place.release()
                 await asyncio.gather(*DS._ocr_tasks)
+                assert not t.points_of(out["document_id"]) and not DS._reading
         finally:
             current_user_email.reset(token)
     t.run(body, store=False)

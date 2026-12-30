@@ -183,6 +183,9 @@ def run(body, *, store: bool = True):
         DS.get_doc_encoder = lambda name="bge-base": Encoder(name)
         if hasattr(DS, "get_document_file_path"):       # the old code
             DS.USER_DOCS_DIR, DS.get_qdrant = DA.USER_DOCS_DIR, DA.get_qdrant
+        if hasattr(DS, "_ocr_place"):       # a lock belongs to one event loop, and each test has its own
+            DS._ocr_place = asyncio.Semaphore(1)
+            DS._ocr_turns.clear()
         use_check(False)
         await chat_store.init_db()
         try:
