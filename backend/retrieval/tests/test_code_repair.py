@@ -118,6 +118,10 @@ def _stub_exec(monkeypatch, results):
         ran.append(code)
         return dict(results.get(code, FAIL))
     monkeypatch.setattr(sandbox, "_exec", fake_exec)
+
+    async def no_uploads(user, name):       # the real one opens the chat database, which nobody closes here
+        return []
+    monkeypatch.setattr(sandbox, "_uploads_named", no_uploads)
     return ran
 
 
