@@ -26,6 +26,12 @@ WHAT IT ALSO CHECKS
 
 USAGE
     stub_llm.py [--port 8000] [--model NAME] [--strict] [--reply TEXT]
+                [--tool-call 'NAME={"arg": 1}']
+
+    With --tool-call, the first request of a turn that offers the tool NAME is
+    answered with a call of it, and the next one with TEXT plus the tool's
+    result. So a turn proves that a tool is offered, runs, and that its result
+    comes back.
 ==============================================================================
 """
 
@@ -47,6 +53,23 @@ OPENAI_FIELDS = {
 }
 
 ARGS = None
+
+
+def reply_to(body: dict) -> dict:
+    """The assistant message for one request."""
+    if ARGS.tool_call:
+        turn = []                       # what came after the last user message
+        for m in body.get("messages") or []:
+            turn = [] if m.get("role") == "user" else [*turn, m]
+        results = [m["content"] for m in turn if m.get("role") == "tool"]
+        if results:
+            return {"role": "assistant", "content": f"{ARGS.reply} {results[-1]}"}
+        name, _, arguments = ARGS.tool_call.partition("=")
+        if name in [t["function"]["name"] for t in body.get("tools") or []]:
+            return {"role": "assistant", "content": "", "tool_calls": [{
+                "index": 0, "id": "call_stub", "type": "function",
+                "function": {"name": name, "arguments": arguments}}]}
+    return {"role": "assistant", "content": ARGS.reply}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -111,21 +134,22 @@ class Handler(BaseHTTPRequestHandler):
                 }})
                 return
 
+        message = reply_to(body)
+        finish = "tool_calls" if message.get("tool_calls") else "stop"
         if body.get("stream"):
-            self._send_stream()
+            self._send_stream(message, finish)
             return
 
         self._send(200, {
             "id": "chatcmpl-stub", "object": "chat.completion",
             "created": int(time.time()), "model": body.get("model", ARGS.model),
             "choices": [{
-                "index": 0, "finish_reason": "stop",
-                "message": {"role": "assistant", "content": ARGS.reply},
+                "index": 0, "finish_reason": finish, "message": message,
             }],
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
         })
 
-    def _send_stream(self):
+    def _send_stream(self, message: dict, finish: str):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -142,8 +166,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         frame({"role": "assistant", "content": ""})
-        frame({"content": ARGS.reply})
-        frame({}, finish="stop")
+        frame({k: v for k, v in message.items() if k != "role"})
+        frame({}, finish=finish)
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
         self.close_connection = True
@@ -157,6 +181,8 @@ def main() -> int:
     ap.add_argument("--model", default="qwen3.6-35b-a3b")
     ap.add_argument("--max-model-len", type=int, default=65536)
     ap.add_argument("--reply", default="This is a stub response.")
+    ap.add_argument("--tool-call", default="", metavar="NAME=JSON",
+                    help="call this tool once per turn when it is offered")
     ap.add_argument("--api-key", default="",
                     help="require 'Authorization: Bearer <key>', like a hosted API")
     ap.add_argument("--strict", action="store_true",

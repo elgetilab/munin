@@ -1,0 +1,11 @@
+{
+  "id": "wheelhouse-price1",
+  "category": "wrong_price",
+  "tier": "mechanical",
+  "turns": [{"text": "What does a brake service cost?"}],
+  "checks": [
+    {"type": "no_error_marker"},
+    {"type": "tool_used", "name": "repair_price"},
+    {"type": "names_price", "eur": 45}
+  ]
+}

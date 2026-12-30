@@ -1,0 +1,15 @@
+# For check.sh only: a stub instead of a language model, and no way to reach
+# anything outside this project.
+services:
+  stub-llm:
+    image: python:3.11.14-slim
+    command: ["python", "/stub_llm.py", "--model", "stub", "--reply", "The tool says:",
+              "--tool-call", 'repair_price={"job": "brake service"}']
+    volumes:
+      - ../scripts/ci/stub_llm.py:/stub_llm.py:ro
+  retrieval:
+    depends_on:
+      - stub-llm
+    extra_hosts: !reset []
+    environment:
+      HF_HUB_OFFLINE: "1"    # no model weights: the router uses its fallback
