@@ -327,6 +327,10 @@ def main() -> int:
     check("LLM_MODEL_NAME reaches every service that names the model",
           all(e.get("VLLM_MODEL_NAME") == "probe-model" for e in users.values()))
 
+    guard = svc_env["retrieval"]
+    check("the safeguard has no address of its own unless one is set",
+          guard.get("SAFEGUARD_STAGE2_URL") == "", f"got {guard.get('SAFEGUARD_STAGE2_URL')!r}")
+
     # --- 4. frontend paths survive being the SECOND file -------------------
     print("\nfrontend paths with backend first in COMPOSE_FILE")
     fe = [s for s in srcs if "/frontend/" in s or s.endswith("/frontend")]

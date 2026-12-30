@@ -56,5 +56,3 @@ in Munin's CHANGELOG, and run `./check.sh`.
 - **`check.sh` proves the wiring, not the answers.** The tool is offered, runs, and its result
   comes back. How a real model answers is measured by the same cases against a real one.
 - **Relative paths** in `.env` and the compose files start at `munin/backend/docker`.
-- **Set `SAFEGUARD_STAGE2_URL`** to the address of your model as well. The safeguard does not
-  follow `LLM_BASE_URL`: it asks port 8000 of the host otherwise.
