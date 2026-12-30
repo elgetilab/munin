@@ -276,12 +276,12 @@ MCP_TOOLS = {
                 "refs": {
                     "type": "array",
                     "items": {"type": "object"},
-                    "description": "Tagged references to read, e.g. [{\"doi\": \"10.1038/nature12373\"}] or [{\"title\": \"AlphaFold structure prediction\"}], or a document the user uploaded: [{\"document_id\": \"...\"}] (the id is in the attachment note or list_documents). Bare DOI strings are accepted too."
+                    "description": "Tagged references to read, e.g. [{\"doi\": \"10.1038/nature12373\"}] or [{\"title\": \"AlphaFold structure prediction\"}], or a document the user uploaded: [{\"document_id\": \"...\"}] (the id is in the attachment note or list_documents), for mode='text' with \"start\" (a character) or \"page\". Bare DOI strings are accepted too."
                 },
                 "mode": {
                     "type": "string",
-                    "enum": ["summary", "qa", "findings", "extract", "compare"],
-                    "description": "summary = narrative + key findings (like read_paper); qa = answer `question` from full text; findings = up to 4 distinct grounded findings (claim + verbatim quote) for `question`; extract = structured rows against `schema`, handle-only; compare = side-by-side markdown over 2-5 refs.",
+                    "enum": ["summary", "qa", "findings", "extract", "compare", "text"],
+                    "description": "summary = narrative + key findings (like read_paper); qa = answer `question` from full text; findings = up to 4 distinct grounded findings (claim + verbatim quote) for `question`; extract = structured rows against `schema`, handle-only; compare = side-by-side markdown over 2-5 refs; text = the words of an uploaded document themselves, in parts.",
                     "default": "summary"
                 },
                 "question": {
@@ -519,18 +519,27 @@ MCP_TOOLS = {
     },
     "search_user_docs": {
         "name": "search_user_docs",
-        "description": "Search the authenticated user's uploaded documents (PDFs, notes, DOCX, e-mails, spreadsheets) by meaning and by exact words. The user is determined automatically from the request context, do not pass a user id. When this chat is filed into a project (§21), the search automatically scopes to the project's docs first, and falls back to the user's global docs only if the project-scoped search returned zero hits; the response includes a `sources_used` field (`[\"project\"]`, `[\"project\", \"global\"]`, or `[\"global\"]`) so you can tell the user honestly whether the result came from their project or from the broader corpus. Pass `project_id=null` to force a user-global search ignoring the project. Returns matching text chunks with filename, chunk index, score, and content.",
+        "description": "Search the authenticated user's uploaded documents (PDFs, notes, DOCX, e-mails, spreadsheets) by meaning, list which files are about a topic, or find an exact phrase, number or code. Results name the document_id, the file and the place (page, sheet, heading, start). To read on from there: source(refs=[{\"document_id\": ..., \"start\": ...}], mode='text'). The user is determined automatically, do not pass a user id. In a chat filed into a project the project's documents come first and the user's other documents only if those have no hit; `sources_used` says which it was (`[\"project\"]`, `[\"project\", \"global\"]`, or `[\"global\"]`), so tell the user honestly.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "The search query"
+                    "description": "The search query. For mode='exact' only the phrase itself, as it is written."
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["passages", "files", "exact"],
+                    "description": "passages = the best passages, to answer a question; files = which documents are about it, each once; exact = every place of a word, number, code or phrase, in the whole text of all documents.",
+                    "default": "passages"
+                },
+                "document_id": {
+                    "type": "string",
+                    "description": "Search only this document."
                 },
                 "top_k": {
                     "type": "integer",
-                    "description": "Number of results to return (default: 5)",
-                    "default": 5
+                    "description": "Number of results (default: 5 passages or 10 files; at most 20 files)"
                 },
                 "project_id": {
                     "type": ["string", "null"],

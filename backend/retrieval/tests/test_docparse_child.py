@@ -126,7 +126,7 @@ def test_a_long_file_keeps_its_beginning():
     many = pdf(*[text(72, 700, f"Page number {n}") for n in range(1, docparse.MAX_PAGES + 51)])
     got = parse(many)
     assert got.status == "ok" and got.warnings == ["pages_cut"], (got.status, got.warnings)
-    assert got.meta == {"pages": docparse.MAX_PAGES + 50, "pages_read": docparse.MAX_PAGES}
+    assert got.meta == {"pages": docparse.MAX_PAGES + 50, "pages_read": docparse.MAX_PAGES, "scans": ""}
     assert got.blocks[-1].text == f"Page number {docparse.MAX_PAGES}"
     from docparse import pdf as reader
     got = reader.parse(many, reader.reader(), time.monotonic())
@@ -308,7 +308,7 @@ def test_a_slow_page_costs_only_the_end():
     many = pdf(*[text(72, 700, f"Page number {n}") for n in range(1, 11)])
     with patch.object(reader, "_page", slow), patch.object(reader.time, "monotonic", lambda: clock[0]):
         got = reader.parse(many, reader.reader(), 30)
-    assert (got.status, got.warnings, got.meta) == ("ok", ["pages_cut"], {"pages": 10, "pages_read": 4}), got
+    assert (got.status, got.warnings, got.meta) == ("ok", ["pages_cut"], {"pages": 10, "pages_read": 4, "scans": ""}), got
 
 
 SLEEP = "sys.stdout.write('x'); sys.stdout.flush(); time.sleep(60)"

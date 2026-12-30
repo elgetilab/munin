@@ -139,6 +139,7 @@ def outline_block(filename_note: str, doc_id: str, text: str, n_tokens: int,
         f'source(refs=[{{"document_id": "{doc_id}"}}], mode="qa", question=...) '
         "answers a question from the full text",
         'mode="summary" summarises it, mode="findings" lists findings on a question',
+        'mode="text" with "start" (a character) or "page" in refs shows the text itself, in parts',
         "search_user_docs finds passages",
     ]
     if in_sandbox:

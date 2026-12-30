@@ -3,8 +3,8 @@ Capability introspection block (§4 passive half).
 
 Builds a compact ``=== CAPABILITIES ===`` block that chat_service
 prepends to the system prompt on persistent chats. The block
-summarises what the model can actually do: MCP tools, available
-personas, static user-facing features, and the list of FAQ topics
+summarises what the model can actually do: MCP tools, static
+user-facing features, and the list of FAQ topics
 (so the model knows the ``faq`` tool exists and what topic ids to
 pass).
 
@@ -51,7 +51,8 @@ _STATIC_FEATURES = (
     "Show proteins in an interactive 3D viewer in the chat, from a PDB id or an "
     "AlphaFold model",
     *(_CORPUS_FEATURES if os.getenv("MUNIN_CORPUS", "1") != "0" else _NO_CORPUS_FEATURES),
-    "Switch personas in the sidebar (Meitner chat / Turing code / Curie research)",
+    "Munin picks the way of working (chat, code or research) for each message; "
+    "starting a message with /chat, /code or /research sets it for that message",
     "Organize chats into Projects with per-project instructions and docs",
     "Versioned document artifacts in the side panel (drafts, code, plots, spreadsheets)",
     "Toggle Ephemeral mode for chats that are never persisted",
@@ -86,27 +87,6 @@ def _tool_one_liners() -> list[str]:
     return lines
 
 
-def _persona_one_liners() -> list[str]:
-    try:
-        import personas as persona_module
-    except Exception:
-        return []
-    try:
-        public = persona_module.public_personas()
-    except Exception:
-        return []
-    out: list[str] = []
-    for p in public.get("personas") or []:
-        pid = p.get("id") or "?"
-        name = p.get("name") or pid
-        desc = _one_line(p.get("description") or "")
-        line = f"  - {pid} ({name})"
-        if desc:
-            line += f": {desc}"
-        out.append(line)
-    return out
-
-
 def _faq_topic_ids() -> list[str]:
     """Return the list of FAQ topic ids so the model can pass them to
     the faq tool. We import the loader lazily so capabilities.py
@@ -134,12 +114,6 @@ def build_capabilities_block() -> Optional[str]:
         sections.append("")
         sections.append("Available tools:")
         sections.extend(tools)
-
-    personas = _persona_one_liners()
-    if personas:
-        sections.append("")
-        sections.append("Personas the user can pick from:")
-        sections.extend(personas)
 
     if _STATIC_FEATURES:
         sections.append("")

@@ -49,7 +49,8 @@ CLI:
                        present in the retrieval image since 2026-09-01). New
                        uploads OCR themselves in the background, so this is for
                        documents that predate that path, or whose OCR was
-                       interrupted by a restart.
+                       interrupted by a restart. reread_scans.py does this too,
+                       and also single scanned pages and other languages.
     --prune-ocr-cache  delete OCR'd copies whose source document no longer
                        exists. Deletion evicts the cache entry since
                        2026-09-02; this clears what earlier deletions left
@@ -183,7 +184,7 @@ def _prune_ocr_cache(dry_run: bool) -> None:
                     continue
                 try:
                     with open(os.path.join(doc_dir, entry), "rb") as f:
-                        live.add(os.path.basename(DA.ocr_cache_path(f.read())))
+                        live.add(DA.ocr_digest(f.read()))
                 except OSError:
                     continue
 
@@ -192,7 +193,7 @@ def _prune_ocr_cache(dry_run: bool) -> None:
         if not name.endswith("_ocr.pdf"):
             continue
         n_cached += 1
-        if name in live:
+        if name.split("_")[0] in live:
             continue
         path = os.path.join(cache, name)
         try:

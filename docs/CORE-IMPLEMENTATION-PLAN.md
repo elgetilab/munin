@@ -203,10 +203,18 @@ file.
 dashboard, first call and later calls apart. A missing figure is "unknown", not zero.
 Collect a baseline before B4. This also answers the open question in the weighted-quota
 decision (DECISIONS.md, 2026-12).
+Built 2026-12-29, without a store change: the counter `munin_prompt_cache_tokens_total` in
+Prometheus and two charts on the Metrics tab. `/v1` requests are counted apart. vLLM before
+0.33 leaves the figure out when nothing was cached, so there a cold call is "unknown" and
+the share reads too high. Open: figures from production. A baseline from before B4 needs B3
+to be deployed first, on its own.
 
 **B4.** Date instead of minute. Drop the handoff note when both profiles carry the same
 name. Keep memory in a fixed order. Remove advice to "switch personas", which users can
 no longer do (`capabilities.py:54` and two personas).
+Built 2026-12-29. The exact time comes from `run_python`; where that is missing or refused
+(private chats) the prompt says the model cannot see it. `test_prompt_stability.py` drives
+real turns and fails when the start of the prompt changes between them.
 
 **B5.** One builder returns the stable part and the per-turn part. The per-turn part goes
 into the new user message for the model only and is never saved. Move one block per
@@ -214,10 +222,17 @@ commit: scripts, sources, artifacts, plan. Then put project, profile and memory 
 persona. Token budgeting has to count the new part. *Done when:* the cached share of a
 normal follow-up turn is clearly above B3's baseline and the checks in ADR 0004 hold. If
 B3 shows little to gain, stop after B4.
+Not built. Measured offline 2026-12-29, the recommendation is not to move blocks into the
+user message. Placing project, profile, memory, artifacts and plan (all five, in this order)
+after the persona gives the same gain except for a pasted paper, and can be a small slice of
+its own, with a run of the evals. Without artifacts and plan, tool chats gain little:
+[ADR 0009](adr/0009-prompt-layout.md), "Measured".
 
 **B6.** Keep tools the conversation has actually called. The final round keeps the tool
 list and forbids calls, instead of dropping the list, which misses the cache on the
 longest prompt of the turn. Trimming frees a larger block once the limit is crossed.
+Not built. Measured offline 2026-12-29, the recommendation is to build only the final round:
+[ADR 0009](adr/0009-prompt-layout.md), "Measured".
 
 **B7.** `userfail` accepts an outside folder, id prefix, registered checks and
 categories, an output folder and a judge endpoint. The scorecard records the judge.
@@ -395,9 +410,47 @@ Built 2026-12-28, **not switched on** (as built: end of ADR 0011; moving and goi
 **C6.** A language setting, German data in the image, and OCR for single scanned pages
 inside a normal PDF. The cache key gains language and version. Attachments and `source`
 read OCR text too; today only search does.
+*Built 2026-12-29* (as built: [ADR 0013](adr/0013-document-parsing.md), "Scans"; use:
+[OCR.md](ops/OCR.md)). German and English by default, `OCR_LANGUAGES` for others. Invented German scans: 93 percent
+of the words right and in order, with English data alone 70; English scans are not worse. Attachments and `source` have read
+the text since C3; new is that they say when it is still missing. **Open:** scans from before need
+`reread_scans.py` once; no real scan was tried; two columns, tables and pages skewed by
+3 degrees or more come out badly ordered or incomplete.
 
 **C7.** Three tools behind `tool_search`, all using C1's check. Search results carry the
 place, so answers can cite it.
+
+*Built 2026-12-29, without a new tool.* The three things are modes of tools the model already
+has, so there is no further name to choose from and no further entry in the time and effect lists.
+
+| Need | Call |
+|---|---|
+| Which files are about it | `search_user_docs(mode="files")`: each document once, with its best passage; 10, or up to 20, shortened so that they fit into the answer |
+| Where exactly is this word, number or code | `search_user_docs(mode="exact")`: goes over the whole stored texts, not the index |
+| What does it say there | `source(refs=[{"document_id": ..., "start": ...}], mode="text")`, or `"page"`: the text itself, about 7,000 characters at a time, with the next call to make |
+
+- Search results name page, sheet, heading and `start`. The old index (`bge-base`) stores no
+  places, so its passages have none. Exact search and reading have them with both.
+- The phrase of an exact search is text, never a pattern. What counts as the same (case, ä and ae,
+  ligatures, dashes, a word divided at a line end) stands at the top of `doc_reading.py`.
+- An exact search does not open withheld documents and names all of them, whether the phrase is in
+  them or not: anything else would tell something about their text. It also says what it could not
+  cover: texts cut at upload, mails with attachments, documents not read yet, time up after 20 s.
+  The right is asked before and again after the search: it can take a while.
+- **No limit on passages per file.** Computed from the ranked lists of both sets and both indexes:
+  a limit of 2 loses questions everywhere (production index: 4 lost and 1 won in the first ten of the
+  first set, 11 lost and none won in the second), 3 still loses some, 5 changes nothing. ds015 stays as it is.
+- **Measured** (`docsearch-c7-granite-107m`, 463 questions): the ranking is the same for every question.
+  The right file is in the answer for 393 with `files` and for 367 with the default; reading on from
+  the best place shows the quote for 370, the default passages for 316. A copied code finds its file in 72 of 74
+  cases with `exact` and in 68 with the default. The two missing are in slides, which are not read (F2).
+- 500 documents of 40,000 characters: exact search about 0.5 to 0.8 s, files 4 ms plus encoding.
+- The tool list of every turn grew by 129 characters (`source`), the deferred
+  `search_user_docs` by 340.
+- **Open:** whether the model picks the right mode. 15 cases for that are in
+  `munin_bench/docsearch/tool_cases.py` and need a running model. A phrase that crosses table cells is
+  not found, because cells are divided by a bar. Searching attachments of mails and slides needs
+  F2 and later slices.
 
 **First milestone, tagged as a release:** phases A, B and C. B5 and B6 may slip without
 blocking it.
@@ -552,6 +605,7 @@ Found during the review, small, and each inside a slice above:
 - The document list reports every stored XLSX or ZIP as "Text extraction failed" (C3).
   Fixed 2026-12-28.
 - A scanned PDF that search can find reads as empty when attached (C6).
+  Fixed 2026-12-28 with C3.
 - A persona that gates a tool can leave the user without approval buttons (D3).
   Fixed 2026-12-28 in the web UI.
 - Lite shows the Sources and Knowledge pages for a corpus it does not have (E6).
@@ -566,7 +620,7 @@ otherwise.
 | 1 | Version of the first milestone? | **Decided 2026-12-27:** v1.1.0 if one command upgrades v1.0.0 without loss, else v2.0.0 |
 | 2 | Publish images or packages? | **Decided 2026-12-27:** images from v1.1.0 on, no Python packages |
 | 3 | May GPU time go to the Qwen4 baseline (A4)? | **Decided 2026-12-27:** yes, and SLURM jobs on the second node may serve a model for it |
-| 4 | When may vLLM restart for the cache figures (B3)? | At the next planned restart |
+| 4 | When may vLLM restart for the cache figures (B3)? | At the next planned restart. Until then the charts say "unknown" |
 | 5 | Re-parse documents uploaded before C3? | Yes, by an operator command with a dry run |
 | 6 | Allow GPL or AGPL in newly shipped dependencies? | No. This rules out PyMuPDF and `extract-msg` |
 | 7 | Who may share with a group, and with everyone? | Members with their own groups; admins with everyone |
@@ -591,6 +645,7 @@ document may be given to the model. There is no route that opens a stored file f
 | List for the model | `mcp/tools/documents.py` `list_documents` | the same, then `model_status` for the page shown | marks |
 | Delete | `main.py` route | `delete` | |
 | Search | `document_store.search_user_docs` | `query_points`, then `model_status` for all hits | yes |
+| Exact search | `mcp/tools/documents.py` `_exact`, `document_store.search_texts` | `own_documents`, `for_model` for all of them, then `load_parsed`; `for_model` again at the end | yes |
 | Project count, unfile | `document_store.count_project_documents`, `main.py` route | `scroll_points` and `drop_unreadable`; `unfile_project` | |
 | Attach text, image, data file, `document:` image | `chat_service._resolve_user_content_images` | one `for_model` for all blocks | yes |
 | Pasted image | the same | stored, then `for_model` for the new id | yes |
@@ -600,9 +655,10 @@ document may be given to the model. There is no route that opens a stored file f
 | Its image, read again | `vision.build_view_attachment_followup` | `for_model` for all ids | yes |
 | `transcribe_equation` | `mcp/tools/equation.py` | `model_path` | yes |
 | `source` with a document | `mcp/tools/source.py` `_fetch_user_document` | `model_path`, then the text of that file | yes |
+| `source` with mode `text` | `mcp/tools/source.py` `_read_part` | `for_model` at every part, then the stored text | yes |
 | `compute` with rows extracted from a document | `mcp/tools/compute_agent.py` `_handle_withheld` | `model_status` for `provenance.document_id` | yes |
 | OCR task | `document_store.ocr_and_embed` | `file_path`, `add_points` | |
-| OCR cache | `document_store.ocr_pdf`, `_ocr_copy` | `ocr_cache_path`: found only by the hash of bytes one already has | |
+| OCR cache | `doc_ocr.ocr_pdf`, `document_store._ocr_copy` | `ocr_cache_path`: found only by the hash of bytes one already has | |
 | Stored text | `document_store.parsed`, `parse_again` | `load_parsed`, `save_parsed`: take the path that one of the calls above handed out | |
 | What the list says about it | `document_store.list_documents` | `parsed_headers`: no text, only what was found | |
 | Artifact saved as document | `mcp/tools/artifacts.py` | through `upload_document`; the result has id and name only | |
@@ -615,6 +671,6 @@ Listing gives the model names, not content, and marks withheld documents. The re
 runs outside the service. It asks the service as the owner of the chat and copies only what
 is listed without the withheld mark; without an answer the case waits.
 
-New in later slices: exact search and part reading (C7), the `search`
+New in later slices: the `search`
 tier (F5), connectors (G1), the document-search endpoint (G5). Those that bring content to
 the model ask for the model right too.

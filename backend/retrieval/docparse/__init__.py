@@ -23,6 +23,7 @@ MAX_BLOCKS = 200_000    # each is an object in the service's memory
 MAX_HEADING = 160       # every block repeats it; its own block has all of it
 MAX_SHEET_NAME = 100    # Excel allows 31; every passage repeats it
 MAX_HEADER = 1 << 12    # bytes
+MAX_SCANS = 300         # pages of one file that are read with OCR, one to a few seconds each
 MAX_NAMES = 2000        # bytes of it for the names of attachments
 
 _FIELD, _LINE = "\x1f", "\x1e"
@@ -36,7 +37,8 @@ KINDS = ("text", "heading", "table", "header")
 # Of mails: the text is encrypted, or packed into the signature, or its plain version says
 # something else than the HTML that is read.
 WARNINGS = ("pages_cut", "text_cut", "page_failed", "plain", "encrypted", "sealed", "other_text")
-META = ("pages", "pages_read", "ocr", "hidden", "mail", "attachments", "attachment_names")
+META = ("pages", "pages_read", "scans", "scan_pages", "scans_unread", "scans_empty", "ocr", "ocr_by",
+        "hidden", "mail", "attachments", "attachment_names")
 REASONS = ("invisible", "colour", "tiny", "outside", "clipped", "transparent")
 
 
@@ -46,6 +48,23 @@ def table_row(cells: list[str]) -> str:
     while cells and not cells[-1]:
         cells = cells[:-1]
     return " | ".join(cells)
+
+
+def ranges(pages: list[int]) -> str:
+    """[3, 7, 8, 9] as "3,7-9". The pages are in order."""
+    runs: list[list[int]] = []
+    for n in pages:
+        if runs and runs[-1][1] == n - 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def pages_in(written: str) -> set[int]:
+    """The reverse of ``ranges``."""
+    ends = [part.split("-") for part in written.split(",") if part]
+    return {n for e in ends for n in range(int(e[0]), min(int(e[-1]), MAX_PAGES) + 1)}
 
 
 @dataclass(slots=True)
@@ -70,8 +89,12 @@ class Block:
 
 @dataclass
 class Parsed:
-    """``meta``: ``pages`` and ``pages_read`` of a PDF, ``ocr`` if the text comes
-    from an OCR copy, ``hidden`` with the number of characters left out per reason.
+    """``meta``: ``pages`` and ``pages_read`` of a PDF, ``scans`` the pages to read with OCR
+    ("3,7-9", "" if there are none; missing if an older version read the file) and
+    ``scan_pages`` how many look like scans, also those beyond the limits; of these
+    ``scans_unread`` were not read, and on ``scans_empty`` OCR found nothing. ``ocr`` if text of
+    them is among the blocks, ``ocr_by`` once all of ``scans`` were read, and with what
+    (doc_ocr.made_with). ``hidden`` with the number of characters left out per reason.
     ``mail`` if it is one, with the number of its ``attachments`` and as many
     ``attachment_names`` as fit."""
     status: str
@@ -119,8 +142,10 @@ def load_header(line: bytes) -> dict:
         raise ValueError("not a stored document")
     hidden, warnings, names = h.get("hidden") or {}, h.get("warnings"), h.get("attachment_names") or []
     if not (_is(h.get("parser"), int, False) and h.get("status") in STATUSES
-            and all(_is(h.get(k), int) for k in ("pages", "pages_read", "attachments")) and _is(h.get("chars"), int, False)
-            and _is(h.get("ocr"), bool) and _is(h.get("mail"), bool)
+            and all(_is(h.get(k), int) for k in ("pages", "pages_read", "scan_pages", "scans_unread", "scans_empty", "attachments"))
+            and _is(h.get("chars"), int, False)
+            and _is(h.get("scans"), str) and re.fullmatch(r"([0-9]{1,6}(-[0-9]{1,6})?(,|$))*", h.get("scans") or "")
+            and _is(h.get("ocr_by"), str) and _is(h.get("ocr"), bool) and _is(h.get("mail"), bool)
             and isinstance(names, list) and all(isinstance(n, str) for n in names)
             and isinstance(hidden, dict) and all(k in REASONS and _is(v, int, False) for k, v in hidden.items())
             and isinstance(warnings, list) and all(w in WARNINGS for w in warnings)):

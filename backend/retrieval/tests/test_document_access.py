@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import document_testing as t
 from document_testing import ANN, BEN, CARA, DA, DS, GHOST, USERS, chat_store, doc
+from docparse_testing import pdf
 
 EXPECTED = json.loads(t.RECORDED.read_text("utf-8"))
 REPO = Path(__file__).resolve().parents[3]
@@ -414,11 +415,14 @@ def test_delete_while_the_document_is_embedded():
 
 def test_delete_while_ocr_runs():
     async def body():
-        def ocr(raw):
-            Path(DA.ocr_cache_path(raw)).write_bytes(b"readable copy")
-            return True
+        Path(t.stored(ANN, doc(4)), "ann-scan.pdf").write_bytes(pdf("q 595 0 0 842 0 0 cm /Im Do Q"))
+
+        def ocr(raw, pages, seconds):
+            Path(DA.ocr_cache_path(raw, "eng.2", 1)).write_bytes(b"readable copy")
+            return ""
         pause = Pause(ocr)
-        with patch.object(DS, "ocr_pdf", pause):
+        with patch.object(DS, "ocr_pdf", pause), patch.object(DS, "made_with", lambda: "eng.2"), \
+                patch.object(DS, "ocr_available", lambda: True):
             task = asyncio.create_task(DS.ocr_and_embed(doc(4), ANN))
             await pause.wait()
             assert await DA.delete(ANN, doc(4))
@@ -466,6 +470,7 @@ EXCEPTIONS = {
     "backend/scripts/maintenance/fetch_lite_state.sh": "copies a whole store",
     "backend/scripts/maintenance/backfill_user_docs.py": "looks for unindexed files of all users",
     "backend/scripts/maintenance/reparse_user_docs.py": "parses the files of all users again",
+    "backend/scripts/maintenance/reread_scans.py": "reads the scans of all users again",
     "backend/review/munin_review/act.py": "runs outside the service and asks it first",
     "backend/benchmarks/munin_bench/docsearch/run.py": "builds its own temporary store",
     "backend/benchmarks/munin_bench/docsearch/arms.py": "switches the search of that temporary store",

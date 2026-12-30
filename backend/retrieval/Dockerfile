@@ -33,18 +33,16 @@ FROM python:3.11.14-slim
 
 WORKDIR /app
 
-# OCR for uploaded PDFs that carry no text layer. A PDF printed from a browser
-# or scanned to "Microsoft: Print To PDF" has images and nothing else, so GROBID
-# and pypdf both extract zero characters and the upload lands unsearchable
-# (2 such documents were sitting in the store on 2026-09-01). ocrmypdf is the
-# same tool scripts/pipeline/paper_pipeline.py already uses for scanned papers,
-# with the same --skip-text invocation, so there is one OCR behaviour to reason
-# about rather than two. Costs ~248 MB on an 8.7 GB image; the English language
-# pack alone is installed, since the corpus is English and each extra language
-# is another ~15 MB for no current gain.
+# OCR for the scanned pages of uploaded PDFs (doc_ocr.py), and for scanned papers
+# (scripts/pipeline/paper_pipeline.py). About 250 MB.
+#
+# The languages, by Tesseract's names (https://tesseract-ocr.github.io/tessdoc/Data-Files-in-different-versions.html)
+# joined with "+". Debian's package of chi_sim is tesseract-ocr-chi-sim. Most have 1 to 5 MB, German 2.4.
+# The service reads the same name from its environment, so compose sets both.
+ARG OCR_LANGUAGES=deu+eng
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ocrmypdf \
-    tesseract-ocr-eng \
+    $(echo "$OCR_LANGUAGES" | tr '+_' ' -' | sed 's/[^ ][^ ]*/tesseract-ocr-&/g') \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy installed packages from builder

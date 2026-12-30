@@ -380,6 +380,8 @@ async def save_artifact_to_documents(
         return {
             "error": f"upload failed: {type(exc).__name__}: {exc}"
         }
+    if uploaded.get("ocr_pending"):
+        document_store.start_ocr(uploaded["document_id"], user_email, conv_id)
 
     return {
         "saved": True,

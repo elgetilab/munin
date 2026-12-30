@@ -210,6 +210,8 @@ services:
     build:
       context: ${MUNIN_RETRIEVAL_SRC:-/opt/munin/services/retrieval}
       dockerfile: Dockerfile
+      args:
+        OCR_LANGUAGES: ${OCR_LANGUAGES:-deu+eng}
     image: ${MUNIN_PREFIX:-munin}-retrieval:latest
     container_name: ${MUNIN_PREFIX:-munin}-retrieval
     restart: unless-stopped
@@ -289,6 +291,9 @@ services:
       # searched, to move from one to the other (docs/ops/DOCUMENT-INDEX.md).
       - DOC_ENCODER=${DOC_ENCODER:-bge-base}
       - DOC_ENCODER_SECOND=${DOC_ENCODER_SECOND:-}
+      # Languages of scanned uploads, by Tesseract's names. The image is built with the same
+      # value (build.args above): after a change build it again, then run reread_scans.py.
+      - OCR_LANGUAGES=${OCR_LANGUAGES:-deu+eng}
       - QWEN_TOKENIZER_PATH=/models/qwen/tokenizer.json
       - PAPERS_PDF_DIR=/papers
       # Chat persistence + user docs
@@ -889,6 +894,7 @@ services:
       --max-num-seqs ${VLLM_MAX_NUM_SEQS:-2}
       --kv-cache-dtype ${VLLM_KV_CACHE_DTYPE:-fp8}
       --enable-auto-tool-choice
+      --enable-prompt-tokens-details
       --tool-call-parser ${VLLM_TOOL_PARSER:-qwen3_xml}
       --reasoning-parser ${VLLM_REASONING_PARSER:-qwen3}
       ${VLLM_EXTRA_ARGS:-}

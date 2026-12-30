@@ -26,10 +26,17 @@ Purpose tags currently in use:
 Adding a new vLLM call site? Pick a stable short tag, call
 ``record_usage(tag, response["usage"])``, and it shows up in the
 ``done.usage_by_purpose`` map for free.
+
+A call whose server says how much of the prompt came from its prefix cache
+(vLLM with ``--enable-prompt-tokens-details``) also adds ``cached_tokens`` and
+``cached_of``, the prompt tokens of the calls that said so. Without these keys
+the figure is unknown, not zero. They stay out of ``aggregate_totals``: the
+quota does not count them.
 """
 
 from __future__ import annotations
 
+import json
 from contextvars import ContextVar
 from typing import Optional
 
@@ -74,6 +81,45 @@ def primary_model(tally: Optional[dict]) -> Optional[str]:
     return max(tally.items(), key=lambda kv: kv[1])[0]
 
 
+def cached_tokens(usage: dict) -> Optional[int]:
+    """Prompt tokens the server took from its prefix cache; None if it did not
+    say. vLLM before 0.33 leaves the field out for a prompt with no hit too."""
+    details = usage.get("prompt_tokens_details")
+    n = details.get("cached_tokens") if isinstance(details, dict) else None
+    return n if type(n) is int and n >= 0 else None
+
+
+# The calls of a turn's main loop; the wrap-up is apart because it is sent
+# without the tools, so its prompt starts differently.
+_LOOP_CALLS = ("main_turn", "forced_clarification", "forced_required")
+
+
+def _which_call(purpose: str, agg: Optional[dict]) -> str:
+    """first / later / wrap_up of a chat turn, or other (helpers, agents)."""
+    if purpose.startswith("wrap_up"):
+        return "wrap_up"
+    if purpose not in _LOOP_CALLS or agg is None:
+        return "other"
+    return "later" if any(p in agg for p in _LOOP_CALLS) else "first"
+
+
+def record_api_usage(payload: bytes) -> None:
+    """Count the cache figure of an answered /v1 request. ``payload`` is the
+    JSON answer or the end of the event stream. Metric only: the gateway counts
+    the tokens. Never raises: the client already has its answer."""
+    from metrics import observe_prompt_cache
+    for line in reversed(payload.splitlines()):
+        try:
+            data = json.loads(line.removeprefix(b"data:"))
+            usage = data.get("usage")
+            if usage:
+                observe_prompt_cache("api", data.get("model"), int(usage["prompt_tokens"]),
+                                     cached_tokens(usage))
+                return
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue   # not a data line, cut off, or not in the expected form
+
+
 def record_usage(purpose: str, usage: Optional[dict], model: Optional[str] = None) -> None:
     """Fold ``usage`` into the current request's aggregator under ``purpose``.
 
@@ -92,17 +138,19 @@ def record_usage(purpose: str, usage: Optional[dict], model: Optional[str] = Non
         return
     prompt = int(usage.get("prompt_tokens", 0) or 0)
     completion = int(usage.get("completion_tokens", 0) or 0)
+    cached = cached_tokens(usage)
+    agg = current_usage_aggregator.get()
     # Prometheus first — fires regardless of aggregator state.
     if prompt or completion:
-        from metrics import observe_vllm_tokens
+        from metrics import observe_prompt_cache, observe_vllm_tokens
         observe_vllm_tokens(purpose, prompt, completion)
+        observe_prompt_cache(_which_call(purpose, agg), model, prompt, cached)
     by_model = current_model_usage.get()
     if by_model is not None and model and isinstance(model, str):
         mslot = by_model.setdefault(model, {k: 0 for k in _KEYS})
         mslot["prompt_tokens"] += prompt
         mslot["completion_tokens"] += completion
         mslot["total_tokens"] += int(usage.get("total_tokens", 0) or 0) or (prompt + completion)
-    agg = current_usage_aggregator.get()
     if agg is None:
         return
     slot = agg.setdefault(purpose, {k: 0 for k in _KEYS})
@@ -112,6 +160,9 @@ def record_usage(purpose: str, usage: Optional[dict], model: Optional[str] = Non
     # first and filling in the total only while it was still 0 dropped every
     # later call's tokens from the total.
     slot["total_tokens"] += int(usage.get("total_tokens", 0) or 0) or (prompt + completion)
+    if cached is not None:
+        slot["cached_tokens"] = slot.get("cached_tokens", 0) + cached
+        slot["cached_of"] = slot.get("cached_of", 0) + prompt
 
 
 def aggregate_totals(agg: dict) -> dict:

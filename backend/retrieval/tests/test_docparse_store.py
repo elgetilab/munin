@@ -19,6 +19,7 @@ import docparse_testing as d
 from document_testing import ANN, BEN, DA, DS, chat_store, doc
 from docparse_testing import docx, p, pdf, r, text
 
+import doc_ocr  # noqa: E402
 import docparse  # noqa: E402
 from mcp.context import current_user_email  # noqa: E402
 
@@ -284,26 +285,29 @@ def test_a_withheld_document_is_not_parsed():
 
 def test_a_scan_shows_its_ocr_text_once_it_is_there():
     async def body():
-        def ocr(raw):
-            Path(DA.ocr_cache_path(raw)).write_bytes(
+        def ocr(raw, pages, seconds):
+            assert pages == "1"
+            Path(DA.ocr_cache_path(raw, "deu+eng.2", 1)).write_bytes(
                 pdf("q 595 0 0 842 0 0 cm /Im Do Q " + text(72, 700, "zebra from the scan", before="3 Tr")))
-            return True
-        with patch.object(DS, "ocr_available", lambda: True), patch.object(DS, "ocr_pdf", ocr):
+            return ""
+        with patch.object(doc_ocr, "installed", lambda: {"deu", "eng"}), patch.object(DS, "ocr_pdf", ocr):
             up = await upload("scan.pdf", SCAN)
             assert (up["reason"], up["ocr_pending"]) == ("no_text_layer", True)
             path = await DA.file_path(ANN, up["document_id"])
-            assert "no extractable text" in (await DS.read_document(path))[1]
+            DS._reading[up["document_id"]] = ANN       # as start_ocr does
+            assert "OCR) is still running" in (await DS.read_document(path))[1]
             [listed] = await DS.list_documents(ANN)
             assert (listed["status"], listed["reason"]) == ("stored", "no_text_layer")
             assert (await DS.ocr_and_embed(up["document_id"], ANN))["ocr"] == "embedded"
-        assert (await DS.read_document(path)) == ("zebra from the scan", "")
-        assert DA.load_parsed(path).meta["ocr"] is True
-        [listed] = await DS.list_documents(ANN)
-        assert listed["status"] == "embedded" and "reason" not in listed
-        # The copy is found again, and without it the text stays.
-        assert (await DS.parse_again(path)).text() == "zebra from the scan"
-        os.unlink(DA.ocr_cache_path(SCAN))
-        assert (await DS.parse_again(path)).text() == "zebra from the scan"
+            assert (await DS.read_document(path)) == ("zebra from the scan", "")
+            assert DA.load_parsed(path).meta["ocr"] is True
+            [listed] = await DS.list_documents(ANN)
+            assert listed["status"] == "embedded" and "reason" not in listed
+            # The copy is found again, and without it the text stays.
+            assert (await DS.parse_again(path)).text() == "zebra from the scan"
+            os.unlink(DA.ocr_cache_path(SCAN, "deu+eng.2", 1))
+            assert (await DS.parse_again(path)).text() == "zebra from the scan"
+            assert DA.load_parsed(path).meta["ocr_by"] == "deu+eng.2"
     t.run(body, store=False)
 
 

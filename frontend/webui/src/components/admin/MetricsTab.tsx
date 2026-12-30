@@ -60,12 +60,18 @@ interface PanelDef {
   // name. Empty string means "use all labels concat'd" (rare).
   seriesLabel: string;
   // 'count': events per slot, stacked bars. 'seconds': a latency, lines.
-  kind: 'count' | 'seconds';
+  // 'share': a part of a whole from 0 to 1, lines.
+  kind: 'count' | 'seconds' | 'share';
   // What a count counts, shown as e.g. "calls per hour".
   unit?: string;
-  // Shown when every value is zero or missing: nothing happened.
+  // Shown when every value is zero or missing: nothing happened. For a share
+  // only when every value is missing, because 0 % is a result.
   emptyText: string;
 }
+
+// The hosted fallback has its own cache, so it is left out.
+const PROMPT_CACHE = (labels: string) =>
+  `increase(munin_prompt_cache_tokens_total{${labels}model!~"claude.*"}[$SLOT])`;
 
 const PANELS: PanelDef[] = [
   {
@@ -106,6 +112,25 @@ const PANELS: PanelDef[] = [
     kind: 'count',
     unit: 'tokens',
     emptyText: 'No tokens billed in this window.',
+  },
+  {
+    id: 'prompt-cache-share',
+    title: 'Prompt read from the cache',
+    description: 'Share of the prompt vLLM did not have to read again: the first call of a chat turn, its later calls, the wrap-up, and /v1 (api).',
+    query: `sum by (call) (${PROMPT_CACHE('call!="other",state="cached",')}) / sum by (call) (${PROMPT_CACHE('call!="other",state!="unknown",')})`,
+    seriesLabel: 'call',
+    kind: 'share',
+    emptyText: 'No cache figures in this window.',
+  },
+  {
+    id: 'prompt-cache-tokens',
+    title: 'Prompt tokens by cache state',
+    description: 'cached: from the cache. uncached: read again. unknown: the server did not say.',
+    query: `sum by (state) (${PROMPT_CACHE('')})`,
+    seriesLabel: 'state',
+    kind: 'count',
+    unit: 'tokens',
+    emptyText: 'No prompts in this window.',
   },
   {
     id: 'chat-turns',
@@ -169,7 +194,7 @@ export function MetricsTab() {
   };
 
   // Each panel's latest error, or null. When every panel fails the same way
-  // (Prometheus is down), one banner replaces eight copies of the message. The
+  // (Prometheus is down), one banner replaces a copy of the message in each. The
   // panels stay mounted but draw nothing, so they keep querying and come back.
   const [panelErrors, setPanelErrors] = useState<Record<string, string | null>>({});
   const reportPanel = useCallback((id: string, err: string | null) => {
@@ -328,7 +353,7 @@ function Panel({
           <div className="h-full flex items-center justify-center text-error text-xs px-2 text-center">
             {current.err}
           </div>
-        ) : isAllEmpty(rows, names) ? (
+        ) : (def.kind === 'share' ? names.every(n => rows.every(r => r[n] === null)) : isAllEmpty(rows, names)) ? (
           // Prometheus returns no series for a counter that never moved in
           // the window (no tool errors, say), so empty means "none", not
           // "broken".
@@ -354,6 +379,10 @@ function formatCount(v: number): string {
   return formatMetricValue(v < 1 ? v : Math.round(v));
 }
 
+const formatShare = (v: number) => `${Math.round(v * 100)}%`;
+
+const FORMATTERS = { count: formatCount, seconds: formatSeconds, share: formatShare };
+
 function ChartFor({
   def, rows, names, slotSeconds,
 }: {
@@ -362,7 +391,7 @@ function ChartFor({
   names: string[];
   slotSeconds: number;
 }) {
-  const yFormatter = def.kind === 'seconds' ? formatSeconds : formatCount;
+  const yFormatter = FORMATTERS[def.kind];
 
   const tooltipFormatter = (v: unknown) => {
     const value = yFormatter(typeof v === 'number' ? v : Number.parseFloat(String(v)));
@@ -394,6 +423,7 @@ function ChartFor({
       axisLine={false}
       width={45}
       allowDecimals={def.kind !== 'count'}
+      domain={def.kind === 'share' ? [0, 1] : undefined}
     />
   );
 

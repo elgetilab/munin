@@ -26,6 +26,7 @@ FROM python:3.11.14-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ocrmypdf \
     tesseract-ocr-eng \
+    tesseract-ocr-deu \
     && rm -rf /var/lib/apt/lists/*
 
 # ------------------------------------------------------------------------------

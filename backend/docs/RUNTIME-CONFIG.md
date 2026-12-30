@@ -29,6 +29,7 @@ compose file and redeploying.
 | `PAPER_ENCODER` | `bge-large` | `database.py` (paired, see below) |
 | `PAPERS_COLLECTION` | `papers_bge` | `database.py` (paired, see below) |
 | `DOC_ENCODER` | `bge-base` | `doc_index.py`: the index of uploaded documents that is searched, `bge-base` or `granite-107m` ([DOCUMENT-INDEX.md](../../docs/ops/DOCUMENT-INDEX.md)) |
+| `OCR_LANGUAGES` | `deu+eng` | `doc_ocr.py`: languages of scanned uploads, and build argument of the image, which installs them ([OCR.md](../../docs/ops/OCR.md)) |
 | `DOC_ENCODER_SECOND` | empty | `doc_index.py`: an index that is written too, to move from one to the other |
 | `QWEN_TOKENIZER_PATH` | `/models/qwen/tokenizer.json` | `chat_context.py` |
 | `PAPERS_PDF_DIR` | `/papers` | `database.py` |
@@ -115,7 +116,7 @@ block). Found with the drift check below on 2026-10-06.
 | `EVIDENCE_TOP_K` / `EVIDENCE_FETCH` / `EVIDENCE_PER_PAPER` | `8` / `40` / `2` | `mcp/tools/source.py` |
 | `CORPUS_SUFFICIENT_MIN` / `CORPUS_SUFFICIENT_MIN_TAGGED` | `3` / `1` | `mcp/tools/search_agent.py` |
 | `SEARCH_READ_MAX` | `3` | `mcp/tools/search_agent.py` |
-| `USER_DOCS_OCR_TIMEOUT_SEC` | `300` | `document_store.py` |
+| `USER_DOCS_OCR_TIMEOUT_SEC` | `14400` | `doc_ocr.py`, for one file. What is read until then is kept |
 | `VLLM_SCHEDULE_TZ` / `VLLM_START_HOUR` / `VLLM_STOP_HOUR` | `Europe/Berlin` / `6` / `2` | `main.py` |
 
 `site_config.py` reads its variables through a helper, so the regex below

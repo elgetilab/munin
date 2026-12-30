@@ -208,7 +208,7 @@ describe('MetricsTab rendering', () => {
     render(<MetricsTab />);
 
     // Each panel renders its title; assert a representative subset
-    // of the 8 panels.
+    // of the 10 panels.
     expect(await screen.findByText('vLLM calls by purpose')).toBeInTheDocument();
     expect(screen.getByText('vLLM outcomes')).toBeInTheDocument();
     expect(screen.getByText('vLLM latency p95 by purpose')).toBeInTheDocument();
@@ -217,7 +217,7 @@ describe('MetricsTab rendering', () => {
 
     // Wait for the round-trips: one POST per panel.
     await waitFor(() => {
-      expect(seenQueries.length).toBe(8);
+      expect(seenQueries.length).toBe(10);
     });
 
     // The placeholders must have been substituted before send: the
@@ -260,11 +260,34 @@ describe('MetricsTab rendering', () => {
     expect(await screen.findByText('No tool calls in this window.')).toBeInTheDocument();
   });
 
+  it('draws a cache share of zero, and calls a missing one missing', async () => {
+    let share: string | null = '0';
+    server.use(
+      http.post('/api/admin/metrics/query_range', async ({ request }) => {
+        const { query } = (await request.json()) as { query: string };
+        const result = query.includes('sum by (call)') && share !== null
+          ? [{ metric: { call: 'later' }, values: [[1700000000, share]] }] : [];
+        return HttpResponse.json({ status: 'success', data: { resultType: 'matrix', result } });
+      }),
+    );
+    const { unmount } = render(<MetricsTab />);
+    expect(await screen.findByText('later')).toBeInTheDocument();
+    expect(screen.queryByText('No cache figures in this window.')).not.toBeInTheDocument();
+    unmount();
+
+    // No series, or 0/0 while nobody asked anything.
+    for (share of [null, 'NaN']) {
+      const view = render(<MetricsTab />);
+      expect(await screen.findByText('No cache figures in this window.')).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
   it('labels what each slot counts, in the slot size of the range', async () => {
     const user = userEvent.setup();
     render(<MetricsTab />);
     expect(await screen.findAllByText('calls per 15 min')).toHaveLength(3);
-    expect(screen.getByText('tokens per 15 min')).toBeInTheDocument();
+    expect(screen.getAllByText('tokens per 15 min')).toHaveLength(2);
     expect(screen.getByText('turns per 15 min')).toBeInTheDocument();
     expect(screen.getByText('errors per 15 min')).toBeInTheDocument();
     expect(screen.getByText('URLs per 15 min')).toBeInTheDocument();
@@ -273,7 +296,7 @@ describe('MetricsTab rendering', () => {
     expect(await screen.findAllByText('calls per day')).toHaveLength(3);
   });
 
-  it('shows one banner, not eight, when every panel fails the same way', async () => {
+  it('shows one banner, not one per panel, when every panel fails the same way', async () => {
     server.use(
       http.post('/api/admin/metrics/query_range', () =>
         HttpResponse.json(
@@ -344,15 +367,15 @@ describe('MetricsTab rendering', () => {
     );
     render(<MetricsTab />);
 
-    // Initial render -> 8 calls (one per panel)
-    await waitFor(() => expect(bodies.length).toBe(8));
+    // Initial render -> 10 calls (one per panel)
+    await waitFor(() => expect(bodies.length).toBe(10));
 
     await user.click(screen.getByRole('button', { name: '24h' }));
     expect(screen.getByRole('button', { name: '24h' })).toHaveAttribute('aria-pressed', 'true');
 
-    // Another 8 calls fire after the range changes, counting per hour.
-    await waitFor(() => expect(bodies.length).toBe(16));
-    const latest = bodies.slice(8);
+    // Another 10 calls fire after the range changes, counting per hour.
+    await waitFor(() => expect(bodies.length).toBe(20));
+    const latest = bodies.slice(10);
     expect(latest.every(b => b.step === '3600s')).toBe(true);
     expect(latest.map(b => b.query)).toContain('sum by (purpose) (increase(munin_vllm_request_total[1h]))');
   });

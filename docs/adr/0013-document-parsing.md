@@ -292,3 +292,77 @@ attachment. Its bytes are in the part, but `_without_content` removes them first
 wants to read, within the memory of the child. MSG can fill the same fields and use `_Reader.body`
 and `html.read`. G3: a connector can store each message as an `.eml` and gets all of this. Threads across
 several files are not joined, and `Message-ID` and `References` are not kept.
+
+## Scans (C6, built 2026-12-29)
+
+`doc_ocr.py` has the languages and the one OCRmyPDF command. How to add a language, read old scans again,
+and the limits: [OCR.md](../ops/OCR.md). `docparse/pdf.py` says which pages are scans, `document_store.py` puts their text in.
+
+- **What is a scan:** pictures over at least 80 percent of the page, fewer than 100 letters that show, and fewer
+  than 20 unseen ones, because more would be the layer of an earlier OCR. This is asked while the page is parsed anyway. A figure page
+  has margins, an empty page has no picture. In a file without any text every page with something on
+  it counts, because some programs print letters as drawings. A picture that fills a page is read too; four
+  invented ones gave no text or a few axis numbers.
+- **Only these pages** are read. The text of all others stays as it was. On a scanned page the file's
+  own words, a stamp or a page number, stay too, unless OCR read them as well.
+- **The page is drawn anew** (`--force-ocr`), so that it can be straightened and turned. Without that, a page that
+  leaned 2 degrees to the right lost half its lines, and one on its side everything. The copy is only for the
+  parser: the user's file does not change. A short note that is upside down stays unreadable, because Tesseract
+  needs many lines to be sure.
+- **Ten pages at a time, one core.** Then the next user has a turn. Each portion goes into the copy, so what
+  is read stays when the time for the file is over, OCR fails on a later page or the service stops, and the
+  next try goes on from there. Two jobs were nearly twice as fast and took twice the memory, up to 2.5 GB
+  for an A3 page at 600 dpi. Lite has 3 GB for the whole service.
+- **A page keeps its old text** until there is a new one: when OCR fails, when it is beyond the 300 pages
+  or too large, which the version before did not limit, and when OCR finds nothing on it this time.
+- **The copy** is kept under the hash of the file, the languages, a version and the last page read. The stored text says with
+  what it was made (`ocr_by`), which is how `reread_scans.py` finds what is out of date. The parser's version
+  was not raised: other documents do not change, and raising it would read all of them again.
+- **The model is told**, in an attachment, in `source` and in the results of `search_user_docs`, when OCR is still
+  running, failed, found nothing on some pages or left some out.
+
+**How well.** Invented letters, two pages for each kind, `ocr_quality.py`. Share of the words that
+are right and in the right order:
+
+| | eng | deu | deu+eng |
+|---|---|---|---|
+| German, all 12 kinds | 0.696 | 0.929 | **0.930** |
+| English, all 12 kinds | 0.944 | 0.939 | **0.943** |
+| Mixed, all 12 kinds | 0.819 | 0.934 | **0.935** |
+| German / English, 75 to 300 dpi | 0.75 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| German / English, 2 degrees, or on its side | 0.75 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| German / English, 5 degrees | 0.36 / 0.77 | 0.44 / 0.76 | 0.44 / 0.76 |
+| German / English, two columns | 0.58 / 0.84 | 0.79 / 0.84 | 0.79 / 0.84 |
+| German / English, two columns, 1.5 degrees | 0.70 / 0.73 | 0.94 / 0.72 | 0.94 / 0.72 |
+| German / English, bad copy | 0.74 / 0.99 | 1.00 / 0.98 | 1.00 / 1.00 |
+
+German beside English does not make English scans worse beyond single words. German adds 3 MB to an image of 10 GB.
+
+**Time and memory** for an A4 page with deu+eng, one core of a fast desktop processor. Paper grain, which every
+real scan has, costs more than anything else:
+
+| | clean | with paper grain |
+|---|---|---|
+| 300 dpi grey | 2.0 s, 133 MB | 3.1 s, 140 MB |
+| 300 dpi colour | 3.2 s, 192 MB | 8.9 s, 251 MB |
+| 600 dpi grey | 4.2 s, 265 MB | 8.8 s, 278 MB |
+| 600 dpi colour | 7.6 s, 720 MB | 31.9 s, 462 MB |
+
+So 300 pages take from 10 minutes to 2.7 hours, and all of them fit into the 4 hours for a file. On a slower
+processor the worst kind may not.
+
+**Search track.** 463 questions, both encoders: every question has the same result among the first five
+and first ten as before, the 26 about scans too. With bge-base three scans fell further down, all beyond place
+ten already. The scans of the sets are clean, and most questions about them do not depend on umlauts.
+
+**Known limits of scans**
+- No real scan was tried.
+- A page that OCRmyPDF fails on every time keeps its portion and the pages after it from being read. The document says how many.
+- Pages that lean by 3 degrees or more are not always straightened, and then half of the text is missing.
+- Two columns: the words are right, but a paragraph can stand in the wrong place.
+- Tables come out as lines or in pieces, seldom as one table. **A decimal comma can be lost**: `12,4` became `1254`
+  in one of four invented tables, other numbers `15.1` or `13;7`. Nothing marks such numbers.
+- A page with a picture over less than 80 percent, or with a scan and over 100 letters of its own, is not read.
+- A bad text layer of an earlier OCR stays.
+- OCRmyPDF, Ghostscript and Tesseract run with little environment and with limits on time and memory, but as the
+  user of the service and not in the locked child. That was so before.

@@ -224,7 +224,9 @@ def build_memory_block(memories: list[dict]) -> Optional[str]:
     if not memories:
         return None
     lines = ["=== WHAT YOU REMEMBER ABOUT THIS USER ==="]
-    for m in memories:
+    # Oldest first: saving a fact again moves nothing, and a new one goes to the
+    # end, so the text before it stays the same for the prompt cache.
+    for m in sorted(memories, key=lambda m: (m.get("created_at") or "", m.get("key") or "")):
         key = (m.get("key") or "").strip()
         value = (m.get("value") or "").strip()
         if not key or not value:

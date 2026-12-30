@@ -49,11 +49,20 @@ addresses to account numbers. Without it people see an empty account.
   attachments. The attachments themselves are not read, and Munin says so. Mails uploaded
   before need `reindex_user_docs.py` once
   ([docs/ops/DOCUMENT-INDEX.md](docs/ops/DOCUMENT-INDEX.md), "Mails from before").
+- Text recognition of scanned uploads in German and English instead of English only;
+  `OCR_LANGUAGES` sets others. Single scanned pages inside a normal PDF are read too. While it
+  runs the model and the upload line say so. For scans from before the upgrade run `reread_scans.py`
+  ([docs/ops/OCR.md](docs/ops/OCR.md)). The retrieval image needs a rebuild (3 MB more).
+- In uploaded documents the assistant can list which files are about a topic, find every place of
+  an exact word, number or code, and read the text itself in parts. Results name the page, sheet or
+  heading. Nothing needs to be indexed again.
 - `reparse_user_docs.py` reads documents from before the upgrade again (`--dry-run` first).
   Without it each is read when it is next used. The search index does not change; a document
   is searchable by its new text after it is uploaded again.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
+- The admin page shows how much of each prompt the model server had in its cache. The figures
+  start after a restart of vLLM with the new start scripts; until then they are "unknown".
 
 ### Changed
 
@@ -70,6 +79,9 @@ addresses to account numbers. Without it people see an empty account.
   `DOC_ENCODER` names another one.
 - When the search in uploaded documents fails, the model is told so. It used to look like
   "nothing found".
+- Scanned uploads are read on one core, at most 300 pages of each. Users take turns after every ten
+  pages, and what is read stays when the time (4 hours for a file) is over. Before, each file took all
+  cores for at most 5 minutes, and then nothing of it was kept.
 - PDFs uploaded in the chat no longer go through GROBID. Papers still do.
 - The model is no longer told that the text extraction failed for a stored spreadsheet or
   archive.
@@ -83,6 +95,9 @@ addresses to account numbers. Without it people see an empty account.
   `web_fetch` does.
 - Every tool call has a time limit (1 to 15 minutes, by tool) and a size limit for its
   stored result. Database lookups, encoding and page parsing no longer hold up other chats.
+- The prompt names the date and no longer the minute, so a follow-up question reuses the
+  history the model server has read. For the exact time the model runs code.
+- Munin no longer advises switching personas, which people cannot do.
 - `compute` no longer runs at the same time as `run_python` in one chat.
 - The chat page has a Content-Security-Policy (`frontend/caddy/chat-csp.caddy`).
 

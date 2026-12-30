@@ -631,9 +631,9 @@ async def _resolve_user_content_images(
                 if len(text) > MAX_DOC_INLINE_CHARS or n_tok > cap:
                     keep = min(MAX_DOC_INLINE_CHARS,
                                int(len(text) * min(1.0, cap / max(1, n_tok))))
-                    where = ("; the whole file is in the code sandbox (see above) and "
-                             "search_user_docs finds passages" if sandbox_note
-                             else "; search_user_docs finds passages")
+                    where = "; the whole file is in the code sandbox (see above)" if sandbox_note else ""
+                    where += (f'; source(refs=[{{"document_id": "{doc_id}", "start": {keep}}}], mode="text") '
+                              "reads on; search_user_docs finds passages")
                     text = (
                         text[:keep]
                         + f"\n\n[document truncated to fit the context window{where}]"
@@ -2863,11 +2863,20 @@ async def _build_full_system_prompt(
                 else project_block
             )
 
+    # The date, not the time: everything after a changing minute, the whole
+    # history included, was read again on every turn (ADR 0009).
     now_local = datetime.now().astimezone()
+    exact_time = (
+        "Only if the exact time matters, get it with run_python "
+        "(datetime.now(timezone.utc)). "
+        if not ephemeral and "run_python" in MCP_TOOLS else
+        "You cannot see the exact time; say so if it matters. "
+    )
     ambient = (
         f"Current date: {now_local.strftime('%A, %B %d, %Y')} "
-        f"({now_local.strftime('%Y-%m-%d %H:%M %Z')}). "
+        f"({now_local.strftime('%Y-%m-%d, time zone %Z')}). "
         "Use this directly — do not search the web for the date. "
+        f"{exact_time}"
         "The full history of THIS conversation is provided above; you can "
         "read every earlier turn in it. Do not tell the user you have no "
         "memory of the current conversation (you may lack access to other, "

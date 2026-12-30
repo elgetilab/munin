@@ -24,7 +24,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import arms
+from . import arms, tools_check
 from .chunks import cut_report
 from .score import norm, score_one, slices
 
@@ -200,7 +200,7 @@ async def upload_all(ds, manifest, fix: Path = FIX) -> list[dict]:
         r = await ds.upload_document(m["file"], (fix / "files" / m["file"]).read_bytes(), USER)
         if r.get("ocr_pending"):   # the upload route does this in the background
             r["ocr"] = await ds.ocr_and_embed(r["document_id"], USER)
-            r["chunks"] = r["ocr"].get("chunks", 0)
+            r["chunks"] = r["ocr"].get("chunks") or r["chunks"]
         out.append({"file": m["file"], "format": m["format"], "status": r["status"],
                     "reason": r.get("reason"), "chunks": r["chunks"]})
     return out
@@ -224,7 +224,7 @@ def indexed_chunks(client) -> dict[str, list[str]]:
     return out
 
 
-async def run(ds, client, manifest, questions, fix: Path = FIX) -> dict:
+async def run(ds, client, manifest, questions, fix: Path = FIX, tools: bool = False) -> dict:
     from mcp.context import current_user_email
     from mcp.tools.documents import search_user_docs
     from tool_result import lean_result, truncate_tool_result
@@ -240,9 +240,10 @@ async def run(ds, client, manifest, questions, fix: Path = FIX) -> dict:
         per_query[q["id"]] = score_one(q, ranked["results"], truncate_tool_result(
                                            lean_result("search_user_docs", answer)),
                                        chunks.get(q["file"], []))
+    tools_per_query = await tools_check.measure(questions) if tools else None
     import chat_store
     await chat_store.close_db()   # its thread would keep the process alive
-    return {"uploads": uploads, "per_query": per_query, "chunks": chunks,
+    return {"uploads": uploads, "per_query": per_query, "chunks": chunks, "tools": tools_per_query,
             "passages": sum(len(c) for c in chunks.values())}
 
 
@@ -288,6 +289,8 @@ def main() -> None:
                     "questions.jsonl (README.md); the scorecard then goes outside this checkout")
     ap.add_argument("--both-sets", action="store_true", help="the committed files and questions together "
                     "with the second English set (README.md)")
+    ap.add_argument("--tools", action="store_true", help="also measure which-file, exact search and reading "
+                    "in parts (tools_check.py)")
     g = ap.add_argument_group("arms", "for comparisons (README.md, \"Arms\"); without them the track tests "
                               "what production does with DOC_ENCODER")
     g.add_argument("--encoder", choices=list(arms.ENCODERS), default="bge-base")
@@ -321,7 +324,7 @@ def main() -> None:
         model = arms.apply(arm, ds)
     if model is None:
         sys.exit("the encoder did not load")
-    result = asyncio.run(run(ds, client, manifest, questions, fix))
+    result = asyncio.run(run(ds, client, manifest, questions, fix, a.tools))
     now = datetime.now(timezone.utc)
     card = scorecard(result, questions, {
         "tag": a.tag, "generated_at": now.isoformat(), "git_sha": a.git_sha, "track": "docsearch",
@@ -331,6 +334,9 @@ def main() -> None:
         "grobid": grobid, "seed": 42, "questions": len(questions),
         **({"fixtures": "outside"} if a.fixtures else {}),   # never the path: it can be private
         "fixture_sha256": fixture_sha256(fix)})
+    if a.tools:
+        card["document_tools"] = {"per_query": result["tools"]}
+        print(tools_check.table(result["tools"], questions))
     base = f"{now:%Y-%m-%d}_{a.tag}"   # no with_suffix: it would cut a tag with a dot in it
     (Path(a.out) / f"{base}.json").write_text(json.dumps(card, indent=1) + "\n", "utf-8")
     (Path(a.out) / f"{base}.md").write_text(markdown(card), "utf-8")

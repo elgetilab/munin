@@ -202,6 +202,7 @@ Polled by the frontend's `useStatus` hook every 60 s.
     "query_prefix": true
   },
   "document_index": {"searched": "user_docs", "also_written": []},
+  "document_ocr": {"languages": ["deu", "eng"], "not_installed": []},
   "timestamp": "2026-04-13T16:30:00Z"
 }
 ```
@@ -927,13 +928,17 @@ Not available in temporary chats, which have no sandbox.
 - `reason` (optional, added 2026-09-01) is present only for a TEXT file
   type or a spreadsheet, and says why nothing was embedded or what is missing:
   - `"no_text_layer"`, a PDF made of page images (a scan, or anything
-    printed to PDF). OCR has been scheduled as a background task; the
+    printed to PDF), or whose pages are drawings without letters. OCR has
+    been scheduled as a background task; the
     document flips to `embedded` a minute or so later without any further
     request, and `GET /api/documents` reflects that. Only returned when
-    `ocrmypdf` is available in the service image.
+    `ocrmypdf` and a language of `OCR_LANGUAGES` are in the service image. A
+    PDF in which only some pages are scans has no such reason: it is
+    `"embedded"` with the text of the others, and `note` says that the rest
+    follows.
   - `"no_text_extracted"`, the extractor read the file and got nothing, and
     no recovery path applies. A document shape the parser does not cover, or
-    a text-less PDF on a build without OCR. The file is intact and
+    a text-less PDF on a build without OCR, or an empty one. The file is intact and
     re-extractable once the parser handles it.
   - `"no_chunks"`, text came out but chunked to nothing (very short input).
   - `"index_unavailable"`, the document is fine, Qdrant or the BGE model was
@@ -965,14 +970,16 @@ Not available in temporary chats, which have no sandbox.
 - `note` (optional, since 1.1.0): the two fields above for the user, in full
   sentences, and for a mail which attachments were not read ("This mail has 2
   attachments that were not read: a.pdf, b.xlsx.") and whether its plain
-  version says something else than the HTML that was read.
+  version says something else than the HTML that was read. For scanned pages of
+  a PDF: that OCR is still running, that they or some of them were not read
+  (over a limit, or OCR stopped early), or that OCR found no text on some.
 - `chunks` reflects the number of Qdrant points written (0 for `stored`).
 
 Extraction strategy:
 
 | Extension | Extractor | Notes |
 |---|---|---|
-| `.pdf` | `docparse`: liteparse for the layout, PDFium for the characters | table rows stay one line each, cells joined with ` \| ` |
+| `.pdf` | `docparse`: liteparse for the layout, PDFium for the characters | table rows stay one line each, cells joined with ` \| `. Scanned pages: OCRmyPDF after the answer, ten pages at a time |
 | `.txt`, `.md` | `docparse`: direct read (`utf-8` → `latin-1` fallback) | |
 | `.docx` | `docparse`: paragraphs and table rows in order | |
 | `.xlsx`, `.xlsm`, `.xls`, `.csv`, `.tsv` | `docparse`: lxml, xlrd, csv; told apart by content, not by name | names, headers and rows with words, at most 200,000 characters; `kind: "data"` |
@@ -1049,7 +1056,8 @@ Sources of truth:
    `conversation_id` is not specified.
 3. The stored text, adds `reason`, `hidden_text` and `note` as in §4.9, for
    documents that have been read since 1.1.0. For a PDF without text the
-   reason is `"no_text_layer"`, whether OCR is available or not.
+   reason is `"no_text_layer"`, whether OCR is available or not, unless its
+   pages are empty.
    Data files carry `"kind": "data"`.
 
 ### 4.11 `DELETE /api/documents/{id}`
@@ -1585,6 +1593,9 @@ model can honestly tell the user whether a hit came from their
 project or from the broader corpus. Two-phase fallback: if the
 scoped search returns zero, a user-global search is run and its
 results are returned alongside `sources_used: ["project", "global"]`.
+With `mode="exact"` everything is searched at once: hits in the project are shown, and
+`outside_the_project` says how many more documents have the phrase. A given `document_id` is
+searched wherever it is filed.
 
 ### 4.17 `GET /api/artifacts/{conversation_id}/{artifact_id}` (sandbox)
 
@@ -2854,7 +2865,7 @@ data: <minified json>
 | `clarification` | `{"tool_call_id": "tc-1", "conversation_id": "...", "what_i_understood": "...", "questions": [{"id": "q1", "text": "...", "options": ["a","b","c"], "allow_custom": true}, ...]}` | §14. Fires exactly once per turn when the model calls `ask_clarification` on an ambiguous request. The turn is short-circuited: no `tool_result`, no wrap-up synthesis, no other tool calls from the same turn run, and `done` follows immediately with `finish_reason: "clarification"`. Frontend renders an inline card with 1-5 multiple-choice questions (2-6 options each, plus optional free-text field when `allow_custom: true`). The user's answers should be posted as a normal follow-up user message on the next `/api/chat/completions` request - no special-case API |
 | `action_pending` | `{"actions": [Action]}` | §4.11i. The turn ended because the user has to approve these actions. Sent once, after the reply is saved and before `done` |
 | `token` | `{"content": "partial response text"}` | Many. Accumulate into the visible answer. Sourced from vLLM `delta.content` |
-| `done` | `{"usage": {"prompt_tokens": N, "completion_tokens": N, "total_tokens": N}, "usage_by_purpose": {"main_turn": {...}, "wrap_up": {...}, ...}, "model": "sage-a1.5", "models": {"sage-a1.5": 3}, "finish_reason": "stop", "terminal_reason": "done", "message_ids": {"user": "...", "assistant": "..."}}` | Always the last event on success. `message_ids` are the saved ids of this turn's user message and reply (empty on ephemeral chats), so the client can name them in a later `replace_from` without reloading the conversation; the clarification `done` carries them too. `usage` is the **aggregate across every vLLM call this turn**, not just the last one - the gateway records `total_tokens` from here for quota. `usage_by_purpose` is the same numbers broken down by call site for debugging: `main_turn`, `wrap_up`, `forced_clarification`, `forced_required`, `summary`, `title`. Purposes with zero calls are omitted. `model` is the model that answered most of the turn's LLM calls, from the responses' own `model` field (the Claude model when the hosted fallback served it); `models` counts calls per model. The gateway stores `model` in `usage_log` for the publication-usage summary. `terminal_reason` ∈ `done` / `max_turns` / `awaiting_approval` (with `finish_reason: "action_approval"`, §4.11i) / `stream_error` / `cancelled` - distinct from `finish_reason` (which is `stop` even after the turn-budget wrap-up). The frontend uses `terminal_reason == "max_turns"` to render a **Continue** affordance so the user can resume a task that hit its (auto-extended) tool-use budget without retyping "keep going" |
+| `done` | `{"usage": {"prompt_tokens": N, "completion_tokens": N, "total_tokens": N}, "usage_by_purpose": {"main_turn": {...}, "wrap_up": {...}, ...}, "model": "sage-a1.5", "models": {"sage-a1.5": 3}, "finish_reason": "stop", "terminal_reason": "done", "message_ids": {"user": "...", "assistant": "..."}}` | Always the last event on success. `message_ids` are the saved ids of this turn's user message and reply (empty on ephemeral chats), so the client can name them in a later `replace_from` without reloading the conversation; the clarification `done` carries them too. `usage` is the **aggregate across every vLLM call this turn**, not just the last one - the gateway records `total_tokens` from here for quota. `usage_by_purpose` is the same numbers broken down by call site for debugging: `main_turn`, `wrap_up`, `forced_clarification`, `forced_required`, `summary`, `title`. Purposes with zero calls are omitted. An entry has `cached_tokens` (prompt tokens from the server's prefix cache) and `cached_of` (the prompt tokens of the calls that reported it) only when the server reported it; without them the figure is unknown. `model` is the model that answered most of the turn's LLM calls, from the responses' own `model` field (the Claude model when the hosted fallback served it); `models` counts calls per model. The gateway stores `model` in `usage_log` for the publication-usage summary. `terminal_reason` ∈ `done` / `max_turns` / `awaiting_approval` (with `finish_reason: "action_approval"`, §4.11i) / `stream_error` / `cancelled` - distinct from `finish_reason` (which is `stop` even after the turn-budget wrap-up). The frontend uses `terminal_reason == "max_turns"` to render a **Continue** affordance so the user can resume a task that hit its (auto-extended) tool-use budget without retyping "keep going" |
 | `retrying` | `{"attempt": N, "max_attempts": M, "delay_s": 1.0, "reason": "vllm 503"}` | A vLLM call hit a transient error (5xx / 429 / connection drop / pre-first-byte stream drop) and is about to retry. Fires before the backoff sleep. `attempt` is 1-indexed. `reason` is a short tag (e.g. `vllm 503`, `vllm ConnectError`). Multiple may fire per turn. Frontend should render a transient "reconnecting" indicator and reset it once any other event resumes |
 | `reconnecting` | `{"attempt": N, "max_attempts": M, "delay_s": 1.0}` | **Synthetic, client-side only** (P1 #10). Not emitted by the server - the frontend's SSE consumer dispatches it when an SSE connection drops and a `GET /api/chat/completions/resume` is being attempted with `Last-Event-ID`. Renders the same "reconnecting" indicator as `retrying`; cleared on the first real event from the resumed connection |
 | `stream_gone` | `{"reason": "..."}` (fields optional) | **Synthetic, client-side only** (background turns). Dispatched by `resumeChat` when a resume GET returns `410 Gone`. Because the turn's outcome - completed answer or save-always partial - is already persisted, the store reacts by **reloading the conversation transcript**, not by showing an error banner. The mid-stream reconnect loop in `streamChat` deliberately does NOT use this: there the user is watching a live bubble die, and an error banner is the honest signal |
@@ -2951,7 +2962,8 @@ agent-style tools, each running its own multi-step loop and returning
 a grounded result:
 
 - `source`: read one or more documents and answer from their full text
-  (`mode` is `summary`, `qa`, `findings`, `extract` or `compare`). It supersedes the retired
+  (`mode` is `summary`, `qa`, `findings`, `extract` or `compare`), or show the text of an
+  uploaded one in parts (`text`, with `start` or `page` in the ref). It supersedes the retired
   `read_paper` and `compare_papers` tools.
 - `search`: find and rank evidence across three tiers in one call (the
   local corpus, open-access papers via Semantic Scholar, the web), each
@@ -2965,7 +2977,7 @@ a grounded result:
 |---|---|
 | Papers and citation graph | `paper_search` (local corpus, active paper encoder, BGE-large by default), `semantic_scholar_search`, `paper_lookup`, `get_citations` / `get_references` (Neo4j), `s2_get_citations` / `s2_get_references`, `get_author_papers`, `get_paper_pdf`, `check_papers_availability`, `browse_tag_papers`, `export_citations` |
 | Web | `web_search` (Brave Search API first when `BRAVE_API_KEY` is set, SearXNG multi-query fan-out as supplement), `web_fetch` |
-| User documents and attachments | `search_user_docs` (auto-filters by `X-Munin-Email` via contextvar, never pass a user id), `list_documents`, `view_attachment`, `transcribe_equation` |
+| User documents and attachments | `search_user_docs` (auto-filters by `X-Munin-Email` via contextvar, never pass a user id; `mode` is `passages`, `files` for which documents, or `exact` for every place of a phrase; hits carry `document_id`, `start` and, where known, `page`, `sheet`, `heading`), `list_documents`, `view_attachment`, `transcribe_equation` |
 | Artifacts | `create_artifact`, `read_artifact`, `update_artifact`, `list_artifacts`, `save_artifact_to_documents` |
 | Memory, projects, history | `recall`, `list_projects`, `get_current_project`, `search_past_conversations` |
 | Code and sandbox | `run_python`, `edit_python`, `sandbox_reset`, `compile_latex`, `calculate` |
@@ -3112,6 +3124,7 @@ end in `_total`, histograms end in `_seconds`. The default
 | `munin_vllm_request_total` | Counter | `purpose`, `outcome` | Every vLLM HTTP call. `outcome` is one of `success` / `transient_retry` (per retry attempt) / `transport_error` (exhausted) / `permanent` (non-retryable status). `purpose` is the call site: `chat_turn`, `chat_wrap_up`, `forced_clarification`, `forced_required`, `summary`, `title`. |
 | `munin_vllm_request_duration_seconds` | Histogram | `purpose` | Wall time of a successful call only (retries excluded). Streaming purposes record time-to-first-byte. |
 | `munin_vllm_tokens_total` | Counter | `purpose`, `kind` | Token counts mirrored from `record_usage`. `kind` is `prompt` or `completion`. |
+| `munin_prompt_cache_tokens_total` | Counter | `call`, `model`, `state` | Prompt tokens by what the server's prefix cache did with them. `call`: `first`, `later` or `wrap_up` of a chat turn, `other` (helpers, agents), `api` (`/v1`). `state`: `cached`, `uncached`, or `unknown` when the server did not say (vLLM needs `--enable-prompt-tokens-details`). |
 | `munin_mcp_tool_total` | Counter | `name`, `outcome` | Every `execute_mcp_tool` dispatch. `outcome` is `success` / `error` / `validation_error` / `unknown_tool` / `timeout`, and for external tools `held` (waits for approval) / `refused`. |
 | `munin_actions_total` | Counter | `tool`, `event` | Actions of external tools (§4.11i). `event` is `proposed` / `refused` / `approved` or the final status. |
 | `munin_mcp_tool_duration_seconds` | Histogram | `name` | Wall time of a single tool dispatch (success and failure both observed). |

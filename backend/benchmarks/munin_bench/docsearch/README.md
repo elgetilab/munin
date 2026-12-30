@@ -51,6 +51,16 @@ set, it can no longer confirm anything.
 The scorer compares letters and digits only, so spaces, line breaks and cell borders do not
 matter. For scans it accepts OCR slips (90 percent of the quote, in order).
 
+## Which file, where exactly, reading on
+
+`run.sh <tag> --tools` also calls the other modes of the document tools for every question
+(`tools_check.py`) and adds `document_tools` to the scorecard: is the right file in the answer of
+`files` and of `exact`, and does reading on from the best place show the quote? The ranking
+numbers above do not change by it.
+
+Whether a model uses these modes well needs a running Munin. `tool_cases.py` writes 15 cases
+with invented files for the user-failure runner; its first lines have the commands.
+
 ## Your own files
 
 The same track runs on a folder of your own, for example to see how search does on the kind
@@ -119,6 +129,12 @@ questions.jsonl    {"id": "v1", "group": "en", "type": "exact", "format": "md", 
 (In the real file each question is one line.) Scores from two folders are not comparable;
 compare only runs with the same `fixture_sha256`. Five questions say little: see the
 limits below.
+
+## Scans
+
+The sets have only 7 scans, all clean. `ocr_quality.py` draws invented German, English and mixed letters in twelve
+qualities and counts the words that are read right, with several languages, and time and memory.
+The command is in its first lines. It takes about twelve minutes. Results: [ADR 0013](../../../../docs/adr/0013-document-parsing.md), "Scans".
 
 ## Another index of production
 

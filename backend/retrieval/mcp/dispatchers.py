@@ -236,15 +236,13 @@ async def _search_user_docs(arguments: dict) -> dict:
     # difference matters because search_user_docs(project_id=None)
     # explicitly scopes to "no project", while omitting the kwarg
     # falls back to the current_project_id ContextVar.
-    if "project_id" in arguments:
-        return await search_user_docs(
-            query=arguments.get("query", ""),
-            top_k=arguments.get("top_k", 5),
-            project_id=arguments.get("project_id"),
-        )
+    project = {"project_id": arguments["project_id"]} if "project_id" in arguments else {}
     return await search_user_docs(
         query=arguments.get("query", ""),
-        top_k=arguments.get("top_k", 5),
+        top_k=arguments.get("top_k"),
+        mode=arguments.get("mode", "passages"),
+        document_id=arguments.get("document_id"),
+        **project,
     )
 
 

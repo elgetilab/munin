@@ -95,6 +95,7 @@ import chat_store
 import personas as persona_module
 import chat_service
 import skills
+import doc_ocr
 import document_access
 import document_store
 from upload_tracker import UploadTracker
@@ -105,6 +106,7 @@ from maintenance import read_maintenance
 import stream_registry as stream_registry_module
 import metrics as metrics_module
 import metrics_proxy
+from usage_tracker import record_api_usage
 from logging_config import configure_logging
 import logging
 
@@ -867,6 +869,7 @@ async def api_status():
         # instead of trusting cluster.env to be right.
         "paper_space": database.paper_space(),
         "document_index": document_access.in_use(),
+        "document_ocr": doc_ocr.in_use(),
         "timestamp": datetime.utcnow().isoformat() + "Z",
     }
 
@@ -1568,6 +1571,7 @@ async def _raw_chat_proxy(
             return _vllm_unavailable_response(exc)
         finally:
             await client.aclose()
+        record_api_usage(r.content)
         return Response(
             content=r.content,
             status_code=r.status_code,
@@ -1620,10 +1624,13 @@ async def _raw_chat_proxy(
         )
 
     async def _relay():
+        tail = b""   # the usage chunk is the last one before [DONE]
         try:
             async for chunk in upstream.aiter_raw():
                 if chunk:
+                    tail = (tail + chunk)[-4096:]
                     yield chunk
+            record_api_usage(tail)
         except Exception as e:
             yield (
                 b"data: "
@@ -3151,19 +3158,19 @@ async def api_upload_document(
                     content={"error": {"message": "Upload was cancelled"}},
                 )
             upload_tracker.finish(user_email, upload_id, result["document_id"])
-        # A PDF with no text layer (a scan, or anything printed to PDF) needs
-        # OCR, which costs tens of seconds to minutes. Run it AFTER the
+        # A PDF with scanned pages (or anything printed to PDF as pictures) needs
+        # OCR, which costs seconds to hours. It runs beside the
         # response so the upload returns at its normal speed; the document
         # flips from "stored" to "embedded" a minute or so later and
         # list_documents reflects that. Scheduling lives here rather than in
         # document_store so that module stays free of request-lifecycle
         # concerns and remains callable from the maintenance sweep.
-        # A document that found the parser busy is read afterwards in the same way, and so is
-        # a large spreadsheet.
-        ocr, later = result.pop("ocr_pending", False), result.pop("read_pending", False)
-        if ocr or later:
+        if result.pop("ocr_pending", False):
+            document_store.start_ocr(result["document_id"], user_email, conversation_id, project_id)
+        # A document that found the parser busy is read afterwards too, and so is a large spreadsheet.
+        elif result.pop("read_pending", False):
             background.add_task(
-                document_store.ocr_and_embed if ocr else document_store.read_later,
+                document_store.read_later,
                 document_id=result["document_id"],
                 user_email=user_email,
                 conversation_id=conversation_id,
@@ -4596,6 +4603,7 @@ async def startup():
     for index in document_access.WRITTEN:
         database.get_doc_encoder(index.encoder)
     logger.info("Document index: %s", document_access.in_use())
+    doc_ocr.report()
 
     # Spawn the SSE stream-registry janitor (P1 #10). Drops streams
     # that have been done > 60s so the in-memory log doesn't grow

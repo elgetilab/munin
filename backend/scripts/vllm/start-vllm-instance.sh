@@ -164,6 +164,7 @@ vllm serve "$MODEL_PATH" \
     --kv-cache-dtype "$VLLM_KV_CACHE_DTYPE" \
     --served-model-name "$MODEL_NAME" \
     --enable-auto-tool-choice \
+    --enable-prompt-tokens-details \
     --tool-call-parser "$VLLM_TOOL_PARSER" \
     --reasoning-parser "$VLLM_REASONING_PARSER" \
     "${VLLM_REASONING_ARGS[@]+"${VLLM_REASONING_ARGS[@]}"}" \
