@@ -73,6 +73,9 @@ addresses to account numbers. Without it people see an empty account.
 
 ### Changed
 
+- The content safeguard's second check asks the model of `LLM_BASE_URL`, with its name and key.
+  Before, it asked port 8000 of the own host unless `LLM_PRIMARY_URL` was set. It still never goes
+  through `llm-failover`.
 - Data is stored per account number (`u<id>`), so an address can change without losing it.
 - The number of a deleted account is never used again.
 - The rules all personas share are stored once, in `backend/retrieval/core_prompt.txt`, and
