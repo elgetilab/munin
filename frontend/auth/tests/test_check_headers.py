@@ -13,6 +13,8 @@ boundaries sit between a user's profile name and the cluster:
 Stripping to ASCII here clears both. Display fidelity is unaffected:
 the UI reads names from /auth/me as JSON, which is UTF-8.
 """
+import pytest
+
 from tests.conftest import make_user, session_cookie
 
 
@@ -86,3 +88,13 @@ def test_profile_name_still_reads_back_intact_over_json(client, auth_env):
     r = client.get("/auth/me", cookies=cookies)
     assert r.status_code == 200
     assert r.json()["name"] == "Erika Mösermann"
+
+
+@pytest.mark.parametrize("name, sent", [("Νίκος Παράδειγμα", ""), ("Νίκος Example", "Example"), ("Example 明", "Example")])
+def test_no_space_is_left_at_the_ends(client, auth_env, name, sent):
+    """h11, which writes the answer, refuses a value that is blank or ends in a
+    space: the user could not open Munin at all."""
+    make_user(auth_env, "n@e.org", name)
+    _profile(auth_env, "n@e.org", full_name=name)
+    r = client.get("/auth/check", cookies={"munin_session": session_cookie(auth_env, "n@e.org", name)})
+    assert r.headers["X-Munin-Name"] == sent

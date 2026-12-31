@@ -392,7 +392,8 @@ def register(app: FastAPI, gw) -> None:
 
     @app.on_event("startup")
     async def _start_mirror():
-        if os.environ.get("MUNIN_CODE_MIRROR_DISABLED") == "1":
+        # Embedded mode has no API keys, so no Munin Code either.
+        if os.environ.get("MUNIN_CODE_MIRROR_DISABLED") == "1" or gw.EMBEDDED:
             return
         app.state.munin_code_mirror = asyncio.create_task(mirror_loop())
 

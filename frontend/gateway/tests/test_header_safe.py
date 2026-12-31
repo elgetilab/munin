@@ -7,6 +7,7 @@ authenticated /api/* proxy call, which the blanket handler reported as
 502 "Backend unavailable.", including on /api/status, so the entire UI
 read as down for that user while every ASCII-named user was fine.
 """
+import h11
 import httpx
 import pytest
 
@@ -32,11 +33,14 @@ def test_empty_string_is_safe(gw_env):
     assert gw_env.header_safe("") == ""
 
 
-@pytest.mark.parametrize("value", ["Erika Mösermann", "Łukasz", "大変", "Jiří"])
+@pytest.mark.parametrize("value", ["Erika Mösermann", "Łukasz", "大変", "Jiří", "Νίκος Παράδειγμα",
+                                   "Νίκος Example", "Example 明"])
 def test_result_is_always_httpx_encodable(gw_env, value):
     """The property that actually matters: whatever comes back must survive
-    httpx's header normalisation, which is where the original crash was."""
-    httpx.Headers({"X-Munin-Name": gw_env.header_safe(value)})
+    httpx's header normalisation, which is where the original crash was, and
+    h11, which writes it and refuses a space at the start or the end."""
+    headers = httpx.Headers({"Host": "x", "X-Munin-Name": gw_env.header_safe(value)})
+    h11.Request(method="GET", target="/", headers=headers.raw)
 
 
 # ── End-to-end through the proxy ─────────────────────────────────────────────

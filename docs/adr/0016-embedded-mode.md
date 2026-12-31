@@ -1,6 +1,6 @@
 # 0016: The host proxies one path to the gateway
 
-- Status: **proposed**; step 1 of D6 (blocking a user) is built
+- Status: **proposed**; D6 is built (blocking a user, and the host's login)
 - Date: 2026-12-27, checked against the code and made concrete 2026-12-31 (see "D6 in detail")
 - Slices: D6 to D8
 
@@ -51,7 +51,27 @@ under one path, `/auth/me` and hiding the account pages are D7.
 `frontend/auth/main.py`; the button in the Users tab in `BlockAccessSection.tsx`. Routes:
 [BACKEND-API.md](../../shared/docs/BACKEND-API.md), "Blocking a user" and 4.28. Deploy retrieval
 (and the standby) and `munin-auth` first, then the gateway, then the chat page: until the
-first two have the new routes, every block stays unconfirmed. Step 2, the host's login, is not built.
+first two have the new routes, every block stays unconfirmed.
+
+**Built 2026-12-31: step 2, the host's login.** `frontend/gateway/host_login.py` holds the
+settings, the outermost layer that decides who a request is from, the directory, the role
+answers and `/paper`. The key patterns and the admin check by key are in
+`backend/retrieval/user_key.py`. For whoever builds a host: [EMBEDDING.md](../EMBEDDING.md);
+routes: [BACKEND-API.md](../../shared/docs/BACKEND-API.md) 4.29. `tests/sample_host` is a small
+host, and `backend/scripts/ci/run_sample_host.sh` uses it over HTTP in CI. Off unless
+`MUNIN_EMBEDDED=1`. Decided while building:
+
+- The gateway drops every `X-Munin-*` header and `Authorization`, not a list of known ones.
+- A block by the host and one by an admin are one state. The last change wins.
+- An address that two host users have finds neither of them.
+- An unknown field in a directory entry is refused. The entry is replaced as a whole, so a
+  misspelt field would silently take a right away.
+- An address lifts no quota either: `overrides` in `quotas.yml` count by user key here.
+- `frontend/embedded.yml` takes Munin's login, web server and paper uploads out of the
+  configuration, so plain `docker compose up -d` and `scripts/upgrade.sh` are right without a
+  list of services. `configure.sh --embedded` writes the settings.
+- Retrieval must be able to reach the gateway. A split installation needs more than today's
+  one-way tunnel for that.
 
 ### What the check against the code found
 
@@ -138,7 +158,9 @@ Both are off, or change nothing visible, until used. Tests must show:
   turn leaves nothing running.
 - With retrieval down, the block still refuses at once and is delivered later.
 - Two host users share a document through a group, and `munin-auth` is not running.
-- A small sample host, run in CI, does all of this over HTTP.
+- A small sample host, run in CI, does this over HTTP: login, sharing through a group, each
+  refusal, a block during a streamed answer, during one that nobody watches, and while
+  retrieval is down. Deep Research and approved actions are covered by retrieval's own tests.
 
 ### Not in D6
 

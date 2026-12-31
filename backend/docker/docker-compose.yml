@@ -464,6 +464,7 @@ services:
       # the tusd hook-service uses, since the lookup is identical
       # (read-only role check). When the token is unset, the metrics
       # proxy returns 503 so the panel surfaces "not configured".
+      # In embedded mode (ADR 0016) the gateway's /host/check-role answers.
       - AUTH_CHECK_ROLE_URL=${AUTH_CHECK_ROLE_URL-https://auth.${MUNIN_DOMAIN}/admin/check-role}
       - KB_GATE_TOKEN=${KB_GATE_TOKEN:-}
       # Prometheus URL for the metrics proxy. Inside the docker network

@@ -259,8 +259,10 @@ class Target:
 
     @property
     def knows_addresses(self) -> bool:
-        """munin-auth has accounts only, and refuses a key with an "@"."""
-        return self.name != "munin-auth"
+        """munin-auth has accounts only, and refuses a key with an "@". In
+        embedded mode there are no API keys, and two users may have the same
+        address, so blocking it would hit the other one."""
+        return self.name != "munin-auth" and not _gw.EMBEDDED
 
     def note(self, error: str | None) -> None:
         """Log a change between working and not working, never a repeat."""
@@ -322,7 +324,9 @@ def auth_base(check_url: str) -> str:
 
 
 def targets() -> list[Target]:
-    names = ["munin-auth", "backend"] + (["standby backend"] if _gw.standby_client is not None else [])
+    # In embedded mode munin-auth does not run.
+    names = [] if _gw.EMBEDDED else ["munin-auth"]
+    names += ["backend"] + (["standby backend"] if _gw.standby_client is not None else [])
     return [_targets.setdefault(n, Target(n)) for n in names]
 
 
@@ -403,6 +407,29 @@ def _store(key: str, blocked: bool, reason: str | None, by: str) -> dict:
         conn.close()
 
 
+async def change(key: str, blocked: bool, reason, by: str) -> dict | JSONResponse:
+    """Block or unblock, close what is open, tell the targets. The answer of
+    the routes, here and in host_login.py."""
+    if reason is not None and (not isinstance(reason, str) or len(reason) > MAX_REASON):
+        return api_access._err(400, "invalid_request", f"reason must be text of at most {MAX_REASON} characters.")
+    try:
+        row = _store(key, blocked, (reason or "").strip() or None, by)
+    except (sqlite3.Error, OSError) as e:
+        return _not_stored(key, e)
+    # From here on the gateway refuses the user, whatever the targets say.
+    closed = close_connections(key) if blocked else 0
+    log.info("user %s %s by %s, %d open request(s) closed",
+             key, "blocked" if blocked else "unblocked", by, closed)
+    waiting = await deliver(key, blocked)
+    return {"user_key": key, "blocked": blocked, "reason": row["reason"], "by": row["by"],
+            "at": row["at"], "confirmed": not waiting, "waiting": waiting}
+
+
+def _not_stored(key: str, e: Exception) -> JSONResponse:
+    log.error("could not store the block of %s: %s: %s", key, type(e).__name__, e)
+    return api_access._err(503, "block_state_unknown", "The change could not be saved. Nothing was changed.")
+
+
 def register(app: FastAPI, gw) -> None:
     """Add the guard and the admin routes. Call before the /api/{path:path} catch-all."""
     global _gw
@@ -440,26 +467,15 @@ def register(app: FastAPI, gw) -> None:
         blocked = (body or {}).get("blocked")
         if not isinstance(blocked, bool):
             return api_access._err(400, "invalid_request", "blocked must be true or false.")
-        reason = body.get("reason")
-        if reason is not None and (not isinstance(reason, str) or len(reason) > MAX_REASON):
-            return api_access._err(400, "invalid_request", f"reason must be text of at most {MAX_REASON} characters.")
-        try:
-            if blocked:
+        if blocked:
+            try:
                 conn = _gw.get_db()
                 try:
                     own = user_key in _identities(conn, request)
                 finally:
                     conn.close()
-                if own:
-                    return api_access._err(409, "cannot_block_yourself", "You cannot block yourself.")
-            row = _store(user_key, blocked, (reason or "").strip() or None, by)
-        except (sqlite3.Error, OSError) as e:
-            log.error("could not store the block of %s: %s: %s", user_key, type(e).__name__, e)
-            return api_access._err(503, "block_state_unknown", "The change could not be saved. Nothing was changed.")
-        # From here on the gateway refuses the user, whatever the targets say.
-        closed = close_connections(user_key) if blocked else 0
-        log.info("user %s %s by %s, %d open request(s) closed",
-                 user_key, "blocked" if blocked else "unblocked", by, closed)
-        waiting = await deliver(user_key, blocked)
-        return {"user_key": user_key, "blocked": blocked, "reason": row["reason"], "by": row["by"],
-                "at": row["at"], "confirmed": not waiting, "waiting": waiting}
+            except (sqlite3.Error, OSError) as e:
+                return _not_stored(user_key, e)
+            if own:
+                return api_access._err(409, "cannot_block_yourself", "You cannot block yourself.")
+        return await change(user_key, blocked, body.get("reason"), by)

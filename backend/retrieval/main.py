@@ -145,7 +145,7 @@ app.add_middleware(SandboxPeerGuard)
 # Forwarded identity must come with the gateway's token when one is configured
 # (MUNIN_GATEWAY_TOKEN); see gateway_token_guard.py.
 from gateway_token_guard import GatewayTokenGuard  # noqa: E402
-from user_key import request_user_key  # noqa: E402
+from user_key import request_user_key, role_subject  # noqa: E402
 import safeguard  # noqa: E402
 app.add_middleware(GatewayTokenGuard)
 
@@ -4790,29 +4790,29 @@ async def startup():
 # ============================================================================
 # Forwards PromQL queries from the webui Admin panel -> Metrics tab to
 # the Prometheus container next door. Gated by checking that the
-# caller's X-Munin-Email (set by Caddy forward-auth) has role=admin
-# via auth.muninai.org/admin/check-role. See metrics_proxy.py for the
+# caller (user_key.role_subject) has role=admin via the auth service's
+# /admin/check-role. See metrics_proxy.py for the
 # wire details.
 
 
 async def _require_admin_email(request: Request) -> str:
-    """Resolve X-Munin-Email and verify admin role. Returns the email
-    on success; raises HTTPException on missing header / unknown user /
+    """Verify that the caller has the admin role. Returns the user key, or
+    the address of a caller without one, on success; raises HTTPException on missing header / unknown user /
     non-admin role / proxy not configured."""
     if not metrics_proxy.is_configured():
         raise HTTPException(
             status_code=503,
             detail={"error": {"message": "Metrics proxy not configured (KB_GATE_TOKEN unset)"}},
         )
-    email = (request.headers.get("X-Munin-Email") or "").strip().lower()
-    if not email:
+    subject = role_subject(request.headers)
+    if not subject:
         raise HTTPException(
             status_code=401,
-            detail={"error": {"message": "Missing X-Munin-Email header"}},
+            detail={"error": {"message": "Missing X-Munin-User or X-Munin-Email header"}},
         )
     try:
         async with httpx.AsyncClient() as client:
-            role = await metrics_proxy.lookup_role(client, email)
+            role = await metrics_proxy.lookup_role(client, subject)
     except httpx.HTTPError as e:
         raise HTTPException(
             status_code=502,
@@ -4823,7 +4823,7 @@ async def _require_admin_email(request: Request) -> str:
             status_code=403,
             detail={"error": {"message": "Admin role required"}},
         )
-    return email
+    return subject
 
 
 # Weekly chat review, read-only (review_routes.py; REVIEW-LOOP-PLAN.md).

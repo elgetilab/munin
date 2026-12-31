@@ -1079,12 +1079,14 @@ def _header_safe(value: str) -> str:
     and locks the user out of every protected route. Latin-1-representable
     accents survived this far but then died one hop later, where httpx
     encodes request headers as ASCII (see gateway header_safe()). Strip to
-    the intersection here so neither boundary can fire.
+    the intersection here so neither boundary can fire. Of a name in Greek or
+    Chinese only the spaces are left, and a value that is blank or ends in one
+    is refused as well.
 
     Display fidelity is unaffected: the UI reads names from /auth/me and
     /api/profile as JSON, which is UTF-8 and carries the real spelling.
     """
-    return value.encode("ascii", "ignore").decode("ascii")
+    return value.encode("ascii", "ignore").decode("ascii").strip()
 
 
 def get_display_name(email: str) -> str | None:

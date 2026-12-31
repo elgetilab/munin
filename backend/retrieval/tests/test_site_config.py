@@ -50,6 +50,18 @@ def test_paper_url_pattern_follows_the_domain():
         ["https://search.muninai.org/paper/10.1109%2Fhpcs.2005.55/pdf"]
 
 
+def test_paper_url_pattern_with_the_path_of_a_host():
+    """Embedded mode: Munin is under one path of another application."""
+    cfg = sc.resolve({"MUNIN_DOMAIN": "lab.example.edu", "MUNIN_PUBLIC_URL": "https://lab.example.edu/munin/"})
+    link = "https://lab.example.edu/munin/paper/10.1%2Fx/pdf"
+    assert cfg["public_url"] + "/paper/10.1%2Fx/pdf" == link
+    assert sc.public_host(cfg) == "lab.example.edu/munin"
+    pat = sc.paper_url_pattern(cfg)
+    assert pat.findall(f"see [x]({link}).") == [link]
+    assert not pat.findall("https://lab.example.edu/paper/10.1%2Fx/pdf https://lab.example.edu/muninX/paper/1/pdf")
+    assert sc.public_host(REF) == "search.muninai.org" and sc.public_host(sc.resolve({})) == ""
+
+
 def test_unconfigured_pattern_matches_nothing():
     assert not sc.paper_url_pattern(sc.resolve({})).findall(
         "https://search.anything.org/paper/x")

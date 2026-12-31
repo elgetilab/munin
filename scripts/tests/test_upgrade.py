@@ -182,6 +182,13 @@ class Install:
             c = sqlite3.connect(self.data / f); out.add((f, "\n".join(c.iterdump()))); c.close()
         return out, json.dumps(self.qdrant.points)
 
+    def snapshot_of(self, name):
+        c = sqlite3.connect(self.data / name)
+        try:
+            return "\n".join(c.iterdump())
+        finally:
+            c.close()
+
     def chats_of(self, key):
         """What the new backend lists and finds for this person."""
         return json.loads(py(ROOT / "backend/retrieval", self.chats, f"""
@@ -329,3 +336,33 @@ def test_ready_made_images(install):
     assert env.read_text() == "COMPOSE_FILE=a.yml:frontend/images.yml\nLAST=secret\nMUNIN_VERSION=1.1.0\n"
     assert "pull --ignore-buildable" in install.log.read_text()
     assert_moved(install)
+
+
+def test_embedded_mode(install):
+    """Munin inside another application: no login service, and nothing of it is started."""
+    env = install.root / ".env"
+    env.write_text("COMPOSE_FILE=a.yml:b.yml\nMUNIN_EMBEDDED=1\n")
+    said = install.upgrade("--yes", ok=False)       # with munin-auth and caddy: they would start
+    assert "frontend/embedded.yml" in said
+    assert not any(l.startswith(("build", "stop", "up", "run")) for l in install.log.read_text().splitlines())
+
+    # Users of a host, stored by key from the start.
+    py(ROOT / "frontend/gateway", install.gateway, "import main; main.init_db()")
+    c = sqlite3.connect(install.data / "gateway.db")
+    c.execute("INSERT INTO host_users (id, name, created_at, updated_at) VALUES ('ada', 'Ada', '', '')")
+    c.commit(); c.close()
+    (install.data / "chats.db").unlink()
+    install.set(("api-gateway", "retrieval", "qdrant"))
+    before = install.snapshot_of("gateway.db")
+    install.upgrade("--dry-run")
+    assert not any(l.startswith(("build", "stop", "up")) for l in install.log.read_text().splitlines())
+    install.upgrade("--yes")
+    assert install.snapshot_of("gateway.db") == before
+    [saved] = install.data.glob("gateway.db.pre-upgrade-*")
+    assert sqlite3.connect(saved).execute("SELECT id FROM host_users").fetchall() == [("ada",)]
+    log = install.log.read_text()
+    assert "munin-auth" not in log and "caddy" not in log and "stop api-gateway retrieval" in log
+    assert log.splitlines()[-1] == "up -d"
+
+    install.set(("api-gateway",))       # the gateway on a machine of its own
+    install.upgrade("--yes")

@@ -92,7 +92,7 @@ def broker(monkeypatch):
     monkeypatch.setattr(metrics_proxy, "is_configured", lambda: True)
 
     async def role(_client, email):
-        return "admin" if email == ADMIN["X-Munin-Email"] else "user"
+        return "admin" if email in ADMIN.values() else "user"
     monkeypatch.setattr(metrics_proxy, "lookup_role", role)
     return fake
 

@@ -93,6 +93,12 @@ async def _views(rows: Iterable[dict], viewer: str, account: Optional[accounts.A
             for c in rows]
 
 
+def _group_order(group: tuple[str, str]) -> tuple[int, str, str]:
+    """(key, name). g2 before g10. The ids of a host say nothing to people: by name."""
+    key, name = group
+    return (int(key[1:]), "", "") if key[1:].isdigit() else (0, name.casefold(), key)
+
+
 def _name(account: Optional[accounts.Account]) -> str:
     return account.name if account and account.name else "Unknown person"
 
@@ -112,8 +118,8 @@ async def list_collections(request: Request) -> dict:
         # False too while the auth service does not answer: then nobody can be added.
         "can_share": account is not None,
         "can_share_with_everyone": bool(account and account.admin),
-        "groups": [{"key": k, "name": account.group_names.get(k) or k}
-                   for k in sorted(account.groups, key=lambda k: int(k[1:]))] if account else [],
+        "groups": [{"key": k, "name": n} for k, n in sorted(
+            ((k, account.group_names.get(k) or k) for k in account.groups), key=_group_order)] if account else [],
     }
     if account and account.admin:
         out["others"] = await _views(await collections.shared_by_others(user), user, account)

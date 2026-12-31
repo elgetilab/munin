@@ -85,8 +85,8 @@ deployment binds loopback and arrives over the SSH tunnel).
 
 | Header | Purpose | Required |
 |---|---|---|
-| `X-Munin-User` | user key (`u` + the account id): every per-user row, upload and index entry is stored under it | Yes, or `X-Munin-Email` |
-| `X-Munin-Email` | the user's primary address; the storage key only when `X-Munin-User` is absent (scripts, benchmarks) | Yes, unless `X-Munin-User` is sent |
+| `X-Munin-User` | user key (`u` + the account id, or `h-` + the host's id in embedded mode, §4.29): every per-user row, upload and index entry is stored under it | Yes, or `X-Munin-Email` |
+| `X-Munin-Email` | the user's primary address, or the user key again for a user who has none (so check for an `@`); the storage key only when `X-Munin-User` is absent (scripts, benchmarks) | Yes, unless `X-Munin-User` is sent |
 | `X-Munin-Name` | display name, ASCII-only (see below) | No, not consumed by backend today |
 | `X-Munin-Role` / `X-Munin-Group` | role and research group, copied from forward-auth alongside the email | No |
 | `X-Munin-Ephemeral` | when `true`, forces ephemeral chat (no persistence); VPS gateway stamps this on every API-key request, `/v1/*` and `/api/*` alike | No |
@@ -125,7 +125,8 @@ collide). Missing gives **401** with the error envelope (§3) and the
 message `"Missing authentication header"` (`"Missing X-Munin-User header"`
 on the `/api/research/*` routes). Where this document says a route checks
 `X-Munin-Email` or ownership by email, read: by that key. The two admin metrics routes (§4.22)
-additionally require the admin role.
+additionally require the admin role. Every admin check asks for the role by the user key when
+the request has one, and by address only without it.
 
 **These header values are stripped to ASCII** by munin-auth
 (`_header_safe`) and again by the gateway (`header_safe`). Two encoders
@@ -850,7 +851,8 @@ nothing.
   owner. Stream ids are UUIDs so this shouldn't happen organically;
   it's a belt-and-braces check.
 
-Note for proxies: this GET has no body, so gateways that detect
+Note for proxies: pass `Last-Event-ID` on, or the answer comes again from its first event (the
+gateway dropped it until 2026-12-31). This GET has no body, so gateways that detect
 streaming by a `stream: true` body flag must also honour
 `Accept: text/event-stream` (the VPS gateway does since background
 turns Phase B) - otherwise the resumed stream gets buffered to
@@ -1241,7 +1243,8 @@ keep all digits, and invisible characters are written as `\uXXXX`.
 ### 4.11j Sharing documents: `/api/collections`
 
 Since 1.1.0. The rules are in [ADR 0014](../../docs/adr/0014-document-access.md). A document is in
-at most one collection of its owner. Readers are accounts (`u12`), groups (`g3`) or `everyone`.
+at most one collection of its owner. Readers are accounts (`u12`), groups (`g3`) or `everyone`;
+in embedded mode (§4.29) `h-<id>` and `hg-<id>`.
 Every change is for the browser only: the gateway's `X-Munin-Auth-Source` has to be `browser`,
 else **403**. A refusal is **400** with a message for the user. What the caller may not change or
 read is **404**, as if it did not exist. Errors come as `{"detail": {"error": {"message": ...}}}`.
@@ -2300,7 +2303,8 @@ tokens. A `usage_log` row with no input/output split (both 0 or NULL) but
 a `tokens_total` counts that total as input.
 
 **Effective quota.** `frontend/config/quotas.yml` is the global default
-(`default.tokens_per_month`, `default.input_weight`, per-address `overrides` with
+(`default.tokens_per_month`, `default.input_weight`, `overrides` per address, in
+embedded mode (§4.29) per user key, with
 `tokens_per_month` or `unlimited`). An admin's per-user setting in the
 gateway DB wins over it and applies on the next request, no restart:
 
@@ -2326,7 +2330,7 @@ unaffected. Turning access back on makes the existing keys work again.
 The API keys of a **blocked** user (below, "Blocking a user") get 403
 `user_blocked` instead, whether they are paused or not.
 
-Tables (gateway SQLite, keyed by the user key `u<id>`):
+Tables (gateway SQLite, keyed by the user key, `u<id>` or `h-<id>`):
 `api_access` (`user_key` PK, `disabled`, `limit_override`, `unlimited`,
 `reset_at`, `note`, `updated_by`, `updated_at`) and the append-only ledger
 `api_grants` (`id`, `user_key`, `kind` grant/reset/disable/enable/limit,
@@ -2832,7 +2836,7 @@ the same admin check as §4.22 (`_require_admin_email`); `JOBS_ENABLED`
 does not apply. Forwarded to the broker's `/admin/jobs...` with
 `X-Munin-Admin-Email` (the admin who called, recorded as `updated_by` /
 `cancelled_by_admin`). Browser only at the gateway, as §4.27. A user key
-in the path is `u<id>` (or a legacy address); a pool user is
+in the path is `u<id>` or `h-<id>` (or a legacy address); a pool user is
 `munin-job-NNN`; anything else is **400** `invalid_request`.
 
 **AdminJob** = Job plus:
@@ -2960,6 +2964,50 @@ carries an identity header (§2).
   and is there for a block only. The answer does not wait for the work to
   end. Can be repeated. Keys are stored in lower case. 400 `invalid_request`
   for anything else.
+
+### 4.29 Embedded mode: a host signs its users in (gateway, ADR 0016)
+
+`frontend/gateway/host_login.py`, only with `MUNIN_EMBEDDED=1`; otherwise none of this exists
+and `/host/*` is 404. How to build a host, with examples:
+[EMBEDDING.md](../../docs/EMBEDDING.md).
+
+**A user's request** carries `X-Munin-Host-Token` and `X-Munin-Host-User` (the host's id). The
+gateway drops every other `X-Munin-*` header and `Authorization`, looks the id up in its
+directory and sets the headers of §2 itself. The user key is `h-<id>`, a group is `hg-<id>`.
+The first check that fails decides:
+
+| Check | Answer |
+|---|---|
+| a control character in the path | 400 `invalid_path` |
+| an API key, or `/api/keys`, `/api/munin-code/*`, `/munin-code/*` | 403 `not_in_embedded_mode` |
+| the secret is missing or wrong | 401 `host_required` |
+| not GET, HEAD or OPTIONS, and `Origin` is not in `MUNIN_HOST_ORIGIN` | 403 `wrong_origin` |
+| the id is missing, sent twice or malformed | 400 `invalid_request` |
+| the id is not registered | 403 `unknown_user` |
+| the user is blocked | 403 `user_blocked` |
+
+503 `directory_unavailable` when the directory cannot be read. Without the secret only
+`/health` and `/api/system` answer (GET, HEAD, OPTIONS).
+
+**The directory**, for the host's server: 401 without `X-Munin-Host-Token`, and 404 as soon as any
+other `X-Munin-*` header is there. Ids match `[a-z0-9][a-z0-9._-]{0,63}`.
+
+- `PUT /host/users/{id}` with `{"name", "email"?, "admin"?, "groups"?: [{"id", "name"}]}`
+  replaces the whole entry and answers it: `{"id", "user_key", "name", "email", "admin",
+  "groups", "blocked", "created_at", "updated_at"}`. 400 `invalid_request` says what is wrong,
+  also for an unknown field.
+- `GET /host/users/{id}`: the same, or 404 `unknown_user`.
+- `PUT /host/users/{id}/block` with `{"reason"?}` or without a body, and `DELETE` of the same:
+  the answer of "Blocking a user" (§4.26), with `"by": "host"`. The id need not be registered.
+  The host and Munin's admins change one state; the last change wins.
+
+**Who somebody is**, for retrieval (`AUTH_CHECK_ROLE_URL`): `GET /host/check-role?email=<user
+key or address>` with `Authorization: Bearer <KB_GATE_TOKEN>` answers as munin-auth's
+`/admin/check-role`, 404 for nobody and for an address that two users have. 401 without that
+token, also with the host's secret; 404 with any `X-Munin-*` header.
+
+**Papers**: `GET /paper/{doi}/pdf`, `/paper/{doi}/pdf/exists` and `/paper/{doi}/enriched` pass
+through the gateway in this mode, with the path as it was sent. Otherwise Caddy does that.
 
 ---
 

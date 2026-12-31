@@ -1,0 +1,64 @@
+# What run_sample_host.sh changes in Munin's two compose files. Needs Docker
+# Compose 2.24 or newer (!override, !reset).
+#
+# Nothing is published on this machine and the network has no way out, so it
+# can run beside a live Munin and cannot reach one.
+services:
+  qdrant:
+    ports: !reset []
+
+  retrieval:
+    image: munin-sample-host-retrieval:local
+    build:
+      args:
+        TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
+    ports: !reset []
+    extra_hosts: !reset []
+    depends_on: !override [qdrant, stub-llm]
+    environment:
+      MUNIN_CORPUS: "0"      # no Neo4j and no papers here
+      NEO4J_PASSWORD: ""
+      HF_HUB_OFFLINE: "1"    # no model weights: the router uses its fallback
+
+  api-gateway:
+    image: munin-sample-host-gateway:local
+    network_mode: !reset null
+    volumes: !override
+      - ${SAMPLE_WORK}/gateway:/data
+
+  # The application that Munin is a part of. Only it knows the people's
+  # passwords, and only it and the gateway know MUNIN_HOST_TOKEN.
+  sample-host:
+    image: python:3.11.14-slim
+    command: ["python", "-u", "/host.py"]
+    volumes:
+      - ${SAMPLE_SRC}/host.py:/host.py:ro
+    environment:
+      MUNIN_GATEWAY: http://api-gateway:8070
+      MUNIN_HOST_TOKEN: ${MUNIN_HOST_TOKEN}
+      HOST_ORIGIN: ${MUNIN_HOST_ORIGIN}
+
+  stub-llm:
+    image: python:3.11.14-slim
+    command: ["python", "-u", "/stub_llm.py", "--model", "stub", "--reply", "The stub answers.", "--slow", "slowly"]
+    volumes:
+      - ${SAMPLE_REPO}/backend/scripts/ci/stub_llm.py:/stub_llm.py:ro
+
+  # Plays the browsers and the attackers. It gets the secrets, which no browser
+  # has, to show what they are good for on their own.
+  check:
+    image: munin-sample-host-gateway:local    # for its httpx
+    profiles: [check]
+    entrypoint: ["python", "-u", "/check.py"]
+    volumes:
+      - ${SAMPLE_SRC}/check.py:/check.py:ro
+    environment:
+      MUNIN_HOST_TOKEN: ${MUNIN_HOST_TOKEN}
+      MUNIN_HOST_TOKEN_NEXT: ${MUNIN_HOST_TOKEN_NEXT}
+      MUNIN_GATEWAY_TOKEN: ${MUNIN_GATEWAY_TOKEN}
+      KB_GATE_TOKEN: ${KB_GATE_TOKEN}
+      HOST_ORIGIN: ${MUNIN_HOST_ORIGIN}
+
+networks:
+  default:
+    internal: true

@@ -44,7 +44,7 @@ if _AUTH_CHECK_ROLE_URL is None:
 _KB_GATE_TOKEN = os.getenv("KB_GATE_TOKEN", "").strip()
 _PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://prometheus:9090").rstrip("/")
 
-# email (lowercased) -> (role, expires_at_monotonic). Per-email cache
+# user key or address (user_key.role_subject) -> (role, expires_at_monotonic). Cache per user,
 # so a dashboard load that fans out to ~8 panels only round-trips
 # once. 30s TTL is short enough that demoting an admin takes effect
 # in under a minute without manual cache flushes.
@@ -74,7 +74,9 @@ def _cache_set(email: str, role: str) -> None:
 
 
 async def lookup_role(client: httpx.AsyncClient, email: str) -> Optional[str]:
-    """Return the user's role string, or None if the email is unknown.
+    """Return the user's role string, or None if there is no such user.
+    `email` is what user_key.role_subject gives: a user key or an address,
+    both of which /admin/check-role takes under this name.
 
     Hits the auth service's /admin/check-role with the shared bearer
     token. Result is cached per email for `_ROLE_CACHE_TTL_S`. Raises

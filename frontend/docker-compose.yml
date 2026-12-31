@@ -153,6 +153,14 @@ services:
       # token: without it their sessions there are not ended.
       AUTH_CHECK_URL: http://127.0.0.1:8090/admin/check-role
       KB_GATE_TOKEN: ${KB_GATE_TOKEN:-}
+      # Embedded mode: a host application signs its users in and munin-auth
+      # does not run (docs/EMBEDDING.md). Empty: off, and the rest of these do
+      # nothing. With 1 the gateway does not start until all but _NEXT are
+      # set, MUNIN_GATEWAY_TOKEN and KB_GATE_TOKEN too.
+      MUNIN_EMBEDDED: ${MUNIN_EMBEDDED:-}
+      MUNIN_HOST_TOKEN: ${MUNIN_HOST_TOKEN:-}
+      MUNIN_HOST_TOKEN_NEXT: ${MUNIN_HOST_TOKEN_NEXT:-}
+      MUNIN_HOST_ORIGIN: ${MUNIN_HOST_ORIGIN:-}
 
   # ── webui-build - build the chat SPA without a host Node toolchain ─────────
   # Profile `webui`, which configure.sh enables, so an install needs no Node on

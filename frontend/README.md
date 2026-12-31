@@ -18,6 +18,9 @@ To install Munin, start at the top-level [INSTALL.md](../INSTALL.md) (`scripts/c
 Images are pinned to exact versions, and the Python services install
 against a `constraints.txt` frozen from the reference deployment.
 
+In embedded mode another application does the login, and of these only `api-gateway` runs:
+[docs/EMBEDDING.md](../docs/EMBEDDING.md).
+
 ## Subdomains
 
 Every hostname derives from `MUNIN_DOMAIN`, which is required (both

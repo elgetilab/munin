@@ -70,7 +70,7 @@ def svc(monkeypatch):
     monkeypatch.setattr(metrics_proxy, "is_configured", lambda: True)
 
     async def role(_client, email):
-        return "admin" if email == ADMIN["X-Munin-Email"] else "user"
+        return "admin" if email in ADMIN.values() else "user"
     monkeypatch.setattr(metrics_proxy, "lookup_role", role)
     return fake
 
@@ -114,9 +114,14 @@ def test_admin_mode_fails_closed(svc, client, monkeypatch):
     monkeypatch.setattr(metrics_proxy, "lookup_role", broken)
     assert client.post("/api/voice/transcribe", content=WAV, headers=ADMIN).status_code == 403
 
-    # A user key without an address cannot be checked: no.
     assert client.post("/api/voice/transcribe", content=WAV,
                        headers={"X-Munin-User": "u1"}).status_code == 403
+
+
+def test_a_user_key_is_enough_for_the_admin_check(svc, client):
+    """And with one the address is not asked: a host could give it to somebody else."""
+    assert client.get("/api/voice/status", headers={"X-Munin-User": "u1"}).json()["enabled"] is True
+    assert client.get("/api/voice/status", headers={**ADMIN, "X-Munin-User": "u2"}).json()["enabled"] is False
 
 
 def test_all_mode_allows_everyone(svc, client, monkeypatch):

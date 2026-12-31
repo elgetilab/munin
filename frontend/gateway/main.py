@@ -21,6 +21,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import asyncio
 
@@ -31,6 +32,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 import api_access
 import backend_failover
+import host_login
 import munin_code
 import user_blocks
 from backend_failover import NORMAL, REDUCED
@@ -43,6 +45,15 @@ CLUSTER_TUNNEL = os.environ.get("CLUSTER_TUNNEL", "http://127.0.0.1:18080")
 # ADMIN_EMAILS kept as fallback for API key auth (no forward-auth headers)
 ADMIN_EMAILS = {e.strip() for e in os.environ.get("ADMIN_EMAILS", "").split(",")
                 if e.strip()}
+# A host application signs its users in (host_login.py). None: Munin as usual.
+try:
+    HOST_SETTINGS = host_login.load(os.environ)
+except ValueError as e:
+    sys.exit(f"The gateway does not start: {e}")
+EMBEDDED = HOST_SETTINGS is not None
+if EMBEDDED:
+    # The host decides who has which address, so an address gives no rights.
+    ADMIN_EMAILS = set()
 DB_PATH = Path(os.environ.get("DB_PATH", "/data/gateway.db"))
 QUOTAS_PATH = Path(os.environ.get("QUOTAS_PATH", "/data/quotas.yml"))
 
@@ -69,8 +80,11 @@ def header_safe(value: str) -> str:
     fidelity buys nothing and a transliteration table is a dependency and
     a wrong-guess risk for scripts we don't handle. If the name header
     ever grows a real consumer, revisit this.
+
+    Spaces at the ends go too: h11 refuses them, and they are what is left of
+    a first name and surname in Greek or Chinese.
     """
-    return value.encode("ascii", "ignore").decode("ascii")
+    return value.encode("ascii", "ignore").decode("ascii").strip()
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -236,8 +250,8 @@ def input_weight() -> float:
     return float(w) if _valid_weight(w) else DEFAULT_QUOTAS["input_weight"]
 
 
-def get_user_quotas(email: str) -> dict:
-    overrides = quotas_config.get("overrides", {}).get(email, {})
+def get_user_quotas(who: str) -> dict:
+    overrides = quotas_config.get("overrides", {}).get(who, {})
     return {**quotas_config["default"], **overrides}
 
 
@@ -253,7 +267,7 @@ def get_db() -> sqlite3.Connection:
 
 # Kept in PRAGMA user_version (0: before 1.1.0). Raise it with every schema
 # change, together with the migration in init_db.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def init_db():
@@ -320,6 +334,7 @@ def init_db():
     munin_code.init_schema(conn)
     api_access.init_schema(conn)
     user_blocks.init_schema(conn)
+    host_login.init_schema(conn)
     found = conn.execute("PRAGMA user_version").fetchone()[0]
     if found > SCHEMA_VERSION:
         # A rollback. Migrations only add, so older code keeps working.
@@ -415,7 +430,10 @@ async def resolve_key_owner(owner: str) -> Caller | None:
     auth says the user no longer exists: their keys stop working. If auth
     cannot be asked, its last answer stands, however old, so a deleted user's
     key stays refused during an outage. Without one the key still works,
-    keyed correctly, with the key standing in for the address."""
+    keyed correctly, with the key standing in for the address. In embedded
+    mode munin-auth does not run and the host's directory knows."""
+    if EMBEDDED:
+        return host_login.owner(owner)
     if not _USER_KEY_RE.match(owner):
         return Caller(key=owner, email=owner, name=owner.split("@")[0])
     hit = _owner_cache.get(owner)
@@ -643,6 +661,8 @@ async def startup():
 
 @app.post("/api/keys")
 async def create_key(request: Request, body: CreateKeyRequest):
+    if EMBEDDED:    # HostLogin refuses it before; a key would outlive this mode
+        return host_login.no_api_keys()
     caller = browser_caller(request)
     if not caller:
         return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Authentication required."}})
@@ -1426,10 +1446,11 @@ class RelayResponse(StreamingResponse):
                 await self._upstream.aclose()
 
 
-async def stream_download(client: httpx.AsyncClient, upstream_req: httpx.Request) -> Response:
+async def stream_download(client: httpx.AsyncClient, upstream_req: httpx.Request,
+                          more_headers: tuple[str, ...] = ()) -> Response:
     upstream_resp = await client.send(upstream_req, stream=True)
 
-    headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() in _DOWNLOAD_HEADERS}
+    headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() in _DOWNLOAD_HEADERS + more_headers}
     return RelayResponse(upstream_resp.aiter_raw(), upstream_resp, headers=headers)
 
 
@@ -1534,6 +1555,10 @@ munin_code.register(app, sys.modules[__name__])
 api_access.register(app, sys.modules[__name__])
 # Blocked users: the guard around every route, and the admin routes.
 user_blocks.register(app, sys.modules[__name__])
+# The host's login, its directory and /paper. After the guard, so that its layer
+# is outside it: the guard has to see the user the directory names.
+if HOST_SETTINGS is not None:
+    host_login.register(app, sys.modules[__name__], HOST_SETTINGS)
 
 
 # Looking after one's documents and who may read them uses no tokens. It has to work with the
@@ -1550,6 +1575,23 @@ def has_dot_segment(path: str) -> bool:
     return any(seg in (".", "..") for seg in path.split("/"))
 
 
+def upstream_path(path: str) -> str | None:
+    """A decoded path, encoded again so that the backend reads exactly what the
+    checks here have read, or None for one that is never forwarded. As it is, "?" in
+    it would start a query ("/api/jobs%3Fx" became /api/jobs?x), and "%6A" or
+    "%2F" would be decoded once more: both reached the jobs past their route.
+    Control characters belong in no path."""
+    if has_dot_segment(path) or any(c < " " or c == "\x7f" for c in path):
+        return None
+    return quote(path, safe="/:@!$&'()*+,;=~")
+
+
+def sent_query(request: Request) -> str:
+    """"?a=b" or "". Not from request.url, which finds one in a "%3F" of the path too."""
+    query = request.scope.get("query_string", b"").decode("latin-1")
+    return f"?{query}" if query else ""
+
+
 def invalid_path() -> JSONResponse:
     return JSONResponse(status_code=400, content={"error": {
         "code": "invalid_path", "message": "That path is not allowed."}})
@@ -1557,7 +1599,8 @@ def invalid_path() -> JSONResponse:
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def proxy_api(request: Request, path: str):
-    if has_dot_segment(path):
+    sent_path = upstream_path(path)
+    if sent_path is None:
         return invalid_path()
     # One backend per request, chosen once: a stream keeps the backend it
     # started on even if the mode changes while it runs.
@@ -1565,8 +1608,8 @@ async def proxy_api(request: Request, path: str):
     # Allow public endpoints without auth
     if request.method == "GET" and any(path == p or path.startswith(p + "/") for p in PUBLIC_API_PREFIXES):
         try:
-            query_string = f"?{request.url.query}" if request.url.query else ""
-            upstream_resp = await client.request(request.method, f"/api/{path}{query_string}")
+            query_string = sent_query(request)
+            upstream_resp = await client.request(request.method, f"/api/{sent_path}{query_string}")
             return Response(content=upstream_resp.content, status_code=upstream_resp.status_code, headers=dict(upstream_resp.headers))
         except Exception as e:
             log.error(
@@ -1620,8 +1663,8 @@ async def proxy_api(request: Request, path: str):
     try:
         # Build upstream request — try /api/{path} first, fall back to /{path}
         # (cluster has both /api/* routes and root-level routes like /sources, /search/*)
-        query_string = f"?{request.url.query}" if request.url.query else ""
-        url = f"/api/{path}{query_string}"
+        query_string = sent_query(request)
+        url = f"/api/{sent_path}{query_string}"
 
         headers = {
             "X-Munin-User": header_safe(caller.key),
@@ -1639,6 +1682,10 @@ async def proxy_api(request: Request, path: str):
         content_type = request.headers.get("Content-Type")
         if content_type:
             headers["Content-Type"] = content_type
+        # Where a resumed answer goes on. Without it the whole answer comes again.
+        last_event = request.headers.get("Last-Event-ID")
+        if last_event:
+            headers["Last-Event-ID"] = header_safe(last_event)
 
         body = await request.body()
 
@@ -1702,7 +1749,7 @@ async def proxy_api(request: Request, path: str):
             # exposed every cluster route to any logged-in user, including
             # the legacy /deepresearch/* reports and /mcp/call.
             if upstream_resp.status_code == 404 and path.startswith(ROOT_FALLBACK_PREFIXES):
-                fallback_url = f"/{path}{query_string}"
+                fallback_url = f"/{sent_path}{query_string}"
                 fallback_req = client.build_request(
                     method=request.method, url=fallback_url,
                     headers=headers, content=body if body else None,
@@ -1774,7 +1821,8 @@ def _public_model_entry(m: dict) -> dict:
 @app.api_route("/v1/{path:path}", methods=["GET", "POST"])
 async def proxy_v1(request: Request, path: str):
     """Proxy /v1/* requests, mapping to /api/* on the cluster."""
-    if has_dot_segment(path):
+    sent_path = upstream_path(path)
+    if sent_path is None:
         return invalid_path()
     client = backend_client()
     caller, source, api_key_id = await resolve_auth(request)
@@ -1833,9 +1881,7 @@ async def proxy_v1(request: Request, path: str):
     start_time = time.time()
 
     # Map /v1/chat/completions → /api/chat/completions, /v1/models → /api/models
-    upstream_path = f"/api/{path}"
-    if request.url.query:
-        upstream_path += f"?{request.url.query}"
+    url = f"/api/{sent_path}{sent_query(request)}"
 
     headers = {
         "X-Munin-User": header_safe(caller.key),
@@ -1850,7 +1896,7 @@ async def proxy_v1(request: Request, path: str):
     body = await request.body()
 
     try:
-        upstream_req = client.build_request(method=request.method, url=upstream_path, headers=headers, content=body if body else None)
+        upstream_req = client.build_request(method=request.method, url=url, headers=headers, content=body if body else None)
 
         if request.method == "POST":
             # Chat completions may return SSE (with persona) or JSON (raw/no persona).

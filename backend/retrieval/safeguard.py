@@ -39,6 +39,7 @@ import httpx
 import metrics_proxy
 import safeguard_policy as pol
 from database import LLM_THINKING_TOGGLE, resolve_llm_endpoint
+from user_key import role_subject
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +133,7 @@ class Decision:
 async def policy_for(request, *, raw_mode: bool = False) -> str:
     """enforce, log-only or exempt, for one request.
 
-    Fails closed: a missing email, an unconfigured role lookup or a failed one
+    Fails closed: a missing user, an unconfigured role lookup or a failed one
     all mean enforce, the same rule `voice_routes._is_admin` uses. The gateway
     token is what makes `X-Munin-Role` trustworthy; without it a caller could
     simply assert admin.
@@ -160,12 +161,12 @@ async def policy_for(request, *, raw_mode: bool = False) -> str:
     if trusted and (request.headers.get("X-Munin-Role") or "").strip().lower() == "admin":
         return LOG_ONLY
 
-    email = (request.headers.get("X-Munin-Email") or "").strip()
-    if not email:
+    subject = role_subject(request.headers)
+    if not subject:
         return ENFORCE
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            role = await metrics_proxy.lookup_role(client, email)
+            role = await metrics_proxy.lookup_role(client, subject)
     except Exception as exc:                                  # noqa: BLE001
         logger.warning("safeguard: role lookup failed (%s), enforcing",
                        type(exc).__name__)

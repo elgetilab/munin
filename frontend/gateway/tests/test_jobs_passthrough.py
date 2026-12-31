@@ -328,3 +328,47 @@ def test_v1_does_not_reach_the_jobs(client, gw_env, upstream, method, path):
     resp = client.request(method, path, headers={"Authorization": f"Bearer {raw}"})
     assert resp.status_code == 403, (path, resp.status_code)
     assert upstream.calls == []
+
+
+@pytest.mark.parametrize("path, sent", [
+    ("jobs%3Fx", "/api/jobs%3Fx"), ("admin/jobs%3Fx", "/api/admin/jobs%3Fx"), ("jobs%23x", "/api/jobs%23x"),
+    # Decoded twice, these were /api/jobs, /api/jobs/options and /api/x/../jobs.
+    ("%256Aobs", "/api/%256Aobs"), ("jobs%252Foptions", "/api/jobs%252Foptions"),
+    ("x/%252e%252e/jobs", "/api/x/%252e%252e/jobs"),
+])
+def test_the_backend_reads_the_path_that_was_checked(client, gw_env, upstream, path, sent):
+    """Sent on as decoded, each of these was another path for the backend, past
+    jobs_browser_only."""
+    key = {"Authorization": f"Bearer {_add_key(gw_env, 'u12')}"}
+
+    async def ask():
+        # Not the test client: it decodes a path twice itself.
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gw_env.app), base_url="http://t") as c:
+            for prefix in ("/api/", "/v1/"):
+                for query in ("", "?a=%2F&b=1"):
+                    assert (await c.get(prefix + path + query, headers=key)).status_code == 200
+                    assert upstream.calls[-1]["path"] == sent + query
+    asyncio.run(ask())
+
+
+def test_ordinary_paths_are_sent_as_before(client, upstream):
+    for path in ("/api/chats/c1", "/api/artifacts/c1/a%20b%20(1).csv", "/api/sources/10.1/x:y;z@1,2",
+                 "/api/artifacts/c1/%C3%A4%20%25.txt"):
+        client.get(path + "?q=a%20b", headers=USER)
+        assert upstream.calls[-1]["path"] == path + "?q=a%20b"
+
+
+@pytest.mark.parametrize("path", ["/api/chats%00", "/v1/x%00", "/api/a%7Fb"])
+def test_control_characters_are_refused(client, upstream, path):
+    resp = client.get(path, headers=USER)
+    assert resp.status_code == 400 and resp.json()["error"]["code"] == "invalid_path"
+    assert upstream.calls == []
+
+
+def test_a_resumed_answer_goes_on_where_it_was(client, upstream):
+    """Without the header the backend repeats the answer from its first event."""
+    path = "/api/chat/completions/resume?stream_id=s"
+    client.get(path, headers={**USER, "Accept": "text/event-stream", "Last-Event-ID": "s-8"})
+    assert upstream.calls[-1]["headers"]["last-event-id"] == "s-8"
+    client.get(path, headers=USER)
+    assert "last-event-id" not in upstream.calls[-1]["headers"]

@@ -156,6 +156,28 @@ def test_mail_address_refreshed_on_submit(h):
     assert h.mailer.sent[0].to == "new@example.org"
 
 
+def test_a_host_user_without_an_address(h):
+    """Works without mail. And an address the host took away is not used again: it can be
+    somebody else's by now."""
+    omar, before = {"X-Munin-User": "h-omar..k", "X-Munin-Email": ""}, {"X-Munin-User": "h-omar..k", "X-Munin-Email": "o@example.org"}
+    j = finished(h, who=omar)
+    assert j["state"] == "done" and h.mailer.sent == []
+    first = finished(h, who=before)
+    assert [m.to for m in h.mailer.sent] == ["o@example.org"]
+    again = h.req("POST", f"/jobs/{first['id']}/rerun", omar).json()
+    h.submit(again["id"], omar)
+    d = h.draft(before)
+    h.submit(d["id"], omar)
+    for _ in range(4):
+        h.tick(60)
+    assert {h.job(i, omar)["state"] for i in (again["id"], d["id"])} == {"done"} and len(h.mailer.sent) == 1
+    seen = h.req("GET", "/admin/jobs/users/h-omar..k", ADMIN).json()
+    assert (seen["user_key"], seen["user_email"], seen["jobs_30d"]) == ("h-omar..k", None, 4)
+    # A caller of ours that sends no address keeps the one from before.
+    again = h.req("POST", f"/jobs/{finished(h)['id']}/rerun", {"X-Munin-User": "u12"}).json()
+    assert h.row(again["id"])["user_email"] == "person@example.org"
+
+
 def test_admin_cancel_of_queued_job_mails(h):
     j = h.submitted()
     r = h.req("POST", f"/admin/jobs/{j['id']}/cancel", ADMIN).json()

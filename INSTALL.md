@@ -209,6 +209,8 @@ upload page (`https://upload.<domain>`, or `http://localhost:8084` locally).
   says what to do on the backend. Versions are pinned, so a rebuild reproduces
   the same software. Do not re-run configure.sh on a live install: it generates
   new secrets. What changed is in [CHANGELOG.md](CHANGELOG.md).
+- **Inside another application** that has its own login: `configure.sh --embedded`, see
+  [docs/EMBEDDING.md](docs/EMBEDDING.md).
 - **Ready-made images.** From v1.1.0 on, releases come with images, so nothing
   but the web UI is built on your machine. Add
   `backend/docker/images.yml` and `frontend/images.yml` (the ones for the halves

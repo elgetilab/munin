@@ -29,7 +29,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 import metrics_proxy
 import speech_text
-from user_key import request_user_key
+from user_key import request_user_key, role_subject
 
 logger = logging.getLogger(__name__)
 
@@ -85,15 +85,15 @@ def _require_user(request: Request) -> str:
 
 async def _is_admin(request: Request) -> bool:
     """The admin check of main._require_admin_email, as a yes/no. A missing
-    X-Munin-Email, an unconfigured role lookup or a failed lookup are all no."""
+    user, an unconfigured role lookup or a failed lookup are all no."""
     if not metrics_proxy.is_configured():
         return False
-    email = (request.headers.get("X-Munin-Email") or "").strip().lower()
-    if not email:
+    subject = role_subject(request.headers)
+    if not subject:
         return False
     try:
         async with httpx.AsyncClient() as client:
-            role = await metrics_proxy.lookup_role(client, email)
+            role = await metrics_proxy.lookup_role(client, subject)
     except Exception as exc:
         logger.warning("voice: admin role lookup failed (%s)", type(exc).__name__)
         return False

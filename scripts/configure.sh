@@ -23,6 +23,10 @@
 #       --admin-email me@lab.example.edu --smtp-host smtp.lab.example.edu \
 #       --peer-env munin-peer.env
 #
+#   Inside another application that has its own login (docs/EMBEDDING.md):
+#   scripts/configure.sh --mode all --embedded https://lab.example.edu/munin \
+#       --llm-url http://gpu01:8000 --llm-model <served-name>
+#
 # Anything not given on the command line is asked for (or, with
 # --non-interactive, is an error). An existing .env is never overwritten
 # without --force, and then it is backed up first.
@@ -36,17 +40,20 @@ PEER_FILE="$ROOT/munin-peer.env"
 
 MODE="" DOMAIN="" ADMIN_EMAIL="" LLM_URL="" LLM_MODEL="" CLUSTER_NAME=""
 CONTACT_EMAIL="" PEER_ENV="" VPS_HOST="" BACKEND_URL="" FORCE=0 INTERACTIVE=1
-UPLOADS_DIR="" LLM_API_KEY=""
+UPLOADS_DIR="" LLM_API_KEY="" EMBEDDED=""
 SMTP_HOST="" SMTP_PORT="587" SMTP_USERNAME="" SMTP_PASSWORD="" SMTP_SENDER=""
 
 usage() {
-    sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,33p' "$0" | sed 's/^# \{0,1\}//'
     cat <<'HELP'
 
 Options:
   --mode all|backend|frontend   what this machine runs
   --domain D                    base domain (localhost for a laptop demo)
   --admin-email E               first admin; the only address that can log in at first
+  --embedded URL                all: Munin is part of another application, which has
+                                the login; URL is its address plus the path it
+                                gives Munin. No mail server or DNS is needed
   --llm-url URL                 OpenAI-compatible endpoint, base URL without /v1 (backend, all)
   --llm-model NAME              model name as the endpoint's /v1/models lists it
   --llm-api-key KEY             key for a hosted endpoint (sent as Bearer)
@@ -70,6 +77,7 @@ while [ $# -gt 0 ]; do
         --mode) MODE=$2; shift 2 ;;
         --domain) DOMAIN=$2; shift 2 ;;
         --admin-email) ADMIN_EMAIL=$2; shift 2 ;;
+        --embedded) EMBEDDED=$2; shift 2 ;;
         --llm-url) LLM_URL=$2; shift 2 ;;
         --llm-model) LLM_MODEL=$2; shift 2 ;;
         --llm-api-key) LLM_API_KEY=$2; shift 2 ;;
@@ -130,10 +138,20 @@ secret() {
 # ------------------------------------------------------------------------------
 ask MODE "Install mode (all / backend / frontend)" "all"
 case "$MODE" in all|backend|frontend) ;; *) die "--mode must be all, backend or frontend" ;; esac
+if [ -n "$EMBEDDED" ]; then
+    [ "$MODE" = all ] || die "--embedded needs --mode all (for two machines see docs/EMBEDDING.md)"
+    [[ "$EMBEDDED" =~ ^(https?://([A-Za-z0-9.-]+)(:[0-9]+)?)(/[A-Za-z0-9._~/-]*[A-Za-z0-9._~-])/?$ ]] \
+        || die "--embedded needs the application's address with the path for Munin, like https://lab.example.edu/munin"
+    HOST_ORIGIN=${BASH_REMATCH[1]} EMBEDDED="${BASH_REMATCH[1]}${BASH_REMATCH[4]}"
+    DOMAIN=${DOMAIN:-${BASH_REMATCH[2]}}
+fi
 ask DOMAIN "Base domain (localhost for a laptop demo)" "$([ "$MODE" = all ] && echo localhost)"
-ask ADMIN_EMAIL "Your email (first admin; the only address allowed to log in at first)"
-case "$ADMIN_EMAIL" in *@*.*) ;; *) die "--admin-email does not look like an address" ;; esac
-LOCAL=0; [ "$DOMAIN" = localhost ] && LOCAL=1
+# In embedded mode the application says who is an admin; the address is only a contact.
+if [ -z "$EMBEDDED" ] || [ -n "$ADMIN_EMAIL" ]; then
+    ask ADMIN_EMAIL "Your email (first admin; the only address allowed to log in at first)"
+    case "$ADMIN_EMAIL" in *@*.*) ;; *) die "--admin-email does not look like an address" ;; esac
+fi
+LOCAL=0; [ "$DOMAIN" = localhost ] && [ -z "$EMBEDDED" ] && LOCAL=1
 [ "$LOCAL" = 1 ] && [ "$MODE" != all ] && die "--domain localhost only makes sense with --mode all"
 
 # The polite-pool contact (Crossref, NCBI, Unpaywall, GROBID): the admin's
@@ -147,7 +165,7 @@ fi
 if [ "$MODE" = frontend ]; then
     ask BACKEND_URL "Backend address (default: the tunnel's end on this host)" "http://127.0.0.1:18080"
 fi
-if [ "$MODE" != backend ] && [ "$LOCAL" = 0 ]; then
+if [ "$MODE" != backend ] && [ "$LOCAL" = 0 ] && [ -z "$EMBEDDED" ]; then
     ask SMTP_HOST "SMTP host for login codes"
     if [ -z "$SMTP_USERNAME" ] && [ "$INTERACTIVE" = 1 ]; then
         read -r -p "SMTP username (empty if the relay needs none): " SMTP_USERNAME
@@ -193,7 +211,9 @@ seed() {  # seed <path> ; copies <path>.example to <path> if missing
     cp "$ROOT/$1.example" "$ROOT/$1"; echo "  created $1"; return 0
 }
 echo "Seed files:"
-if [ "$MODE" != backend ]; then
+if [ -n "$EMBEDDED" ]; then
+    seed frontend/config/quotas.yml || true
+elif [ "$MODE" != backend ]; then
     if seed frontend/auth/whitelist.csv; then
         sed -i "s/^admin@example\.org,/$(sed_escape "$ADMIN_EMAIL"),/; /^ada@example\.org,/d" \
             "$ROOT/frontend/auth/whitelist.csv"
@@ -209,7 +229,7 @@ seed shared/config/contributors.yml || true
 # Uploads: tusd runs as uid 1000 and writes staging/. A directory Docker
 # creates for it is root's, and every upload then fails.
 UPLOADS_DIR=${UPLOADS_DIR:-$ROOT/.runtime/uploads}
-if [ "$MODE" != backend ]; then
+if [ "$MODE" != backend ] && [ -z "$EMBEDDED" ]; then
     mkdir -p "$UPLOADS_DIR/staging" "$UPLOADS_DIR/complete" 2>/dev/null \
         || echo "  could not create $UPLOADS_DIR (run: sudo mkdir -p $UPLOADS_DIR/{staging,complete})"
     if [ "$(stat -c %u "$UPLOADS_DIR/staging" 2>/dev/null)" != 1000 ]; then
@@ -231,6 +251,10 @@ case "$MODE" in
     frontend) FILES="frontend/docker-compose.yml"
               PROFILES="webui" ;;
 esac
+if [ -n "$EMBEDDED" ]; then
+    FILES="$FILES:frontend/embedded.yml"
+    PROFILES="rag,pipeline,monitoring"
+fi
 TUNNEL_KEY="$RT/config/tunnel/id_ed25519"
 if [ "$MODE" = backend ] && [ -n "$VPS_HOST" ]; then
     PROFILES="$PROFILES,tunnel"
@@ -298,6 +322,12 @@ MUNIN_SITE_URL=http://localhost:8083
 CONTRIBUTORS_SYNC_URL=
 AUTH_CHECK_ROLE_URL=
 EOF
+[ -n "$EMBEDDED" ] && cat <<EOF
+# Paper links lead through the application. The gateway says who somebody is.
+MUNIN_PUBLIC_URL=$EMBEDDED
+CONTRIBUTORS_SYNC_URL=
+AUTH_CHECK_ROLE_URL=http://host.docker.internal:8070/host/check-role
+EOF
 [ -n "$VPS_HOST" ] && cat <<EOF
 # Reverse tunnel to the frontend (profile: tunnel).
 MUNIN_VPS_HOST=$VPS_HOST
@@ -313,9 +343,19 @@ MUNIN_FRONTEND_SRC=$F
 MUNIN_SHARED_SRC=$ROOT/shared
 MUNIN_UPLOADS_DIR=$UPLOADS_DIR
 AUTH_SECRET_KEY=$(secret)
-ADMIN_EMAILS=$ADMIN_EMAIL
 EOF
-if [ "$LOCAL" = 1 ]; then
+[ -n "$EMBEDDED" ] || echo "ADMIN_EMAILS=$ADMIN_EMAIL"
+if [ -n "$EMBEDDED" ]; then
+cat <<EOF
+BACKEND_URL=http://127.0.0.1:8080
+# Another application signs its people in (docs/EMBEDDING.md). It sends
+# MUNIN_HOST_TOKEN with each request: give it that value, and nobody else.
+MUNIN_EMBEDDED=1
+MUNIN_HOST_TOKEN=$(secret)
+MUNIN_HOST_TOKEN_NEXT=
+MUNIN_HOST_ORIGIN=$HOST_ORIGIN
+EOF
+elif [ "$LOCAL" = 1 ]; then
 cat <<EOF
 MUNIN_CADDYFILE=Caddyfile.local
 BACKEND_URL=http://127.0.0.1:8080
@@ -367,7 +407,11 @@ fi
 # ------------------------------------------------------------------------------
 echo
 echo "Next:"
-case "$MODE:$LOCAL" in
+case "$MODE:$LOCAL${EMBEDDED:+:embedded}" in
+    all:0:embedded)
+        echo "  docker compose up -d --build"
+        echo "  docker compose up -d --wait api-gateway"
+        echo "  then docs/EMBEDDING.md from step 3 on: close port 8070, register people, proxy" ;;
     all:1)
         echo "  docker compose up -d --build"
         echo "  open http://localhost and log in as $ADMIN_EMAIL; the code is in"

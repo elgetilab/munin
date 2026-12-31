@@ -21,6 +21,10 @@
 #
 #   scripts/upgrade.sh --user-map munin-user-map.json
 #
+# Embedded mode (docs/EMBEDDING.md): the same command. There is no login
+# service then and nothing to move; the gateway's database, which holds the
+# application's users, is backed up.
+#
 # Options:
 #   --dry-run          show what would move; builds, stops and changes nothing
 #   --user-map FILE    backend machine of a split install: the frontend's map
@@ -36,7 +40,7 @@ CONVERGE="$ROOT/backend/scripts/maintenance/converge_emails.py"
 MAP_OUT="$ROOT/munin-user-map.json"
 DRY=0 YES=0 USER_MAP="" SKIP_UNMAPPED=0
 
-usage() { sed -n '3,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die()   { echo "upgrade: $*" >&2; exit 1; }
 say()   { echo; echo "==> $*"; }
 
@@ -62,10 +66,17 @@ VERSION=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' backend/retrieval/version.py)
 export MUNIN_VERSION="$VERSION"   # images.yml needs it; ignored otherwise
 SERVICES=$(docker compose config --services) || die "docker compose cannot read this configuration"
 has() { grep -qx -- "$1" <<<"$SERVICES"; }
-FRONT=0 BACK=0
+FRONT=0 BACK=0 EMBEDDED=0
 if has munin-auth && has api-gateway; then FRONT=1; fi
+# Embedded mode: the gateway without a login service (frontend/embedded.yml).
+if has api-gateway && ! has munin-auth; then EMBEDDED=1; fi
+if [ "$FRONT" = 1 ] && grep -Eiq "^MUNIN_EMBEDDED=[\"']?(1|true|yes|on)[\"']?[[:space:]]*$" .env; then
+    die "MUNIN_EMBEDDED is set, but COMPOSE_FILE in .env lacks frontend/embedded.yml.
+Add it at the end (:frontend/embedded.yml). Without it this would start Munin's own login and web server.
+See docs/EMBEDDING.md."
+fi
 if has retrieval; then BACK=1; fi
-[ "$FRONT$BACK" != 00 ] || die "neither the frontend nor the backend is part of this configuration (COMPOSE_FILE, COMPOSE_PROFILES in .env)"
+[ "$FRONT$BACK$EMBEDDED" != 000 ] || die "neither the frontend nor the backend is part of this configuration (COMPOSE_FILE, COMPOSE_PROFILES in .env)"
 [ "$FRONT" = 0 ] || [ -z "$USER_MAP" ] || die "--user-map is for a backend without the frontend; here the map comes from the login service"
 
 # A throwaway container of a service, with its volumes and environment but not
@@ -100,7 +111,7 @@ EOF
 }
 trap finish EXIT
 
-say "Munin $VERSION: $([ $FRONT = 1 ] && echo -n 'frontend ')$([ $BACK = 1 ] && echo -n 'backend')"
+say "Munin $VERSION: $([ $FRONT = 1 ] && echo -n 'frontend ')$([ $EMBEDDED = 1 ] && echo -n 'gateway (embedded mode) ')$([ $BACK = 1 ] && echo -n 'backend')"
 
 # Images first: a failed build must not leave the services stopped.
 if grep -Eq '^COMPOSE_FILE=.*images\.yml' .env; then
@@ -134,7 +145,7 @@ if [ "$FRONT" = 1 ]; then
     read_accounts
 elif [ -n "$USER_MAP" ]; then
     cp -- "$USER_MAP" "$MAP"; chmod 644 "$MAP"
-else
+elif [ "$BACK" = 1 ]; then
     left=$(in_service retrieval "$MOVE pending \"$CHATS_DB\"")
     [[ "$left" =~ ^[0-9]+$ ]] || die "could not read the chat database"
     if [ "$left" -gt 0 ] && [ "$SKIP_UNMAPPED" = 0 ]; then
@@ -177,12 +188,19 @@ stop=()
 for s in caddy api-gateway hook-service munin-auth retrieval; do if has "$s"; then stop+=("$s"); fi; done
 docker compose stop "${stop[@]}"
 
-if [ "$FRONT" = 1 ]; then
-    say "Backing up the login database"
-    in_service munin-auth "python3 -c 'import sqlite3, sys, time
+backup_db() {   # <service> <database>
+    in_service "$1" "python3 -c 'import sqlite3, sys, time
 src = sqlite3.connect(sys.argv[1])
 name = sys.argv[1] + time.strftime(\".pre-upgrade-%Y%m%dT%H%M%SZ\", time.gmtime())
-dst = sqlite3.connect(name); src.backup(dst); dst.close(); print(name)' \"$AUTH_DB\""
+dst = sqlite3.connect(name); src.backup(dst); dst.close(); print(name)' \"$2\""
+}
+if [ "$EMBEDDED" = 1 ]; then
+    say "Backing up the gateway's database"
+    backup_db api-gateway "$GATEWAY_DB"
+fi
+if [ "$FRONT" = 1 ]; then
+    say "Backing up the login database"
+    backup_db munin-auth "$AUTH_DB"
     read_accounts   # again, now that nobody can change it
     # The new columns have to exist before the move fills them.
     in_service api-gateway "python3 -c 'import main; main.init_db()'"

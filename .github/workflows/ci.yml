@@ -192,6 +192,18 @@ jobs:
       - name: Build, boot, and run the edition's own case
         run: backend/scripts/ci/run_sample_edition.sh
 
+  sample-host:
+    name: sample host (Munin inside another application, over HTTP)
+    # Every push and PR: the real gateway and retrieval in embedded mode behind
+    # a small application with its own login (docs/EMBEDDING.md), against a stub
+    # LLM. Builds the same CPU image as sample-edition; no port is published.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build, boot, use it, try to get around it, block somebody
+        run: backend/scripts/ci/run_sample_host.sh
+
   sandbox-live:
     name: sandbox live suite (artifacts, inputs, bundles)
     # The code sandbox in a standalone container with no network: artifacts
