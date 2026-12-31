@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Schema version of chats.db, kept in PRAGMA user_version (0: before 1.1.0).
 # Raise it with every schema change, together with the migration in init_db.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 CHATS_DB_PATH = os.getenv("CHATS_DB_PATH", "/data/chats.db")
 
 # How long a write waits for another process's lock (the eval instance or a
@@ -340,6 +340,16 @@ async def init_db() -> aiosqlite.Connection:
             updated_at      TEXT NOT NULL,
             deleted_at      TEXT
         );
+
+        -- Schema 5: what contains text of a shared document (own_model.py). Only added to.
+        CREATE TABLE IF NOT EXISTS shared_text (
+            kind            TEXT NOT NULL,      -- chat | document | user
+            id              TEXT NOT NULL,
+            user_email      TEXT NOT NULL,      -- who got it: the account key
+            at              TEXT NOT NULL,
+            PRIMARY KEY (kind, id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_shared_text_user ON shared_text(user_email);
         """
     )
 
@@ -449,6 +459,10 @@ async def init_db() -> aiosqlite.Connection:
 
     await _db.commit()
     return _db
+
+
+def is_open() -> bool:
+    return _db is not None
 
 
 async def get_db() -> aiosqlite.Connection:
@@ -968,6 +982,10 @@ async def delete_conversation(conversation_id: str, user_email: str) -> bool:
         await db.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
         await db.execute("DELETE FROM conversation_sources WHERE conversation_id = ?", (conversation_id,))
         await db.execute("DELETE FROM pending_actions WHERE conversation_id = ?", (conversation_id,))
+        await db.execute("UPDATE shared_text SET kind = 'user', id = user_email WHERE kind = 'chat' AND id = ? "
+                         "AND NOT EXISTS (SELECT 1 FROM shared_text s WHERE s.kind = 'user' "
+                         "AND s.id = shared_text.user_email)", (conversation_id,))
+        await db.execute("DELETE FROM shared_text WHERE kind = 'chat' AND id = ?", (conversation_id,))
         # Memory proposals extracted from this conversation. `proposed_memories` has
         # a plain conversation_id with NO foreign key, so unlike `artifacts` and
         # `conversation_plans` nothing cleans it up implicitly. Left behind, the rows

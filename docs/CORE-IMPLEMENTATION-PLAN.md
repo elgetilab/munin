@@ -518,8 +518,9 @@ blocking it.
      (`document_collections.py`), the group lookup (`accounts.py`), and the rule in
      `document_access.py`. `test_document_sharing.py` tries every path for every way to share
      and to end it. There is no route yet, so nobody can share.
-  2. Next, before D5: text of shared documents stays out of hosted fallback and the weekly
-     review. **No route that shares may be added before this.**
+  2. Built 2026-12-31: chats with text of a shared document use only our own model and stay
+     out of the weekly review (`own_model.py`, `test_own_model.py`). **A route that shares
+     needs this deployed first**, the review worker included.
 - **D5** waits for D3, because a shared file can carry hidden instructions into another
   user's chat.
 - **D6, D7** ([ADR 0016](adr/0016-embedded-mode.md)): the Playwright suite runs at `/`

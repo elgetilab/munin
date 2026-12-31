@@ -299,6 +299,7 @@ async def save_artifact_to_documents(
     """
     import artifact_store
     import document_store
+    import own_model
     import os as _os
 
     user_email, conv_id, refusal = _require_persistent_conversation()
@@ -374,6 +375,7 @@ async def save_artifact_to_documents(
             user_email=user_email,
             conversation_id=conv_id,
         )
+        await own_model.saved_from_chat(uploaded["document_id"], user_email)
     except ValueError as exc:
         return {"error": f"upload rejected: {exc}"}
     except Exception as exc:

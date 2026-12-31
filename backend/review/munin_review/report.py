@@ -244,7 +244,8 @@ def render(week, cur: dict, prev: Optional[dict], admin: dict, harness: dict, pa
     for p in rank(adm_packets):
         lines.append(f"- `{p['conv'][:8]}` {p['user']}: {_signal_summary(p)}")
     lines += ["", "## Excluded", "",
-              f"Harness and eval accounts: {harness.get('conversations', 0)} conversations.", ""]
+              f"Harness and eval accounts: {harness.get('conversations', 0)} conversations.", "",
+              f"With text of a shared document: {harness.get('with_shared_text', 0)} conversations.", ""]
     return "\n".join(lines)
 
 

@@ -144,6 +144,7 @@ async def _handle_withheld(data_handle: Optional[str]) -> bool:
         return False   # _data_prelude cannot read it either
     if not doc_id:
         return False   # from a paper or a search
+    await document_access.handed_over(document_access.caller(), [doc_id])
     if not document_access.checks_registered():
         return doc_id in await document_access.taken_away(document_access.caller(), [doc_id])
     status = await document_access.model_status(document_access.caller(), [doc_id])

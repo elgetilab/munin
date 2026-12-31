@@ -50,6 +50,7 @@ import capabilities as capabilities_module
 import vision
 import doc_outline
 import outside_text
+import own_model
 import site_config
 from database import VLLM_MODEL_NAME, reasoning_effort_fields, thinking_budget_fields
 import database
@@ -3267,6 +3268,8 @@ async def stream_chat_completion(
     assert conversation is not None
     # Now that we know the concrete id, re-bind the MCP context var.
     current_conversation_id.set(conversation["id"])
+    await own_model.begin(conversation["id"], user_email,
+                          has_history=any(m.get("role") != "user" for m in conversation.get("messages") or []))
 
     # Background turns: backfill the registry stream's conversation_id.
     # For a NEW conversation the Stream was constructed before this id

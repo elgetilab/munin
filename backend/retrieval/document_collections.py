@@ -5,8 +5,8 @@ accounts ("u12"), groups ("g3") or "everyone". No readers: private, as every doc
 is in no collection. Which documents are in it is in the ``documents`` table, so
 document_access.py puts them in and takes them out, and is the only one to decide on a document.
 
-No route leads here yet. Before one does, text of shared documents has to be kept from hosted
-models and from the weekly review (slice D4, step 2).
+No route leads here yet (slice D5). own_model.py keeps the text of shared documents from hosted
+models and from the weekly review.
 
 ``readable`` is asked at every call, so a right that was taken away is gone at the next one.
 Only a changed group membership can take accounts.KEEP_S.

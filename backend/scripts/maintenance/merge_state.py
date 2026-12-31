@@ -245,6 +245,8 @@ TABLES: tuple[TableSpec, ...] = (
     TableSpec("documents", "updated_at", soft=(("conversation_id", "conversations", "id"),
                                                ("project_id", "projects", "id"),
                                                ("collection_id", "collections", "id"))),
+    # Marks are only added, so both sides' are kept.
+    TableSpec("shared_text", "at"),
     TableSpec("messages", "created_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("pending_actions", "updated_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("conversation_plans", "updated_at", parents=(("conversation_id", "conversations", "id"),)),

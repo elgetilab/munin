@@ -226,6 +226,25 @@ def test_each_alarm_needs_a_floor_as_well_as_a_jump():
     assert len(report.regressions(_m(cjk_leaks=7, claimed_action_notes=3), hist)) == 2
 
 
+def test_chats_with_text_of_a_shared_document_stay_out(db, tmp_path, monkeypatch):
+    from munin_review import act
+    monkeypatch.setenv("REVIEW_CHATS_DB", str(db))
+    before = _collect(db, tmp_path)
+    packet = next(p for p in before.packets if p["conv"] == "c-real-1")
+    packet = {**packet, "turns": [{"i": 0, "role": "user", "text": f"Bitte [...9{act.CUT_MARK}"}]}
+    assert act.chat_owner("c-real-1") == "u10" and act.full_turns(packet)[1]
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE shared_text (kind TEXT, id TEXT, user_email TEXT, at TEXT)")
+    con.execute("INSERT INTO shared_text VALUES ('chat', 'c-real-1', 'u10', '')")
+    con.commit()
+    con.close()
+    got = _collect(db, tmp_path)
+    assert not [p for p in got.packets if p["conv"] == "c-real-1"]
+    assert got.strata["real"].metrics()["conversations"] == 1 and got.harness["with_shared_text"] == 1
+    # Collected before it got the mark: nothing more is read from it.
+    assert act.chat_owner("c-real-1") is None and act.full_turns(packet) == (packet, False)
+
+
 def test_the_report_has_no_user_text(db, tmp_path):
     got = _collect(db, tmp_path)
     cur = got.strata["real"].metrics()

@@ -22,6 +22,7 @@ async def search_past_conversations(
     include_current: bool = False,
 ) -> dict:
     import chat_store  # lazy import — avoids circular init
+    import own_model
 
     user_email = current_user_email.get()
     if not user_email:
@@ -55,10 +56,15 @@ async def search_past_conversations(
         # to use a real id during testing.
         exclude_conv = current_conversation_id.get()
 
-    return await chat_store.search_user_messages(
+    found = await chat_store.search_user_messages(
         user_email=user_email,
         query=query,
         limit=limit,
         persona=persona,
         exclude_conversation_id=exclude_conv,
     )
+    for hit in found.get("results") or []:
+        if await own_model.chat_is_marked(hit["conversation_id"]):
+            await own_model.mark(user_email)    # text of a shared document comes along
+            break
+    return found

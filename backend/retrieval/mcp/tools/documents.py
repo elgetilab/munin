@@ -73,7 +73,7 @@ async def search_user_docs(
     if document_id:
         # Whoever names a document means that one, wherever it is filed.
         effective_project = None
-        doc = (await document_access.for_model(user_email, [document_id])).get(document_id)
+        doc = (await document_access.for_model(user_email, [document_id], text=False)).get(document_id)
         if doc is None or doc.status == "missing":
             return {"results": [], "error": "The user has no document with this document_id. "
                                             "search_user_docs and list_documents give the ids."}
@@ -141,7 +141,7 @@ async def _exact(user: str, query: str, files: int, project_id: Optional[str], d
         return {"results": [], "error": str(e)}
     known = {document_id: {"project_id": None}} if document_id else {
         **await document_access.own_documents(user), **await document_access.shared_documents(user)}
-    allowed = await document_access.for_model(user, known)
+    allowed = await document_access.for_model(user, known, text=False)
     # Those of the project first: the time may not be enough for all.
     order = sorted(known, key=lambda i: not project_id or known[i]["project_id"] != project_id)
     docs = {i: allowed[i].path for i in order if allowed[i].status == "ok" and allowed[i].path}
@@ -152,7 +152,7 @@ async def _exact(user: str, query: str, files: int, project_id: Optional[str], d
         found = await document_store.search_texts(docs, phrase, keep, time.monotonic() + EXACT_LIMIT_S)
     # It took a while, and a document can be deleted or withheld meanwhile. All are asked for,
     # not only those with a hit: the answer names the withheld ones.
-    for i, now in (await document_access.for_model(user, known)).items():
+    for i, now in (await document_access.for_model(user, known, text=False)).items():
         if now.status != "ok":
             allowed[i] = now
             found.pop(i, None)

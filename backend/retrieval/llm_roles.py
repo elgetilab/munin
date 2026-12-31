@@ -77,6 +77,7 @@ class Profile:
     sampling: dict = field(default_factory=dict)
     budget_field: str = "thinking_token_budget"   # database.BUDGET_FIELDS
     decode_tok_s: float = 0.0     # slowest decode rate to plan timeouts for; 0 = fixed timeouts
+    hosted: bool = False           # somebody else runs it: no text of shared documents (own_model.py)
     vision: Optional[bool] = None  # takes image input; None = the backbone's own setting (vision.py)
 
     @property
@@ -162,6 +163,7 @@ def profile_from(slug: str, url: str, prof: Mapping[str, str],
         budget_field=budget_field,
         decode_tok_s=_decode_rate(slug, prof),
         vision=_vision_from(prof),
+        hosted=bool(api_key) or "llm-claude" in url,
     )
 
 
@@ -389,7 +391,13 @@ async def post_chat(role: str, body: dict, *, timeout: float) -> httpx.Response:
     caller's to handle. On the default mapping this is a single POST, as
     before.
     """
-    p = llm_for(role)
+    import own_model    # lazy: it needs the chat store, which scripts do without
+    p, d = llm_for(role), _DEFAULT_PROFILE
+    if await own_model.required():
+        allowed = own_model.profiles([p, d])
+        if not allowed:
+            raise httpx.ConnectError(own_model.UNAVAILABLE)
+        p, d = allowed[0], allowed[-1]
     exc: Optional[BaseException] = None
     resp: Optional[httpx.Response] = None
     async with httpx.AsyncClient(timeout=timeout) as client:
@@ -398,11 +406,10 @@ async def post_chat(role: str, body: dict, *, timeout: float) -> httpx.Response:
                                      json=with_model(body, p), headers=p.headers)
         except httpx.RequestError as e:
             exc = e
-        if p.is_default or not _retryable(exc, resp.status_code if resp is not None else None):
+        if p.slug == d.slug or not _retryable(exc, resp.status_code if resp is not None else None):
             if exc is not None:
                 raise exc
             return resp
-        d = _DEFAULT_PROFILE
         logger.warning("role %s: %s unavailable (%s); falling back to %s", role, p.slug,
                        exc or f"HTTP {resp.status_code}", d.model)
         return await client.post(f"{d.url}/v1/chat/completions",

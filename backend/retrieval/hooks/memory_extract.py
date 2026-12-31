@@ -30,6 +30,7 @@ import logging
 import chat_store
 import memory_extract
 import memory_proposals_store
+import own_model
 from . import HookContext, register
 
 
@@ -78,6 +79,8 @@ async def extract_memories_at_turn_end(
     if not ctx.user_email or not ctx.conversation_id:
         return
 
+    if await own_model.chat_is_marked(ctx.conversation_id):
+        return      # a memory goes into every later chat, and from there to hosted models
     try:
         user_text, assistant_text = await _last_exchange(ctx.conversation_id)
     except Exception:

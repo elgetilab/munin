@@ -1,7 +1,7 @@
 # 0014: Rights live in SQL, with a copy in the search index
 
-- Status: **accepted** 2026-12-28, amended 2026-12-31 (two points, see "Sharing"). C1, C5 and the
-  rights of D4 are built; keeping shared text from hosted models (D4) and the UI (D5) follow.
+- Status: **accepted** 2026-12-28, amended 2026-12-31 (three points, see "Sharing"). C1, C5 and
+  D4 are built; the UI (D5) follows.
 - Date: 2026-12-27
 - Slices: C1, C5, D4, D5
 
@@ -49,12 +49,15 @@ find, but whose text must not go to any language model.
 
 ### Sharing (D4)
 
-- Two points were changed when this was built:
+- Three points were changed when this was built:
   - **Retrieval asks auth instead of trusting a header.** API keys, background turns, Deep
     Research and approved actions have no header of the browser. It is the lookup that the admin
     check uses. The answer is kept for 60 seconds, so a changed membership takes up to a minute.
     Auth is asked only if a collection is shared with a group.
   - **Points carry the collection, not its readers.** Changing readers then changes no point.
+  - **Every shared document stays with our own model.** The decision above names restricted
+    collections, which would store a reference instead of the text. Now it holds for all shared
+    text, and the text is stored as usual ("Only our own model").
 - A document is in at most one collection, and only in one of its owner's. The readers are
   accounts (`u12`), groups (`g3`) or `everyone`. A collection without readers is private.
 - A group's number comes from a table in auth that never gives one twice.
@@ -70,6 +73,26 @@ find, but whose text must not go to any language model.
   once the right has ended, as for a withdrawn model right.
 - If the index does not take a change, nothing leaks. A new reader may not find the document
   by search until the next start corrects the points.
+
+### Only our own model (D4)
+
+- People share with colleagues, not with a company that hosts a model. The chat model can fall
+  back to one: behind `llm-failover` a call goes to Claude while the local model is down.
+- A chat is marked before the first text or image of a shared document is handed to it. If the
+  mark cannot be written, nothing is handed out. Marks are only added. They outlast the right,
+  because the text stays in the chat.
+- Calls for a marked chat go to the own model's address, past the proxy, and never to a role
+  model with an API key. If the own model is down, the person is told why and can try later.
+- What `LLM_BASE_URL` names counts as the own model, whoever runs it, except `llm-claude`.
+  With that there is no own model, and shared documents are withheld.
+- The mark follows the text: to a chat that finds a marked one in the past-chat search, to
+  Deep Research from a marked chat, and to a file saved from one. No memory is proposed from a
+  marked chat, because memories go into every later chat.
+- A temporary chat is not stored, so the user is marked instead. Later temporary chats of that
+  user with earlier answers in them use the own model only.
+- Marked chats stay out of the weekly review, which goes to Claude and to admins.
+- **Not covered:** what a person moves by hand, such as pasting an answer into another chat or
+  uploading a downloaded file, and what an API client sends to `/v1`.
 
 ### May be given to the model
 
