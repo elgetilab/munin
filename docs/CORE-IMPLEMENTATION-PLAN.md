@@ -525,7 +525,10 @@ blocking it.
   user's chat. Built 2026-12-31: `collection_routes.py` and the Documents tab in Settings
   ([BACKEND-API.md](../shared/docs/BACKEND-API.md) 4.11j). Deploy retrieval first, then the
   gateway, then the chat page.
-- **D6, D7** ([ADR 0016](adr/0016-embedded-mode.md)): the Playwright suite runs at `/`
+- **D6** ([ADR 0016](adr/0016-embedded-mode.md), "D6 in detail"): proposal of 2026-12-31, not
+  built. Two steps: blocking a user, which Munin can use on its own, then the host's login.
+  Five decisions are open.
+- **D7** ([ADR 0016](adr/0016-embedded-mode.md)): the Playwright suite runs at `/`
   and at `/munin/`. Embedded mode registers no service worker.
 - **D9** ([ADR 0017](adr/0017-product-name.md)): can run at any time. With default
   settings the rendered prompts are byte-identical.

@@ -1,7 +1,7 @@
 # 0016: The host proxies one path to the gateway
 
 - Status: **proposed**
-- Date: 2026-12-27
+- Date: 2026-12-27, checked against the code and made concrete 2026-12-31 (see "D6 in detail")
 - Slices: D6 to D8
 
 ## Context
@@ -39,3 +39,97 @@ sits at `/`.
 - The host must protect its own session against cross-site requests.
 - No service worker in embedded mode; it would claim the host's whole address.
 - Cluster jobs of a blocked user need a separate decision.
+
+## D6 in detail (proposal, 2026-12-31)
+
+D6 is the server side: a host may vouch for a user, and a user can be blocked. The page
+under one path, `/auth/me` and hiding the account pages are D7. Nothing here is built.
+
+### What the check against the code found
+
+| Finding | Consequence |
+|---|---|
+| The gateway believes `X-Munin-User` from whoever reaches it. Only Caddy's place in front makes that safe. | The host's secret is needed, as decided above. In embedded mode no other browser login is accepted. |
+| Retrieval and the gateway ask `munin-auth` who somebody is: admin rights, name, groups, readers of a collection, owners of keys. Without it, admin pages answer 503 and nobody can share. | Headers on each request are not enough. Something must answer these questions for host users. |
+| Admin rights are looked up by **e-mail address**. A host may change an address or give it to another person. | Look them up by user key when there is one. |
+| User keys are lowercased in retrieval but not in the gateway. | Host ids `Ab` and `ab` would share chats. Ids with capitals are refused. |
+| Sharing accepts only `u12` and `g3`. | Extend both patterns in `accounts.py` to the host's form. |
+| Caddy sends `/paper/*` straight to retrieval, past the gateway. | In embedded mode it goes through the gateway, or a blocked user could still read papers. |
+| "Paused" in `api_access` stops API keys only. A browser session has no block. | A new state, checked for every login. |
+| A turn, a Deep Research job, an approved action and the turn after it all run on without a request. Only a single stream or job can be stopped. | Retrieval needs "stop everything of this user" and must refuse new work itself. |
+
+### The host's users: a small directory in the gateway
+
+- The host calls the gateway with its secret:
+  - `PUT /host/users/{id}` with name, address, admin yes/no, groups (id and name).
+  - `PUT /host/users/{id}/block` and `DELETE` of the same.
+- `{id}` is 1 to 64 characters of `a-z 0-9 . _ -`. Munin stores it as `h-{id}`, groups as
+  `hg-{id}`. Neither can equal `u12`, `g3` or an address. An id is never reused.
+- On a proxied request the host sends its secret and the user's id, nothing else. Name,
+  groups and admin rights come from the directory, so a proxy mistake cannot grant them.
+- An unknown id is refused. The host registers a user before the first request.
+- The gateway answers the role question in the same form as `munin-auth`, protected by the
+  same kind of token. Retrieval's `AUTH_CHECK_ROLE_URL` points there and its code barely changes.
+- Changed names, groups and admin rights take up to 60 seconds to reach retrieval, as
+  today. A block does not wait for that.
+
+### The host's secret
+
+- `MUNIN_HOST_TOKEN`, separate from `MUNIN_GATEWAY_TOKEN`. The gateway does not start in
+  embedded mode if either is missing or both are equal.
+- A second value may be set, so the secret can be changed without an interruption.
+- A request that changes something must come from the host's own address
+  (`MUNIN_HOST_ORIGIN`, compared with `Origin`). This backs up the host's own protection.
+- API keys are refused in embedded mode.
+
+### Blocking
+
+1. The gateway stores the block. From then on it refuses every request of that user with
+   403 `user_blocked`, whatever the login. If it cannot read the state, it answers 503.
+2. It closes the user's open connections, including answers being streamed.
+3. It tells retrieval, which stores its own copy, stops the user's turns, background turns
+   and Deep Research, and lets no new one start. The copy is needed: a request that passed
+   the gateway just before the block would otherwise start a turn just after it.
+4. The answer to the host says whether retrieval confirmed. If not, access is closed
+   already, and the gateway repeats step 3 until it is confirmed, also after a restart and
+   for a standby backend.
+
+- An approved action that has started is not cut off: its effect outside Munin may already
+  have happened. It finishes and is recorded, and no turn follows it.
+- Partial answers stay in the chat with the reason "stopped: access blocked".
+- Unblocking restores access. It does not restart anything.
+- Nothing is deleted.
+
+### Decisions for the owner
+
+| # | Question | Proposed |
+|---|---|---|
+| 1 | Does the host register users first, or are they created by their first request? | Registered first. Costs the host one call per user, but rights never come from a request |
+| 2 | May Munin itself use the block, as a button in the Users tab? | Yes. Today an account can only be deleted. The state and the checks are the same |
+| 3 | What happens to a blocked user's cluster jobs? | Running ones continue, new ones are refused, an admin can cancel them |
+| 4 | Do documents the blocked user shared stay visible to readers? | Yes. The readers' work does not depend on the owner's access. An admin can end the sharing |
+| 5 | May the host make somebody a Munin admin? | Yes, through the directory. Otherwise an embedded Munin has no admin |
+
+### Steps and proof
+
+1. **Block** (useful to Munin on its own): gateway state, stop and refusal in retrieval,
+   button if decision 2 is yes.
+2. **Host login**: directory, secret, role answers, wider key patterns, admin lookup by
+   key, `/paper/*` through the gateway.
+
+Both are off, or change nothing visible, until used. Tests must show:
+
+- A forged or missing secret, an unknown id, an id with capitals, a foreign `Origin` and an
+  API key are each refused in embedded mode.
+- In normal mode the host's headers and `/host/*` do nothing.
+- A block during a streamed answer, a background turn, Deep Research and an approved action
+  ends each as described. A block that lands between the gateway's check and the start of a
+  turn leaves nothing running.
+- With retrieval down, the block still refuses at once and is delivered later.
+- Two host users share a document through a group, and `munin-auth` is not running.
+- A small sample host, run in CI, does all of this over HTTP.
+
+### Not in D6
+
+The page under one path and the sample tab (D7), context from the host (D8), uploads to the
+shared paper library, the search and docs sites, and voice in embedded mode (D7 decides).
