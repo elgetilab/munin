@@ -7,6 +7,7 @@ import { CreditMunin } from './CreditMunin';
 import { SettingsTabs } from './SettingsTabs';
 import { SettingsGeneral } from './SettingsGeneral';
 import { SettingsPersonalization } from './SettingsPersonalization';
+import { SettingsDocuments } from './SettingsDocuments';
 import { SettingsApi } from './SettingsApi';
 
 interface SettingsProps {
@@ -16,7 +17,7 @@ interface SettingsProps {
   // P2 #26 commit 3: isAdmin + personas dropped; pulled from userStore.
 }
 
-// The page in four tabs: General, Personalization, API & tools, Credit. The tab
+// The page in five tabs: General, Personalization, Documents, API & tools, Credit. The tab
 // showing lives in uiStore (settingsTab), so a link can open any of them, and
 // App.tsx puts it in the URL hash (#api) while Settings is open.
 //
@@ -37,9 +38,10 @@ export function Settings({ profile, onUpdate }: SettingsProps) {
   const panels = useMemo<Record<SettingsTab, React.ReactNode>>(() => ({
     general: <SettingsGeneral profile={profile} onUpdate={onUpdate} onUnsavedChange={generalUnsaved} />,
     personalization: <SettingsPersonalization onUnsavedChange={personalUnsaved} />,
+    documents: <SettingsDocuments active={tab === 'documents'} />,
     api: <SettingsApi />,
     credit: <CreditMunin />,
-  }), [profile, onUpdate, generalUnsaved, personalUnsaved]);
+  }), [profile, onUpdate, generalUnsaved, personalUnsaved, tab]);
 
   return (
     <div className="flex-1 overflow-y-auto">

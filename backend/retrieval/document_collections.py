@@ -5,7 +5,7 @@ accounts ("u12"), groups ("g3") or "everyone". No readers: private, as every doc
 is in no collection. Which documents are in it is in the ``documents`` table, so
 document_access.py puts them in and takes them out, and is the only one to decide on a document.
 
-No route leads here yet (slice D5). own_model.py keeps the text of shared documents from hosted
+The routes are in collection_routes.py. own_model.py keeps the text of shared documents from hosted
 models and from the weekly review.
 
 ``readable`` is asked at every call, so a right that was taken away is gone at the next one.
@@ -71,6 +71,11 @@ async def ever_used() -> bool:
 
 async def owned(user: str) -> list[dict]:
     return await _all("deleted_at IS NULL AND user_email = ?", _norm(user))
+
+
+async def shared_by_others(user: str) -> list[dict]:
+    """What other people share, for an admin. Who asks for it is checked by the caller."""
+    return await _all("deleted_at IS NULL AND user_email != ? AND readers != '[]'", _norm(user))
 
 
 async def readable(user: Optional[str]) -> dict[str, dict]:

@@ -59,3 +59,15 @@ def test_an_api_key_chat_on_api_is_never_saved(client, seen, who, expected, clai
     headers = {**who, **({"X-Munin-Ephemeral": claimed} if claimed else {})}
     client.post("/api/chat/completions", headers=headers, json={"persona": "munin", "messages": []})
     assert seen[-1].headers.get_list("X-Munin-Ephemeral") == expected
+
+
+@pytest.mark.parametrize("method, path, free", [
+    ("GET", "collections", True), ("PATCH", "collections/col_1", True), ("PUT", "documents/doc_1/collection", True),
+    ("DELETE", "documents/doc_1", True), ("GET", "documents", True),
+    ("POST", "documents/upload", False), ("POST", "documents/upload/x/cancel", False),
+    ("GET", "documentsx", False), ("GET", "collectionsx", False)])
+def test_a_used_up_quota_does_not_block_looking_after_documents(client, gw_env, seen, monkeypatch, method, path, free):
+    # Taking a reader away has to work always.
+    monkeypatch.setattr(gw_env, "check_rate_limits", lambda caller: {"code": "rate_limited", "message": "used up"})
+    assert client.request(method, f"/api/{path}", headers=BROWSER).status_code == (202 if free else 429)
+    assert client.request(method, f"/api/{path}", headers=BEARER).status_code == 429

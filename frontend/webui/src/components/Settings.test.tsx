@@ -8,7 +8,7 @@ import { useUiStore, _resetUiStoreForTests } from '../stores/uiStore';
 import { useUserStore, _resetUserStoreForTests } from '../stores/userStore';
 import { settingsTabFromHash } from '../lib/settingsTabs';
 
-// Settings is four tabs (General, Personalization, API & tools, Credit). Every
+// Settings is five tabs (General, Personalization, Documents, API & tools, Credit). Every
 // panel stays mounted, so each read starts on open and one failing read must not
 // take the others down with it. Tests pick the tab they look at first.
 
@@ -103,9 +103,9 @@ describe('Settings', () => {
     it('are ARIA tabs with one panel showing', () => {
       renderSettings();
       const tabs = within(screen.getByRole('tablist', { name: 'Settings sections' })).getAllByRole('tab');
-      expect(tabs.map(t => t.textContent)).toEqual(['General', 'Personalization', 'API & tools', 'Credit']);
+      expect(tabs.map(t => t.textContent)).toEqual(['General', 'Personalization', 'Documents', 'API & tools', 'Credit']);
       expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
-      expect(tabs.map(t => t.tabIndex)).toEqual([0, -1, -1, -1]);
+      expect(tabs.map(t => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
       expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
       expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tabs[0].id);
     });

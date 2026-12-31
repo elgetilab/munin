@@ -173,11 +173,16 @@ test.describe('contrast', () => {
     await page.getByRole('menuitem', { name: 'Settings' }).click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
     // Each tab in turn, so every panel's text is checked, not only General's.
-    for (const name of ['General', 'Personalization', 'API & tools', 'Credit']) {
+    for (const name of ['General', 'Personalization', 'Documents', 'API & tools', 'Credit']) {
       await page.getByRole('tab', { name }).click();
       await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+      if (name === 'Documents') await expect(page.getByText('western-blot-protocol.pdf')).toBeVisible();
       await expectReadable(page);
     }
+    await page.getByRole('tab', { name: 'Documents' }).click();
+    await page.getByRole('button', { name: 'Sharing of Lab protocols' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expectReadable(page);
   });
 
   test('the admin dashboard', async ({ page }, info) => {

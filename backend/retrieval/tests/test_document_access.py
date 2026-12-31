@@ -477,7 +477,9 @@ EXCEPTIONS = {
     "backend/benchmarks/munin_bench/docsearch/server_check.py": "copies that store to its own throwaway server",
 }
 # Extracts, indexes and lists for the user; everybody else goes through it or model_path.
-PARTLY = {"backend/retrieval/document_store.py": "a path or index call without the model's right"}
+PARTLY = {"backend/retrieval/document_store.py": "a path or index call without the model's right",
+          # Hands the file to a person's browser, never to a model.
+          "backend/retrieval/collection_routes.py": "a path or index call without the model's right"}
 
 
 def _violations(name: str, text: str) -> list[str]:

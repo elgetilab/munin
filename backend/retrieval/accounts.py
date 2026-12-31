@@ -10,7 +10,7 @@ import asyncio
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import httpx
@@ -37,6 +37,7 @@ class Account:
     name: str = ""
     admin: bool = False
     groups: frozenset[str] = frozenset()
+    group_names: dict[str, str] = field(default_factory=dict, compare=False)
 
 
 # key: (answer, until when). An answer is an Account, None (no such account) or Unavailable.
@@ -45,21 +46,30 @@ _asking: dict[str, asyncio.Task] = {}
 
 
 async def _fetch(key: str) -> Optional[Account]:
+    account = await _get(key)
+    if account and account.key != key:
+        raise Unavailable("the answer is about somebody else")
+    return account
+
+
+async def _get(who: str) -> Optional[Account]:
     url, token = metrics_proxy._AUTH_CHECK_ROLE_URL, metrics_proxy._KB_GATE_TOKEN
     if not url or not token:
         raise Unavailable("no auth service is configured")
     async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
-        r = await client.get(url, params={"email": key}, headers={"Authorization": f"Bearer {token}"})
+        r = await client.get(url, params={"email": who}, headers={"Authorization": f"Bearer {token}"})
     if r.status_code == 404:
         return None
     r.raise_for_status()
     body = r.json()
-    if body.get("user") != key:
-        raise Unavailable("the answer is about somebody else")
+    key = body.get("user")
+    if not isinstance(key, str) or not USER_KEY.fullmatch(key):
+        raise Unavailable("the answer names no account")
     # An auth service from before the groups had numbers names none.
-    groups = [g.get("key") for g in body.get("groups") or [] if isinstance(g, dict)]
+    groups = {g["key"]: str(g.get("name") or g.get("slug") or "") for g in body.get("groups") or []
+              if isinstance(g, dict) and isinstance(g.get("key"), str) and GROUP_KEY.fullmatch(g["key"])}
     return Account(key, str(body.get("name") or ""), body.get("role") == "admin",
-                   frozenset(g for g in groups if isinstance(g, str) and GROUP_KEY.fullmatch(g)))
+                   frozenset(groups), groups)
 
 
 async def _ask(key: str) -> object:
@@ -92,6 +102,17 @@ async def lookup(user: str, fresh: bool = False) -> Optional[Account]:
     if isinstance(answer, Unavailable):
         raise answer
     return answer
+
+
+async def find(address: str) -> Optional[Account]:
+    """The account that signs in with this address, None if there is none. Raises Unavailable."""
+    try:
+        return await _get(address.strip().lower())
+    except Unavailable:
+        raise
+    except Exception as e:
+        logger.warning("the auth service did not look up an address: %s", type(e).__name__)
+        raise Unavailable(type(e).__name__) from None
 
 
 async def known(user: str) -> Optional[Account]:
