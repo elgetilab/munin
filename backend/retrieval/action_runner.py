@@ -20,6 +20,7 @@ import project_store
 import stream_registry
 import tool_traits
 import turn_runner
+import user_blocks
 from mcp import action_gate
 from mcp._dispatch import get_dispatcher
 from mcp.context import (
@@ -82,7 +83,8 @@ def _handler(tool: str):
 
 async def approve(row: dict) -> None:
     """Claim the owner's pending action and run it in a task of its own. ``row``
-    is then marked as running. Raises CannotApprove."""
+    is then marked as running. Raises CannotApprove and user_blocks.AccessBlocked."""
+    user_blocks.check(row["user_email"])
     if _handler(row["tool"]) is None:
         raise CannotApprove("tool_unavailable", "This tool is not available at the moment.")
     key = (row["user_email"], row["conversation_id"])
@@ -150,6 +152,10 @@ async def _run(row: dict) -> None:
         if not await action_store.still_running(row["id"]):
             logger.warning("action %s was not run: its row is gone or overdue", row["id"])
             return
+        # The last check, with no await before the handler starts. Once it has, a
+        # block does not cut it off: its effect may already have happened.
+        if user_blocks.is_blocked(row["user_email"]):
+            raise _NotRun("It was not run: your access was blocked.")
     except _NotRun as e:
         await _finish(row, "failed", error=str(e))
         return
@@ -249,7 +255,10 @@ async def _to_store(row: dict, result: dict, limit: int, duration_ms: int) -> st
 
 async def settle(user_key: str, conversation_id: str) -> None:
     """After a run or a rejection: when nothing is open any more, tell the model
-    and start its turn. Of two callers one does."""
+    and start its turn. Of two callers one does. For a blocked user nobody does:
+    the model hears of it with the user's next message (action_store.user_moves_on)."""
+    if user_blocks.is_blocked(user_key):
+        return
     key = (user_key, conversation_id)
     until = action_store.in_seconds(SETTLE_S)
 
@@ -269,10 +278,13 @@ async def settle(user_key: str, conversation_id: str) -> None:
         conversation, project = await _insist(read, until)
         if conversation is None:
             return
-        turn_runner.start_turn(
-            user_email=user_key, conversation_id=conversation_id, listener=False,
-            persona_id=conversation.get("persona") or personas.AUTO_PERSONA_ID,
-            user_message={"role": "user", "content": ""},
-            rag_config=None, saved_message=message, project=project)
+        try:
+            turn_runner.start_turn(
+                user_email=user_key, conversation_id=conversation_id, listener=False,
+                persona_id=conversation.get("persona") or personas.AUTO_PERSONA_ID,
+                user_message={"role": "user", "content": ""},
+                rag_config=None, saved_message=message, project=project)
+        except user_blocks.AccessBlocked:       # since the message was written
+            await turn_runner.explain_stop(conversation_id, user_key)
     finally:
         _leave(key)

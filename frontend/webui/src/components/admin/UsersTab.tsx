@@ -9,10 +9,14 @@ import {
   removeAdminUserEmail,
   setAdminUserPrimaryEmail,
   fetchApiAccessSummary,
+  fetchUserBlocks,
   userKeyOf,
 } from '../../lib/api';
-import type { AdminUser, AdminGroup, AdminRole, ApiAccessSummary } from '../../lib/api';
+import type { AdminUser, AdminGroup, AdminRole, ApiAccessSummary, UserBlock, UserBlockResult } from '../../lib/api';
+import { useUserStore } from '../../stores/userStore';
 import { ApiAccessSection } from './ApiAccessSection';
+import { BlockAccessSection } from './BlockAccessSection';
+import { blockedLine } from './blockText';
 import { formatTokens } from './tokenAmounts';
 import { Dialog } from '../ui/Dialog';
 import { ErrorNotice } from '../ui/ErrorNotice';
@@ -165,6 +169,30 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
     return () => { cancelled = true; };
   }, [reloadKey, apiReloadKey]);
 
+  // Who is blocked, by user key; null until it is known.
+  const [blocks, setBlocks] = useState<Record<string, UserBlock> | null>(null);
+  const [blocksError, setBlocksError] = useState<string | null>(null);
+  const [blocksReloadKey, setBlocksReloadKey] = useState(0);
+  const reloadBlocks = useCallback(() => setBlocksReloadKey(k => k + 1), []);
+  useEffect(() => {
+    let cancelled = false;
+    fetchUserBlocks()
+      .then(b => { if (!cancelled) { setBlocks(b); setBlocksError(null); } })
+      .catch(e => { if (!cancelled) setBlocksError(e instanceof Error ? e.message : 'Failed to load'); });
+    return () => { cancelled = true; };
+  }, [reloadKey, blocksReloadKey]);
+  // The answer to a change counts at once. The new read also drops an older one
+  // still on its way, which would bring the old state back.
+  const blockChanged = (r: UserBlockResult) => {
+    setBlocks(prev => {
+      const next = { ...prev };
+      if (r.blocked) next[r.user_key] = r;
+      else delete next[r.user_key];
+      return next;
+    });
+    reloadBlocks();
+  };
+
   const groupNames = new Map(groups.map(g => [g.slug, g.display_name]));
   const groupName = (slug: string) => groupNames.get(slug) ?? slug;
 
@@ -202,6 +230,9 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
   return (
     <div className="space-y-4">
       {error && <ErrorNotice message={`Could not refresh, showing the last loaded list: ${error}`} onRetry={load} />}
+      {blocksError && !editing && (
+        <ErrorNotice message={`Could not load who is blocked, so the list may not show it: ${blocksError}`} onRetry={reloadBlocks} />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="text"
@@ -251,7 +282,12 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
           <tbody className="divide-y divide-border">
             {displayed.map(u => (
               <tr key={u.id} className={ROW_HOVER}>
-                <td className="px-3 py-2 text-text-primary">{u.first_name}</td>
+                <td className="px-3 py-2 text-text-primary">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>{u.first_name}</span>
+                    <BlockedMark block={blocks?.[userKeyOf(u.id)]} />
+                  </div>
+                </td>
                 <td className="px-3 py-2 text-text-primary">
                   {u.last_name || <span className="text-text-secondary/50">–</span>}
                 </td>
@@ -292,6 +328,11 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
           onClose={() => setEditing(null)}
           onReload={load}
           onApiChanged={reloadApi}
+          block={blocks?.[userKeyOf(editing.id)]}
+          blocksLoaded={blocks !== null}
+          blocksError={blocksError}
+          onReloadBlocks={reloadBlocks}
+          onBlockChanged={blockChanged}
           onSaved={() => { setEditing(null); load(); }}
         />
       )}
@@ -362,6 +403,20 @@ function ApiCell({ loaded, use }: { loaded: boolean; use?: ApiAccessSummary }) {
   return (
     <span className={near ? 'text-error' : 'text-text-secondary'} title={split}>
       {formatTokens(use.used)}{use.limit !== null ? ` / ${formatTokens(use.limit)}` : ''}
+    </span>
+  );
+}
+
+
+// Beside the first name, the column a phone shows without panning.
+function BlockedMark({ block }: { block?: UserBlock }) {
+  if (!block?.blocked) return null;
+  return (
+    <span
+      title={[blockedLine(block), block.reason].filter(Boolean).join('. ')}
+      className="inline-block text-[10px] font-medium uppercase tracking-wide px-1.5 py-0.5 rounded border border-error/50 text-error"
+    >
+      Blocked
     </span>
   );
 }
@@ -478,7 +533,10 @@ function UserCreateModal({ groups, onClose, onSaved }: {
 }
 
 
-function UserEditModal({ user, groups, onClose, onReload, onApiChanged, onSaved }: {
+function UserEditModal({
+  user, groups, onClose, onReload, onApiChanged, onSaved,
+  block, blocksLoaded, blocksError, onReloadBlocks, onBlockChanged,
+}: {
   user: AdminUser;
   groups: AdminGroup[];
   onClose: () => void;
@@ -488,7 +546,13 @@ function UserEditModal({ user, groups, onClose, onReload, onApiChanged, onSaved 
   // behind it has to be re-read each time.
   onReload: () => void;
   onSaved: () => void;
+  block?: UserBlock;
+  blocksLoaded: boolean;
+  blocksError: string | null;
+  onReloadBlocks: () => void;
+  onBlockChanged: (result: UserBlockResult) => void;
 }) {
+  const me = useUserStore(s => s.userProfile);
   const [current, setCurrent] = useState<AdminUser>(user);
   const [firstName, setFirstName] = useState(user.first_name);
   const [lastName, setLastName] = useState(user.last_name);
@@ -500,6 +564,10 @@ function UserEditModal({ user, groups, onClose, onReload, onApiChanged, onSaved 
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const formId = useId();
+
+  // Nobody can block their own account. An auth service that does not send the
+  // key yet still sends the address.
+  const isMe = !!me && (me.user ? me.user === userKeyOf(user.id) : user.emails.includes(me.email));
 
   const dirty =
     firstName.trim() !== current.first_name ||
@@ -674,6 +742,17 @@ function UserEditModal({ user, groups, onClose, onReload, onApiChanged, onSaved 
 
         {err && <div className="text-xs text-error">{err}</div>}
 
+        {!isMe && (
+          <BlockAccessSection
+            userKey={userKeyOf(current.id)}
+            name={current.name}
+            block={block}
+            loaded={blocksLoaded}
+            loadError={blocksError}
+            onRetry={onReloadBlocks}
+            onChanged={onBlockChanged}
+          />
+        )}
         <ApiAccessSection userKey={userKeyOf(current.id)} onChanged={onApiChanged} />
       </div>
     </Dialog>

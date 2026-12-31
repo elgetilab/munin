@@ -1,6 +1,6 @@
 # 0016: The host proxies one path to the gateway
 
-- Status: **proposed**
+- Status: **proposed**; step 1 of D6 (blocking a user) is built
 - Date: 2026-12-27, checked against the code and made concrete 2026-12-31 (see "D6 in detail")
 - Slices: D6 to D8
 
@@ -43,7 +43,15 @@ sits at `/`.
 ## D6 in detail (proposal, 2026-12-31)
 
 D6 is the server side: a host may vouch for a user, and a user can be blocked. The page
-under one path, `/auth/me` and hiding the account pages are D7. Nothing here is built.
+under one path, `/auth/me` and hiding the account pages are D7.
+
+**Built 2026-12-31: step 1, blocking a user.** The truth, the refusal and the delivery are in
+`frontend/gateway/user_blocks.py`; the copy that stops running work in
+`backend/retrieval/user_blocks.py` and `user_block_routes.py`; the copy that ends sessions in
+`frontend/auth/main.py`; the button in the Users tab in `BlockAccessSection.tsx`. Routes:
+[BACKEND-API.md](../../shared/docs/BACKEND-API.md), "Blocking a user" and 4.28. Deploy retrieval
+(and the standby) and `munin-auth` first, then the gateway, then the chat page: until the
+first two have the new routes, every block stays unconfirmed. Step 2, the host's login, is not built.
 
 ### What the check against the code found
 
@@ -99,7 +107,7 @@ under one path, `/auth/me` and hiding the account pages are D7. Nothing here is 
 
 - An approved action that has started is not cut off: its effect outside Munin may already
   have happened. It finishes and is recorded, and no turn follows it.
-- Partial answers stay in the chat with the reason "stopped: access blocked".
+- Questions and partial answers stay in the chat with the reason "access blocked".
 - Unblocking restores access. It does not restart anything.
 - Nothing is deleted.
 

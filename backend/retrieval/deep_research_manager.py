@@ -27,6 +27,7 @@ from typing import Any, Optional
 import deep_research_agent as _dr
 import research_store
 import own_model
+import user_blocks
 from mcp.context import current_search_urls
 from usage_tracker import (aggregate_totals, current_model_tally,
                            current_usage_aggregator, primary_model)
@@ -69,13 +70,21 @@ async def start_job(question: str, *, conversation_id: Optional[str] = None,
                     user_email: Optional[str] = None, depth: str = "normal",
                     resume_job_id: Optional[str] = None, **kw: Any) -> str:
     """Create a durable job and kick off its detached task; return the job_id.
-    Raises ResumeRejected for a resume_job_id the caller may not resume."""
+    Raises ResumeRejected for a resume_job_id the caller may not resume, and
+    user_blocks.AccessBlocked."""
+    user_blocks.check(user_email)
     if resume_job_id is not None:
         await check_resumable(resume_job_id, user_email)
     job_id = resume_job_id or ("dr_" + uuid.uuid4().hex[:16])
     await research_store.create_job(job_id, conversation_id, user_email, question)
-    _tasks[job_id] = asyncio.create_task(
-        _run(job_id, question, depth, conversation_id, user_email, kw))
+    try:
+        task = user_blocks.start(user_email, _run(job_id, question, depth, conversation_id, user_email, kw))
+    except user_blocks.AccessBlocked:       # while the row was written
+        await research_store.set_status(job_id, "cancelled")
+        raise
+    _tasks[job_id] = task
+    # Not only in _run: a task cancelled before its first step never gets there.
+    task.add_done_callback(lambda t: _tasks.pop(job_id, None) if _tasks.get(job_id) is t else None)
     return job_id
 
 

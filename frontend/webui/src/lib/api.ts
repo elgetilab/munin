@@ -1,13 +1,14 @@
 import type { ActionList, Persona, ConversationSummary, Conversation, ChatRequest, SystemStatus, SSEEvent, MuninProfile, ArtifactSummary, ArtifactFull, Project, TagCatalog, TagPapersResponse, EmbeddingMap } from './types';
 import { AUTH_BASE } from './urls';
-import { classifyApiFailure, reportApiFailure } from './session';
+import { blockedMessage, checkBlocked, classifyApiFailure, isSessionEnded, noteUserBlocked, reportApiFailure, sessionChecked } from './session';
 
 const API = '/api';
 
 /**
  * fetch for every request below, so that a session that ended while the tab
- * was open is noticed in one place (lib/session.ts). It only reports: what it
- * resolves or throws is exactly what fetch did. Use it for any request behind
+ * was open, or a user who has been blocked, is noticed in one place
+ * (lib/session.ts). It only reports: what it resolves or throws is exactly what
+ * fetch did. A block is known before the caller sees the refusal. Use it for any request behind
  * the sign-in, also outside this file.
  */
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -19,6 +20,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     throw e;
   }
   reportApiFailure(classifyApiFailure(res));
+  await checkBlocked(res);
   return res;
 }
 
@@ -86,6 +88,8 @@ export async function unpinChat(id: string): Promise<void> {
 // ── User ────────────────────────────────────────────────────────────────────
 
 export interface UserProfile {
+  /** The account's key, "u12". */
+  user?: string;
   email: string;
   name: string;
   full_name: string;
@@ -511,6 +515,40 @@ export async function resetApiUsage(userKey: string, reason?: string): Promise<A
   return apiAccessJSON(`/${encodeURIComponent(userKey)}/reset`, {
     method: 'POST', body: JSON.stringify({ reason: reason || undefined }),
   });
+}
+
+// ── Admin: blocking a user (gateway /api/admin/user-blocks) ─────────────────
+
+export interface UserBlock {
+  blocked: boolean;
+  reason: string | null;
+  by: string | null;
+  at: string | null;
+}
+
+export interface UserBlockResult extends UserBlock {
+  user_key: string;
+  /** False while a part of Munin has not answered yet; the gateway repeats it. */
+  confirmed: boolean;
+  /** Those parts: "backend", "standby backend", "munin-auth". */
+  waiting: string[];
+}
+
+/** The blocked users, by user key. */
+export async function fetchUserBlocks(): Promise<Record<string, UserBlock>> {
+  const res = await apiFetch(`${API}/admin/user-blocks`);
+  if (!res.ok) throw new Error(errorMessage(await res.json().catch(() => null)) || `Request failed (${res.status})`);
+  return (await res.json()).users;
+}
+
+export async function setUserBlocked(userKey: string, blocked: boolean, reason?: string): Promise<UserBlockResult> {
+  const res = await apiFetch(`${API}/admin/user-blocks/${encodeURIComponent(userKey)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ blocked, reason: reason || undefined }),
+  });
+  if (!res.ok) throw new Error(errorMessage(await res.json().catch(() => null)) || `Request failed (${res.status})`);
+  return res.json();
 }
 
 // ── Admin: weekly chat review (REVIEW-LOOP-PLAN.md) ─────────────────────────
@@ -1115,7 +1153,9 @@ export async function uploadDocument(
         // real status still surfaces instead of a thrown SyntaxError.
         let msg = `Upload failed (${xhr.status})`;
         try {
-          msg = errorMessage(JSON.parse(xhr.responseText)) || msg;
+          const body: unknown = JSON.parse(xhr.responseText);
+          noteUserBlocked(body);
+          msg = errorMessage(body) || msg;
         } catch {
           /* non-JSON body - keep the status-based message */
         }
@@ -1563,6 +1603,7 @@ async function _consumeSSE(
           clearActiveStream();
         }
         if (currentEvent === 'error') {
+          noteUserBlocked({ error: data });
           // A server-emitted error is terminal — don't try to resume
           // through a logical failure. Flip sawDone so the consumer
           // returns 'done' (not 'drop') and the caller's reconnect
@@ -1630,21 +1671,44 @@ function _sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Ends a stream that no reconnect can bring back, because the user is blocked or
+ * signed out. After signing in again the chat attaches to the turn by itself.
+ */
+function _shutOut(onEvent: (event: SSEEvent) => void): boolean {
+  const blocked = blockedMessage();
+  if (blocked === null && !isSessionEnded()) return false;
+  if (blocked !== null) clearActiveStream();
+  onEvent({ type: 'error', data: { message: blocked ?? 'Your session has ended.' } });
+  return true;
+}
+
 export async function streamChat(
   request: ChatRequest,
   onEvent: (event: SSEEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await apiFetch(`${API}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-    signal,
-  });
+  let res: Response;
+  try {
+    res = await apiFetch(`${API}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+      signal,
+    });
+  } catch (e) {
+    // For a blocked user the request ends at the login page (lib/session.ts).
+    // The message was not sent, so it is reported like the gateway's refusal.
+    if (e instanceof TypeError) await sessionChecked();
+    const blocked = blockedMessage();
+    if (blocked === null || signal?.aborted) throw e;
+    onEvent({ type: 'error', data: { message: blocked, code: 'user_blocked' } });
+    return;
+  }
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: { message: 'Request failed' } }));
-    onEvent({ type: 'error', data: { message: errorMessage(err) || `HTTP ${res.status}`, code: err?.detail?.error?.code } });
+    onEvent({ type: 'error', data: { message: errorMessage(err) || `HTTP ${res.status}`, code: err?.detail?.error?.code ?? err?.error?.code } });
     return;
   }
 
@@ -1665,6 +1729,7 @@ export async function streamChat(
   // 'drop'. TS sees this and rejects the redundant `!== 'error'`
   // guard that used to live here.
   while (outcome !== 'done' && state.streamId) {
+    if (_shutOut(onEvent)) return;
     if (attempt >= RECONNECT_BACKOFF_MS.length) {
       clearActiveStream();
       onEvent({
@@ -1683,7 +1748,9 @@ export async function streamChat(
     } catch {
       return;
     }
+    if (_shutOut(onEvent)) return;
     outcome = await _attemptResume(state, onEvent, signal);
+    if (outcome === 'drop') await sessionChecked();
     if (outcome === 'gone') {
       // A mid-stream 410 used to mean the turn was dead, so this raised a
       // banner. Background turns (a27b4d2) inverted that: grace expiry now
@@ -1713,7 +1780,7 @@ export async function streamChat(
       clearActiveStream();
       onEvent({
         type: 'error',
-        data: { message: 'Stream resume failed; please retry.' },
+        data: { message: blockedMessage() ?? 'Stream resume failed; please retry.' },
       });
       return;
     }
@@ -1754,7 +1821,7 @@ export async function resumeChat(
     clearActiveStream();
     onEvent({
       type: 'error',
-      data: { message: 'Stream resume failed; please retry.' },
+      data: { message: blockedMessage() ?? 'Stream resume failed; please retry.' },
     });
     return;
   }
@@ -1766,6 +1833,7 @@ export async function resumeChat(
   // 'drop'. TS sees this and rejects the redundant `!== 'error'`
   // guard that used to live here.
   while (outcome !== 'done' && state.streamId) {
+    if (_shutOut(onEvent)) return;
     if (attempt >= RECONNECT_BACKOFF_MS.length) {
       clearActiveStream();
       onEvent({
@@ -1780,7 +1848,9 @@ export async function resumeChat(
       data: { attempt, max_attempts: RECONNECT_BACKOFF_MS.length, delay_s: delay / 1000 },
     });
     try { await _sleep(delay, signal); } catch { return; }
+    if (_shutOut(onEvent)) return;
     outcome = await _attemptResume(state, onEvent, signal);
+    if (outcome === 'drop') await sessionChecked();
     if (outcome === 'gone') {
       clearActiveStream();
       onEvent({ type: 'stream_gone', data: {} });
@@ -1790,7 +1860,7 @@ export async function resumeChat(
       clearActiveStream();
       onEvent({
         type: 'error',
-        data: { message: 'Stream resume failed; please retry.' },
+        data: { message: blockedMessage() ?? 'Stream resume failed; please retry.' },
       });
       return;
     }

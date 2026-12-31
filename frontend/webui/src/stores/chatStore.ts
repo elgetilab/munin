@@ -1069,7 +1069,11 @@ export const useChatStore = create<ChatState>()(
             // into `streaming` after we replace it with the
             // interrupted bubble below.
             stopPacer();
-            if (event.data.code === 'action_running') {
+            const actionRunning = event.data.code === 'action_running';
+            // A blocked user's message, unless its turn had begun: then the
+            // server has it, and the partial answer below stays.
+            const refusedBlocked = event.data.code === 'user_blocked' && !resumeOpts && !get().streaming.streamId;
+            if (actionRunning || refusedBlocked) {
               // Refused before anything was stored: the transcript goes back
               // to what it was and the text to the composer. The poll reads
               // the chat again when the action has ended.
@@ -1082,9 +1086,9 @@ export const useChatStore = create<ChatState>()(
                 state.error = event.data.message;
                 state.loadFailed = false;
                 state.streaming = INITIAL_STREAMING;
-                if (cid === turnChatId) state.actionsPoll = true;
+                if (actionRunning && cid === turnChatId) state.actionsPoll = true;
               });
-              if (cid && cid === turnChatId) _pollActions(cid);
+              if (actionRunning && cid && cid === turnChatId) _pollActions(cid);
               break;
             }
             // Save-always parity with the backend (chat 3951063c,

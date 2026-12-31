@@ -73,7 +73,7 @@ def test_a_version_2_database_is_upgraded_and_keeps_its_data():
         await (await chat_store.get_db()).execute("PRAGMA user_version = 2")
         await chat_store.close_db()
         await chat_store.init_db()
-        assert (await t.rows("PRAGMA user_version"))[0]["user_version"] == 5
+        assert (await t.rows("PRAGMA user_version"))[0]["user_version"] == 6
         assert len(await t.rows("SELECT * FROM messages")) == 1
         assert await t.snapshot() == EXPECTED
     t.run(body)

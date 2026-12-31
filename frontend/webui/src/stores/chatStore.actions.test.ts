@@ -1,5 +1,6 @@
 import { waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+import { AUTH_BASE } from '../lib/urls';
 import { server } from '../test/msw-server';
 import { useChatStore, _resetChatStoreForTests, INITIAL_STREAMING } from './chatStore';
 import type { Action, ActionStatus } from '../lib/types';
@@ -257,5 +258,40 @@ describe('a plan the persona asks approval for', () => {
     ])));
     await store().sendMessage('go', 'munin');
     expect(store().messages.at(-1)?.plan_snapshot).toEqual(plan);
+  });
+});
+
+describe('a message refused because the user is blocked', () => {
+  const refusal = { error: { code: 'user_blocked', message: 'Your access has been blocked by an admin.' } };
+
+  it('goes back to the composer and leaves no failed answer', async () => {
+    server.use(http.post('/api/chat/completions', () => HttpResponse.json(refusal, { status: 403 })));
+    useChatStore.setState({ conversationId: 'c1', messages: chat('c1').messages as never });
+    await store().sendMessage('a long message', 'munin');
+    expect(store()).toMatchObject({ unsent: 'a long message', actionsPoll: false });
+    expect(store().messages.map(m => m.id)).toEqual(['u1', 'saved-a']);
+    expect(store().streaming.phase).toBe('idle');
+  });
+
+  it('goes back to the composer too when the request ended at the login page', async () => {
+    server.use(
+      http.post('/api/chat/completions', () => HttpResponse.error()),
+      http.get(`${AUTH_BASE}/auth/me`, () => HttpResponse.json(refusal, { status: 403 })),
+    );
+    useChatStore.setState({ conversationId: 'c1', messages: chat('c1').messages as never });
+    await store().sendMessage('a long message', 'munin');
+    expect(store().unsent).toBe('a long message');
+    expect(store().messages.map(m => m.id)).toEqual(['u1', 'saved-a']);
+  });
+
+  it('keeps the partial answer of a turn that had begun', async () => {
+    server.use(http.post('/api/chat/completions', () => new HttpResponse(
+      'event: conversation\ndata: {"id":"c1","stream_id":"s1"}\n\nevent: token\ndata: {"content":"Half an answer"}\n\n'
+      + `event: error\ndata: ${JSON.stringify(refusal.error)}\n\n`,
+      { headers: { 'Content-Type': 'text/event-stream' } })));
+    await store().sendMessage('a long message', 'munin');
+    expect(store().unsent).toBeNull();
+    expect(store().messages.map(m => m.role)).toEqual(['user', 'assistant']);
+    expect(store().messages[1].content).toContain('Half an answer');
   });
 });

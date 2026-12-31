@@ -36,6 +36,7 @@ import doc_reading
 import docparse
 import document_access
 import own_model
+import user_blocks
 from doc_ocr import TIMEOUT_SEC, made_with, ocr_available, ocr_pdf
 from doc_chunks import Passage
 from doc_index import DocIndex
@@ -815,6 +816,10 @@ async def _ocr(path: str, document_id: str, user_email: str, conversation_id: Op
     left, more, some = float(TIMEOUT_SEC), doc.meta["scans"], False
     while more and left > 0:
         async with _ocr_place:
+            # Not cancelled in the middle: the thread would run on beside the next one.
+            # The pages read so far are kept, and reread_scans.py goes on from there.
+            if user_blocks.is_blocked(user_email):
+                return ended("skipped", reason=user_blocks.REASON)
             started = time.monotonic()
             more = await asyncio.to_thread(ocr_pdf, raw, doc.meta["scans"], left)
             left -= time.monotonic() - started

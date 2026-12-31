@@ -115,6 +115,16 @@ async def set_status(job_id: str, status: str, *, artifact_id: Optional[str] = N
             (status, artifact_id, error, time.time(), job_id))
 
 
+async def cancel_open(user_email: str) -> None:
+    """Close every job of the user that is not finished. Stopping the ones that
+    run is up to the caller."""
+    await _ensure_tables()
+    async with write_txn() as db:
+        await db.execute(
+            "UPDATE research_jobs SET status = 'cancelled', updated_at = ? "
+            "WHERE user_email = ? AND status IN ('queued', 'running')", (time.time(), user_email))
+
+
 def _job_row_to_dict(row: Any) -> dict:
     return {k: row[k] for k in row.keys()}
 

@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 import deep_research_manager as manager
 import safeguard
+import user_blocks
 from user_key import request_user_key
 from maintenance import read_maintenance
 
@@ -85,6 +86,7 @@ async def start(request: Request) -> dict:
     # launched as the FIRST action in a fresh chat; the report is delivered there
     # as an artifact. The client switches to the returned conversation_id.
     created_conversation = False
+    user_blocks.check(email)    # blocked since the request came in: leave no chat behind
     if not conv:
         c = await chat_store.create_conversation(
             user_email=email, persona="munin", title=question[:80])
@@ -108,6 +110,10 @@ async def start(request: Request) -> dict:
     except manager.ResumeRejected as exc:  # lost a race with a concurrent resume
         raise HTTPException(status_code=400,
                             detail={"error": {"message": str(exc)}})
+    except user_blocks.AccessBlocked:
+        # The question is in the chat already. Say why nothing follows.
+        await chat_store.add_message(conv, "assistant", f"_(stopped: {user_blocks.REASON})_")
+        raise
     return {"job_id": job_id, "conversation_id": conv,
             "created_conversation": created_conversation, "status": "queued"}
 

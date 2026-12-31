@@ -12,6 +12,8 @@ Endpoints:
     PATCH /auth/me     Update display name (JSON body: {name})
     POST  /logout      Clear session cookie
     GET   /health      Health check
+    GET   /internal/user-blocks        Blocked accounts (gateway only, KB_GATE_TOKEN)
+    PUT   /internal/user-blocks/{key}  Block or unblock one (gateway only)
 
 User identity model:
     users           one row per person (name, role, research_group, username)
@@ -19,6 +21,10 @@ User identity model:
                     (is_primary flags the canonical email for display)
     groups          first-class research groups (slug + display_name)
     group_ids       a number per group that is never given twice
+    user_blocks     accounts an admin has blocked, by user key. A copy: the
+                    gateway holds the truth and keeps this table in step
+    blocked_sessions
+                    sessions a block has ended, to tell their holder why
 
 The legacy whitelist.csv is treated as a *seed*. On startup, any rows
 in the CSV whose email is not yet present in user_emails are imported
@@ -314,6 +320,25 @@ def init_db():
         )
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members(user_id)")
+    # Copy of the gateway's list of blocked accounts. No foreign key and no
+    # cleanup when an account is deleted: the gateway still lists it, and would
+    # only send it again. Ids are never reused, so a leftover row hits nobody.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS user_blocks (
+            user_key TEXT PRIMARY KEY,
+            blocked_at TEXT NOT NULL
+        )
+    """)
+    # Sessions a block has ended. They open nothing. /auth/me tells their
+    # holder, who had proven the address, why the open page stopped working.
+    # Not a mark in `sessions`: after a rollback older code would take a marked
+    # row for a valid session.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS blocked_sessions (
+            token TEXT PRIMARY KEY,
+            user_key TEXT NOT NULL
+        )
+    """)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS schema_migrations (
             name TEXT PRIMARY KEY,
@@ -1115,18 +1140,86 @@ def set_user_profile(email: str, full_name: str | None, nickname: str | None, av
     conn.close()
 
 
-def create_session(email: str, name: str) -> str:
-    """Create a new session and return the signed token."""
+# ── Blocked accounts ─────────────────────────────────────────────────────────
+
+BLOCKED_MESSAGE = "Your access has been blocked by an admin."
+
+
+def _is_blocked(conn: sqlite3.Connection, key: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM user_blocks WHERE user_key = ?", (key,)).fetchone() is not None
+
+
+def is_blocked(key: str) -> bool:
+    conn = get_db()
+    try:
+        return _is_blocked(conn, key)
+    finally:
+        conn.close()
+
+
+def set_blocked(key: str, blocked: bool) -> int:
+    """Store or clear a block and return how many sessions it ended. A block
+    ends the sessions of every address of the account in the same transaction.
+    A key without an account is stored too: the gateway repeats until its list
+    and this one agree."""
+    conn = get_db()
+    ended = 0
+    try:
+        if blocked:
+            conn.execute("INSERT OR IGNORE INTO user_blocks (user_key, blocked_at) VALUES (?, ?)",
+                         (key, datetime.now(timezone.utc).isoformat()))
+            # 'u' || user_id is user_key() in SQL.
+            mine = "email IN (SELECT email FROM user_emails WHERE 'u' || user_id = ?)"
+            conn.execute("INSERT OR IGNORE INTO blocked_sessions (token, user_key) "
+                         f"SELECT token, ? FROM sessions WHERE {mine} AND expires_at > ?",
+                         (key, key, datetime.now(timezone.utc).isoformat()))
+            ended = conn.execute(f"DELETE FROM sessions WHERE {mine}", (key,)).rowcount
+        else:
+            conn.execute("DELETE FROM blocked_sessions WHERE user_key = ?", (key,))
+            conn.execute("DELETE FROM user_blocks WHERE user_key = ?", (key,))
+        conn.commit()
+    finally:
+        conn.close()
+    return ended
+
+
+def ended_by_block(signed_token: str) -> bool:
+    """Whether this was a valid session until its account was blocked, and the
+    account still is."""
+    try:
+        token = signer.unsign(signed_token, max_age=SESSION_MAX_AGE).decode()
+    except BadSignature:
+        return False
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT user_key FROM blocked_sessions WHERE token = ?", (token,)).fetchone()
+        return row is not None and _is_blocked(conn, row["user_key"])
+    finally:
+        conn.close()
+
+
+def create_session(email: str, name: str) -> str | None:
+    """Create a new session and return the signed token, or None if the
+    address belongs to a blocked account."""
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     expires = now + timedelta(seconds=SESSION_MAX_AGE)
     conn = get_db()
-    conn.execute(
-        "INSERT INTO sessions (token, email, name, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-        (token, email, name, now.isoformat(), expires.isoformat()),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        # Take the write lock before the check, so a block cannot fall between
+        # the check and the insert.
+        conn.execute("BEGIN IMMEDIATE")
+        owner = _email_owner(conn, email)
+        if owner is not None and _is_blocked(conn, user_key(owner)):
+            return None
+        conn.execute(
+            "INSERT INTO sessions (token, email, name, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+            (token, email, name, now.isoformat(), expires.isoformat()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
     return signer.sign(token).decode()
 
 
@@ -1154,9 +1247,9 @@ def validate_session(signed_token: str) -> dict | None:
     # the user signed in with; everything stored per user keys on it.
     # `email` is the primary address, for display and mail. `login_email`
     # is the address typed at login. A session whose account is gone is
-    # no session.
+    # no session, and neither is one whose account is blocked.
     user = lookup_user(row["email"])
-    if not user:
+    if not user or is_blocked(user["key"]):
         return None
     return {"user": user["key"], "email": user["primary_email"] or row["email"],
             "login_email": row["email"], "name": row["name"]}
@@ -1170,6 +1263,7 @@ def delete_session(signed_token: str):
         return
     conn = get_db()
     conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+    conn.execute("DELETE FROM blocked_sessions WHERE token = ?", (token,))
     conn.commit()
     conn.close()
 
@@ -1510,6 +1604,7 @@ def _render_verify(
     expiry_minutes: int = 0,
     same_code_resent: bool = False,
     send_id: str = "",
+    blocked: bool = False,
 ) -> str:
     """Render the verify page, disabled with the lockout message at the limit.
     With no expiry_minutes, the page does not state an expiry. With a send_id,
@@ -1520,6 +1615,7 @@ def _render_verify(
         error=LOCKOUT_MESSAGE if locked else error,
         redirect=redirect,
         locked=locked,
+        blocked=blocked,
         expiry_minutes=expiry_minutes,
         same_code_resent=same_code_resent,
         send_id=send_id,
@@ -1577,6 +1673,11 @@ async def verify_submit(
     user = lookup_user(email)
     name = user["name"] if user else email
     signed_token = create_session(email, name)
+    if signed_token is None:
+        # Said only now: whoever has not proven the address must not learn
+        # that its account is blocked.
+        return HTMLResponse(_render_verify(email, redirect, BLOCKED_MESSAGE, blocked=True),
+                            status_code=403)
 
     dest = redirect if is_own_url(redirect) else (SITE_URL or "/")
     response = RedirectResponse(url=dest, status_code=303)
@@ -1630,6 +1731,10 @@ async def auth_me(request: Request):
 
     session = validate_session(cookie)
     if not session:
+        if ended_by_block(cookie):
+            # The form every part of Munin answers with, for the open chat page.
+            return JSONResponse({"error": {"code": "user_blocked", "message": BLOCKED_MESSAGE}},
+                                status_code=403)
         return JSONResponse({"error": "invalid session"}, status_code=401)
 
     profile = get_user_profile(session["user"]) or {}
@@ -1977,6 +2082,56 @@ async def health():
     return {"status": "ok", "user_count": count_users()}
 
 
+# ── Internal: blocked accounts ───────────────────────────────────────────────
+#
+# For the gateway only. This service answers on a public address, so the token
+# is the only protection: unset means closed, and an admin's cookie does not
+# open these routes (blocking goes through the gateway, which records it).
+
+# Any key the gateway may use, not only "u12". Capitals are refused: a block
+# stored under another spelling would silently hit nobody.
+_BLOCK_KEY_RE = re.compile(r"[a-z0-9._-]{1,128}")
+
+
+def _require_gateway(request: Request) -> Response | None:
+    given = request.headers.get("Authorization", "")
+    # Compared as bytes: compare_digest raises on a non-ASCII str.
+    if KB_GATE_TOKEN and secrets.compare_digest(
+            given.encode(), f"Bearer {KB_GATE_TOKEN}".encode()):
+        return None
+    return JSONResponse({"error": "not authenticated"}, status_code=401)
+
+
+@app.get("/internal/user-blocks", include_in_schema=False)
+async def internal_list_blocks(request: Request):
+    err = _require_gateway(request)
+    if err:
+        return err
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT user_key FROM user_blocks ORDER BY user_key").fetchall()
+    finally:
+        conn.close()
+    return JSONResponse({"blocked": [r["user_key"] for r in rows]})
+
+
+@app.put("/internal/user-blocks/{key}", include_in_schema=False)
+async def internal_set_block(key: str, request: Request):
+    err = _require_gateway(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    blocked = body.get("blocked") if isinstance(body, dict) else None
+    if not isinstance(blocked, bool) or not _BLOCK_KEY_RE.fullmatch(key):
+        return JSONResponse({"error": "invalid request"}, status_code=400)
+    ended = set_blocked(key, blocked)
+    log.info("user %s %s, %d session(s) ended", key, "blocked" if blocked else "unblocked", ended)
+    return JSONResponse({"user_key": key, "blocked": blocked, "sessions_ended": ended})
+
+
 # ── Admin helpers ────────────────────────────────────────────────────────────
 
 def _require_admin(request: Request) -> tuple[dict | None, Response | None]:
@@ -2035,8 +2190,13 @@ def _user_row_to_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     }
 
 
-def _count_admins(conn: sqlite3.Connection) -> int:
-    return conn.execute("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").fetchone()["n"]
+def _is_last_admin(conn: sqlite3.Connection, user_id: int) -> bool:
+    """True if no other admin could still sign in. A blocked admin does not
+    count: only a working admin can lift a block."""
+    return conn.execute(
+        "SELECT 1 FROM users WHERE role = 'admin' AND id != ? "
+        "AND 'u' || id NOT IN (SELECT user_key FROM user_blocks) LIMIT 1", (user_id,)
+    ).fetchone() is None
 
 
 def _touch_user(conn: sqlite3.Connection, user_id: int):
@@ -2178,7 +2338,7 @@ async def admin_update_user(user_id: int, request: Request):
             if role not in ("user", "group_leader", "admin"):
                 return JSONResponse({"error": "invalid role"}, status_code=400)
             # Demoting the last admin is forbidden.
-            if row["role"] == "admin" and role != "admin" and _count_admins(conn) <= 1:
+            if row["role"] == "admin" and role != "admin" and _is_last_admin(conn, user_id):
                 return JSONResponse(
                     {"error": "cannot demote the last admin"}, status_code=409
                 )
@@ -2245,7 +2405,7 @@ async def admin_delete_user(user_id: int, request: Request):
             return JSONResponse({"error": "user not found"}, status_code=404)
         if row["id"] == admin["id"]:
             return JSONResponse({"error": "cannot delete yourself"}, status_code=409)
-        if row["role"] == "admin" and _count_admins(conn) <= 1:
+        if row["role"] == "admin" and _is_last_admin(conn, user_id):
             return JSONResponse({"error": "cannot delete the last admin"}, status_code=409)
 
         # Capture emails first so we can invalidate sessions.

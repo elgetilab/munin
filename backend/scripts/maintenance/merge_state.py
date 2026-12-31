@@ -261,6 +261,9 @@ TABLES: tuple[TableSpec, ...] = (
     TableSpec("research_events", "t", "epoch", parents=(("job_id", "research_jobs", "job_id"),)),
 )
 SPEC = {t.name: t for t in TABLES}
+# Copies of a state that is held elsewhere. The gateway sends each backend the
+# blocked users itself; a merged block could be one that was lifted meanwhile.
+NOT_MERGED = {"user_blocks"}
 FTS_TABLE = "messages_fts"
 FTS_TRIGGERS = ("messages_fts_insert", "messages_fts_delete", "messages_fts_update")
 TERMINAL_RESEARCH = {"done", "complete", "completed", "failed", "error", "cancelled", "canceled", "stopped"}
@@ -307,6 +310,9 @@ def check_schema(src: sqlite3.Connection, tgt: sqlite3.Connection, allow_drift: 
     for t in src_tables:
         entry: dict[str, Any] = {}
         rep["tables"][t] = entry
+        if t in NOT_MERGED:
+            entry["not_merged"] = True
+            continue
         if t not in SPEC:
             n = src.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
             entry["unknown_table"] = True

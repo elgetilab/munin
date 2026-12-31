@@ -141,8 +141,12 @@ class Stream:
         self.background: bool = False
         self.started_ts: float = time.monotonic()
 
+        # The user's message is stored (chat_service). A block that comes
+        # before leaves that to turn_runner.
+        self.question_saved = False
+
         # Why cancel_event fired, set just before .set() at each cancel
-        # site (Stop endpoint, background cap, runaway guard). The
+        # site (Stop endpoint, background cap, runaway guard, block). The
         # save-always marker in chat_service reads this so a stopped
         # turn's transcript says "stopped by user" instead of blaming a
         # client disconnect. None when the event never fired or for a
@@ -435,6 +439,10 @@ class StreamRegistry:
             and s.user_email == user_email
             and s.conversation_id
         }
+
+    def running(self, user_email: str) -> list[Stream]:
+        """Every stream of the user that is not done, watched or not."""
+        return [s for s in self._streams.values() if s.user_email == user_email and not s.done]
 
     def find_for_conversation(
         self, conversation_id: str, user_email: str

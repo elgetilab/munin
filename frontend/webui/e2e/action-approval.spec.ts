@@ -218,7 +218,6 @@ test.describe('on a phone', () => {
       const b = (await card(page).getByRole('button', { name }).boundingBox())!;
       expect(b.height).toBeGreaterThanOrEqual(36);
     }
-    await page.screenshot({ path: test.info().outputPath('phone.png') });
     await card(page).getByRole('button', { name: 'Approve' }).tap();
     await expect(status(page)).toHaveText('Running...');
     expect(fake.posts).toEqual(['approve A']);

@@ -44,6 +44,7 @@ import { LOGO_FILTER, SCRIM } from './components/ui/themeClasses';
 import { BookIcon, FlagIcon, GhostIcon, LayersIcon, MenuIcon } from './components/ui/icons';
 import { ThemeToggle } from './components/ThemeToggle';
 import { SessionNotice } from './components/SessionNotice';
+import { blockedMessage, subscribeSession } from './lib/session';
 import { DegradedBanner } from './components/DegradedBanner';
 import { useEscape } from './hooks/useEscape';
 import { useDragToDismiss } from './hooks/useDragToDismiss';
@@ -169,6 +170,8 @@ export default function App() {
   const error = useChatStore(s => s.error);
   const actionsBusy = useChatStore(s => s.actionsPoll || s.decidingAction !== null);
   const loadFailed = useChatStore(s => s.loadFailed);
+  // Every request of a blocked user fails; SessionNotice says why, once.
+  const blocked = useSyncExternalStore(subscribeSession, blockedMessage) !== null;
   const artifacts = useChatStore(s => s.artifacts);
   const setArtifacts = useChatStore(s => s.setArtifacts);
   const lastArtifactEvent = useChatStore(s => s.lastArtifactEvent);
@@ -1430,7 +1433,7 @@ export default function App() {
         )}
 
         {/* Error banner */}
-        {error && (
+        {error && !blocked && (
           <div title={error} className="mx-4 mt-3">
             {/* An interrupted reply already says why, in the reply itself. */}
             <ErrorNotice
@@ -1585,7 +1588,7 @@ export default function App() {
           not announce one that appears with its text already in it. It sits at
           the top, clear of the composer and its Send button. */}
       <div role="status" className="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100%-2rem)]">
-        {toast && (
+        {toast && !blocked && (
           <div className="px-4 py-2.5 bg-bg-secondary border border-border rounded-lg shadow-lg text-sm text-text-primary flex items-center gap-3">
             <span>{toast}</span>
             <button

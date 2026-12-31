@@ -9,6 +9,13 @@ GATEWAY_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(GATEWAY_DIR))
 
 
+@pytest.fixture(autouse=True)
+def no_block_sync(monkeypatch):
+    """No user block sync in tests: it would call whatever runs on this host.
+    test_user_blocks.py turns it on against fake targets."""
+    monkeypatch.setenv("USER_BLOCKS_SYNC_DISABLED", "1")
+
+
 @pytest.fixture
 def gw_env(tmp_path, monkeypatch):
     """Isolate DB_PATH / QUOTAS_PATH per test."""

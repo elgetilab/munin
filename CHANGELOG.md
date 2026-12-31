@@ -71,6 +71,14 @@ addresses to account numbers. Without it people see an empty account.
   search them. A chat that used a shared document is answered only by the local model, not by
   the Claude fallback, and stays out of the weekly chat review. The same page lists one's own
   uploads. Needs the auth service, gateway and chat page of the same release.
+- Blocking a user: in the admin page, Users, "Block access" closes Munin for one account, in the
+  browser and through the API. The user is signed out everywhere, running answers and Deep
+  Research stop, and nothing new starts. Running cluster jobs go on, nothing is deleted, and shared
+  documents stay shared. "Unblock" opens it again. Pausing only the API keys works as before.
+  Needs the auth service, gateway, retrieval and chat page of the same release. Older versions
+  do not know blocks: after going back to one, blocked users have access again. Before that, pause
+  their API keys, and to keep them out of the browser delete the account and its row in
+  `whitelist.csv`. Unblock everybody before going back with the gateway alone, or nobody can.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 - The admin page shows how much of each prompt the model server had in its cache. The figures
@@ -135,8 +143,9 @@ addresses to account numbers. Without it people see an empty account.
   same policy.
 - **On by default now:** skills (`MUNIN_SKILLS=off` turns them off).
 - **Schema versions:** `chats.db` and `gateway.db` carry one in `PRAGMA user_version`,
-  now 4 for `chats.db` (new tables `pending_actions`, `documents`, `collections`) and 1 for
-  `gateway.db`. The auth database gets a table `group_ids`, a permanent number per group.
+  now 6 for `chats.db` (new tables `pending_actions`, `documents`, `collections`, and one for
+  blocked users) and 2 for `gateway.db` (`user_blocks`). The auth database gets a table
+  `group_ids`, a permanent number per group, and its own copy of the blocked users.
 - **External tools:** `munin_ext.register_tool` needs a `preview` for `effect="external"`.
 - **Update the gateway together with retrieval.** It says whether a request comes from a
   browser (`X-Munin-Auth-Source`); without that, approving and rejecting are refused.

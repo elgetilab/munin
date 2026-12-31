@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 import api_access
 import backend_failover
 import munin_code
+import user_blocks
 from backend_failover import NORMAL, REDUCED
 from models import CreateKeyRequest, CreateKeyResponse, KeyInfo
 
@@ -252,7 +253,7 @@ def get_db() -> sqlite3.Connection:
 
 # Kept in PRAGMA user_version (0: before 1.1.0). Raise it with every schema
 # change, together with the migration in init_db.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def init_db():
@@ -318,6 +319,7 @@ def init_db():
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_group_time ON usage_log(group_id, timestamp)")
     munin_code.init_schema(conn)
     api_access.init_schema(conn)
+    user_blocks.init_schema(conn)
     found = conn.execute("PRAGMA user_version").fetchone()[0]
     if found > SCHEMA_VERSION:
         # A rollback. Migrations only add, so older code keeps working.
@@ -1401,18 +1403,34 @@ def is_download_path(path: str) -> bool:
     return path.startswith("artifacts/") and path.count("/") >= 2
 
 
+class RelayResponse(StreamingResponse):
+    """A streamed answer that always closes its upstream response and calls
+    `finish` once, however it ends: read to the end, the client gone, or the
+    user blocked. A `finally` in the generator is not enough. It does not run
+    when the relay stops while it waits for a slow client, or before the first
+    chunk."""
+
+    def __init__(self, content, upstream: httpx.Response, finish=None, **kw):
+        super().__init__(content, status_code=upstream.status_code, **kw)
+        self._upstream = upstream
+        self._finish = finish
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            try:
+                if self._finish:
+                    self._finish()
+            finally:
+                await self._upstream.aclose()
+
+
 async def stream_download(client: httpx.AsyncClient, upstream_req: httpx.Request) -> Response:
     upstream_resp = await client.send(upstream_req, stream=True)
 
-    async def body():
-        try:
-            async for chunk in upstream_resp.aiter_raw():
-                yield chunk
-        finally:
-            await upstream_resp.aclose()
-
     headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() in _DOWNLOAD_HEADERS}
-    return StreamingResponse(body(), status_code=upstream_resp.status_code, headers=headers)
+    return RelayResponse(upstream_resp.aiter_raw(), upstream_resp, headers=headers)
 
 
 # ── Munin jobs pass-through (docs/MUNIN-JOBS-INTERFACES.md §6) ─────────────
@@ -1514,6 +1532,8 @@ async def jobs_passthrough(request: Request, path: str = ""):
 munin_code.register(app, sys.modules[__name__])
 # Admin API access controls (pause, limit, free tokens, reset); before the catch-all.
 api_access.register(app, sys.modules[__name__])
+# Blocked users: the guard around every route, and the admin routes.
+user_blocks.register(app, sys.modules[__name__])
 
 
 # Looking after one's documents and who may read them uses no tokens. It has to work with the
@@ -1651,28 +1671,27 @@ async def proxy_api(request: Request, path: str):
         if is_streaming:
             upstream_resp = await client.send(upstream_req, stream=True)
 
-            async def stream_and_log():
-                scan = SseUsageScanner()
-                try:
-                    async for chunk in upstream_resp.aiter_bytes():
-                        yield chunk
-                        scan.feed(chunk)
-                finally:
-                    await upstream_resp.aclose()
-                    duration_ms = int((time.time() - start_time) * 1000)
-                    if should_log:
-                        log_usage(
-                            caller.key, source, api_key_id, f"/api/{path}",
-                            tokens_input=scan.tokens_input, tokens_output=scan.tokens_output,
-                            tokens_total=scan.tokens_total, tools_invoked=scan.tools or None,
-                            duration_ms=duration_ms, status_code=upstream_resp.status_code,
-                            model=scan.model, persona=scan.persona,
-                            group_id=caller.group, conversation_id=scan.conversation_id,
-                        )
+            scan = SseUsageScanner()
 
-            return StreamingResponse(
-                stream_and_log(),
-                status_code=upstream_resp.status_code,
+            async def relay():
+                async for chunk in upstream_resp.aiter_bytes():
+                    yield chunk
+                    scan.feed(chunk)
+
+            def log_stream():
+                duration_ms = int((time.time() - start_time) * 1000)
+                if should_log:
+                    log_usage(
+                        caller.key, source, api_key_id, f"/api/{path}",
+                        tokens_input=scan.tokens_input, tokens_output=scan.tokens_output,
+                        tokens_total=scan.tokens_total, tools_invoked=scan.tools or None,
+                        duration_ms=duration_ms, status_code=upstream_resp.status_code,
+                        model=scan.model, persona=scan.persona,
+                        group_id=caller.group, conversation_id=scan.conversation_id,
+                    )
+
+            return RelayResponse(
+                relay(), upstream_resp, log_stream,
                 media_type=upstream_resp.headers.get("content-type", "text/event-stream"),
             )
         else:
@@ -1721,6 +1740,13 @@ async def proxy_api(request: Request, path: str):
                 status_code=upstream_resp.status_code,
                 headers=dict(upstream_resp.headers),
             )
+    except asyncio.CancelledError:
+        # Cut off (a block, or a shutdown) while the backend was still working.
+        # Nothing reached the user, but the request belongs in usage_log.
+        if should_log:
+            log_usage(caller.key, source, api_key_id, f"/api/{path}", group_id=caller.group,
+                      duration_ms=int((time.time() - start_time) * 1000), status_code=403)
+        raise
     except Exception as e:
         log.error(
             f"Proxy error: {type(e).__name__}: {e} "
@@ -1834,26 +1860,27 @@ async def proxy_v1(request: Request, path: str):
             is_sse = "text/event-stream" in content_type
 
             if is_sse:
-                async def stream_v1():
-                    scan = SseUsageScanner()
-                    try:
-                        async for chunk in upstream_resp.aiter_bytes():
-                            yield chunk
-                            scan.feed(chunk)
-                    finally:
-                        await upstream_resp.aclose()
-                        log_usage(caller.key, source, api_key_id, f"/v1/{path}",
-                                  tokens_input=scan.tokens_input, tokens_output=scan.tokens_output,
-                                  tokens_total=scan.tokens_total, model=scan.model, persona=scan.persona,
-                                  tools_invoked=scan.tools or None,
-                                  duration_ms=int((time.time() - start_time) * 1000), status_code=upstream_resp.status_code)
+                scan = SseUsageScanner()
 
-                return StreamingResponse(stream_v1(), status_code=upstream_resp.status_code,
-                                         media_type="text/event-stream")
+                async def relay():
+                    async for chunk in upstream_resp.aiter_bytes():
+                        yield chunk
+                        scan.feed(chunk)
+
+                def log_stream():
+                    log_usage(caller.key, source, api_key_id, f"/v1/{path}",
+                              tokens_input=scan.tokens_input, tokens_output=scan.tokens_output,
+                              tokens_total=scan.tokens_total, model=scan.model, persona=scan.persona,
+                              tools_invoked=scan.tools or None,
+                              duration_ms=int((time.time() - start_time) * 1000), status_code=upstream_resp.status_code)
+
+                return RelayResponse(relay(), upstream_resp, log_stream, media_type="text/event-stream")
             else:
                 # JSON response (raw model, no persona) — read fully
-                resp_body = await upstream_resp.aread()
-                await upstream_resp.aclose()
+                try:
+                    resp_body = await upstream_resp.aread()
+                finally:
+                    await upstream_resp.aclose()
                 scan = SseUsageScanner()
                 try:
                     resp_json = json.loads(resp_body)
@@ -1881,6 +1908,12 @@ async def proxy_v1(request: Request, path: str):
                       tokens_total=scan.tokens_total,
                       duration_ms=int((time.time() - start_time) * 1000), status_code=upstream_resp.status_code)
             return Response(content=upstream_resp.content, status_code=upstream_resp.status_code, headers=dict(upstream_resp.headers))
+    except asyncio.CancelledError:
+        # Cut off (a block, or a shutdown) while the backend was still working.
+        # Nothing reached the user, but the request belongs in usage_log.
+        log_usage(caller.key, source, api_key_id, f"/v1/{path}",
+                  duration_ms=int((time.time() - start_time) * 1000), status_code=403)
+        raise
     except Exception as e:
         log.error(
             f"V1 proxy error: {type(e).__name__}: {e} "

@@ -288,6 +288,15 @@ def test_actions_move_with_their_chat(pair, capsys):
     assert conn(tgt).execute("SELECT conversation_id, message_id FROM pending_actions").fetchall() == [(cid, mid)]
 
 
+def test_blocked_users_stay_where_they_are(pair, capsys):
+    src, tgt, tmp = pair
+    with conn(src) as c:
+        add_conv(c)
+        c.execute("INSERT INTO user_blocks VALUES ('u12', '2026-11-01T10:00:00Z')")
+    assert run(capsys, *db_args(src, tgt, tmp, "--apply"))[0] == 0
+    assert conn(tgt).execute("SELECT * FROM user_blocks").fetchall() == []
+
+
 def test_differing_collision_refuses_then_policies(pair, capsys):
     src, tgt, tmp = pair
     cid = str(uuid.uuid4())

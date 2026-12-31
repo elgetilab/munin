@@ -378,8 +378,8 @@
   }
 
   // /support/contact needs a session, so a visitor without one gets the email
-  // address before typing a message that can't be sent. Only a 401 means that:
-  // on any other failure, CORS and network errors included, the form stays.
+  // address before typing a message that can't be sent. Only a 401 means that,
+  // or a 403 for a blocked account, whose session has ended too: on any other failure, CORS and network errors included, the form stays.
   async function showEmailIfSignedOut(panel) {
     let res;
     try {
@@ -387,7 +387,7 @@
     } catch (e) {
       return;
     }
-    if (res.status !== 401 || !panel.isConnected) return;
+    if ((res.status !== 401 && res.status !== 403) || !panel.isConnected) return;
     // On a slow check the visitor may have started typing: keep their text. The
     // form already names the address, and Send reports the missing session.
     if (panel.querySelector('#munin-sp-subject')?.value || panel.querySelector('#munin-sp-message')?.value) return;

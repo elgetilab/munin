@@ -5,7 +5,7 @@
     <!-- Sets light or dark before any CSS loads. Keep identical to static/shared/theme-snippet.html. -->
     <script data-munin-theme>(function(){var p="system",d=document.documentElement;try{var m=document.cookie.match(/(?:^|;\s*)munin_theme=(light|dark|system)(?:;|$)/);if(m)p=m[1]}catch(e){}var t=p;if(p==="system"){try{t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}catch(e){t="dark"}}d.setAttribute("data-theme-pref",p);d.setAttribute("data-theme",t)})()</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify Code - Munin</title>
+    <title>{% if blocked %}Access blocked{% else %}Verify Code{% endif %} - Munin</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
     <link rel="icon" type="image/svg+xml" href="/shared/munin_favicon.svg">
     <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">
@@ -31,7 +31,10 @@
     <main class="auth-container">
         <div id="auth-card" class="auth-card" data-send-id="{{ send_id }}" data-send-state="{{ send_state }}">
             <span class="auth-mark" role="img" aria-label="Munin"></span>
-            {% if locked %}
+            {% if blocked %}
+            <h1 class="auth-title">Access blocked</h1>
+            <p class="auth-subtitle auth-hint"><strong>{{ email }}</strong></p>
+            {% elif locked %}
             <h1 class="auth-title">Sign-in is paused</h1>
             <p class="auth-subtitle auth-hint"><strong>{{ email }}</strong></p>
             {% else %}
@@ -62,7 +65,7 @@
             <div class="auth-error" role="alert">{{ error }}</div>
             {% endif %}
 
-            {% if not locked %}
+            {% if not locked and not blocked %}
             <form id="verify-form" class="auth-form" method="POST" action="/verify">
                 <input type="hidden" name="email" value="{{ email }}">
                 <input type="hidden" name="redirect" value="{{ redirect }}">
@@ -96,7 +99,7 @@
         </div>
     </main>
 
-    {% if not locked %}
+    {% if not locked and not blocked %}
     <script>
         (function() {
             var form = document.getElementById('verify-form');

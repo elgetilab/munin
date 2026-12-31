@@ -158,8 +158,8 @@ Routes raise `HTTPException(detail={"error": {...}})`, and there is no
 custom exception handler, so FastAPI's default handler nests that under
 `detail` on the wire: `{"detail": {"error": {"message": "..."}}}`. A few
 responses built directly as JSON (the gateway-token 401, raw-mode
-"prompt is too long" 400, the vLLM-offline 503) carry the bare
-`{"error": {...}}` shape. Clients should read `body.detail ?? body`
+"prompt is too long" 400, the vLLM-offline 503, the 403 of a blocked
+user, §4.28) carry the bare `{"error": {...}}` shape. Clients should read `body.detail ?? body`
 before looking for `error.message` (the backend tests do exactly this).
 HTTP status
 codes follow the usual convention (400 / 401 / 404 / 413 / 500). Streaming
@@ -2323,6 +2323,8 @@ on `/v1/*` (including `/v1/models`) and on any API-key request to `/api/*`.
 `POST /api/keys`, `POST /api/munin-code/connect` and
 `POST /munin-code/redeem` refuse the same way. Browser use of the app is
 unaffected. Turning access back on makes the existing keys work again.
+The API keys of a **blocked** user (below, "Blocking a user") get 403
+`user_blocked` instead, whether they are paused or not.
 
 Tables (gateway SQLite, keyed by the user key `u<id>`):
 `api_access` (`user_key` PK, `disabled`, `limit_override`, `unlimited`,
@@ -2396,6 +2398,49 @@ again from 0. Returns the GET object.
 Errors on all four: **403** `forbidden` for a non-admin (the role comes
 from forward-auth headers, which Caddy strips on the api host, so an API
 key never passes), **400** `invalid_request` for a bad body.
+
+#### Blocking a user: `/api/admin/user-blocks` (admin)
+
+Closes all of Munin for one account: browser, API keys and Munin Code
+(ADR 0016, `frontend/gateway/user_blocks.py`). The gateway's table
+`user_blocks` is the truth; munin-auth and retrieval (§4.28) hold copies.
+
+- `GET /api/admin/user-blocks` -> the blocked users only:
+  `{"users": {"u12": {"blocked": true, "reason": "left the group", "by": "admin@example.org", "at": "..."}}}`.
+- `PUT /api/admin/user-blocks/{user_key}` with `{"blocked": true, "reason": "..."}`
+  or `{"blocked": false}`. `reason` is optional, at most 500 characters.
+  `user_key` is in lower case (`a-z 0-9 . _ -`, at most 128), never an
+  address. It need not belong to an account.
+
+```json
+{"user_key": "u12", "blocked": true, "reason": "left the group", "by": "admin@example.org",
+ "at": "...", "confirmed": false, "waiting": ["standby backend"]}
+```
+
+The gateway refuses the user from the moment it answers, whatever
+`confirmed` says. `confirmed` is false when a part of Munin did not take
+the change within 5 seconds; `waiting` names it: `backend` (running work
+may go on), `standby backend`, or `munin-auth` (sessions and login). The
+gateway repeats it until it succeeds, also after a restart, so there is no
+need to send it again. Repeating a block without a reason keeps the first
+reason, admin and time.
+
+Errors: **403** `forbidden` (not an admin in a browser session), **400**
+`invalid_request`, **409** `cannot_block_yourself`, **503**
+`block_state_unknown` when the change could not be saved. A blocked user
+gets **403** `user_blocked` on every gateway route except `/health`,
+`/api/system` and the public `/munin-code/*` files, and anybody with an
+identity gets **503** `block_state_unknown` while the gateway cannot read
+its table.
+
+**munin-auth's side.** `GET /internal/user-blocks` and
+`PUT /internal/user-blocks/{key}` as in §4.28, with
+`Authorization: Bearer <KB_GATE_TOKEN>`. Without `KB_GATE_TOKEN` they are
+closed (401) and every change stays `confirmed: false`. An admin's cookie does
+not open them. A block ends all sessions of the account; login says so only
+after a correct code. `GET /auth/me` answers 403 `user_blocked` to a
+session the block has ended, so that an open page can say why; all other
+routes answer 401.
 
 ### 4.27 Munin jobs: `/api/jobs/*`
 
@@ -2868,6 +2913,53 @@ refuses new drafts and submits for that user; it does not cancel anything.
 Re-runs the cleanup checks on a quarantined pool account -> 200
 `{"user": "munin-job-009", "state": "free"}` (`free`, or still
 `quarantined` with the new note).
+
+### 4.28 Blocked users (retrieval, ADR 0016)
+
+An admin blocks a user in the gateway, which holds the truth. Retrieval keeps
+a copy (`user_blocks` in `chats.db`, `retrieval/user_blocks.py`).
+
+**What a blocked user gets.** Every request with the identity of a blocked
+user, on any route, is answered with **403**, in this form and without `detail`:
+
+```json
+{"error": {"code": "user_blocked", "message": "Your access has been blocked by an admin."}}
+```
+
+The same answer comes when the block arrives while the request is under way
+and it would start a turn, a Deep Research job or an approved action. When
+the copy cannot be read, requests with an identity get **503** with the code
+`block_state_unknown`. Requests without a user are not affected.
+
+**What a block stops.**
+
+| Work | What happens |
+|---|---|
+| Running answers, watched or in the background | end at once. The question and the text so far are saved, and end with `_(stream interrupted: access blocked)_` |
+| Deep Research, running or queued | status `cancelled` |
+| Raw `/v1` answers | end |
+| OCR of an upload | stops after the pages it is reading. `reread_scans.py` goes on from there |
+| An approved action whose handler has started | finishes and is recorded. No turn follows; the model hears of it with the user's next message after an unblock |
+| An approved action that has not started | does not run, status `failed` |
+| Cluster jobs | go on. New ones are refused, an admin can cancel them (§4.27a) |
+
+Nothing is deleted, and an unblock restarts nothing.
+
+**Internal routes for the gateway.** Not under `/api`, so no user reaches
+them through the gateway. They need `X-Munin-Gateway-Token` when
+`MUNIN_GATEWAY_TOKEN` is set (else 401), and answer 404 to a request that
+carries an identity header (§2).
+
+- `GET /internal/user-blocks` -> `{"blocked": ["u12"]}`, or 503
+  `block_state_unknown`. A block that is in force but could not be stored is
+  left out, so that the gateway sends it again.
+- `PUT /internal/user-blocks/{key}` with `{"blocked": true}` or
+  `{"blocked": false}` -> 200 `{"user_key": "u12", "blocked": true,
+  "stopped": {"turns": 1, "tasks": 1}}`. For an API key that is still stored under
+  an address, the gateway also sends the address. `stopped` counts the stop signals given
+  and is there for a block only. The answer does not wait for the work to
+  end. Can be repeated. Keys are stored in lower case. 400 `invalid_request`
+  for anything else.
 
 ---
 
