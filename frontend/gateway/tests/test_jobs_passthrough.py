@@ -301,3 +301,30 @@ def test_catch_all_refuses_dot_segments(client, gw_env, upstream, path):
         assert resp.json()["error"]["code"] == "invalid_path"
     assert upstream.calls == []
 
+
+
+@pytest.mark.parametrize("method, path", [
+    ("GET", "/v1/%2e%2e/deepresearch/queue"),
+    ("POST", "/v1/%2E%2E/mcp/call"),
+    ("POST", "/v1/chat/%2e%2e/%2e%2e/mcp/call"),
+    ("GET", "/v1/x/%2e%2e/jobs/options"),
+    ("GET", "/v1/%2e/models"),
+])
+def test_v1_refuses_dot_segments(client, gw_env, upstream, method, path):
+    raw = _add_key(gw_env, "u12")
+    for headers in ({"Authorization": f"Bearer {raw}"}, USER, {}):
+        resp = client.request(method, path, headers=headers)
+        assert resp.status_code == 400, (path, resp.status_code)
+        assert resp.json()["error"]["code"] == "invalid_path"
+    assert upstream.calls == []
+
+
+@pytest.mark.parametrize("method, path", [
+    ("GET", "/v1/jobs"), ("POST", "/v1/jobs"), ("GET", "/v1/jobs/options"), ("GET", "/v1/admin/jobs/status"),
+])
+def test_v1_does_not_reach_the_jobs(client, gw_env, upstream, method, path):
+    """Jobs are for the browser only, whichever address an API key uses."""
+    raw = _add_key(gw_env, "u12")
+    resp = client.request(method, path, headers={"Authorization": f"Bearer {raw}"})
+    assert resp.status_code == 403, (path, resp.status_code)
+    assert upstream.calls == []
