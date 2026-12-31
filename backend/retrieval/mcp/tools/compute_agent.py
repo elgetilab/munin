@@ -135,7 +135,7 @@ async def _handle_withheld(data_handle: Optional[str]) -> bool:
     """Whether the rows behind a handle came from an uploaded document that a
     model may not have now. The code's output reaches the model."""
     import document_access
-    if not data_handle or not document_access.checks_registered():
+    if not data_handle:
         return False
     try:
         with open(os.path.join(EXTRACT_DIR, f"{data_handle}.json")) as f:
@@ -144,6 +144,8 @@ async def _handle_withheld(data_handle: Optional[str]) -> bool:
         return False   # _data_prelude cannot read it either
     if not doc_id:
         return False   # from a paper or a search
+    if not document_access.checks_registered():
+        return doc_id in await document_access.taken_away(document_access.caller(), [doc_id])
     status = await document_access.model_status(document_access.caller(), [doc_id])
     return status.get(doc_id) != "ok"
 

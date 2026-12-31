@@ -64,7 +64,7 @@ OTHER = {"conversation_id": "other chat", "project_id": "other project"}
 async def survey() -> tuple[list[tuple[str, str]], list[str]]:
     """Every (user key, document id) that has a file or points, and the ids of files
     whose user is not known."""
-    points = await asyncio.to_thread(DA._survey_points)
+    points, _ = await asyncio.to_thread(DA._survey_points)
     folders = await asyncio.to_thread(DA._survey_folders)
     if points and not folders:
         raise SystemExit(f"no user folders in {DA.USER_DOCS_DIR}: is it mounted?")

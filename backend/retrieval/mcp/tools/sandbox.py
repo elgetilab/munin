@@ -24,6 +24,7 @@ from typing import Optional
 import httpx
 
 import document_access
+import document_collections
 import labkit_hints
 import results_outline
 import retype_check
@@ -260,10 +261,12 @@ async def drop_withheld_inputs(conv_id: str) -> dict:
     what code prints reaches the model (ADR 0014). Files stay in a chat's
     sandbox after the turn that attached them. Returns fields for the tool's
     result: nothing, ``inputs_note``, or ``error``, and then nothing may run.
-    Without a registered check there is no request at all."""
-    if not document_access.checks_registered():
-        return {}
+    Without a registered check only copies of documents of others count, which the user may
+    not read any more, and before anything was ever shared there is no request at all."""
+    checked = document_access.checks_registered()
     try:
+        if not checked and not await document_collections.ever_used():
+            return {}
         async with httpx.AsyncClient(timeout=SANDBOX_TIMEOUT_S) as client:
             url = f"{SANDBOX_URL}/inputs/{conv_id}"
             r = await client.get(url)
@@ -273,13 +276,16 @@ async def drop_withheld_inputs(conv_id: str) -> dict:
                 return {}
             # A file replaced by another of the same name can live on in the
             # kernel's variables, so its document counts too.
-            status = await document_access.model_status(
-                current_user_email.get(),
-                [d for i in inputs for d in (i.get("document_id"), *i.get("earlier_ids", []))])
-            # One without an id was stored before ids were kept: nobody can be asked.
-            gone = [i["path"] for i in inputs if status.get(i.get("document_id")) != "ok"]
+            ids = {d for i in inputs for d in (i.get("document_id"), *i.get("earlier_ids", []))}
+            if checked:
+                status = await document_access.model_status(current_user_email.get(), ids)
+                # One without an id was stored before ids were kept: nobody can be asked.
+                bad = {d for d in ids if status.get(d) != "ok"}
+            else:
+                bad = await document_access.taken_away(current_user_email.get(), ids)
+            gone = [i["path"] for i in inputs if i.get("document_id") in bad]
             replaced = [i["path"] for i in inputs if i["path"] not in gone
-                        and any(status.get(d) != "ok" for d in i.get("earlier_ids", []))]
+                        and bad & set(i.get("earlier_ids", []))]
             if not gone and not replaced:
                 return {}
             r = await client.request("DELETE", url, json={"paths": gone})
@@ -384,10 +390,12 @@ def _read_file(path: str) -> bytes:
 
 
 async def _uploads_named(user: str, name: str) -> list[str]:
-    """Ids of the user's documents with this file name, newest first. ``inputs/a.csv`` is a.csv."""
+    """Ids of the user's documents with this file name, newest first, or else of shared ones. ``inputs/a.csv`` is a.csv."""
     base = os.path.basename(name).lower()
-    return [i for i, d in (await document_access.own_documents(user)).items()
-            if base and (d["filename"] or "").lower() == base]
+
+    def named(documents: dict) -> list[str]:
+        return [i for i, d in documents.items() if base and (d["filename"] or "").lower() == base]
+    return named(await document_access.own_documents(user)) or named(await document_access.shared_documents(user))
 
 
 _NO_FILE = re.compile(r"No such file or directory: b?['\"]([^'\"\n]{1,300})['\"]")

@@ -239,9 +239,12 @@ class TableSpec:
 TABLES: tuple[TableSpec, ...] = (
     TableSpec("projects", "updated_at"),
     TableSpec("conversations", "updated_at", soft=(("project_id", "projects", "id"),)),
+    # Who may read a collection is one value of its row, so one side's list is taken whole.
+    TableSpec("collections", "updated_at"),
     # A deleted document keeps its row, newer than the live one elsewhere.
     TableSpec("documents", "updated_at", soft=(("conversation_id", "conversations", "id"),
-                                               ("project_id", "projects", "id"))),
+                                               ("project_id", "projects", "id"),
+                                               ("collection_id", "collections", "id"))),
     TableSpec("messages", "created_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("pending_actions", "updated_at", parents=(("conversation_id", "conversations", "id"),)),
     TableSpec("conversation_plans", "updated_at", parents=(("conversation_id", "conversations", "id"),)),

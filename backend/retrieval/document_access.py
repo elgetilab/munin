@@ -14,6 +14,11 @@ folder holds it or whose key is on its index points. That second rule stays for
 good, so nothing depends on ``backfill`` being finished, and files added by an
 older version or by an operator keep working.
 
+A document can be in one collection of its owner (document_collections.py), and then the
+readers of that collection may read it. Its index points carry the collection, not the
+readers, so a change of readers changes no point. The points only narrow the search: every
+hit is judged by the records again. A document without a record is never shared.
+
 May be given to a language model is a right of its own. It equals "may read"
 unless an extension registered a check, which can only withhold.
 
@@ -38,10 +43,12 @@ from datetime import datetime, timezone
 from itertools import islice
 from typing import Any, Iterable, Iterator, Optional
 
+import accounts
 import chat_store
 import doc_index
 import doc_keywords
 import docparse
+import document_collections
 import extension_loader
 from database import get_qdrant
 from doc_index import DocIndex
@@ -98,6 +105,13 @@ class ForModel:
     status: str
     filename: str = ""
     path: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Shared:
+    """Where a document of somebody else comes from, to be shown with it."""
+    owner: str
+    collection: str
 
 
 def caller() -> Optional[str]:
@@ -352,7 +366,8 @@ class IndexFailed(Exception):
 
 # What is filtered by. The type and the time are for the filters of the coming file search:
 # Qdrant's graph takes only those into account that were there when it was built.
-_FILTERED = {1: {"user_email": "keyword", "conversation_id": "keyword", "document_id": "keyword"}}
+_FILTERED = {1: {"user_email": "keyword", "conversation_id": "keyword", "document_id": "keyword",
+                 "collection_id": "keyword"}}
 _FILTERED[2] = {**_FILTERED[1], "project_id": "keyword", "type": "keyword", "upload_time": "datetime"}
 
 
@@ -433,13 +448,22 @@ def _in_every_index(change) -> None:
 
 
 def search_filter(user: str, *, conversation_id: Optional[str] = None,
-                  project_id: Optional[str] = None, document_id: Optional[str] = None):
-    """The only filter for a user's points. It always names the user."""
+                  project_id: Optional[str] = None, document_id: Optional[str] = None,
+                  collections: Iterable[str] = ()):
+    """The only filter for a user's points. It always names the user. ``collections``: or a
+    document in one of these, which are those that shared_collections gave."""
     from qdrant_client.http import models as qm
     wanted = {"user_email": user, "conversation_id": conversation_id,
               "project_id": project_id, "document_id": document_id}
-    return qm.Filter(must=[qm.FieldCondition(key=k, match=qm.MatchValue(value=v))
-                           for k, v in wanted.items() if k == "user_email" or v])
+    must: list = [qm.FieldCondition(key=k, match=qm.MatchValue(value=v))
+                  for k, v in wanted.items() if k == "user_email" or v]
+    if collections := sorted(collections):
+        if conversation_id or project_id:
+            # Both come from the client that uploaded, so somebody else's can name them too.
+            raise ValueError("a chat or a project has only the user's own documents")
+        must[0] = qm.Filter(should=[must[0], qm.FieldCondition(
+            key="collection_id", match=qm.MatchAny(any=collections))])
+    return qm.Filter(must=must)
 
 
 def query_points(question: str, vector: list, where: Any, limit: int) -> list:
@@ -553,17 +577,37 @@ def _owns(row: dict, user: str) -> bool:
     return row["deleted_at"] is None and _norm(row["user_email"]) == _norm(user)
 
 
+async def shared_collections(user: Optional[str]) -> dict[str, dict]:
+    """``{id: collection}`` of others whose documents the user may read."""
+    return await document_collections.readable(user)
+
+
+def _shared_by(row: dict, collections: dict[str, dict]) -> Optional[dict]:
+    """The collection through which a document of somebody else may be read. It counts only
+    if it belongs to the document's owner."""
+    there = collections.get(row["collection_id"] or "")
+    return there if there and row["deleted_at"] is None and there["user_email"] == _norm(row["user_email"]) else None
+
+
 async def _readable(user: Optional[str], ids: Iterable[Any]) -> dict[str, dict]:
-    """Those of ``ids`` the user may read, with what is known about them."""
+    """Those of ``ids`` the user may read, with what is known about them. ``owner`` is whose
+    folder and points it has, ``shared`` the collection if that is somebody else."""
     if not user:
         return {}
     ids = list({i for i in ids if isinstance(i, str) and i})
     rows = await _rows(ids)
     out: dict[str, dict] = {}
+    # Asked for an id that does not exist too, so that the time does not tell them apart.
+    others = ({} if all(i in rows and _owns(rows[i], user) for i in ids)
+              else await shared_collections(user))
     for doc_id in ids:
         row = rows.get(doc_id)
         if row and _owns(row, user):
-            out[doc_id] = row
+            out[doc_id] = {**row, "owner": user, "shared": None}
+            continue
+        if row and (through := _shared_by(row, others)):
+            # Their chat and project are nobody else's business; only a check gets them.
+            out[doc_id] = {**row, "owner": row["user_email"], "shared": through}
             continue
         path = _stored_file(user, doc_id)
         # A check gets the chat and the project, which only the index knows here.
@@ -579,7 +623,8 @@ async def _readable(user: Optional[str], ids: Iterable[Any]) -> dict[str, dict]:
             point = point or {}
             out[doc_id] = {"filename": os.path.basename(path) if path else point.get("filename"),
                            "conversation_id": point.get("conversation_id"),
-                           "project_id": point.get("project_id"), "unsure": unsure}
+                           "project_id": point.get("project_id"), "unsure": unsure,
+                           "owner": user, "shared": None}
     return out
 
 
@@ -588,13 +633,55 @@ async def may_read(user: Optional[str], doc_id: Any) -> bool:
 
 
 async def may_manage(user: Optional[str], doc_id: Any) -> bool:
-    """Delete, and later share. The owner's right, like reading, until sharing exists."""
-    return await may_read(user, doc_id)
+    """Delete it, or take it out of its collection: the owner, and an admin if it is shared."""
+    return await _manager_of(user, doc_id) is not None
+
+
+async def _manager_of(user: Optional[str], doc_id: Any) -> Optional[str]:
+    """The key of the document's owner if ``user`` may manage it."""
+    if not user or not isinstance(doc_id, str):
+        return None
+    info = (await _readable(user, [doc_id])).get(doc_id)
+    if info and not info["shared"]:
+        return user
+    row = (await _rows([doc_id])).get(doc_id)
+    if row is None or row["deleted_at"] is not None or not row["collection_id"]:
+        return None
+    try:
+        there = await document_collections.manageable(user, row["collection_id"])
+    except document_collections.NotFound:
+        return None
+    return row["user_email"] if _shared_by(row, {there["id"]: there}) else None
+
+
+async def readable(user: Optional[str], ids: Iterable[Any]) -> set[str]:
+    """Those of ``ids`` the user may read, own and shared ones. For hits of a search that
+    included collections."""
+    return set(await _readable(user, ids))
+
+
+async def shared_from(user: Optional[str], ids: Iterable[Any]) -> dict[str, Shared]:
+    """For those of ``ids`` that belong to somebody else: whose they are, by name."""
+    found = {i: d for i, d in (await _readable(user, ids)).items() if d["shared"]}
+    names = {}
+    for key in {d["owner"] for d in found.values()}:
+        account = await accounts.known(key)
+        names[key] = account.name if account and account.name else "another user"
+    return {i: Shared(names[d["owner"]], d["shared"]["name"]) for i, d in found.items()}
+
+
+async def taken_away(user: Optional[str], ids: Iterable[Any]) -> set[str]:
+    """Those of ``ids`` that belong to somebody else and that the user may not read now. For
+    copies made when it was allowed. An own document that was deleted is not among them."""
+    rows = await _rows(ids)
+    others = {i for i, r in rows.items() if not user or _norm(r["user_email"]) != _norm(user)}
+    return others - await readable(user, others) if others else set()
 
 
 async def drop_unreadable(user: str, ids: Iterable[Any]) -> list:
-    """Of ids that this user's index filter or folder gave, those still readable:
-    the index and the disk can lag behind a deletion."""
+    """Of ids that this user's index filter or folder gave, those still there: the index
+    and the disk can lag behind a deletion. Only for a filter without collections: an id
+    without a record passes, because the filter named the user."""
     ids = list(ids)
     rows = await _rows(ids)
     return [i for i in ids if i not in rows or _owns(rows[i], user)]
@@ -615,9 +702,25 @@ async def own_documents(user: str) -> dict[str, dict]:
     return dict(sorted(out.items(), key=lambda d: (d[1]["created_at"], d[0]), reverse=True))
 
 
+async def shared_documents(user: str) -> dict[str, dict]:
+    """The same for documents of others that the user may read, newest first."""
+    others = await shared_collections(user)
+    ids = list(others)
+    out: dict[str, dict] = {}
+    db = await chat_store.get_db()
+    for start in range(0, len(ids), 500):
+        part = ids[start:start + 500]
+        cur = await db.execute(
+            f"SELECT * FROM documents WHERE collection_id IN ({','.join('?' * len(part))})", part)
+        out.update({r["id"]: {"filename": r["filename"], "project_id": None, "created_at": r["created_at"]}
+                    for r in map(dict, await cur.fetchall()) if _shared_by(r, others)})
+    return dict(sorted(out.items(), key=lambda d: (d[1]["created_at"], d[0]), reverse=True))
+
+
 async def file_path(user: Optional[str], doc_id: Any) -> Optional[str]:
     """The stored file, for the user and for indexing. Not for a model."""
-    return _stored_file(user, doc_id) if await may_read(user, doc_id) else None
+    info = (await _readable(user, [doc_id])).get(doc_id) if isinstance(doc_id, str) else None
+    return _stored_file(info["owner"], doc_id) if info else None
 
 
 # ==============================================================================
@@ -690,17 +793,17 @@ async def for_model(user: Optional[str], ids: Iterable[Any]) -> dict[Any, ForMod
     out = {i: ForModel("missing") for i in ids}
     paths: dict[str, Optional[str]] = {}
     for doc_id, info in known.items():
-        path = _stored_file(user, doc_id)
+        path = _stored_file(info["owner"], doc_id)
         if not path and "id" in info:
             # A record alone is not content: an older version deleted it, say.
             try:
-                if await asyncio.to_thread(_one_point, user, doc_id) is None:
+                if await asyncio.to_thread(_one_point, info["owner"], doc_id) is None:
                     continue
             except IndexFailed:
                 continue
         paths[doc_id] = path
     allowed = await _allowed(user or "", [
-        Document(id=i, filename=known[i]["filename"] or "", owner_id=user or "",
+        Document(id=i, filename=known[i]["filename"] or "", owner_id=known[i]["owner"],
                  conversation_id=known[i]["conversation_id"], project_id=known[i]["project_id"])
         # Asked without its chat and project, a check that goes by them could say yes.
         for i in paths if not known[i].get("unsure")])
@@ -794,6 +897,8 @@ async def add_points(user: str, doc_id: str, index: DocIndex, points: Iterable,
     if row is not None and row["project_id"] != (project_id or None):
         await asyncio.to_thread(_file_points, index.collection,
                                 search_filter(user, document_id=doc_id), row["project_id"])
+    if row is not None and row["collection_id"]:
+        await _mark_points(doc_id, (index,))
     if failed:
         raise failed
     return n
@@ -862,26 +967,120 @@ async def delete(user: Optional[str], doc_id: Any) -> bool:
     if not user or not _valid_id(doc_id):
         return False
     row = (await _rows([doc_id])).get(doc_id)
+    owner = user
     if row is None or row["deleted_at"] is None:
-        if not await may_manage(user, doc_id):
+        owner = await _manager_of(user, doc_id)
+        if owner is None:
             return False
         # A mark for an id that two users hold would hide the other's file.
-        if row is not None or not await asyncio.to_thread(_held_by_others, user, doc_id):
+        if row is not None or not await asyncio.to_thread(_held_by_others, owner, doc_id):
             now = _iso()
             async with chat_store.write_txn() as db:
                 # An upsert: the backfill may have added the row since.
                 await db.execute(
                     "INSERT INTO documents (id, user_email, filename, created_at, updated_at, deleted_at) "
                     "VALUES (?,?,'',?,?,?) ON CONFLICT(id) DO UPDATE SET filename = '', "
-                    "conversation_id = NULL, project_id = NULL, updated_at = excluded.updated_at, "
+                    "conversation_id = NULL, project_id = NULL, collection_id = NULL, "
+                    "updated_at = excluded.updated_at, "
                     "deleted_at = excluded.deleted_at "
                     "WHERE user_email = excluded.user_email AND deleted_at IS NULL",
-                    (doc_id, _norm(user), now, now, now))
+                    (doc_id, _norm(owner), now, now, now))
     elif _norm(row["user_email"]) != _norm(user):
         return False
     # From here on nobody sees it, whatever happens to the content.
-    await asyncio.to_thread(_remove_content, user, doc_id)
+    await asyncio.to_thread(_remove_content, owner, doc_id)
     return True
+
+
+# ==============================================================================
+# Collections: which documents are in them
+# ==============================================================================
+
+async def _mark_points(doc_id: str, indexes: Optional[tuple[DocIndex, ...]] = None) -> None:
+    """Write the document's collection onto its points, in every index or in those given. A
+    failure leaks nothing: the points only narrow the search. The next start corrects them."""
+    from qdrant_client.http import models as qm
+    if get_qdrant() is None:
+        return
+
+    def write(owner: str, value: Optional[str]) -> None:
+        where = search_filter(owner, document_id=doc_id) if value else qm.Filter(
+            must=[qm.FieldCondition(key="document_id", match=qm.MatchValue(value=doc_id))])
+
+        def change(collection: str) -> None:
+            _file_points(collection, where, value, "collection_id")
+        if indexes is None:
+            _in_every_index(change)
+        else:
+            for index in indexes:
+                change(index.collection)
+
+    try:
+        while True:     # until it is what the record says: two changes can cross here
+            row = (await _rows([doc_id])).get(doc_id)
+            value = row["collection_id"] if row else None
+            await asyncio.to_thread(write, row["user_email"] if row else "", value)
+            row = (await _rows([doc_id])).get(doc_id)
+            if (row["collection_id"] if row else None) == value:
+                return
+    except Exception as e:
+        logger.warning("the points of %s do not know their collection yet: %s", doc_id, type(e).__name__)
+
+
+async def put_into(user: str, doc_id: Any, collection_id: str) -> bool:
+    """Put an own document into an own collection, out of the one it was in. False if there
+    is no such document or collection of this user, or the document has no record yet."""
+    if not user or not _valid_id(doc_id) or not isinstance(collection_id, str):
+        return False
+    me = _norm(user)
+    async with chat_store.write_txn() as db:
+        cur = await db.execute(
+            "UPDATE documents SET collection_id = ?, updated_at = ? WHERE id = ? AND user_email = ? "
+            "AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM collections WHERE id = ? AND user_email = ? "
+            "AND deleted_at IS NULL)", (collection_id, _iso(), doc_id, me, collection_id, me))
+        done = cur.rowcount == 1
+    if done:
+        await _mark_points(doc_id)
+    return done
+
+
+async def take_out(user: str, doc_id: Any) -> bool:
+    """Take a document out of its collection: it is private again."""
+    owner = await _manager_of(user, doc_id)
+    if owner is None:
+        return False
+    async with chat_store.write_txn() as db:
+        await db.execute("UPDATE documents SET collection_id = NULL, updated_at = ? WHERE id = ? "
+                         "AND user_email = ? AND deleted_at IS NULL", (_iso(), doc_id, _norm(owner)))
+    await _mark_points(doc_id)
+    return True
+
+
+async def delete_collection(user: str, collection_id: str) -> None:
+    """Delete a collection. Its documents stay, private. Raises document_collections.NotFound."""
+    row = await document_collections.manageable(user, collection_id)
+    now = _iso()
+    async with chat_store.write_txn() as db:
+        await db.execute("UPDATE collections SET deleted_at = ?, updated_at = ?, readers = '[]' WHERE id = ?",
+                         (now, now, row["id"]))
+        cur = await db.execute("SELECT id FROM documents WHERE collection_id = ?", (row["id"],))
+        ids = [r["id"] for r in await cur.fetchall()]
+        await db.execute("UPDATE documents SET collection_id = NULL, updated_at = ? WHERE collection_id = ?",
+                         (now, row["id"]))
+    for doc_id in ids:
+        await _mark_points(doc_id)
+
+
+async def _correct_points(on_points: set[tuple[str, str]]) -> int:
+    """Points whose collection is not what the record says, because the index did not answer
+    when it changed. ``on_points``: (document id, collection). Returns for how many documents."""
+    cur = await (await chat_store.get_db()).execute(
+        "SELECT id, collection_id FROM documents WHERE collection_id IS NOT NULL")
+    recorded = {(r["id"], r["collection_id"]) for r in await cur.fetchall()}
+    # Those of a record are all written again: some of a document's points can be missing.
+    for doc_id in {i for i, _ in recorded | on_points}:
+        await _mark_points(doc_id)
+    return len({i for i, _ in recorded ^ on_points})
 
 
 async def unfile_project(user: str, project_id: str) -> None:
@@ -902,16 +1101,19 @@ async def unfile_project(user: str, project_id: str) -> None:
 # Records for documents from before the table
 # ==============================================================================
 
-def _survey_points() -> dict[str, dict[str, dict]]:
-    """``{document id: {user key as stored: payload}}`` over every index. Raises if
-    one cannot be read to its end."""
+def _survey_points() -> tuple[dict[str, dict[str, dict]], set[tuple[str, str]]]:
+    """``{document id: {user key as stored: payload}}`` over every index, and every
+    (document id, collection) on a point. Raises if an index cannot be read to its end."""
     out: dict[str, dict[str, dict]] = {}
-    fields = ["document_id", "user_email", "filename", "conversation_id", "project_id", "upload_time"]
+    collections: set[tuple[str, str]] = set()
+    fields = ["document_id", "user_email", "filename", "conversation_id", "project_id", "upload_time", "collection_id"]
     for index in _existing():
         for p in scroll_points(fields=fields, page=1000, index=index):
             if _valid_id(p.get("document_id")) and isinstance(p.get("user_email"), str):
                 out.setdefault(p["document_id"], {}).setdefault(p["user_email"], p)
-    return out
+                if p.get("collection_id"):
+                    collections.add((p["document_id"], p["collection_id"]))
+    return out, collections
 
 
 def _survey_folders() -> dict[str, dict[str, str]]:
@@ -963,7 +1165,7 @@ async def backfill() -> dict[str, int]:
         # it would lose them.
         logger.warning("documents backfill: no index, will try at the next start")
         return {}
-    points = await asyncio.to_thread(_survey_points)
+    points, in_collections = await asyncio.to_thread(_survey_points)
     folders = await asyncio.to_thread(_survey_folders)
     if points and not folders:
         # Looks like a missing mount. Owners would be taken from the index alone.
@@ -1023,6 +1225,8 @@ async def backfill() -> dict[str, int]:
                 cur = await txn.execute("UPDATE documents SET user_email = ? WHERE id = ? "
                                         "AND user_email = ? AND deleted_at IS NULL", values)
                 counts["owner_corrected"] += cur.rowcount
+    if corrected := await _correct_points(in_collections):
+        counts["collections_corrected"] = corrected
     if swept := await asyncio.to_thread(_sweep_parsed):
         counts["texts_removed"] = swept
     logger.info("documents backfill: %s", dict(counts) or "nothing to do")

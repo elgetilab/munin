@@ -970,6 +970,15 @@ SEARCH_FAILED = (
 )
 
 
+async def mark_shared(user_email: str, hits: list[dict]) -> None:
+    """Say with each hit from somebody else's document whose it is."""
+    whose = await document_access.shared_from(user_email, [h["document_id"] for h in hits])
+    for h in hits:
+        if of := whose.get(h["document_id"]):
+            h.pop("project_id", None)       # the owner's
+            h.update(shared_by=of.owner, collection=of.collection)
+
+
 FILE_DEPTH = 400        # passages looked at to find enough different documents
 
 
@@ -1008,6 +1017,9 @@ async def search_user_docs(
     Passages of a document that may not be given to a model are left out, and
     ``withheld`` and ``note`` say so. If the project search found only such
     passages, that is the answer: other documents do not stand in for them.
+
+    Documents that others share with the user are searched too, except in a chat or
+    project, which have only own documents. ``shared_by`` and ``collection`` mark them.
     """
     if not query:
         return {"results": [], "sources_used": []}
@@ -1019,11 +1031,13 @@ async def search_user_docs(
             raise document_access.IndexFailed("no index or no encoder")
         # Withheld passages must not push out the others, so look further then.
         limit = max(50, 5 * top_k) if by_file or document_access.checks_registered() else top_k
+        shared = [] if conversation_id else list(await document_access.shared_collections(user_email))
 
         def _query(with_project: Optional[str], limit: int) -> list[dict]:
             vector = encoder.encode(index.query_prefix + query).tolist()
             where = document_access.search_filter(
-                user_email, conversation_id=conversation_id, project_id=with_project, document_id=document_id)
+                user_email, conversation_id=conversation_id, project_id=with_project, document_id=document_id,
+                collections=() if with_project else shared)
             out = []
             for hit in document_access.query_points(query, vector, where, limit):
                 payload = hit.payload or {}
@@ -1053,13 +1067,15 @@ async def search_user_docs(
             if by_file and len(found[0]) < top_k:
                 # Long documents can fill the list with their passages.
                 found = await _look(with_project, FILE_DEPTH)
+            if shared and not with_project:
+                await mark_shared(user_email, found[0])
             return found
 
         async def _look(with_project: Optional[str], limit: int) -> tuple[list[dict], dict]:
             hits = await asyncio.to_thread(_query, with_project, limit)
             ids = [h["document_id"] for h in hits]
             if not document_access.checks_registered():
-                readable = set(await document_access.drop_unreadable(user_email, ids))
+                readable = await document_access.readable(user_email, ids)
                 return best([h for h in hits if h["document_id"] in readable]), {}
             status = await document_access.model_status(user_email, ids)
             withheld: dict[str, str] = {}

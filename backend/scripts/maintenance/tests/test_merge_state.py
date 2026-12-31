@@ -157,6 +157,27 @@ def test_document_records_merge_and_a_deletion_wins(pair, capsys):
         ("doc_000000000003", "no-such-chat", None), ("doc_000000000004", None, day(3))]
 
 
+def test_who_may_read_a_collection_comes_from_one_side_whole(pair, capsys):
+    """A reader taken away on the newer side must not come back from the older one."""
+    src, tgt, tmp = pair
+
+    def add(c, readers, updated):
+        c.execute("INSERT INTO collections VALUES ('col_000000000001', 'u1', 'n', ?, '2026-11-01T00:00:00Z', ?, NULL)",
+                  (readers, updated))
+    with conn(src) as c:
+        add(c, '["g1", "u2"]', "2026-11-02T00:00:00Z")
+        c.execute("INSERT INTO documents (id, user_email, filename, created_at, updated_at, collection_id) VALUES "
+                  "('doc_000000000001', 'u1', 'f.pdf', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 'col_000000000001')")
+    with conn(tgt) as c:
+        add(c, '["g1"]', "2026-11-03T00:00:00Z")
+    code, rep = run(capsys, *db_args(src, tgt, tmp))
+    assert rep["refused"] == ["collections: 1 conflicting rows"]
+    code, rep = run(capsys, *db_args(src, tgt, tmp, "--on-conflict", "newer-wins", "--apply"))
+    assert code == 0 and rep["result"] == "merged", rep
+    assert conn(tgt).execute("SELECT readers FROM collections").fetchall() == [('["g1"]',)]
+    assert conn(tgt).execute("SELECT collection_id FROM documents").fetchall() == [("col_000000000001",)]
+
+
 def test_a_document_record_the_target_added_itself_is_no_conflict(pair, capsys):
     """Files and points are merged first. If the service starts before the rows
     are, it adds records with other times and without what only the upload knew."""
@@ -164,7 +185,7 @@ def test_a_document_record_the_target_added_itself_is_no_conflict(pair, capsys):
 
     def add(c, n, day, chat=None, project=None, name="f.pdf", deleted=False):
         at = f"2026-11-0{day}T00:00:00Z"
-        c.execute("INSERT INTO documents VALUES (?, 'a@example.org', ?, ?, ?, ?, ?, ?)",
+        c.execute("INSERT INTO documents VALUES (?, 'a@example.org', ?, ?, ?, ?, ?, ?, NULL)",
                   (f"doc_{n:012x}", name, chat, project, at, at, at if deleted else None))
     rows = {        # source, target, what the target has afterwards
         1: (("c", "p"), ("c", "p"), ("c", "p")),        # only the times differ

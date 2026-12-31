@@ -139,7 +139,8 @@ async def _exact(user: str, query: str, files: int, project_id: Optional[str], d
         phrase = doc_reading.wanted(query)
     except ValueError as e:
         return {"results": [], "error": str(e)}
-    known = {document_id: {"project_id": None}} if document_id else await document_access.own_documents(user)
+    known = {document_id: {"project_id": None}} if document_id else {
+        **await document_access.own_documents(user), **await document_access.shared_documents(user)}
     allowed = await document_access.for_model(user, known)
     # Those of the project first: the time may not be enough for all.
     order = sorted(known, key=lambda i: not project_id or known[i]["project_id"] != project_id)
@@ -194,7 +195,9 @@ async def _exact(user: str, query: str, files: int, project_id: Optional[str], d
     if withheld := [(i, d.filename) for i, d in allowed.items() if d.status == "withheld"]:
         out["withheld"] = [{"document_id": i, "filename": n} for i, n in withheld[:10]]
         out["note_withheld"] = f"{len(withheld)} documents were not searched. {document_access.WITHHELD}"
-    out["results"] = _that_fit(hits[:files], out)
+    hits = hits[:files]
+    await document_store.mark_shared(user, hits)
+    out["results"] = _that_fit(hits, out)
     return out
 
 
@@ -363,6 +366,16 @@ async def list_documents(limit: int = _LIST_LIMIT_DEFAULT) -> dict:
             f"({', '.join(hidden[:5])}). It was left out when the file was read. Tell the user when "
             f"they ask about the file."
         )
+    # A list of its own: the counts and notes above are about the user's own files.
+    if shared := await document_access.shared_documents(user_email):
+        ids = list(shared)[:limit]
+        whose = await document_access.shared_from(user_email, ids)
+        now = await document_access.model_status(user_email, ids)
+        out["shared_with_user"] = [
+            {"document_id": i, "filename": shared[i]["filename"], "shared_by": whose[i].owner,
+             "collection": whose[i].collection, **({"withheld": True} if now.get(i) == "withheld" else {})}
+            for i in ids if i in whose]
+        out["shared_total"] = len(shared)
     if total == 0 and answered:
         # Say what an empty result MEANS. The store being genuinely empty and
         # the tool being unable to see it are different situations, and the

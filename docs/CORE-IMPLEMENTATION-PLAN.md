@@ -512,9 +512,14 @@ blocking it.
   the table and its states, `action_runner.py` runs an approved action. How to write such a
   tool: [EXTENSIONS.md](EXTENSIONS.md). Routes and states:
   [BACKEND-API.md](../shared/docs/BACKEND-API.md) 4.11i. No core tool is external.
-- **D4** ([ADR 0014](adr/0014-document-access.md)): the full group list travels from auth
-  through Caddy and the gateway. It joins the headers stripped from clients. Rights are
-  read again on every tool call.
+- **D4** ([ADR 0014](adr/0014-document-access.md)), in two steps. Rights are read again on every
+  tool call.
+  1. Built 2026-12-31: numbers for groups in auth, collections and their readers
+     (`document_collections.py`), the group lookup (`accounts.py`), and the rule in
+     `document_access.py`. `test_document_sharing.py` tries every path for every way to share
+     and to end it. There is no route yet, so nobody can share.
+  2. Next, before D5: text of shared documents stays out of hosted fallback and the weekly
+     review. **No route that shares may be added before this.**
 - **D5** waits for D3, because a shared file can carry hidden instructions into another
   user's chat.
 - **D6, D7** ([ADR 0016](adr/0016-embedded-mode.md)): the Playwright suite runs at `/`
@@ -675,22 +680,22 @@ document may be given to the model. There is no route that opens a stored file f
 | Upload | `main.py` route, `document_store.upload_document` | `new_document` writes the record, then the folder; `add_points` | |
 | Cancel upload | `main.py` route | `delete` | |
 | List for the user | `document_store.list_documents` | `scan_folder`, `scroll_points`, `drop_unreadable` | |
-| List for the model | `mcp/tools/documents.py` `list_documents` | the same, then `model_status` for the page shown | marks |
+| List for the model | `mcp/tools/documents.py` `list_documents` | the same, then `model_status` for the page shown; `shared_documents` as a list of its own | marks |
 | Delete | `main.py` route | `delete` | |
-| Search | `document_store.search_user_docs` | `query_points`, then `model_status` for all hits | yes |
-| Exact search | `mcp/tools/documents.py` `_exact`, `document_store.search_texts` | `own_documents`, `for_model` for all of them, then `load_parsed`; `for_model` again at the end | yes |
+| Search | `document_store.search_user_docs` | `shared_collections` for the filter, `query_points`, then `readable` or `model_status` for all hits; `shared_from` names the owner | yes |
+| Exact search | `mcp/tools/documents.py` `_exact`, `document_store.search_texts` | `own_documents` and `shared_documents`, `for_model` for all of them, then `load_parsed`; `for_model` again at the end | yes |
 | Project count, unfile | `document_store.count_project_documents`, `main.py` route | `scroll_points` and `drop_unreadable`; `unfile_project` | |
 | Attach text, image, data file, `document:` image | `chat_service._resolve_user_content_images` | one `for_model` for all blocks | yes |
 | Pasted image | the same | stored, then `for_model` for the new id | yes |
 | Copy into the sandbox, reader hint, retyping hint | `chat_service._attach_to_sandbox` | gets the path from the row above, sends the document id along | yes |
 | Copy of an earlier upload for code | `mcp/tools/sandbox.py` `bring_documents` | `for_model` for all ids, and `own_documents` for a file name; the row below asks again | yes |
-| Before code runs | `mcp/tools/sandbox.py` `drop_withheld_inputs`, used by `run_python`, `edit_python`, `compute`, `compile_latex` | `model_status` for the inputs and the files they replaced | yes |
+| Before code runs | `mcp/tools/sandbox.py` `drop_withheld_inputs`, used by `run_python`, `edit_python`, `compute`, `compile_latex` | `model_status` for the inputs and the files they replaced; without a check `taken_away` | yes |
 | `view_attachment` | `mcp/tools/documents.py` | `model_path` | yes |
 | Its image, read again | `vision.build_view_attachment_followup` | `for_model` for all ids | yes |
 | `transcribe_equation` | `mcp/tools/equation.py` | `model_path` | yes |
 | `source` with a document | `mcp/tools/source.py` `_fetch_user_document` | `model_path`, then the text of that file | yes |
 | `source` with mode `text` | `mcp/tools/source.py` `_read_part` | `for_model` at every part, then the stored text | yes |
-| `compute` with rows extracted from a document | `mcp/tools/compute_agent.py` `_handle_withheld` | `model_status` for `provenance.document_id` | yes |
+| `compute` with rows extracted from a document | `mcp/tools/compute_agent.py` `_handle_withheld` | `model_status` for `provenance.document_id`; without a check `taken_away` | yes |
 | OCR task | `document_store.ocr_and_embed` | `file_path`, `add_points` | |
 | OCR cache | `doc_ocr.ocr_pdf`, `document_store._ocr_copy` | `ocr_cache_path`: found only by the hash of bytes one already has | |
 | Stored text | `document_store.parsed`, `parse_again` | `load_parsed`, `save_parsed`: take the path that one of the calls above handed out | |

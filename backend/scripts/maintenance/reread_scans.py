@@ -43,7 +43,7 @@ FIELDS = ["conversation_id", "project_id", "upload_time"]
 async def documents() -> tuple[list[tuple[str, str, str]], int]:
     """(user key, document id, file) of every PDF, and how many have no known user."""
     folders = await asyncio.to_thread(DA._survey_folders)
-    points = await asyncio.to_thread(DA._survey_points)
+    points, _ = await asyncio.to_thread(DA._survey_points)
     db = await chat_store.get_db()
     keys = [r[0] for r in await (await db.execute(" UNION ".join(
         f"SELECT user_email FROM {t}" for t in ("documents", "conversations", "projects")))).fetchall() if r[0]]

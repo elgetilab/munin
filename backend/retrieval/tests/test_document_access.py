@@ -73,7 +73,7 @@ def test_a_version_2_database_is_upgraded_and_keeps_its_data():
         await (await chat_store.get_db()).execute("PRAGMA user_version = 2")
         await chat_store.close_db()
         await chat_store.init_db()
-        assert (await t.rows("PRAGMA user_version"))[0]["user_version"] == 3
+        assert (await t.rows("PRAGMA user_version"))[0]["user_version"] == 4
         assert len(await t.rows("SELECT * FROM messages")) == 1
         assert await t.snapshot() == EXPECTED
     t.run(body)
@@ -126,7 +126,7 @@ def test_what_a_record_says():
         await DA.backfill()
         rows = {r["id"]: r for r in await t.rows()}
         assert rows[doc(1)] == {"id": doc(1), "user_email": ANN, "filename": "ann-paper.txt",
-                                "conversation_id": "c-ann", "project_id": "p-ann", "deleted_at": None,
+                                "conversation_id": "c-ann", "project_id": "p-ann", "deleted_at": None, "collection_id": None,
                                 "created_at": "2026-10-01T00:00:00Z", "updated_at": "2026-10-01T00:00:00Z"}
         assert rows[doc(2)]["created_at"] == "2023-11-14T22:13:22Z", "the file's own time"
         assert rows[doc(5)]["project_id"] is None, "that project is gone"

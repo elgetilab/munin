@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Schema version of chats.db, kept in PRAGMA user_version (0: before 1.1.0).
 # Raise it with every schema change, together with the migration in init_db.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 CHATS_DB_PATH = os.getenv("CHATS_DB_PATH", "/data/chats.db")
 
 # How long a write waits for another process's lock (the eval instance or a
@@ -321,12 +321,25 @@ async def init_db() -> aiosqlite.Connection:
             project_id      TEXT,
             created_at      TEXT NOT NULL,
             updated_at      TEXT NOT NULL,
-            deleted_at      TEXT                -- set: gone for everybody. The row stays, so
+            deleted_at      TEXT,               -- set: gone for everybody. The row stays, so
                                                 -- nothing that still runs can bring it back
+            collection_id   TEXT                -- schema 4: whose readers may read it too
         );
 
         CREATE INDEX IF NOT EXISTS idx_documents_user
             ON documents(user_email, created_at DESC);
+
+        -- Schema 4: collections of documents and who may read them (document_collections.py).
+        CREATE TABLE IF NOT EXISTS collections (
+            id              TEXT PRIMARY KEY,   -- col_<12 hex>
+            user_email      TEXT NOT NULL,      -- owner: the account key
+            name            TEXT NOT NULL,
+            readers         TEXT NOT NULL DEFAULT '[]', -- JSON: "u12", "g3", "everyone". One value,
+                                                -- so that merging two stores takes one side whole
+            created_at      TEXT NOT NULL,
+            updated_at      TEXT NOT NULL,
+            deleted_at      TEXT
+        );
         """
     )
 
@@ -401,6 +414,14 @@ async def init_db() -> aiosqlite.Connection:
         await _db.execute(
             "ALTER TABLE messages ADD COLUMN persona TEXT"
         )
+
+    cur = await _db.execute("PRAGMA table_info(documents)")
+    if "collection_id" not in {row["name"] for row in await cur.fetchall()}:
+        await _db.execute("ALTER TABLE documents ADD COLUMN collection_id TEXT")
+    await _db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_documents_collection "
+        "ON documents(collection_id) WHERE collection_id IS NOT NULL"
+    )
 
     # One-off cleanup of proposals orphaned before delete_conversation started
     # removing them. Idempotent, and a no-op on every restart after the first.

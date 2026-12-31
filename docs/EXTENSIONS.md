@@ -97,7 +97,8 @@ munin_ext.register_document_check(may_go_to_model)   # in register()
 ```
 
 - **It can only withhold.** Munin asks about documents the user may read, never about
-  others. The user still lists and deletes a withheld document, and the model is told that
+  others. Of a document that somebody shares with the user, `owner_id` is that person's key.
+  The user still lists and deletes a withheld document, and the model is told that
   it is withheld.
 - **Only `True` lets a document through.** An exception, a missing id, any other value or no
   answer within 3 seconds withholds. Several checks run at the same time and all must agree.
