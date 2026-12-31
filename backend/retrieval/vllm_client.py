@@ -46,6 +46,7 @@ from metrics import observe_vllm_request
 logger = logging.getLogger(__name__)
 
 import llm_roles
+import own_model
 from llm_roles import current_turn_model, llm_for, with_model
 from mcp.context import current_sse_emitter
 
@@ -71,6 +72,8 @@ class VLLMRequestError(RuntimeError):
     def __init__(self, msg: str = "", *, transient: bool = False, reason: str = "",
                  status: Optional[int] = None):
         super().__init__(msg)
+        # A call with shared text, which did not go to the hosted fallback (own_model.py).
+        self.own_model_only = False
         self.transient = transient
         # Upstream HTTP status when the failure was one, for
         # user_error_message (the message itself carries the raw body).
@@ -94,6 +97,8 @@ def user_error_message(exc: BaseException) -> tuple[str, str]:
     """(message, reason) to show for a failed model call. Never includes
     the upstream response body."""
     status = getattr(exc, "status", None)
+    if getattr(exc, "own_model_only", False):
+        return own_model.UNAVAILABLE, own_model.REASON
     if status in (401, 403):
         return USER_ERROR_UNAVAILABLE, "llm_unavailable"
     if status in (429, 502, 503, 504, 529) or getattr(exc, "transient", False):
@@ -118,6 +123,19 @@ def _profiles(role: Optional[str]) -> list:
             tm.calls += 1
             p = tm.profile
     return [p] if p.is_default else [p, llm_for(None)]
+
+
+async def _allowed(role: Optional[str]) -> tuple[list, bool]:
+    """The profiles for this call, and whether it was kept from the hosted fallback."""
+    profiles = _profiles(role)
+    if not await own_model.required():
+        return profiles, False
+    profiles = own_model.profiles(profiles)
+    if not profiles:
+        error = VLLMRequestError("no own model for a call with shared text")
+        error.own_model_only = True
+        raise error
+    return profiles, own_model.has_fallback()
 
 
 def _merge(body: dict, extra: dict) -> dict:
@@ -329,7 +347,7 @@ async def vllm_post_json(
     None sends to the default backbone with the body untouched. A role mapped
     to another model falls back to the default backbone once that model's
     retries are exhausted."""
-    profiles = _profiles(role)
+    profiles, kept_back = await _allowed(role)
     for i, prof in enumerate(profiles):
         sem = None
         try:
@@ -342,6 +360,7 @@ async def vllm_post_json(
                                          purpose=purpose, **kw)
         except VLLMRequestError as e:
             if not e.transient or i + 1 == len(profiles):
+                e.own_model_only = kept_back and e.transient
                 raise
             _log_fallback(role, prof, e)
         finally:
@@ -465,7 +484,7 @@ async def vllm_post_stream(
 
     ``role`` as in ``vllm_post_json``: the fallback to the default backbone
     happens only before the first line is yielded."""
-    profiles = _profiles(role)
+    profiles, kept_back = await _allowed(role)
     committed = False
     for i, prof in enumerate(profiles):
         sem = None
@@ -480,6 +499,7 @@ async def vllm_post_stream(
                 return
         except VLLMRequestError as e:
             if committed or not e.transient or i + 1 == len(profiles):
+                e.own_model_only = kept_back and e.transient and not committed
                 raise
             _log_fallback(role, prof, e)
         finally:

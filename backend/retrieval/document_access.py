@@ -50,6 +50,7 @@ import doc_keywords
 import docparse
 import document_collections
 import extension_loader
+import own_model
 from database import get_qdrant
 from doc_index import DocIndex
 from extension_loader import Document
@@ -785,9 +786,23 @@ def _forget(task: asyncio.Task) -> None:
         task.exception()     # read it, or asyncio logs it as never retrieved
 
 
-async def for_model(user: Optional[str], ids: Iterable[Any]) -> dict[Any, ForModel]:
+async def handed_over(user: Optional[str], ids: Iterable[Any]) -> None:
+    """The running chat gets text or images of these documents. If one is shared, or was saved
+    from a chat with shared text, hosted models do not get this chat from now on. Await it
+    before the text goes anywhere; for_model does, unless it is told that none will."""
+    ids = [i for i in ids if isinstance(i, str)]
+    if user and ids and await _with_shared_text(await _readable(user, ids)):
+        await own_model.mark(user)
+
+
+async def _with_shared_text(known: dict[str, dict]) -> set[str]:
+    return {i for i, d in known.items() if d["shared"]} | await own_model.marked_documents(known)
+
+
+async def for_model(user: Optional[str], ids: Iterable[Any], text: bool = True) -> dict[Any, ForModel]:
     """For each id, whether a language model may get it, and the file if so.
-    One question to the checks, however many documents."""
+    One question to the checks, however many documents. ``text`` False: only to know it. Then
+    whoever shows a part of one calls handed_over."""
     ids = list(dict.fromkeys(i for i in ids if isinstance(i, str)))
     known = await _readable(user, ids)
     out = {i: ForModel("missing") for i in ids}
@@ -807,6 +822,11 @@ async def for_model(user: Optional[str], ids: Iterable[Any]) -> dict[Any, ForMod
                  conversation_id=known[i]["conversation_id"], project_id=known[i]["project_id"])
         # Asked without its chat and project, a check that goes by them could say yes.
         for i in paths if not known[i].get("unsure")])
+    if paths and (sensitive := await _with_shared_text({i: known[i] for i in paths})):
+        if own_model.address() is None:
+            allowed = allowed - sensitive       # only a hosted model answers here
+        elif text and allowed & sensitive:
+            await own_model.mark(user)
     for doc_id, path in paths.items():
         name = known[doc_id]["filename"] or doc_id
         out[doc_id] = (ForModel("ok", name, path) if doc_id in allowed
@@ -815,7 +835,8 @@ async def for_model(user: Optional[str], ids: Iterable[Any]) -> dict[Any, ForMod
 
 
 async def model_status(user: Optional[str], ids: Iterable[Any]) -> dict[Any, str]:
-    return {i: d.status for i, d in (await for_model(user, ids)).items()}
+    """Only the status: it hands out nothing."""
+    return {i: d.status for i, d in (await for_model(user, ids, text=False)).items()}
 
 
 async def model_path(user: Optional[str], doc_id: Any) -> Optional[str]:

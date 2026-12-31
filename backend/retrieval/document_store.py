@@ -35,6 +35,7 @@ import doc_keywords
 import doc_reading
 import docparse
 import document_access
+import own_model
 from doc_ocr import TIMEOUT_SEC, made_with, ocr_available, ocr_pdf
 from doc_chunks import Passage
 from doc_index import DocIndex
@@ -971,7 +972,9 @@ SEARCH_FAILED = (
 
 
 async def mark_shared(user_email: str, hits: list[dict]) -> None:
-    """Say with each hit from somebody else's document whose it is."""
+    """For hits whose text the model gets now: say whose document it is if it is somebody
+    else's, and keep the chat from hosted models then."""
+    await document_access.handed_over(user_email, [h["document_id"] for h in hits])
     whose = await document_access.shared_from(user_email, [h["document_id"] for h in hits])
     for h in hits:
         if of := whose.get(h["document_id"]):
@@ -1067,14 +1070,13 @@ async def search_user_docs(
             if by_file and len(found[0]) < top_k:
                 # Long documents can fill the list with their passages.
                 found = await _look(with_project, FILE_DEPTH)
-            if shared and not with_project:
-                await mark_shared(user_email, found[0])
+            await mark_shared(user_email, found[0])
             return found
 
         async def _look(with_project: Optional[str], limit: int) -> tuple[list[dict], dict]:
             hits = await asyncio.to_thread(_query, with_project, limit)
             ids = [h["document_id"] for h in hits]
-            if not document_access.checks_registered():
+            if not document_access.checks_registered() and own_model.address():
                 readable = await document_access.readable(user_email, ids)
                 return best([h for h in hits if h["document_id"] in readable]), {}
             status = await document_access.model_status(user_email, ids)

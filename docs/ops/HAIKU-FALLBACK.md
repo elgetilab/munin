@@ -136,6 +136,9 @@ If that is not acceptable for some deployment, set
 `FAILOVER_SECONDARY_ENABLED=0` and the proxy behaves like a plain pass-through
 to vLLM (the sleeping page returns when vLLM is down).
 
+Chats with text of a shared document are the exception: they wait for the local model
+([ADR 0014](../adr/0014-document-access.md), "Only our own model").
+
 When neither upstream can answer, `/v1/models` returns 503, retrieval reports
 `vllm.status: offline` and the UI shows the sleeping page as before.
 

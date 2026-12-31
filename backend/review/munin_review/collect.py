@@ -210,6 +210,15 @@ def _reports(reported_dir: Path, week: Week) -> dict[str, dict]:
     return out
 
 
+def with_shared_text(con: sqlite3.Connection) -> set[str]:
+    """Chats with text of a document that somebody shared (retrieval's own_model.py). They stay
+    out: the review goes to Claude, and to people it was not shared with. An older database has
+    no such table."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shared_text'").fetchone():
+        return set()
+    return {r[0] for r in con.execute("SELECT id FROM shared_text WHERE kind = 'chat'")}
+
+
 def collect(db_path: Path, week: Week, pseudonyms: Pseudonyms, admins: set[str],
             reported_dir: Optional[Path] = None) -> Collected:
     lo, hi = week.utc_bounds()
@@ -219,11 +228,15 @@ def collect(db_path: Path, week: Week, pseudonyms: Pseudonyms, admins: set[str],
             """SELECT c.id, c.user_email, c.title, c.persona, c.created_at FROM conversations c
                WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
                              AND m.created_at >= ? AND m.created_at < ?)""", (lo, hi)).fetchall()
+        protected = with_shared_text(con)
         reports = _reports(reported_dir, week) if reported_dir else {}
         strata = {"real": Stratum(), "admin": Stratum()}
         harness = Counter()
         packets = []
         for cid, user, title, persona, created in convs:
+            if cid in protected:
+                harness["with_shared_text"] += 1
+                continue
             s = stratum(user, admins)
             if s == "harness":
                 harness["conversations"] += 1

@@ -197,13 +197,17 @@ def ask_claude(client, system: str, messages: list[dict], schema: dict) -> tuple
 
 
 def chat_owner(conv: str) -> Optional[str]:
-    """The account key of a chat's owner, from chats.db (read-only)."""
+    """The account key of a chat's owner, from chats.db (read-only). None too for a chat that
+    got text of a shared document since it was collected."""
     import sqlite3
+    from .collect import with_shared_text
     db = Path(os.environ.get("REVIEW_CHATS_DB", DEFAULT_CHATS_DB))
     try:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
         try:
             hit = con.execute("SELECT user_email FROM conversations WHERE id = ?", (conv,)).fetchone()
+            if conv in with_shared_text(con):
+                return None
         finally:
             con.close()
     except sqlite3.Error:
@@ -308,6 +312,7 @@ def full_turns(packet: dict, db: Optional[Path] = None, focus: Optional[int] = N
     if not db.exists():
         return packet, False
     import sqlite3
+    from .collect import with_shared_text
     try:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
     except sqlite3.Error:
@@ -316,6 +321,8 @@ def full_turns(packet: dict, db: Optional[Path] = None, focus: Optional[int] = N
     turns = list(packet["turns"])
     budget = MAX_FULL_TOTAL
     try:
+        if packet["conv"] in with_shared_text(con):     # since it was collected
+            return packet, False
         order = list(range(len(turns) - 1, -1, -1))
         if focus is not None:
             before = [k for k in order if (turns[k].get("i") or 0) <= focus]
