@@ -112,3 +112,24 @@ export function sandboxFileReply(a: { id: string; filename: string; content_type
     ev.done(),
   ];
 }
+
+// Settings > Documents: a shared collection, a private one, and something from a colleague.
+export const DOCUMENTS = {
+  index_available: true,
+  documents: [
+    { document_id: 'doc_000000000001', filename: 'western-blot-protocol.pdf', chunks: 12, status: 'embedded', upload_time: '2026-12-20T10:00:00Z', collection_id: 'col_000000000001' },
+    { document_id: 'doc_000000000002', filename: 'a-rather-long-file-name-of-a-scan-from-the-old-lab-book-2019.pdf', chunks: 0, status: 'stored', upload_time: '2026-12-19T10:00:00Z', note: 'The text of this scan is being read. It can be searched in a few minutes.' },
+  ],
+};
+export const SHARED_DOCUMENTS = {
+  documents: [{ document_id: 'doc_000000000009', filename: 'buffer-recipes.docx', upload_time: '2026-12-01T10:00:00Z', owner: 'Ada L', collection: 'Buffers' }],
+};
+const LIPIDS = { key: 'g1', kind: 'group', name: 'Lipids' };
+export const COLLECTIONS = {
+  can_share: true, can_share_with_everyone: true, groups: [{ key: 'g1', name: 'Lipids' }, { key: 'g2', name: 'Optics' }],
+  collections: [
+    { id: 'col_000000000001', name: 'Lab protocols', documents: 1, readers: [LIPIDS] },
+    { id: 'col_000000000002', name: 'Drafts', documents: 0, readers: [] },
+  ],
+  others: [{ id: 'col_000000000003', name: 'Buffers', documents: 1, owner: 'Ada L', readers: [LIPIDS] }],
+};

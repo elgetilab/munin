@@ -1071,6 +1071,8 @@ export interface UploadedDocument {
     | 'page_failed' | 'encrypted' | 'sealed';
   // The file has text a reader cannot see; it is not in the search or the prompt.
   hidden_text?: true;
+  // The collection it is in, if any (BACKEND-API.md 4.11j).
+  collection_id?: string;
   // What to tell the user about the two fields above, and which attachments of a mail
   // were not read, in full sentences.
   note?: string;
@@ -1142,7 +1144,7 @@ export async function cancelUpload(uploadId: string): Promise<void> {
   if (!res.ok) throw new Error('Failed to cancel upload');
 }
 
-export async function fetchDocuments(conversationId?: string): Promise<{ documents: UploadedDocument[] }> {
+export async function fetchDocuments(conversationId?: string): Promise<{ documents: UploadedDocument[]; index_available?: boolean }> {
   const qs = conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : '';
   const res = await apiFetch(`${API}/documents${qs}`);
   if (!res.ok) throw new Error('Failed to fetch documents');
@@ -1153,6 +1155,63 @@ export async function deleteDocument(id: string): Promise<void> {
   const res = await apiFetch(`${API}/documents/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to delete document');
 }
+
+// ── Sharing documents (BACKEND-API.md 4.11j) ─────────────────────────────
+
+export interface Reader {
+  key: string;
+  kind: 'person' | 'group' | 'everyone';
+  name: string;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  documents: number;
+  readers: Reader[];
+  // Only for an admin looking at what somebody else shares.
+  owner?: string;
+}
+
+export interface Collections {
+  collections: Collection[];
+  can_share: boolean;
+  can_share_with_everyone: boolean;
+  groups: { key: string; name: string }[];
+  others?: Collection[];
+}
+
+export interface SharedDocument {
+  document_id: string;
+  filename: string;
+  upload_time: string;
+  owner: string;
+  collection: string;
+}
+
+// The error's text is meant for the user.
+async function sharingJson<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const res = await apiFetch(`${API}${path}`, {
+    method,
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  });
+  const answer = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(errorMessage(answer) || 'Something went wrong. Please try again.');
+  return answer as T;
+}
+
+export const fetchCollections = () => sharingJson<Collections>('/collections');
+export const fetchSharedDocuments = () => sharingJson<{ documents: SharedDocument[] }>('/documents/shared');
+export const createCollection = (name: string) => sharingJson<Collection>('/collections', 'POST', { name });
+export const changeCollection = (id: string, change: { name?: string; add?: string[]; remove?: string[] }) =>
+  sharingJson<Collection>(`/collections/${encodeURIComponent(id)}`, 'PATCH', change);
+export const deleteCollection = (id: string) =>
+  sharingJson<{ deleted: true }>(`/collections/${encodeURIComponent(id)}`, 'DELETE');
+export const findPerson = (email: string) =>
+  sharingJson<{ key: string; name: string }>('/collections/people', 'POST', { email });
+export const fileDocument = (id: string, collectionId: string | null) =>
+  sharingJson<unknown>(`/documents/${encodeURIComponent(id)}/collection`, 'PUT', { collection_id: collectionId });
+export const documentFileUrl = (id: string) => `${API}/documents/${encodeURIComponent(id)}/file`;
 
 // ── Reports ─────────────────────────────────────────────────────────────
 

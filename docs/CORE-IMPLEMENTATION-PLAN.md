@@ -517,12 +517,14 @@ blocking it.
   1. Built 2026-12-31: numbers for groups in auth, collections and their readers
      (`document_collections.py`), the group lookup (`accounts.py`), and the rule in
      `document_access.py`. `test_document_sharing.py` tries every path for every way to share
-     and to end it. There is no route yet, so nobody can share.
+     and to end it.
   2. Built 2026-12-31: chats with text of a shared document use only our own model and stay
      out of the weekly review (`own_model.py`, `test_own_model.py`). **A route that shares
      needs this deployed first**, the review worker included.
-- **D5** waits for D3, because a shared file can carry hidden instructions into another
-  user's chat.
+- **D5** waited for D3, because a shared file can carry hidden instructions into another
+  user's chat. Built 2026-12-31: `collection_routes.py` and the Documents tab in Settings
+  ([BACKEND-API.md](../shared/docs/BACKEND-API.md) 4.11j). Deploy retrieval first, then the
+  gateway, then the chat page.
 - **D6, D7** ([ADR 0016](adr/0016-embedded-mode.md)): the Playwright suite runs at `/`
   and at `/munin/`. Embedded mode registers no service worker.
 - **D9** ([ADR 0017](adr/0017-product-name.md)): can run at any time. With default
@@ -674,13 +676,15 @@ otherwise.
 As built with C1. `document_access.py` is the only module that builds a path or asks the
 index, and a test fails for any other. Paths are under `backend/retrieval/` unless they
 say otherwise. "Model" marks the paths that also ask whether the
-document may be given to the model. There is no route that opens a stored file for the user.
-
+document may be given to the model. 
 | Path | Where | Call in `document_access.py` | Model |
 |---|---|---|---|
 | Upload | `main.py` route, `document_store.upload_document` | `new_document` writes the record, then the folder; `add_points` | |
 | Cancel upload | `main.py` route | `delete` | |
 | List for the user | `document_store.list_documents` | `scan_folder`, `scroll_points`, `drop_unreadable` | |
+| Open a file | `collection_routes.py` route | `file_path` | |
+| Shared with me | `collection_routes.py` route | `shared_documents`, `shared_from` | |
+| Put into a collection, take out | `collection_routes.py` route | `put_into`, `take_out` | |
 | List for the model | `mcp/tools/documents.py` `list_documents` | the same, then `model_status` for the page shown; `shared_documents` as a list of its own | marks |
 | Delete | `main.py` route | `delete` | |
 | Search | `document_store.search_user_docs` | `shared_collections` for the filter, `query_points`, then `readable` or `model_status` for all hits; `shared_from` names the owner | yes |

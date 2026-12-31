@@ -1238,6 +1238,35 @@ keep all digits, and invisible characters are written as `\uXXXX`.
 | 409 | `action_running` | approve: another action of this chat is still running |
 | 409 | `tool_unavailable` | approve: the tool is not installed; the action stays pending |
 
+### 4.11j Sharing documents: `/api/collections`
+
+Since 1.1.0. The rules are in [ADR 0014](../../docs/adr/0014-document-access.md). A document is in
+at most one collection of its owner. Readers are accounts (`u12`), groups (`g3`) or `everyone`.
+Every change is for the browser only: the gateway's `X-Munin-Auth-Source` has to be `browser`,
+else **403**. A refusal is **400** with a message for the user. What the caller may not change or
+read is **404**, as if it did not exist. Errors come as `{"detail": {"error": {"message": ...}}}`.
+
+- `GET /api/collections`: `{"collections": [...], "can_share", "can_share_with_everyone",
+  "groups": [{"key", "name"}]}`, and for an admin `"others"`: what other people share. A
+  collection is `{"id", "name", "documents": <count>, "readers": [{"key", "kind", "name"}]}` with
+  `kind` `person`, `group` or `everyone`; one of somebody else has `owner`, a name.
+  `can_share` is false while the auth service does not answer; taking readers away works then too.
+- `POST /api/collections` with `{"name"}`: the new collection, private.
+- `PATCH /api/collections/{collection_id}` with `name`, or lists of reader keys to `add` and
+  `remove`: the collection.
+- `DELETE /api/collections/{collection_id}`: `{"deleted": true}`. Its documents stay, private.
+- `POST /api/collections/people` with `{"email"}`: `{"key", "name"}` of the account that signs in
+  with exactly this address. **404** if there is none, **429** after 60 in ten minutes, **503**
+  if the auth service does not answer.
+- `PUT /api/documents/{document_id}/collection` with `{"collection_id": "col_..." | null}`: files
+  a document, `null` takes it out.
+- `GET /api/documents/shared`: `{"documents": [{"document_id", "filename", "upload_time",
+  "owner", "collection"}]}`, what others share with the caller; the last two are names.
+- `GET /api/documents/{document_id}/file`: the file, for its owner and for readers, always as a
+  download.
+
+`GET /api/documents` names `collection_id` with each document that is in one.
+
 ### 4.12 `GET /api/profile`
 
 Loads the authenticated user's profile. Always returns 200; users who

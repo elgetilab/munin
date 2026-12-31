@@ -703,6 +703,22 @@ async def own_documents(user: str) -> dict[str, dict]:
     return dict(sorted(out.items(), key=lambda d: (d[1]["created_at"], d[0]), reverse=True))
 
 
+async def collection_of(ids: Iterable[Any]) -> dict[str, str]:
+    """``{id: collection}`` for the user's own documents that are in one."""
+    return {i: r["collection_id"] for i, r in (await _rows(ids)).items()
+            if r["collection_id"] and r["deleted_at"] is None}
+
+
+async def count_in_collections(collection_ids: Iterable[str]) -> dict[str, int]:
+    ids, out, db = list(collection_ids), {}, await chat_store.get_db()
+    for start in range(0, len(ids), 500):
+        part = ids[start:start + 500]
+        cur = await db.execute("SELECT collection_id, COUNT(*) AS n FROM documents WHERE deleted_at IS NULL "
+                               f"AND collection_id IN ({','.join('?' * len(part))}) GROUP BY collection_id", part)
+        out.update({r["collection_id"]: r["n"] for r in await cur.fetchall()})
+    return out
+
+
 async def shared_documents(user: str) -> dict[str, dict]:
     """The same for documents of others that the user may read, newest first."""
     others = await shared_collections(user)

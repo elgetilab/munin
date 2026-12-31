@@ -39,3 +39,9 @@ def test_stream_download_passes_bytes_and_integrity_headers(gw_env):
     assert resp.headers["x-munin-sha256"] == "ab" * 32
     assert resp.headers["content-disposition"] == 'attachment; filename="fit.png"'
     assert "x-internal" not in resp.headers
+
+
+def test_a_document_is_streamed(gw_env):
+    assert gw_env.is_download_path("documents/doc_1/file") and gw_env._DOCUMENTS_RE.fullmatch("documents/doc_1/file")
+    for path in ("documents", "documents/doc_1", "documents/doc_1/collection", "documents/a/b/file"):
+        assert not gw_env.is_download_path(path)

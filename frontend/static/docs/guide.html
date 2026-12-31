@@ -168,7 +168,7 @@
                 <div><dt>Web Search</dt><dd>Munin can search the web for current information: news, documentation, tutorials, or anything beyond the model's training data. Searches go to the Brave Search API, a third-party service that receives the search query (not your conversation). SearXNG, which runs on the cluster, adds further results.</dd></div>
                 <div><dt>Academic Databases</dt><dd>Munin queries Semantic Scholar to find published papers, citations, and author information across all scientific fields. When Semantic Scholar does not answer, OpenAlex stands in.</dd></div>
                 <div><dt>Internal Paper Database</dt><dd>Our own curated collection of papers, searchable by meaning (not just keywords). Besides titles and abstracts it holds the full text of most papers, split into passages, so Munin can find the part of a paper that answers you. This is the same database that powers Paper Search.</dd></div>
-                <div><dt>Your Own Files</dt><dd>Files you attach in a chat, and documents you add to a project. They are searchable by meaning too, and only you can use them.</dd></div>
+                <div><dt>Your Own Files</dt><dd>Files you attach in a chat, and documents you add to a project. They are searchable by meaning too. Only you can use them, unless you share them: in Chat, open <a href="{{env "MUNIN_URL_CHAT"}}/#documents">Settings, tab Documents</a>, put them into a collection and choose who may read it. Files that others share with you are there too, and Munin finds them in the same search.</dd></div>
             </dl>
 
             <p>Munin will indicate which source a piece of information came from. If you're unsure whether an answer is grounded in a source or generated from the model's training, just ask.</p>
@@ -181,7 +181,7 @@
                 <li>Drag and drop PDFs (or click to browse). You can upload up to 1,000 files at once.</li>
                 <li>Uploads are resumable: if your connection drops, they pick up where they left off.</li>
                 <li>Uploaded papers are automatically indexed (title, abstract, metadata extracted) and become searchable for all users.</li>
-                <li>This is different from attaching a file in chat. A file attached in chat belongs to that conversation, and a document added to a project is available in all of that project's chats; neither is shared with other users. Files uploaded via the Upload page go into the shared database permanently.</li>
+                <li>This is different from attaching a file in chat. A file attached in chat belongs to that conversation, and a document added to a project is available in all of that project's chats; other users see neither, unless you share it. Files uploaded via the Upload page go into the shared database permanently.</li>
             </ul>
 
             <h2 id="api-access">API Access</h2>

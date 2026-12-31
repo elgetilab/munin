@@ -1396,6 +1396,8 @@ def is_download_path(path: str) -> bool:
     # /api/artifacts/{cid}, which is small and goes the normal way.
     if path.startswith("bundles/"):
         return True
+    if path.startswith("documents/"):       # /api/documents/{id}/file
+        return path.count("/") == 2 and path.endswith("/file")
     return path.startswith("artifacts/") and path.count("/") >= 2
 
 
@@ -1514,6 +1516,9 @@ munin_code.register(app, sys.modules[__name__])
 api_access.register(app, sys.modules[__name__])
 
 
+# Looking after one's documents and who may read them uses no tokens. It has to work with the
+# quota used up too: somebody may want to stop sharing. Uploading is not in it, as before.
+_DOCUMENTS_RE = re.compile(r"collections(/.*)?|documents(/(?!upload(/|$)).*)?")
 _ACTION_RE = re.compile(r"chats/[^/]+/actions/[^/]+/(approve|reject)")
 
 
@@ -1559,11 +1564,13 @@ async def proxy_api(request: Request, path: str):
     #   can reach /api/chat/completions too (api.<domain> proxies every path),
     #   and that is metered API use, so the quota applies to it.
     # - Approve and Reject from the browser: a click, not metered use
+    # - The browser's own documents and collections (_DOCUMENTS_RE)
     EXEMPT_PREFIXES = ("status", "personas", "sources", "deepresearch/queue", "announcement", "chats", "profile", "artifacts", "bundles", "projects")
     is_exempt = (
         (request.method == "GET" and any(path.startswith(p) for p in EXEMPT_PREFIXES))
         or (path.startswith("chat/completions") and source != "api_key")
         or (source == "browser" and _ACTION_RE.fullmatch(path) is not None)
+        or (source == "browser" and _DOCUMENTS_RE.fullmatch(path) is not None)
     )
     # chat/completions skips rate limiting but should still be logged
     should_log = not is_exempt or path.startswith("chat/completions")

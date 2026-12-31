@@ -1,14 +1,15 @@
 // The Settings page's tabs, and the URL hash each one has while it is open
-// (#general, #personalization, #api, #credit). A link to /#api opens Settings
+// (#general, #personalization, #documents, #api, #credit). A link to /#api opens Settings
 // on that tab; App.tsx reads the hash once on load.
 
-export const SETTINGS_TABS = ['general', 'personalization', 'api', 'credit'] as const;
+export const SETTINGS_TABS = ['general', 'personalization', 'documents', 'api', 'credit'] as const;
 
 export type SettingsTab = typeof SETTINGS_TABS[number];
 
 export const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
   general: 'General',
   personalization: 'Personalization',
+  documents: 'Documents',
   api: 'API & tools',
   credit: 'Credit',
 };

@@ -185,6 +185,11 @@ export const handlers = [
   http.get('/api/system', () => HttpResponse.json({
     backbone: { served_name: 'qwen4-35b-a3b-nvfp4-abl', display: 'Qwen4-35B-A3B', context_window: 262144 },
   })),
+  http.get('/api/documents', () => HttpResponse.json({ documents: [], index_available: true })),
+  http.get('/api/documents/shared', () => HttpResponse.json({ documents: [] })),
+  http.get('/api/collections', () => HttpResponse.json({
+    collections: [], can_share: true, can_share_with_everyone: false, groups: [],
+  })),
   http.get('/api/keys', () => HttpResponse.json({ keys: MOCK_API_KEYS })),
   http.post('/api/keys', async ({ request }) => {
     const body = await request.json() as Record<string, unknown>;

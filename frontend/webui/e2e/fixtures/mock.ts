@@ -82,6 +82,10 @@ export async function installMocks(page: Page, init: Partial<MockState> = {}): P
     if (p === '/api/usage/me') return json(route, S.USAGE);
     if (p === '/api/projects') return json(route, { projects: [], total: 0 });
     if (p === '/api/keys') return json(route, { keys: [] });
+    // Settings > Documents.
+    if (p === '/api/documents' && m === 'GET') return json(route, S.DOCUMENTS);
+    if (p === '/api/documents/shared') return json(route, S.SHARED_DOCUMENTS);
+    if (p === '/api/collections' && m === 'GET') return json(route, S.COLLECTIONS);
 
     // conversations
     if (p === '/api/chats') return m === 'GET'

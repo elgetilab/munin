@@ -156,6 +156,10 @@ app.include_router(munin_code_router)
 from jobs_routes import router as jobs_router  # noqa: E402
 app.include_router(jobs_router)
 
+# Sharing documents: collections and their readers (ADR 0014).
+from collection_routes import router as collection_router  # noqa: E402
+app.include_router(collection_router)
+
 # Proposed actions of external tools: see, approve, reject (ADR 0007).
 import action_routes  # noqa: E402
 import action_runner  # noqa: E402
@@ -3214,6 +3218,8 @@ async def api_list_documents(
     docs, answered = await document_store.inventory(
         user_email=user_email, conversation_id=conversation_id
     )
+    filed = await document_access.collection_of(d["document_id"] for d in docs)
+    docs = [{**d, "collection_id": filed[d["document_id"]]} if d["document_id"] in filed else d for d in docs]
     return {"documents": docs, "index_available": answered}
 
 

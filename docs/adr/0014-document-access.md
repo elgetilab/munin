@@ -1,7 +1,7 @@
 # 0014: Rights live in SQL, with a copy in the search index
 
-- Status: **accepted** 2026-12-28, amended 2026-12-31 (three points, see "Sharing"). C1, C5 and
-  D4 are built; the UI (D5) follows.
+- Status: **accepted** 2026-12-28, amended 2026-12-31 (three points, see "Sharing"). C1, C5, D4
+  and D5 are built.
 - Date: 2026-12-27
 - Slices: C1, C5, D4, D5
 
@@ -73,6 +73,20 @@ find, but whose text must not go to any language model.
   once the right has ended, as for a withdrawn model right.
 - If the index does not take a change, nothing leaks. A new reader may not find the document
   by search until the next start corrects the points.
+
+### In the interface (D5)
+
+- Settings has a tab for documents: one's own files, collections with their readers, and what
+  others share. An admin also sees what others share, to end it.
+- Only a signed-in browser changes sharing, not an API key, as for approving an action
+  ([ADR 0007](0007-exact-action-approval.md)). A program that holds a key also reads text of
+  others, and that text must not be able to share files. No tool of the model shares either.
+- A person is found by the exact address they sign in with. There is no list of people to browse,
+  and the number of tries is limited.
+- A file always opens as a download, with headers that keep it from running as a page here.
+- Changing readers names whom to add and whom to take away, not the whole list. An old page
+  therefore cannot bring back a reader who was removed.
+- Looking after documents is outside the token quota, so sharing can be ended with none left.
 
 ### Only our own model (D4)
 

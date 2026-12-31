@@ -66,6 +66,11 @@ addresses to account numbers. Without it people see an empty account.
 - `reparse_user_docs.py` reads documents from before the upgrade again (`--dry-run` first).
   Without it each is read when it is next used. The search index does not change; a document
   is searchable by its new text after it is uploaded again.
+- Sharing uploaded documents: in Settings, Documents, people put files into collections and share
+  those with single people or their groups; an admin also with everyone. Readers can open and
+  search them. A chat that used a shared document is answered only by the local model, not by
+  the Claude fallback, and stays out of the weekly chat review. The same page lists one's own
+  uploads. Needs the auth service, gateway and chat page of the same release.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 - The admin page shows how much of each prompt the model server had in its cache. The figures
