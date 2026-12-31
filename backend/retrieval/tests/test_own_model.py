@@ -316,7 +316,7 @@ def test_deep_research_from_a_marked_chat():
         async def research(question, **k):
             await llm_roles.post_chat("dr_lead", {"messages": [{"role": "user", "content": question}]}, timeout=5)
             return {"error": "enough"}
-        for shared, host in ((False, PROXY), (True, OWN)):
+        for shared, host in ((False, PROXY), (True, OWN), (False, PROXY)):
             cid = await chat()
             if shared:
                 with right.as_user(cid, BEN):
