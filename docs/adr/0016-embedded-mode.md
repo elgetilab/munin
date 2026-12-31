@@ -87,11 +87,14 @@ under one path, `/auth/me` and hiding the account pages are D7. Nothing here is 
 1. The gateway stores the block. From then on it refuses every request of that user with
    403 `user_blocked`, whatever the login. If it cannot read the state, it answers 503.
 2. It closes the user's open connections, including answers being streamed.
-3. It tells retrieval, which stores its own copy, stops the user's turns, background turns
+3. In Munin itself it tells `munin-auth`, which ends the user's sessions and refuses a new
+   login. Caddy asks `munin-auth` for the pages that do not pass the gateway (papers, docs,
+   uploads), and the user administration is there.
+4. It tells retrieval, which stores its own copy, stops the user's turns, background turns
    and Deep Research, and lets no new one start. The copy is needed: a request that passed
    the gateway just before the block would otherwise start a turn just after it.
-4. The answer to the host says whether retrieval confirmed. If not, access is closed
-   already, and the gateway repeats step 3 until it is confirmed, also after a restart and
+5. The answer says whether both confirmed. If not, the gateway is closed
+   already, and it repeats steps 3 and 4 until it is confirmed, also after a restart and
    for a standby backend.
 
 - An approved action that has started is not cut off: its effect outside Munin may already
@@ -100,9 +103,9 @@ under one path, `/auth/me` and hiding the account pages are D7. Nothing here is 
 - Unblocking restores access. It does not restart anything.
 - Nothing is deleted.
 
-### Decisions for the owner
+### Decided by the owner, 2026-12-31
 
-| # | Question | Proposed |
+| # | Question | Answer |
 |---|---|---|
 | 1 | Does the host register users first, or are they created by their first request? | Registered first. Costs the host one call per user, but rights never come from a request |
 | 2 | May Munin itself use the block, as a button in the Users tab? | Yes. Today an account can only be deleted. The state and the checks are the same |
@@ -113,7 +116,7 @@ under one path, `/auth/me` and hiding the account pages are D7. Nothing here is 
 ### Steps and proof
 
 1. **Block** (useful to Munin on its own): gateway state, stop and refusal in retrieval,
-   button if decision 2 is yes.
+   button in the Users tab.
 2. **Host login**: directory, secret, role answers, wider key patterns, admin lookup by
    key, `/paper/*` through the gateway.
 
