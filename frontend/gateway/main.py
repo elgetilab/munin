@@ -1522,14 +1522,23 @@ _DOCUMENTS_RE = re.compile(r"collections(/.*)?|documents(/(?!upload(/|$)).*)?")
 _ACTION_RE = re.compile(r"chats/[^/]+/actions/[^/]+/(approve|reject)")
 
 
+def has_dot_segment(path: str) -> bool:
+    """The path a route gets is decoded, and httpx resolves "." and ".." on the
+    way up: "/api/x/%2e%2e/jobs/options" would reach /api/jobs past the jobs
+    route's checks (browser only, never the standby), and "/v1/%2e%2e/x" a route
+    outside /api. Never forward one."""
+    return any(seg in (".", "..") for seg in path.split("/"))
+
+
+def invalid_path() -> JSONResponse:
+    return JSONResponse(status_code=400, content={"error": {
+        "code": "invalid_path", "message": "That path is not allowed."}})
+
+
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def proxy_api(request: Request, path: str):
-    # The path here is decoded, and httpx resolves "." and ".." on the way
-    # up: "/api/x/%2e%2e/jobs/options" would reach /api/jobs past the jobs
-    # route's checks (browser only, never the standby). Never forward one.
-    if any(seg in (".", "..") for seg in path.split("/")):
-        return JSONResponse(status_code=400, content={"error": {
-            "code": "invalid_path", "message": "That path is not allowed."}})
+    if has_dot_segment(path):
+        return invalid_path()
     # One backend per request, chosen once: a stream keeps the backend it
     # started on even if the mode changes while it runs.
     client = backend_client()
@@ -1739,10 +1748,15 @@ def _public_model_entry(m: dict) -> dict:
 @app.api_route("/v1/{path:path}", methods=["GET", "POST"])
 async def proxy_v1(request: Request, path: str):
     """Proxy /v1/* requests, mapping to /api/* on the cluster."""
+    if has_dot_segment(path):
+        return invalid_path()
     client = backend_client()
     caller, source, api_key_id = await resolve_auth(request)
     if not caller:
         return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Invalid API key."}})
+    # /v1/jobs would be sent on as /api/jobs, which has a route and rules of its own.
+    if re.match(r"/*(admin/+)?jobs(/|$)", path):
+        return _jobs_error(403, "jobs_browser_only", "Jobs are available in the browser only for now.")
 
     track_activity(caller, source)
 
