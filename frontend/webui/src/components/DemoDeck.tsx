@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../lib/api';
 import { appUrl } from '../lib/base';
+import { PRODUCT } from '../lib/product';
 
 // Four-slide presenter deck at /demo. It is unlinked on purpose: the presenter
 // opens the URL, and the live cards on slide 3 hand over to a real chat. Prompts
@@ -113,12 +114,12 @@ function SlideWhat({ setupNote }: { setupNote: string | null }) {
   return (
     <div className="grid md:grid-cols-2 gap-10 items-center">
       <div>
-        <p className="text-accent text-sm font-medium mb-3">Munin</p>
+        <p className="text-accent text-sm font-medium mb-3">{PRODUCT}</p>
         <h1 className="text-4xl font-semibold leading-tight mb-5">
           A research assistant built around our consortium's literature
         </h1>
         <p className="text-lg text-text-secondary mb-6">
-          Munin answers from your papers and the wider literature, shows its work
+          {PRODUCT} answers from your papers and the wider literature, shows its work
           as it goes, and says so when it can't find something.
         </p>
         <ul className="space-y-3 text-base">
@@ -130,11 +131,11 @@ function SlideWhat({ setupNote }: { setupNote: string | null }) {
       <figure>
         <img
           src={appUrl('/demo/cluster.webp')}
-          alt="The open case of the Munin cluster machine, with two GeForce RTX graphics cards"
+          alt={`The open case of the ${PRODUCT} cluster machine, with two GeForce RTX graphics cards`}
           className="w-full rounded-xl border border-border"
         />
         <figcaption className="text-sm text-text-secondary mt-3">
-          The machine Munin normally runs on.{setupNote && ` ${setupNote}`}
+          The machine {PRODUCT} normally runs on.{setupNote && ` ${setupNote}`}
         </figcaption>
       </figure>
     </div>
@@ -156,7 +157,7 @@ function SlideWhy({ benchmarkNote }: { benchmarkNote: string | null }) {
     <div>
       <h1 className="text-4xl font-semibold leading-tight mb-3">Answers you can check</h1>
       <p className="text-lg text-text-secondary mb-8">
-        The accuracy comes from how Munin works through a question, reading sources before it answers.
+        The accuracy comes from how {PRODUCT} works through a question, reading sources before it answers.
       </p>
       <div className="grid md:grid-cols-3 gap-5 mb-6">
         <Stat
@@ -213,7 +214,7 @@ function SlideOutlook() {
     <div>
       <h1 className="text-4xl font-semibold leading-tight mb-3">What comes next</h1>
       <p className="text-lg text-text-secondary mb-8">
-        Where we plan to take Munin for the consortium.
+        Where we plan to take {PRODUCT} for the consortium.
       </p>
       <div className="grid md:grid-cols-3 gap-5">
         {OUTLOOK.map(group => (

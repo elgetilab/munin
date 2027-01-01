@@ -4,8 +4,10 @@ import type { UsageSummary } from '../lib/api';
 import { useVoiceStatus } from '../hooks/useVoiceStatus';
 import { HAS } from '../lib/installation';
 import { SITE_HOME } from '../lib/urls';
+import { AboutMunin } from './AboutMunin';
 import { CopyButton } from './ui/CopyButton';
 import { ErrorNotice } from './ui/ErrorNotice';
+import { PRODUCT } from '../lib/product';
 
 // "Credit Munin in a paper": which models answered this user in a date range,
 // and a disclosure statement built from exactly those (gateway
@@ -59,9 +61,9 @@ export function CreditMunin() {
 
   return (
     <section aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`} className="text-lg font-semibold text-text-primary mb-2">Credit Munin in a paper</h3>
+      <h3 id={`${id}-h`} className="text-lg font-semibold text-text-primary mb-2">Credit {PRODUCT} in a paper</h3>
       <p className="text-sm text-text-secondary mb-4">
-        Munin is a tool, not an author. If it helped with your research or writing, disclose which models you
+        {PRODUCT} is a tool, not an author. If it helped with your research or writing, disclose which models you
         used and when. Pick your project's dates to see exactly which models answered you, with a statement you can
         complete. Only metadata is used, never chat content.
         {HAS.siteLinks && (
@@ -163,6 +165,8 @@ export function CreditMunin() {
           </p>
         </>
       )}
+
+      <AboutMunin />
     </section>
   );
 }

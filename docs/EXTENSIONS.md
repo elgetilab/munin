@@ -7,6 +7,8 @@ change in any release. Why it works this way: [ADR 0005](adr/0005-extension-load
 **An extension is trusted code.** It runs inside the retrieval service and can read what
 the service can read. Install only what you would also merge.
 
+A name, a logo and colours of your own need no extension: [PRODUCT-NAME.md](PRODUCT-NAME.md).
+
 ## Write one
 
 [`sample_ext.py`](../backend/retrieval/tests/sample_extension/sample_ext.py) is a complete

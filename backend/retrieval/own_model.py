@@ -27,11 +27,12 @@ from datetime import datetime, timezone
 from typing import Iterable, Optional
 
 import chat_store
+from site_config import PRODUCT_NAME
 
 PROXY, HOSTED = "llm-failover", "llm-claude"
 UNAVAILABLE = (
     "This chat contains text from a document that somebody shared with you. Such text goes only "
-    "to Munin's own model, which is not available right now. Try again later, or start a new chat."
+    f"to {PRODUCT_NAME}'s own model, which is not available right now. Try again later, or start a new chat."
 )
 REASON = "own_model_only"
 

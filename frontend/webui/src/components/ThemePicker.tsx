@@ -1,4 +1,5 @@
 import { useTheme, type ThemePref } from '../lib/theme';
+import { PRODUCT } from '../lib/product';
 
 const OPTIONS: { value: ThemePref; label: string }[] = [
   { value: 'dark', label: 'Dark' },
@@ -34,7 +35,7 @@ export function ThemePicker() {
           </label>
         ))}
       </div>
-      <p className="text-xs text-text-secondary mt-2">Applies to every Munin page in this browser.</p>
+      <p className="text-xs text-text-secondary mt-2">Applies to every {PRODUCT} page in this browser.</p>
     </fieldset>
   );
 }

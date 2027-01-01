@@ -53,7 +53,7 @@ def test_both_refuse(configure, url):
 
 
 def test_both_refuse_munins_own_addresses(configure):
-    assert host_page.OWN == set("api c shared paper knowledge compute jobs demo auth host assets vad icons".split())
+    assert host_page.OWN == set("api c shared paper knowledge compute jobs demo auth host assets vad icons brand".split())
     for name in host_page.OWN:
         url = f"https://lab.example.edu/{name}/x" if name == "api" else f"https://lab.example.edu/{name}"
         r, env = configure(url)

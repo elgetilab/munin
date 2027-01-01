@@ -26,10 +26,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for /shared: these keep their names between deploys, so a
+  // Network-first for /shared and an installation's own logo and name: these keep their names between deploys, so a
   // cached copy would outlive the bundle that expects the new one. no-cache makes
   // the browser revalidate instead of trusting its own HTTP cache.
-  if (new URL(event.request.url).pathname.startsWith('/shared/')) {
+  if (/^\/(?:shared\/|brand\/|manifest\.json$)/.test(new URL(event.request.url).pathname)) {
     event.respondWith(
       fetch(event.request, { cache: 'no-cache' })
         .then((response) => {

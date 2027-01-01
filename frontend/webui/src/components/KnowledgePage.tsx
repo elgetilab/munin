@@ -9,6 +9,7 @@ import { EmbeddingMapView } from './EmbeddingMapView';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { PageIcon, TagIcon, UserIcon, UsersIcon } from './ui/icons';
 import type { ReactNode, UIEvent } from 'react';
+import { PRODUCT } from '../lib/product';
 
 interface KnowledgePageProps {
   // The part of the path after /knowledge, e.g. "group/zeitler". App keeps it in
@@ -154,7 +155,7 @@ export function KnowledgePage({ initialRoute, tagCatalog, onChatWithTag }: Knowl
             {view.type === 'overview' ? 'Knowledge Base' : getBrowseTitle(view.kind, view.slug, catalog)}
           </h2>
           {view.type === 'overview' && (
-            <p className="mt-2 text-[15px] text-text-secondary">The papers Munin searches, by topic, research group and contributor.</p>
+            <p className="mt-2 text-[15px] text-text-secondary">The papers {PRODUCT} searches, by topic, research group and contributor.</p>
           )}
         </div>
       </div>

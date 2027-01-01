@@ -3,8 +3,17 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cookieDomain, readPref } from './lib/theme';
 
+// The pages and sign-in templates as an installation without a name of its own gets them.
+const plain = (source: string) => source
+  .replace(/^\{\{\/\*[\s\S]*?<!DOCTYPE/, '<!DOCTYPE')
+  .replace(/\{\{ ?if (?:\$logo|\$own) ?\}\}[\s\S]*?\{\{else\}\}([\s\S]*?)\{\{end\}\}/g, '$1')
+  .replace(/\{\{with (?:env "MUNIN_ACCENT_DARK" \| trim|\$logo)\}\}.*\{\{end -\}\}\n/g, '')
+  .replace(/\{% if product\.logo %\}[\s\S]*?\{% else %\}([\s\S]*?)\{% endif %\}/g, '$1')
+  .replace(/\{\{-? ?with env "MUNIN_(?:CONTACT|IMPRINT|PRIVACY)_URL"[\s\S]*?\{\{- end\}\}/g, '')
+  .replace(/\{\{\$name\}\}|\{\{ product\.name \}\}/g, 'Munin').replace(/\{\{ brand_head \}\}/g, '');
+
 // Outside the Vite root, so a ?raw import is refused. Vitest runs from frontend/webui.
-const readStatic = (path: string) => readFileSync(resolve(process.cwd(), '../static', path), 'utf-8');
+const readStatic = (path: string) => plain(readFileSync(resolve(process.cwd(), '../static', path), 'utf-8'));
 const searchHtml = readStatic('search/index.html');
 const uploadHtml = readStatic('upload/index.html');
 
@@ -867,8 +876,8 @@ describe('favicon', () => {
     'landing/index.html', 'landing/cite.html', 'docs/index.html', 'docs/guide.html',
     'docs/architecture.html', 'search/index.html', 'upload/index.html', 'maintenance/index.html',
   ].map((p) => [p, readStatic(p)] as const).concat([
-    ['auth login', readFileSync(resolve(process.cwd(), '../auth/templates/login.html'), 'utf-8')],
-    ['auth verify', readFileSync(resolve(process.cwd(), '../auth/templates/verify.html'), 'utf-8')],
+    ['auth login', plain(readFileSync(resolve(process.cwd(), '../auth/templates/login.html'), 'utf-8'))],
+    ['auth verify', plain(readFileSync(resolve(process.cwd(), '../auth/templates/verify.html'), 'utf-8'))],
     ['chat', readFileSync(resolve(process.cwd(), 'index.html'), 'utf-8')],
   ]);
 

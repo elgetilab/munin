@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Fields a plain OpenAI-compatible server accepts. Anything else is what
@@ -81,6 +82,9 @@ def reply_to(body: dict) -> dict:
     return {"role": "assistant", "content": ARGS.reply}
 
 
+REQUESTS: deque = deque(maxlen=50)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -113,6 +117,8 @@ class Handler(BaseHTTPRequestHandler):
                 "id": ARGS.model, "object": "model", "owned_by": "stub",
                 "max_model_len": ARGS.max_model_len,
             }]})
+        elif self.path == "/requests":      # what it was asked, for tests that look at the prompts
+            self._send(200, {"requests": list(REQUESTS)})
         elif self.path.rstrip("/") in ("/health", "/v1/health"):
             self._send(200, {"status": "ok"})
         else:
@@ -132,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": {"message": f"bad JSON: {e}"}})
             return
 
+        REQUESTS.append(body)
         if ARGS.strict:
             unknown = sorted(set(body) - OPENAI_FIELDS)
             if unknown:

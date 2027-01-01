@@ -66,6 +66,7 @@ import type {
   TagChip,
   ToolCall,
 } from '../lib/types';
+import { PRODUCT } from '../lib/product';
 
 
 // ── Streaming state shape ──────────────────────────────────────────
@@ -394,7 +395,7 @@ export const useChatStore = create<ChatState>()(
           await _reloadAfterAction(cid);
           return 'Another action was still running. It has finished, so you can try again.';
         }
-        return e instanceof ActionError ? e.message : 'Could not reach Munin. Try again.';
+        return e instanceof ActionError ? e.message : `Could not reach ${PRODUCT}. Try again.`;
       } finally {
         set(state => {
           if (state.decidingAction === actionId) state.decidingAction = null;

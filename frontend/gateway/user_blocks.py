@@ -31,6 +31,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 import api_access
+from product import PRODUCT
 
 log = logging.getLogger("api-gateway.user-blocks")
 
@@ -52,7 +53,7 @@ _KEY_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
 
 BLOCKED_ERROR = {"code": "user_blocked", "message": "Your access has been blocked by an admin."}
 UNKNOWN_ERROR = {"code": "block_state_unknown",
-                 "message": "Munin cannot check your access right now. Try again in a moment."}
+                 "message": f"{PRODUCT.name} cannot check your access right now. Try again in a moment."}
 
 # Routes that do not look at who is calling. Everything else is refused for a
 # blocked user. /munin-code/redeem knows its user from the code in the body and

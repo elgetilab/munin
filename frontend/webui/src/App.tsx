@@ -40,7 +40,8 @@ import { KnowledgePage } from './components/KnowledgePage';
 import { JobsPage } from './components/jobs/JobsPage';
 import { useJobsAvailable } from './components/jobs/jobsHooks';
 import { ErrorNotice } from './components/ui/ErrorNotice';
-import { LOGO_FILTER, SCRIM } from './components/ui/themeClasses';
+import { Logo } from './components/ui/Logo';
+import { SCRIM } from './components/ui/themeClasses';
 import { BookIcon, FlagIcon, GhostIcon, LayersIcon, MenuIcon } from './components/ui/icons';
 import { ThemeToggle } from './components/ThemeToggle';
 import { SessionNotice } from './components/SessionNotice';
@@ -57,6 +58,7 @@ import { HAS } from './lib/installation';
 import { HomeLink } from './components/ui/HomeLink';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from './lib/urls';
 import { conversationPath, correctChatPath, dropStaleOverlayEntry, finishAppPath, isModifiedClick, popClosedOverlay, pushAppPath, readOverlayEntry, skipStaleEntry, syncChatPath, syncOverlayHistory } from './lib/nav';
+import { PRODUCT } from './lib/product';
 
 // Tailwind's lg breakpoint, below which the sidebar is a drawer over the page.
 // A tablet gets the drawer too, so the header keeps its full width and its
@@ -312,8 +314,8 @@ export default function App() {
         setPersonas([
           {
             id: 'munin',
-            name: 'Munin',
-            description: 'Munin routes each question automatically.',
+            name: PRODUCT,
+            description: `${PRODUCT} routes each question automatically.`,
             icon_url: appUrl('/shared/munin_logo_without_script.svg'),
             tags: [],
             capabilities: {},
@@ -1110,8 +1112,8 @@ export default function App() {
             <MenuIcon size={18} />
           </button>
           <HomeLink className="flex-shrink-0 flex items-center gap-2 px-1 no-underline whitespace-nowrap">
-            <img src={appUrl('/shared/munin_logo_horizon_moon.svg')} alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
-            <span className="max-md:hidden text-text-primary font-semibold text-[15px]">Munin</span>
+            <Logo />
+            <span className="max-md:hidden text-text-primary font-semibold text-[15px]">{PRODUCT}</span>
           </HomeLink>
           <div className="flex-1" />
           <nav className="flex-shrink-0 flex gap-0.5">
@@ -1173,8 +1175,8 @@ export default function App() {
             <MenuIcon size={18} />
           </button>
           <HomeLink className="flex-shrink-0 flex items-center gap-2 px-1 no-underline whitespace-nowrap">
-            <img src={appUrl('/shared/munin_logo_horizon_moon.svg')} alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
-            <span className="max-md:hidden text-text-primary font-semibold text-[15px]">Munin</span>
+            <Logo />
+            <span className="max-md:hidden text-text-primary font-semibold text-[15px]">{PRODUCT}</span>
           </HomeLink>
           <div className="flex-1" />
           <nav className="flex-shrink-0 flex gap-0.5">
@@ -1451,10 +1453,10 @@ export default function App() {
           <div className="mx-4 mt-3 px-4 py-3 bg-accent/10 border border-accent rounded-lg text-sm flex items-center gap-3 text-accent">
             <span className="flex-1">
               {canInstall
-                ? 'Install Munin as an app for quick access.'
+                ? `Install ${PRODUCT} as an app for quick access.`
                 : isIOSDevice
-                ? 'Install Munin: tap Share, then "Add to Home Screen".'
-                : 'Install Munin: open browser menu, then "Add to Home Screen".'}
+                ? `Install ${PRODUCT}: tap Share, then "Add to Home Screen".`
+                : `Install ${PRODUCT}: open browser menu, then "Add to Home Screen".`}
             </span>
             {canInstall && (
               <button

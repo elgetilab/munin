@@ -1,3 +1,14 @@
+# What this installation is called and how it looks (docs/PRODUCT-NAME.md). Empty: Munin's
+# own. One list for every service that shows it; retrieval and the sandbox take the name too.
+x-product: &product
+  MUNIN_PRODUCT_NAME: ${MUNIN_PRODUCT_NAME:-}
+  MUNIN_LOGO: ${MUNIN_LOGO:-}
+  MUNIN_ACCENT_DARK: ${MUNIN_ACCENT_DARK:-}
+  MUNIN_ACCENT_LIGHT: ${MUNIN_ACCENT_LIGHT:-}
+  MUNIN_CONTACT_URL: ${MUNIN_CONTACT_URL:-}
+  MUNIN_IMPRINT_URL: ${MUNIN_IMPRINT_URL:-}
+  MUNIN_PRIVACY_URL: ${MUNIN_PRIVACY_URL:-}
+
 services:
   # ── Caddy - reverse proxy + SSL ────────────────────────────────────────────
   caddy:
@@ -14,6 +25,8 @@ services:
       # rsync + reload applies changes without recreating the container.
       - ${MUNIN_FRONTEND_SRC:-.}/caddy:/etc/caddy:ro
       - ${MUNIN_FRONTEND_SRC:-.}/static:/srv/static:ro
+      # The folder of MUNIN_LOGO. Without one of its own, a folder that is there anyway.
+      - ${MUNIN_BRAND_DIR:-${MUNIN_FRONTEND_SRC:-.}/static/shared}:/srv/brand:ro
       - caddy_data:/data
       - caddy_config:/config
     # Which config to load. Defaults to the production Caddyfile
@@ -25,6 +38,7 @@ services:
     # derives from the domain; the VITE_* overrides the single-host .env sets
     # for the chat UI apply to the static pages too, so there is one set.
     environment:
+      <<: *product
       MUNIN_DOMAIN: ${MUNIN_DOMAIN:?MUNIN_DOMAIN must be set, e.g. MUNIN_DOMAIN=lab.example.edu (see .env.example)}
       ACME_EMAIL: ${ACME_EMAIL:-info@${MUNIN_DOMAIN}}
       MUNIN_URL_HOME: ${VITE_SITE_HOME:-https://${MUNIN_DOMAIN}}
@@ -53,6 +67,7 @@ services:
       - ${MUNIN_SHARED_SRC:-../shared}/config/contributors.yml:/data/contributors.yml:ro
       - auth_data:/data/db
     environment:
+      <<: *product
       SECRET_KEY: ${AUTH_SECRET_KEY}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -128,6 +143,7 @@ services:
       # Munin Code: mirrored upstream builds and latest.json.
       - ${MUNIN_UPLOADS_DIR:-/mnt/uploads}/munin-code:/mnt/uploads/munin-code
     environment:
+      <<: *product
       SECRET_KEY: ${AUTH_SECRET_KEY}
       # Munin Code install commands, download URLs and settings use it.
       MUNIN_DOMAIN: ${MUNIN_DOMAIN:?MUNIN_DOMAIN must be set}
@@ -161,6 +177,9 @@ services:
       MUNIN_HOST_TOKEN: ${MUNIN_HOST_TOKEN:-}
       MUNIN_HOST_TOKEN_NEXT: ${MUNIN_HOST_TOKEN_NEXT:-}
       MUNIN_HOST_ORIGIN: ${MUNIN_HOST_ORIGIN:-}
+      # Who hosts this, and the thanks, in the texts of "Credit Munin in a paper".
+      MUNIN_HOST_LINE: ${MUNIN_HOST_LINE:-}
+      MUNIN_ACK_LINE: ${MUNIN_ACK_LINE:-}
       # The host's address with the path it gives Munin: the page is under it.
       MUNIN_PUBLIC_URL: ${MUNIN_PUBLIC_URL:-}
 
@@ -191,8 +210,12 @@ services:
     image: ${MUNIN_PREFIX:-munin}-webui:latest
     container_name: ${MUNIN_PREFIX:-munin}-webui-build
     restart: "no"
+    # Written into the page while it is copied, so a ready-made image will do.
+    environment:
+      <<: *product
     volumes:
       - ${MUNIN_FRONTEND_SRC:-.}/static/chat:/out
+      - ${MUNIN_BRAND_DIR:-${MUNIN_FRONTEND_SRC:-.}/static/shared}:/brand:ro
     profiles:
       - webui
 

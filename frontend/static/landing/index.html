@@ -1,13 +1,17 @@
+{{/* This installation's own name, logo, colours and links (docs/PRODUCT-NAME.md). Without
+     them the page is as it is written here. */ -}}
+{{$own := env "MUNIN_PRODUCT_NAME" | trim | html}}{{if eq $own "Munin"}}{{$own = ""}}{{end}}{{$name := $own | default "Munin"}}{{$logo := env "MUNIN_LOGO" | trim | html -}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <script data-munin-theme>(function(){var p="system",d=document.documentElement;try{var m=document.cookie.match(/(?:^|;\s*)munin_theme=(light|dark|system)(?:;|$)/);if(m)p=m[1]}catch(e){}var t=p;if(p==="system"){try{t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}catch(e){t="dark"}}d.setAttribute("data-theme-pref",p);d.setAttribute("data-theme",t)})()</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Munin Research Assistant</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
+    <title>{{$name}} Research Assistant</title>
+    {{if $logo}}<link rel="icon" href="/brand/{{$logo}}">
+    <link rel="apple-touch-icon" href="/brand/{{$logo}}">{{else}}<link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
     <link rel="icon" type="image/svg+xml" href="/shared/munin_favicon.svg">
-    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">
+    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">{{end}}
     <link rel="stylesheet" href="/shared/style.css?v=3">
     <link rel="stylesheet" href="/shared/site.css?v=1">
     <script src="/shared/theme.js?v=2" defer></script>
@@ -160,13 +164,15 @@
             .kb-rows .mode .btn { justify-self: start; }
         }
     </style>
+{{with env "MUNIN_ACCENT_DARK" | trim}}<style>:root{--brand-dark:{{html .}};--brand-light:{{env "MUNIN_ACCENT_LIGHT" | trim | html}}}</style><link rel="stylesheet" href="/shared/brand-colors.css">{{end -}}
+{{with $logo}}<style>:root{--brand-logo:url("/brand/{{.}}")}</style><link rel="stylesheet" href="/shared/brand-logo.css">{{end -}}
 </head>
 <body>
     <header>
         <div class="container header-content">
             <a href="/" class="logo">
-                <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" class="logo-img">
-                <span class="logo-text">Munin</span>
+                <img src="{{if $logo}}/brand/{{$logo}}{{else}}/shared/munin_logo_horizon_moon.svg{{end}}" alt="{{$name}}" class="logo-img">
+                <span class="logo-text">{{$name}}</span>
             </a>
             <nav>
                 <a href="{{env "MUNIN_URL_HOME"}}" class="active">Home</a>
@@ -190,7 +196,7 @@
     </svg>
     <div class="wrap hero-grid">
         <div>
-            <h1>Munin Research Assistant</h1>
+            <h1>{{$name}} Research Assistant</h1>
             <p class="lede">Self-hosted research assistant with access to our papers and the web. It routes each question to chat, code or research mode, and cites its sources.</p>
             <div class="btns">
                 <a class="btn btn-primary" href="{{env "MUNIN_URL_CHAT"}}">Open Chat</a>
@@ -206,8 +212,8 @@
         </div>
         <div class="window">
             <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
-            <img class="shot-dark" src="assets/app-dark.webp" width="1280" height="760" alt="The Munin chat after sign-in: a sidebar of conversations, and an answer on protein folding with a web search, a table and code.">
-            <img class="shot-light" src="assets/app-light.webp" width="1280" height="760" alt="The Munin chat after sign-in: a sidebar of conversations, and an answer on protein folding with a web search, a table and code.">
+            <img class="shot-dark" src="assets/app-dark.webp" width="1280" height="760" alt="The {{$name}} chat after sign-in: a sidebar of conversations, and an answer on protein folding with a web search, a table and code.">
+            <img class="shot-light" src="assets/app-light.webp" width="1280" height="760" alt="The {{$name}} chat after sign-in: a sidebar of conversations, and an answer on protein folding with a web search, a table and code.">
         </div>
     </div>
 </div>
@@ -225,13 +231,13 @@
     <section class="band" aria-labelledby="meet">
         <div class="wrap">
             <div class="s-head">
-                <h2 id="meet">Meet Munin</h2>
+                <h2 id="meet">Meet {{$name}}</h2>
                 <p class="muted">After each answer, a citation audit flags citations the sources don't support. For a question that needs a cited report, use <a href="{{env "MUNIN_URL_DOCS"}}/guide.html#deep-research">Deep Research</a>.</p>
             </div>
             <div class="caps">
                 <div class="panel cap-chat">
-                    <div class="t"><span class="icon"><span class="raven" aria-hidden="true"></span></span><h3>Ask Munin</h3></div>
-                    <p>Munin picks the mode for each turn, or you set it with the command.</p>
+                    <div class="t"><span class="icon"><span class="raven" aria-hidden="true"></span></span><h3>Ask {{$name}}</h3></div>
+                    <p>{{$name}} picks the mode for each turn, or you set it with the command.</p>
                     <div class="modes">
                         <div class="mode"><div><div class="t"><span class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></span><h3>Chat</h3></div><p>Writing, web search, quick lookups, and brainstorming.</p></div><code>/chat</code></div>
                         <div class="mode"><div><div class="t"><span class="icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/></svg></span><h3>Code</h3></div><p>Programming, scientific computing, debugging, and code review.</p></div><code>/code</code></div>
@@ -261,7 +267,7 @@
                 <div class="src src-main">
                     <div class="dbs">
                         <div><div class="name"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg> Vector database</div><p>Our papers and uploads, embedded and searched by meaning, not just keywords.</p><a class="db-link" href="https://qdrant.tech/">Qdrant <svg class="ext" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a></div>
-                        <div><div class="name"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.3 8.2l4.4 7.6M17.7 8.2l-4.4 7.6"/></svg> Graph database</div><p>The citations between our papers, so Munin can follow who cites whom.</p><a class="db-link" href="https://neo4j.com/">Neo4j <svg class="ext" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a></div>
+                        <div><div class="name"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.3 8.2l4.4 7.6M17.7 8.2l-4.4 7.6"/></svg> Graph database</div><p>The citations between our papers, so {{$name}} can follow who cites whom.</p><a class="db-link" href="https://neo4j.com/">Neo4j <svg class="ext" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a></div>
                     </div>
                 </div>
                 <a class="src src-ext" href="https://www.semanticscholar.org/"><div class="name"><img class="fav fav-lg" src="assets/fav/semanticscholar.png" alt="" width="22" height="22"> Semantic Scholar</div><svg class="ext" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
@@ -277,12 +283,12 @@
             <div>
                 <div class="s-head">
                     <h2 id="munin-code">Munin Code</h2>
-                    <p class="muted">A coding assistant in your terminal, connected to Munin. It reads your project, edits files and runs commands on your own computer.</p>
+                    <p class="muted">A coding assistant in your terminal, connected to {{$name}}. It reads your project, edits files and runs commands on your own computer.</p>
                 </div>
                 <ul>
                     <li>Windows and Linux, no admin rights or Node.js needed</li>
-                    <li>Works on your own files, with Munin's model doing the thinking</li>
-                    <li>Powered by <a href="https://github.com/QwenLM/qwen-code">Qwen Code</a>, set up for Munin in one command</li>
+                    <li>Works on your own files, with {{$name}}'s model doing the thinking</li>
+                    <li>Powered by <a href="https://github.com/QwenLM/qwen-code">Qwen Code</a>, set up for {{$name}} in one command</li>
                 </ul>
                 <div class="btns">
                     <a class="btn btn-primary" href="{{env "MUNIN_URL_CHAT"}}/#api">Get it from Settings in the chat</a>
@@ -375,8 +381,8 @@
     <div class="wrap">
         <div class="f-grid">
             <div>
-                <div class="f-brand"><img src="/shared/munin_logo_horizon_moon.svg" alt="">Munin</div>
-                <p>An open-source research assistant by the <a href="https://elgetilab.github.io/">Elgeti Lab</a>, Leipzig University Medical Faculty.</p>
+                <div class="f-brand"><img src="{{if $logo}}/brand/{{$logo}}{{else}}/shared/munin_logo_horizon_moon.svg{{end}}" alt="">{{$name}}</div>
+                <p>{{if $own}}Based on Munin, an{{else}}An{{end}} open-source research assistant by the <a href="https://elgetilab.github.io/">Elgeti Lab</a>, Leipzig University Medical Faculty.</p>
             </div>
             <div class="f-col">
                 <h4>Use</h4>
@@ -410,7 +416,14 @@
         </div>
         <div class="f-base">
             <span>Apache-2.0 licensed</span>
-            <span>Munin can make mistakes. Verify important information.</span>
+            {{- with env "MUNIN_CONTACT_URL" | trim | regexFind "^(https?://|mailto:).*" | html}}
+            <a href="{{.}}">Contact</a>
+            {{- end}}{{with env "MUNIN_IMPRINT_URL" | trim | regexFind "^https?://.*" | html}}
+            <a href="{{.}}">Imprint</a>
+            {{- end}}{{with env "MUNIN_PRIVACY_URL" | trim | regexFind "^https?://.*" | html}}
+            <a href="{{.}}">Privacy</a>
+            {{- end}}
+            <span>{{$name}} can make mistakes. Verify important information.</span>
         </div>
     </div>
 </footer>
@@ -449,7 +462,7 @@
         var subject = document.getElementById('munin-sp-subject');
         if (subject) subject.value = 'Access request';
         var message = document.getElementById('munin-sp-message');
-        if (message) message.placeholder = 'Your name, your research group, and what you would like to use Munin for.';
+        if (message) message.placeholder = 'Your name, your research group, and what you would like to use {{$name}} for.';
     });
 </script>
 <script src="/shared/support-widget.js?v=4"></script>

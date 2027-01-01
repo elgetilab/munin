@@ -1,9 +1,9 @@
 #!/bin/sh
 # Munin Code installer for Linux.
 # Munin Code is Qwen Code (Apache-2.0, https://github.com/QwenLM/qwen-code),
-# unmodified, configured for Munin.
+# unmodified, configured for {{$name := env "MUNIN_PRODUCT_NAME" | trim | default "Munin"}}{{$name}}.
 #
-# Usage (the command from Munin > Settings > Munin Code):
+# Usage (the command from {{$name}} > Settings > Munin Code):
 #   curl -fsSL https://muninai.org/munin-code/install.sh | sh -s -- CODE
 #
 # Installs into ~/.munin-code and ~/.local/bin/munin-code. No sudo needed.
@@ -21,8 +21,8 @@ main() {
 
     code=$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]' | tr -d ' \t\r\n')
     case "$code" in
-        '') die "No install code given. Copy the full install command from Munin > Settings > Munin Code." ;;
-        *[!A-Z0-9-]*) die "The install code '$code' does not look right. Copy the full install command from Munin > Settings > Munin Code." ;;
+        '') die "No install code given. Copy the full install command from {{$name}} > Settings > Munin Code." ;;
+        *[!A-Z0-9-]*) die "The install code '$code' does not look right. Copy the full install command from {{$name}} > Settings > Munin Code." ;;
     esac
 
     [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die "Your home folder (HOME) is not set."
@@ -68,7 +68,7 @@ main() {
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 130' INT TERM
 
-    say "Connecting this computer ($hostname) to Munin..."
+    say "Connecting this computer ($hostname) to {{$name}}..."
     body=$(printf '{"code":"%s","hostname":"%s","platform":"%s"}' "$code" "$hostname" "$platform")
     status=$(curl -sS --connect-timeout 15 --max-time 60 -o "$tmp/redeem.json" -w '%{http_code}' \
         -X POST -H 'Content-Type: application/json' --data "$body" "$api/munin-code/redeem" 2>"$tmp/curl.err")
@@ -85,9 +85,9 @@ main() {
             if [ "$status" = 400 ] && [ "$(field code)" != "invalid_code" ] && [ -n "$(field message)" ]; then
                 die "$(field message)"
             fi
-            die "This install code is not valid any more. Codes work once and expire after 15 minutes. Get a new install command in Munin > Settings > Munin Code." ;;
+            die "This install code is not valid any more. Codes work once and expire after 15 minutes. Get a new install command in {{$name}} > Settings > Munin Code." ;;
         429) die "Too many attempts from this network. Please wait 10 minutes and try again." ;;
-        *) die "The Munin server answered with an error (HTTP $status). Please try again in a few minutes." ;;
+        *) die "The {{$name}} server answered with an error (HTTP $status). Please try again in a few minutes." ;;
     esac
 
     key=$(field api_key)
@@ -95,10 +95,10 @@ main() {
     flat=""
     case "$key" in
         sk-*) ;;
-        *) die "The Munin server sent an unexpected answer. Please try again in a few minutes." ;;
+        *) die "The {{$name}} server sent an unexpected answer. Please try again in a few minutes." ;;
     esac
     case "$key" in
-        *[!A-Za-z0-9_-]*) die "The Munin server sent an unexpected answer. Please try again in a few minutes." ;;
+        *[!A-Za-z0-9_-]*) die "The {{$name}} server sent an unexpected answer. Please try again in a few minutes." ;;
     esac
     if ! { printf '%s\n' "$key" > "$MC_ROOT/key.tmp" && chmod 600 "$MC_ROOT/key.tmp" &&
         mv -f "$MC_ROOT/key.tmp" "$MC_ROOT/key"; }; then
@@ -150,7 +150,7 @@ main() {
     esac
     say ""
     say "Other commands: munin-code update, munin-code version, munin-code uninstall"
-    say "Munin Code is Qwen Code (Apache-2.0), unmodified, configured for Munin."
+    say "Munin Code is Qwen Code (Apache-2.0), unmodified, configured for {{$name}}."
 }
 
 main "$@"

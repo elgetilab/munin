@@ -43,6 +43,7 @@ import yaml
 
 import pack_texts
 import packs
+from site_config import PRODUCT_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,11 @@ FAQ_PATH = os.environ.get("FAQ_PATH", "/app/config/faq.yml")
 # for the lifetime of the process. None = not yet attempted;
 # {} = attempted and either empty or failed to load.
 _cached_topics: Optional[dict[str, dict]] = None
+
+
+def _named(text) -> str:
+    """The file says {{MUNIN_PRODUCT_NAME}} where the assistant is named."""
+    return (text or "").replace("{{MUNIN_PRODUCT_NAME}}", PRODUCT_NAME).strip()
 
 
 def _load_topics() -> dict[str, dict]:
@@ -71,8 +77,9 @@ def _load_topics() -> dict[str, dict]:
                     continue
                 if entry.get("pack") and not packs.on(entry["pack"]):
                     continue
-                question = (entry.get("question") or "").strip()
-                answer = pack_texts.fit((entry.get("answer") or "").strip())
+                question = _named(entry.get("question"))
+                # Fitted first: the passages are listed as the file has them.
+                answer = _named(pack_texts.fit((entry.get("answer") or "").strip()))
                 if not question and not answer:
                     continue
                 topics[str(key)] = {

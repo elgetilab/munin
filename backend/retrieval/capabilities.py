@@ -24,6 +24,7 @@ from __future__ import annotations
 from typing import Optional
 
 import packs
+from site_config import PRODUCT_NAME
 
 
 # Static user-facing feature list. Kept in code rather than the FAQ
@@ -57,7 +58,7 @@ _STATIC_FEATURES = (
        "AlphaFold model",) if packs.on("science") else ()),
     *(_CORPUS_FEATURES if packs.on("corpus") else
       _NO_CORPUS_FEATURES if packs.on("science") else _WEB_ONLY_FEATURES),
-    "Munin picks the way of working (chat, code or research) for each message; "
+    f"{PRODUCT_NAME} picks the way of working (chat, code or research) for each message; "
     "starting a message with /chat, /code or /research sets it for that message",
     "Organize chats into Projects with per-project instructions and docs",
     "Versioned document artifacts in the side panel (drafts, code, plots, spreadsheets)",

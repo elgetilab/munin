@@ -66,6 +66,13 @@
 		import static-templates
 		file_server
 	}
+	# This installation's own logo, if it has one: that file and nothing else. Compared
+	# for each request, because a value put in here could be a pattern or break this file.
+	@logo `{env.MUNIN_LOGO}.trim().matches("^[A-Za-z0-9][A-Za-z0-9._-]*[.](svg|png|webp|jpe?g)$") && {http.request.uri.path} == "/brand/" + {env.MUNIN_LOGO}.trim()`
+	handle @logo {
+		root * /srv
+		file_server
+	}
 }
 
 # Forward-auth against the local auth service. Identical to production except
@@ -186,11 +193,15 @@
 	handle @munin-code-gw {
 		reverse_proxy 127.0.0.1:8070
 	}
-	@munin-code-installer path /munin-code/install.sh /munin-code/install.ps1
+	@munin-code-installer path /munin-code/install.sh /munin-code/install.ps1 /munin-code/munin-code.sh /munin-code/munin-code.ps1 /munin-code/munin-code.cmd /munin-code/README.txt
 	handle @munin-code-installer {
 		header Content-Type "text/plain; charset=utf-8"
 		header Cache-Control "no-cache"
 		root * /srv/static/landing
+		# They name this installation (MUNIN_PRODUCT_NAME), like the pages do.
+		templates {
+			mime text/plain
+		}
 		file_server
 	}
 	handle {

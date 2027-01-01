@@ -1,3 +1,5 @@
+import { PRODUCT } from '../../lib/product';
+
 // The example script the New job form offers ("Add an example script"), so a
 // first-time user can submit something that works and see what a job gives
 // back: printed lines in the log, a CSV and a plot among the results. Runs in
@@ -5,7 +7,7 @@
 
 export const EXAMPLE_NAME = 'example.py';
 
-export const EXAMPLE_SCRIPT = `"""Example Munin Compute job.
+export const EXAMPLE_SCRIPT = `"""Example ${PRODUCT} Compute job.
 
 Your uploads are in /in (read only). The job starts in /work, and anything
 it saves there shows up under Results when it ends. Printed lines appear in

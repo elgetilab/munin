@@ -1,0 +1,9 @@
+/* An installation's own logo (docs/PRODUCT-NAME.md). Only loaded when it is set; the page
+   then defines --brand-logo. Munin's logo is one shape that takes a page's colour. This
+   one is shown as it is. */
+.logo-img, .f-brand img { filter: none; }
+.auth-mark, .mark, .icon .raven {
+    background: var(--brand-logo) center / contain no-repeat;
+    -webkit-mask: none;
+    mask: none;
+}

@@ -1,3 +1,6 @@
+{{/* This installation's own name, logo, colours and links (docs/PRODUCT-NAME.md). Without
+     them the page is as it is written here. */ -}}
+{{$own := env "MUNIN_PRODUCT_NAME" | trim | html}}{{if eq $own "Munin"}}{{$own = ""}}{{end}}{{$name := $own | default "Munin"}}{{$logo := env "MUNIN_LOGO" | trim | html -}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,10 +8,11 @@
     <!-- Sets light or dark before any CSS loads. Keep identical to static/shared/theme-snippet.html. -->
     <script data-munin-theme>(function(){var p="system",d=document.documentElement;try{var m=document.cookie.match(/(?:^|;\s*)munin_theme=(light|dark|system)(?:;|$)/);if(m)p=m[1]}catch(e){}var t=p;if(p==="system"){try{t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}catch(e){t="dark"}}d.setAttribute("data-theme-pref",p);d.setAttribute("data-theme",t)})()</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Architecture - Munin</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
+    <title>Architecture - {{$name}}</title>
+    {{if $logo}}<link rel="icon" href="/brand/{{$logo}}">
+    <link rel="apple-touch-icon" href="/brand/{{$logo}}">{{else}}<link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
     <link rel="icon" type="image/svg+xml" href="/shared/munin_favicon.svg">
-    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">
+    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">{{end}}
     <link rel="stylesheet" href="/shared/style.css?v=3">
     <link rel="stylesheet" href="/shared/site.css?v=1">
     <link rel="stylesheet" href="/shared/docs.css?v=2">
@@ -40,13 +44,15 @@
             .arch-node { padding: 10px 12px; font-size: 13.5px; }
         }
     </style>
+{{with env "MUNIN_ACCENT_DARK" | trim}}<style>:root{--brand-dark:{{html .}};--brand-light:{{env "MUNIN_ACCENT_LIGHT" | trim | html}}}</style><link rel="stylesheet" href="/shared/brand-colors.css">{{end -}}
+{{with $logo}}<style>:root{--brand-logo:url("/brand/{{.}}")}</style><link rel="stylesheet" href="/shared/brand-logo.css">{{end -}}
 </head>
 <body>
     <header>
         <div class="container header-content">
             <a href="/" class="logo">
-                <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" class="logo-img">
-                <span class="logo-text">Munin</span>
+                <img src="{{if $logo}}/brand/{{$logo}}{{else}}/shared/munin_logo_horizon_moon.svg{{end}}" alt="{{$name}}" class="logo-img">
+                <span class="logo-text">{{$name}}</span>
             </a>
             <nav>
                 <a href="{{env "MUNIN_URL_HOME"}}">Home</a>
@@ -100,7 +106,7 @@
 {{- $profile := printf "%v" $s.profile }}
             <p class="crumbs"><a href=".">Docs</a><span aria-hidden="true">/</span><span>System Architecture</span></p>
             <h1>System Architecture</h1>
-            <p class="lede">Technical overview of the Munin research assistant system. The model and embedding facts on this page are read from the running deployment each time the page loads.</p>
+            <p class="lede">Technical overview of the {{$name}} research assistant system. The model and embedding facts on this page are read from the running deployment each time the page loads.</p>
 
             <h2 id="overview">High-Level Overview</h2>
             <div class="arch">
@@ -116,7 +122,7 @@
                 </div>
                 <div class="arch-link"><span>SSH tunnel</span></div>
                 <div class="arch-cluster">
-                    <div class="arch-cluster-title">Munin Cluster</div>
+                    <div class="arch-cluster-title">{{$name}} Cluster</div>
                     <div class="arch-grid">
                         <div class="arch-node">
                             <strong>Retrieval API</strong>
@@ -124,7 +130,7 @@
                             <span>Calls Qdrant, Neo4j and web search</span>
                         </div>
                         <div class="arch-node">
-                            <strong>Munin (auto-route)</strong>
+                            <strong>{{$name}} (auto-route)</strong>
                             <span>chat, code and research profiles</span>
                         </div>
                         <div class="arch-node">
@@ -166,7 +172,7 @@
             <p>The Brave Search API and the hosted fallback model are outside services: a web search sends the search query to Brave, and while the fallback answers, the messages of those turns go to its provider. Everything else runs on the cluster.</p>
 
             <h2 id="routing">Routing Profile Comparison</h2>
-            <p>Munin is one user-facing assistant. An up-front router picks one of three internal profiles per turn from the query (slash commands <code>/chat</code>, <code>/code</code>, <code>/research</code> force a profile). Each profile shares the same Munin base prompt and differs only in its task guidance, sampling, and a few extra tools it shows up front.</p>
+            <p>{{$name}} is one user-facing assistant. An up-front router picks one of three internal profiles per turn from the query (slash commands <code>/chat</code>, <code>/code</code>, <code>/research</code> force a profile). Each profile shares the same {{$name}} base prompt and differs only in its task guidance, sampling, and a few extra tools it shows up front.</p>
             <p><strong>Shared tools</strong> (every profile): search (corpus, Semantic Scholar and web in one call), source (reads papers and pages, answers from the full text), compute and Python code execution in a sandbox, web search, a calculator, artifacts, plans and clarifying questions. Any other tool can be found on demand through a tool search, so no profile is walled off from a tool. Today's date is part of the prompt, not a tool.</p>
             <div class="table-scroll">
             <table>
@@ -181,7 +187,7 @@
             </table>
             </div>
             <p>All profiles use the same underlying model: <strong>{{ $model }}</strong>{{ with dig "description" "" $b }} ({{ . }}){{ end }}. See <a href="#model">Model Configuration</a>.</p>
-            <p><strong>Workflow:</strong> just ask, and Munin routes to research for discovery and analysis, code for implementation, and chat for general tasks and writing.</p>
+            <p><strong>Workflow:</strong> just ask, and {{$name}} routes to research for discovery and analysis, code for implementation, and chat for general tasks and writing.</p>
 
             <h2 id="rag-flow">RAG (Retrieval-Augmented Generation) Flow</h2>
             <p>When you ask a question with RAG enabled, here's what happens:</p>
@@ -238,7 +244,7 @@
                     <tr><td>Concurrency</td><td>Up to {{ printf "%.0f" . }} requests at once, shared by all users; more are queued</td></tr>
                     {{- end }}
                     {{- with $s.max_output_tokens }}
-                    <tr><td>Answer length</td><td>Up to {{ printf "%.0f" . }} tokens per answer in Munin's chat; the raw API is limited only by the context window</td></tr>
+                    <tr><td>Answer length</td><td>Up to {{ printf "%.0f" . }} tokens per answer in {{$name}}'s chat; the raw API is limited only by the context window</td></tr>
                     {{- end }}
                     {{- if kindIs "bool" $s.always_on }}
                     <tr><td>Service hours</td><td>{{ if $s.always_on }}Around the clock{{ else }}{{ with $s.service_window }}Stopped each night from {{ .stop }} to {{ .start }} ({{ .tz }}) to free the GPUs{{ else }}Stopped for a few hours each night{{ end }}{{ end }}</td></tr>
@@ -294,7 +300,7 @@
                     <tr><td>Access</td><td>{{env "MUNIN_DOMAIN"}} (chat, search)</td><td>VPN, SSH, SLURM</td></tr>
                     <tr><td>Auth</td><td>Email OTP (30-day sessions)</td><td>Linux accounts + SSH keys</td></tr>
                     <tr><td>GPU</td><td>Via the vLLM service</td><td>GPU partitions via SLURM jobs</td></tr>
-                    <tr><td>Can</td><td>Chat with Munin, search papers, attach files in chat; group leaders also add papers to the shared library</td><td>Submit SLURM jobs, run training/inference, SSH access</td></tr>
+                    <tr><td>Can</td><td>Chat with {{$name}}, search papers, attach files in chat; group leaders also add papers to the shared library</td><td>Submit SLURM jobs, run training/inference, SSH access</td></tr>
                 </tbody>
             </table>
             </div>
@@ -305,8 +311,8 @@
     <div class="wrap">
         <div class="f-grid">
             <div>
-                <div class="f-brand"><img src="/shared/munin_logo_horizon_moon.svg" alt="">Munin</div>
-                <p>An open-source research assistant by the <a href="https://elgetilab.github.io/">Elgeti Lab</a>, Leipzig University Medical Faculty.</p>
+                <div class="f-brand"><img src="{{if $logo}}/brand/{{$logo}}{{else}}/shared/munin_logo_horizon_moon.svg{{end}}" alt="">{{$name}}</div>
+                <p>{{if $own}}Based on Munin, an{{else}}An{{end}} open-source research assistant by the <a href="https://elgetilab.github.io/">Elgeti Lab</a>, Leipzig University Medical Faculty.</p>
             </div>
             <div class="f-col">
                 <h4>Use</h4>
@@ -338,7 +344,14 @@
         </div>
         <div class="f-base">
             <span>Apache-2.0 licensed</span>
-            <span>Munin can make mistakes. Verify important information.</span>
+            {{- with env "MUNIN_CONTACT_URL" | trim | regexFind "^(https?://|mailto:).*" | html}}
+            <a href="{{.}}">Contact</a>
+            {{- end}}{{with env "MUNIN_IMPRINT_URL" | trim | regexFind "^https?://.*" | html}}
+            <a href="{{.}}">Imprint</a>
+            {{- end}}{{with env "MUNIN_PRIVACY_URL" | trim | regexFind "^https?://.*" | html}}
+            <a href="{{.}}">Privacy</a>
+            {{- end}}
+            <span>{{$name}} can make mistakes. Verify important information.</span>
         </div>
     </div>
 </footer>

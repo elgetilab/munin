@@ -39,7 +39,7 @@ research = json.loads((P / "research.json").read_text())
 
 # Guard: one-time, non-idempotent (it overwrites its own inputs and would
 # double-apply the relocated blocks). Refuse if already consolidated.
-if any(p.get("name") == "Munin" for p in (chat, code, research)):
+if any(p.get("name") in ("Munin", "{{MUNIN_PRODUCT_NAME}}") for p in (chat, code, research)):
     raise SystemExit("already consolidated (name == 'Munin'); nothing to do")
 
 chat_pre, chat_frag, chat_suf = _parts(chat["params"]["system"])

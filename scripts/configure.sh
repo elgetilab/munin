@@ -147,7 +147,7 @@ if [ -n "$EMBEDDED" ]; then
     DOMAIN=${DOMAIN:-${BASH_REMATCH[2]}}
     # OWN in frontend/gateway/host_page.py
     OWN_PATH=${BASH_REMATCH[4]#/} OWN_PATH=${OWN_PATH%%/*}
-    case "$OWN_PATH" in api|assets|auth|c|compute|demo|host|icons|jobs|knowledge|paper|shared|vad)
+    case "$OWN_PATH" in api|assets|auth|brand|c|compute|demo|host|icons|jobs|knowledge|paper|shared|vad)
         die "--embedded needs a path that does not begin with /$OWN_PATH, which is an address of Munin's own. Take /munin, for example" ;;
     esac
 fi

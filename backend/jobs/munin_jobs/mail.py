@@ -13,6 +13,7 @@ from email.utils import formatdate, make_msgid
 from typing import Any, Optional, Protocol
 
 from .config import JobsConfig
+from .product import PRODUCT
 
 log = logging.getLogger("munin-jobs")
 
@@ -85,7 +86,7 @@ REASON_WORDS = {
     "node_fail": "The cluster node had a problem while the job ran. Running it again usually works.",
     "output_too_large": "It wrote more results than a job may keep (10 GiB), so its results were removed. The log is kept.",
     "lost": "The cluster lost track of the job. Running it again usually works.",
-    "cancelled_externally": "It was stopped outside Munin, on the cluster itself.",
+    "cancelled_externally": f"It was stopped outside {PRODUCT.name}, on the cluster itself.",
     "time_limit": "Ask for more time when you run it again, or make it faster.",
     "memory_limit": "Ask for more memory when you run it again, or use less.",
     "admin": "An admin stopped it. Ask them if you do not know why.",
@@ -113,12 +114,12 @@ def end_mail(cfg: JobsConfig, job: dict[str, Any]) -> tuple[str, str]:
     name = job["name"]
     state, reason = job["state"], job.get("reason")
     if state == "done":
-        subject = f'Your Munin job "{name}" finished'
+        subject = f'Your {PRODUCT.name} job "{name}" finished'
     elif state == "cancelled":
-        subject = f'Your Munin job "{name}" was cancelled by an admin'
+        subject = f'Your {PRODUCT.name} job "{name}" was cancelled by an admin'
     else:
-        subject = f'Your Munin job "{name}" failed'
-    lines = [f'Your Munin job "{name}" {STATE_WORDS.get(state, state)}.']
+        subject = f'Your {PRODUCT.name} job "{name}" failed'
+    lines = [f'Your {PRODUCT.name} job "{name}" {STATE_WORDS.get(state, state)}.']
     if reason and reason in REASON_WORDS:
         lines.append(REASON_WORDS[reason].format(exit_code=job.get("exit_code")))
     runtime = None

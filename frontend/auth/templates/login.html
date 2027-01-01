@@ -5,15 +5,16 @@
     <!-- Sets light or dark before any CSS loads. Keep identical to static/shared/theme-snippet.html. -->
     <script data-munin-theme>(function(){var p="system",d=document.documentElement;try{var m=document.cookie.match(/(?:^|;\s*)munin_theme=(light|dark|system)(?:;|$)/);if(m)p=m[1]}catch(e){}var t=p;if(p==="system"){try{t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}catch(e){t="dark"}}d.setAttribute("data-theme-pref",p);d.setAttribute("data-theme",t)})()</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sign In - Munin</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
+    <title>Sign In - {{ product.name }}</title>
+    {% if product.logo %}<link rel="icon" href="/brand/{{ product.logo }}">
+    <link rel="apple-touch-icon" href="/brand/{{ product.logo }}">{% else %}<link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
     <link rel="icon" type="image/svg+xml" href="/shared/munin_favicon.svg">
-    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">
+    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">{% endif %}
     <link rel="stylesheet" href="/shared/style.css?v=3">
     <link rel="stylesheet" href="/shared/site.css?v=1">
     <link rel="stylesheet" href="/shared/auth.css?v=1">
     <script src="/shared/theme.js?v=2" defer></script>
-</head>
+{{ brand_head }}</head>
 <body>
     <svg class="horizon" viewBox="0 0 1440 180" preserveAspectRatio="none" aria-hidden="true">
         <g fill="none" stroke="currentColor" stroke-width="1.2">
@@ -24,12 +25,12 @@
     </svg>
     <main class="auth-container">
         <div class="auth-card">
-            <span class="auth-mark" role="img" aria-label="Munin"></span>
-            <h1 class="auth-title">Sign in to Munin</h1>
+            <span class="auth-mark" role="img" aria-label="{{ product.name }}"></span>
+            <h1 class="auth-title">Sign in to {{ product.name }}</h1>
             <p class="auth-subtitle">Enter your email to receive a login code.</p>
 
             {% if unknown_account %}
-            <div class="auth-error" role="alert">We don't have an account for {{ email }}. Check the spelling, or {% if support_email %}ask <a href="mailto:{{ support_email }}">{{ support_email }}</a> for access{% else %}ask your Munin administrator for access{% endif %}.</div>
+            <div class="auth-error" role="alert">We don't have an account for {{ email }}. Check the spelling, or {% if support_email %}ask <a href="mailto:{{ support_email }}">{{ support_email }}</a> for access{% else %}ask your {{ product.name }} administrator for access{% endif %}.</div>
             {% elif error %}
             <div class="auth-error" role="alert">{{ error }}</div>
             {% endif %}
@@ -52,7 +53,10 @@
                 {% if support_email %}
                 <a href="mailto:{{ support_email }}">Need help? {{ support_email }}</a>
                 {% endif %}
-                <a href="{{ site_url or '/' }}">&larr; Back to Munin</a>
+                {% if product.contact_url %}<a href="{{ product.contact_url }}">Contact</a>
+                {% endif %}{% if product.imprint_url %}<a href="{{ product.imprint_url }}">Imprint</a>
+                {% endif %}{% if product.privacy_url %}<a href="{{ product.privacy_url }}">Privacy</a>
+                {% endif %}<a href="{{ site_url or '/' }}">&larr; Back to {{ product.name }}</a>
             </div>
         </div>
     </main>

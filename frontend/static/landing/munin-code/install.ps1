@@ -1,8 +1,8 @@
 # Munin Code installer for Windows (Windows PowerShell 5.1 and PowerShell 7).
 # Munin Code is Qwen Code (Apache-2.0, https://github.com/QwenLM/qwen-code),
-# unmodified, configured for Munin.
+# unmodified, configured for {{$name := env "MUNIN_PRODUCT_NAME" | trim | default "Munin"}}{{$name}}.
 #
-# Usage (the command from Munin > Settings > Munin Code):
+# Usage (the command from {{$name}} > Settings > Munin Code):
 #   powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://muninai.org/munin-code/install.ps1))) -Code CODE"
 #
 # Installs into %USERPROFILE%\.munin-code and adds its bin folder to your user
@@ -26,16 +26,16 @@ function Fail([string]$Msg) {
 }
 
 $Code = ([string]$Code).Trim().ToUpperInvariant()
-if (-not $Code) { Fail 'No install code given. Copy the full install command from Munin > Settings > Munin Code.' }
+if (-not $Code) { Fail 'No install code given. Copy the full install command from {{$name}} > Settings > Munin Code.' }
 if ($Code -notmatch '^[A-Z0-9-]+$') {
-    Fail "The install code '$Code' does not look right. Copy the full install command from Munin > Settings > Munin Code."
+    Fail "The install code '$Code' does not look right. Copy the full install command from {{$name}} > Settings > Munin Code."
 }
 
 # Platform
 $IsWin = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 $Platform = $env:MUNIN_CODE_PLATFORM
 if (-not $Platform) {
-    if (-not $IsWin) { Fail 'This installer is for Windows. On Linux use install.sh from Munin > Settings > Munin Code.' }
+    if (-not $IsWin) { Fail 'This installer is for Windows. On Linux use install.sh from {{$name}} > Settings > Munin Code.' }
     $arch = $env:PROCESSOR_ARCHITEW6432
     if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
     switch ($arch) {
@@ -68,7 +68,7 @@ if (-not $HostName) { $HostName = 'windows' }
 New-Item -ItemType Directory -Force -Path $Root, $BinDir, $LauncherDir | Out-Null
 
 # Redeem the code for this computer's own API key.
-Say "Connecting this computer ($HostName) to Munin..."
+Say "Connecting this computer ($HostName) to {{$name}}..."
 $body = @{ code = $Code; hostname = $HostName; platform = $Platform } | ConvertTo-Json -Compress
 try {
     $resp = Invoke-RestMethod -Method Post -Uri "$Api/munin-code/redeem" -ContentType 'application/json' `
@@ -87,15 +87,15 @@ try {
         Fail ([string]$detail.message)
     }
     if ($status -eq 400 -or $status -eq 404 -or $status -eq 410) {
-        Fail 'This install code is not valid any more. Codes work once and expire after 15 minutes. Get a new install command in Munin > Settings > Munin Code.'
+        Fail 'This install code is not valid any more. Codes work once and expire after 15 minutes. Get a new install command in {{$name}} > Settings > Munin Code.'
     }
     if ($status -eq 429) { Fail 'Too many attempts from this network. Please wait 10 minutes and try again.' }
-    Fail "The Munin server answered with an error (HTTP $status). Please try again in a few minutes."
+    Fail "The {{$name}} server answered with an error (HTTP $status). Please try again in a few minutes."
 }
 
 $key = [string]$resp.api_key
 if ($key -notmatch '^sk-[A-Za-z0-9_-]+$') {
-    Fail 'The Munin server sent an unexpected answer. Please try again in a few minutes.'
+    Fail 'The {{$name}} server sent an unexpected answer. Please try again in a few minutes.'
 }
 $keyName = ([string]$resp.key_name) -replace '[^A-Za-z0-9 ()._-]', ''
 if (-not $keyName) { $keyName = "Munin Code ($HostName)" }
@@ -172,4 +172,4 @@ Say '    cd path\to\your\project'
 Say '    munin-code'
 Say ''
 Say 'Other commands: munin-code update, munin-code version, munin-code uninstall'
-Say 'Munin Code is Qwen Code (Apache-2.0), unmodified, configured for Munin.'
+Say 'Munin Code is Qwen Code (Apache-2.0), unmodified, configured for {{$name}}.'

@@ -3,6 +3,7 @@ import { fetchProject, updateProject } from '../lib/api';
 import type { Project, Persona } from '../lib/types';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { PageHeader } from './ui/PageHeader';
+import { PRODUCT } from '../lib/product';
 
 // What the backend accepts (backend/retrieval/project_store.py).
 const NAME_LIMIT = 200;
@@ -129,7 +130,7 @@ function ProjectSettingsForm({ project, personas, onClose, onUpdated }: ProjectS
         <div className="space-y-1.5">
           <label htmlFor={`${fieldId}-instructions`} className="block text-sm text-text-secondary">Instructions</label>
           <p id={`${fieldId}-instructions-help`} className="text-[11px] text-text-secondary">
-            Munin reads these at the start of every chat in this project.
+            {PRODUCT} reads these at the start of every chat in this project.
           </p>
           <textarea
             id={`${fieldId}-instructions`}
@@ -148,7 +149,7 @@ function ProjectSettingsForm({ project, personas, onClose, onUpdated }: ProjectS
         <div className="space-y-1.5">
           <label htmlFor={`${fieldId}-persona`} className="block text-sm text-text-secondary">Default persona</label>
           <p id={`${fieldId}-persona-help`} className="text-[11px] text-text-secondary">
-            A persona is a preset way for Munin to work, such as general chat or coding. New chats in this project start with this one.
+            A persona is a preset way for {PRODUCT} to work, such as general chat or coding. New chats in this project start with this one.
           </p>
           <select
             id={`${fieldId}-persona`}

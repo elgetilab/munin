@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 
 import api_access
 import host_page
+from product import PRODUCT
 import user_blocks
 from api_access import _err
 
@@ -255,7 +256,7 @@ def _save(user_id: str, name: str, email: str | None, admin: bool, groups: list[
 def _unreadable(e: Exception) -> JSONResponse:
     log.error("the directory of host users cannot be used: %s: %s", type(e).__name__, e)
     return JSONResponse(status_code=503, headers={"Retry-After": "5"}, content={"error": {
-        "code": "directory_unavailable", "message": "Munin cannot look up its users right now. Try again in a moment."}})
+        "code": "directory_unavailable", "message": f"{PRODUCT.name} cannot look up its users right now. Try again in a moment."}})
 
 
 # ── Every request ────────────────────────────────────────────────────────────
@@ -309,7 +310,7 @@ class HostLogin:
             wanted = f"Bearer {_gw.KB_GATE_TOKEN.strip()}".encode()
             sent = values(b"authorization")
             if len(sent) != 1 or not hmac.compare_digest(sent[0], wanted):
-                return _err(401, "unauthorized", "This address is for Munin's own services.")
+                return _err(401, "unauthorized", f"This address is for {PRODUCT.name}'s own services.")
             if len(clean) + 1 != len(headers):      # through the host's proxy
                 return _err(404, "not_found", "Not found.")
             return clean
@@ -326,7 +327,7 @@ class HostLogin:
         if any(v.strip().lower().startswith(b"bearer") for v in values(b"authorization")) or _under(path, *REFUSED):
             return no_api_keys()
         if not is_host:
-            return _err(401, "host_required", "Open Munin through the application it is part of.")
+            return _err(401, "host_required", f"Open {PRODUCT.name} through the application it is part of.")
         if method not in SAFE_METHODS:
             origin = values(b"origin")
             if len(origin) != 1 or origin[0].decode("latin-1").lower() not in self.settings.origins:
@@ -342,7 +343,7 @@ class HostLogin:
         except (sqlite3.Error, OSError) as e:
             return _unreadable(e)
         if user is None:
-            return _err(403, "unknown_user", "This user has not been registered with Munin.")
+            return _err(403, "unknown_user", f"This user has not been registered with {PRODUCT.name}.")
         identity = [(b"x-munin-user", user.key.encode()),
                     # Without an address the key stands in, as for every other caller.
                     (b"x-munin-email", (user.email or user.key).encode()),
@@ -474,7 +475,7 @@ def register(app: FastAPI, gw, settings: Settings) -> None:
             return _err(400, "invalid_request", ID_RULE)
         try:
             user = _find("id", user_id)
-            return _entry(user) if user else _err(404, "unknown_user", "This user has not been registered with Munin.")
+            return _entry(user) if user else _err(404, "unknown_user", f"This user has not been registered with {PRODUCT.name}.")
         except (sqlite3.Error, OSError) as e:
             return _unreadable(e)
 
@@ -525,7 +526,7 @@ def register(app: FastAPI, gw, settings: Settings) -> None:
         except (sqlite3.Error, OSError) as e:
             return _unreadable(e)
         if u is None:
-            return _err(403, "unknown_user", "This user has not been registered with Munin.")
+            return _err(403, "unknown_user", f"This user has not been registered with {PRODUCT.name}.")
         return JSONResponse({"email": u.email or "", "login_email": u.email or "", "user": u.key, "name": u.name,
                              "full_name": u.name, "nickname": "", "avatar": ""}, headers={"Cache-Control": "no-store"})
 

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { fetchAnnouncement, setAnnouncement, clearAnnouncement } from '../../lib/api';
 import { useUiStore } from '../../stores/uiStore';
 import { ErrorNotice } from '../ui/ErrorNotice';
+import { PRODUCT } from '../../lib/product';
 
 type Level = 'info' | 'warning' | 'error';
 
@@ -83,7 +84,7 @@ export function AnnouncementTab() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-text-secondary">
-        Set a banner message for all users on the chat page. People who already have Munin open see the change after reloading. Leave empty and save to clear.
+        Set a banner message for all users on the chat page. People who already have {PRODUCT} open see the change after reloading. Leave empty and save to clear.
       </p>
 
       <textarea

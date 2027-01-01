@@ -10,6 +10,7 @@ import { useDragToDismiss } from '../hooks/useDragToDismiss';
 import type { DragRelease } from '../hooks/useDragToDismiss';
 import { CloseIcon } from './ui/icons';
 import { SCRIM } from './ui/themeClasses';
+import { PRODUCT } from '../lib/product';
 
 interface KnowledgePanelProps {
   catalog: TagCatalog;
@@ -211,7 +212,7 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
       ) : (
         <>
           <div className="px-4 py-3 border-b border-border text-xs text-text-secondary">
-            <p>Pick groups, people or topics to limit what Munin searches when you send a message. Numbers are paper counts.</p>
+            <p>Pick groups, people or topics to limit what {PRODUCT} searches when you send a message. Numbers are paper counts.</p>
             <a href={appUrl('/knowledge')} onClick={openKnowledgePage} className="inline-block mt-1.5 text-accent hover:underline">
               Browse all papers
             </a>

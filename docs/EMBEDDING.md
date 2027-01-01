@@ -302,6 +302,8 @@ answer that is being written and a few choices. When another person signs in, Mu
 notes of the one before. A page that was left open asks `/auth/me` when somebody comes back to it,
 and starts again if it is somebody else. The theme is a cookie for your path only. Munin installs no service worker.
 
+A name, logo and colours of your own: [PRODUCT-NAME.md](PRODUCT-NAME.md).
+
 ## What the host has to do
 
 Munin trusts whoever has the secret. These things only the host can do:
@@ -364,6 +366,5 @@ gateway would refuse a setting, the script says so before it stops anything.
 ## What comes next
 
 - **D8:** the host tells Munin what the person is looking at.
-- **D9:** a name and a logo of your own.
 
 Steps and state: [CORE-IMPLEMENTATION-PLAN.md](CORE-IMPLEMENTATION-PLAN.md).

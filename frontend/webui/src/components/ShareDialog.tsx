@@ -5,6 +5,7 @@ import { HAS } from '../lib/installation';
 import { Dialog } from './ui/Dialog';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { FIELD_LABEL, PRIMARY_BUTTON, TEXT_INPUT } from './settingsUi';
+import { PRODUCT } from '../lib/product';
 
 interface ShareDialogProps {
   collection: Collection;
@@ -64,7 +65,7 @@ export function ShareDialog({ collection, options, onChange, onClose }: ShareDia
     >
       <p className="text-sm text-text-secondary mb-4">
         Readers can open and download every document in this collection, also those you add later, and
-        ask Munin about them. They cannot change, delete or share them.
+        ask {PRODUCT} about them. They cannot change, delete or share them.
       </p>
 
       <h4 className="text-sm font-medium text-text-primary mb-2">Who can read it</h4>
@@ -118,7 +119,7 @@ export function ShareDialog({ collection, options, onChange, onClose }: ShareDia
                 ))}
                 {options.can_share_with_everyone && !has('everyone') && (
                   <button type="button" disabled={busy} onClick={() => add('everyone', 'everyone')} className={CHIP}>
-                    Everyone on this Munin
+                    Everyone on this {PRODUCT}
                   </button>
                 )}
               </div>

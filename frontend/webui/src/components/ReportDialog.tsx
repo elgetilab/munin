@@ -5,6 +5,7 @@ import { useHistoryLayer } from '../hooks/useHistoryLayer';
 import { useBelowMd } from '../hooks/useModal';
 import { DIALOG_BACKDROP } from './ui/themeClasses';
 import { replyReportPrefix } from '../lib/replyReport';
+import { PRODUCT } from '../lib/product';
 
 interface ReportDialogProps {
   conversationId: string;
@@ -95,7 +96,7 @@ export function ReportDialog({ conversationId, onReported }: ReportDialogProps) 
           )}
           {/* What api_report_chat in backend/retrieval/main.py stores. Keep them in step. */}
           <p className="text-xs text-text-secondary">
-            Sending a report saves this whole conversation with your email address for Munin's developers to review, and it may be kept as a test case. That covers every message, the model's thinking, tool calls and retrieved context, plus the names of attached files and artifacts.
+            Sending a report saves this whole conversation with your email address for {PRODUCT}'s developers to review, and it may be kept as a test case. That covers every message, the model's thinking, tool calls and retrieved context, plus the names of attached files and artifacts.
           </p>
           <label htmlFor={reasonId} className="block text-xs text-text-secondary">
             What went wrong? (optional)

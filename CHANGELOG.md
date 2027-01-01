@@ -90,6 +90,11 @@ addresses to account numbers. Without it people see an empty account.
   mode. [docs/EMBEDDING.md](docs/EMBEDDING.md) says how to build such an application, and
   [tests/sample_host](tests/sample_host/README.md) is one that CI runs in a browser. For new
   installations only: `scripts/configure.sh --embedded` sets one up.
+- An installation can have its own name, logo, colours and links to a contact, an imprint and a
+  privacy page (`MUNIN_PRODUCT_NAME` and others, [docs/PRODUCT-NAME.md](docs/PRODUCT-NAME.md)). The
+  assistant, pages and mails then use that name. Without the settings nothing changes, except that
+  Settings, Credit now always names Munin, its licence, source and paper, under every
+  name. Update the retrieval image together with the persona files and `faq.yml`.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 - The admin page shows how much of each prompt the model server had in its cache. The figures

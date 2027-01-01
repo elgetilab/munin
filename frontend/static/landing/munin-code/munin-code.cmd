@@ -1,7 +1,7 @@
 @echo off
 rem munin-code-launcher
 rem Munin Code launcher for Windows. Munin Code is Qwen Code (Apache-2.0,
-rem https://github.com/QwenLM/qwen-code), unmodified, configured for Munin.
+rem https://github.com/QwenLM/qwen-code), unmodified, configured for {{$name := env "MUNIN_PRODUCT_NAME" | trim | default "Munin"}}{{$name}}.
 rem Installed by install.ps1 as %USERPROFILE%\.munin-code\bin\munin-code.cmd.
 rem Starts the bundled qwen directly; update, version, uninstall and the
 rem daily update check are done by launcher\munin-code.ps1.
@@ -32,11 +32,11 @@ rem No "call": control passes to qwen.cmd and its exit code is ours.
 "%MC_ROOT%\app\%MC_VER%\qwen-code\bin\qwen.cmd" %*
 
 :broken
-echo munin-code: Munin Code is not installed correctly. Run "munin-code update" or the install command from Munin Settings again. 1>&2
+echo munin-code: Munin Code is not installed correctly. Run "munin-code update" or the install command from {{$name}} Settings again. 1>&2
 exit /b 1
 
 :nokey
-echo munin-code: No Munin API key found. Get a new install command in Munin, Settings, Munin Code, and run it. 1>&2
+echo munin-code: No {{$name}} API key found. Get a new install command in {{$name}}, Settings, Munin Code, and run it. 1>&2
 exit /b 1
 
 :sub
