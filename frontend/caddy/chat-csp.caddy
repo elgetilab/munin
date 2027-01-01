@@ -6,7 +6,10 @@
 # also stops a preview from sending its own frame to another address, which the
 # preview's own policy cannot do.
 #
+# frame-ancestors: no other site may show the chat in a frame and have people click
+# in it unseen. None of Munin's own pages does.
+#
 # Scripts keep 'unsafe-inline' and 'unsafe-eval': HTML previews and widgets are
 # srcdoc frames, which inherit this policy, and they need both. They have no
 # network because of their own, stricter policy on top (lib/htmlPreview.ts).
-header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob: {args[0]}; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; base-uri 'self'; form-action 'self' {args[0]}"
+header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob: {args[0]}; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; base-uri 'self'; form-action 'self' {args[0]}; frame-ancestors 'self'"

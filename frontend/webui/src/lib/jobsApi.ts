@@ -10,6 +10,7 @@
  */
 
 import { apiFetch, errorMessage } from './api';
+import { appUrl } from './base';
 import { classifyApiFailure, noteUserBlocked, reportApiFailure } from './session';
 import { UPLOAD_CHUNK_BYTES } from './jobsTypes';
 import type {
@@ -18,8 +19,8 @@ import type {
   LogChunk, PoolReleaseResult, UpdateJobRequest, UpdateUserJobSettings, UploadResult, UserJobSettings, ZipArea,
 } from './jobsTypes';
 
-const JOBS = '/api/jobs';
-const ADMIN = '/api/admin/jobs';
+const JOBS = appUrl('/api/jobs');
+const ADMIN = appUrl('/api/admin/jobs');
 
 export class JobsApiError extends Error {
   status: number;

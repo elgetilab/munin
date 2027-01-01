@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { buildSSE, type SseEvent } from './sse';
 import * as S from './scenarios';
+import { appPathOf } from './test';
 
 // Mutable state the test drives + the route handler reads. A test sets
 // `state.chatScript` (what the next chat POST streams) and inspects
@@ -59,7 +60,7 @@ export async function installMocks(page: Page, init: Partial<MockState> = {}): P
   await page.route(/\/(api|auth|shared)\//, (route) => {
     const req = route.request();
     const m = req.method();
-    const p = new URL(req.url()).pathname;
+    const p = appPathOf(req.url());
 
     if (p.startsWith('/shared/')) return route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
     if (p.endsWith('/auth/me')) return json(route, S.ME);

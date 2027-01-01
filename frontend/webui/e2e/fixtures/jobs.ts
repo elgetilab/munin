@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { appPathOf } from './test';
 
 // A stateful fake broker for the Jobs page, behind page.route. It keeps jobs,
 // their uploaded bytes, logs and results, answers every /api/jobs and
@@ -207,7 +208,7 @@ export async function installJobsMocks(page: Page): Promise<FakeBroker> {
     const req = route.request();
     const m = req.method();
     const url = new URL(req.url());
-    const p = url.pathname;
+    const p = appPathOf(req.url());
     const q = url.searchParams;
 
     // ── admin ──

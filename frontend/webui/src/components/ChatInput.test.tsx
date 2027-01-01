@@ -55,6 +55,21 @@ beforeEach(() => {
   workspaceState.setActiveTags = () => {};
 });
 
+it('does not send before it is known who is asking, and keeps the text', () => {
+  const onSend = vi.fn();
+  const input = (held: boolean) => <ChatInput onSend={onSend} onStop={() => {}} isStreaming={false} persona={null} conversationId={null} sendHeld={held} />;
+  const { rerender } = render(input(true));
+  const box = screen.getByTestId('composer-textarea');
+  fireEvent.change(box, { target: { value: 'hello' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(screen.getByTestId('composer-send')).toBeDisabled();
+  expect(onSend).not.toHaveBeenCalled();
+  expect(box).toHaveValue('hello');
+  rerender(input(false));
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(onSend).toHaveBeenCalledWith('hello');
+});
+
 const CATALOG = {
   groups: [{ slug: 'zeitler', display_name: 'Zeitler Group', paper_count: 412 }],
   topics: [{ slug: 'nmr', label: 'NMR', paper_count: 30 }],

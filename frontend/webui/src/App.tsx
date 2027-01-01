@@ -51,6 +51,7 @@ import { useDragToDismiss } from './hooks/useDragToDismiss';
 import { isBelowXl, useBelowXl, useModal } from './hooks/useModal';
 import type { Project, SSEEvent } from './lib/types';
 import { installBannerEligible, noteFinishedReply } from './lib/installBanner';
+import { appLocation, appUrl, EMBEDDED, pushUrl, replaceUrl } from './lib/base';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from './lib/urls';
 import { conversationPath, correctChatPath, dropStaleOverlayEntry, finishAppPath, isModifiedClick, popClosedOverlay, pushAppPath, readOverlayEntry, skipStaleEntry, syncChatPath, syncOverlayHistory } from './lib/nav';
 
@@ -87,6 +88,9 @@ function isBelowMd() {
 
 // Set once per browser tab session; see the isEphemeral reset below.
 const SESSION_STARTED_KEY = 'munin_session_started';
+
+/** The longest a question waits to learn who is asking. */
+const SEND_HELD_MS = 5000;
 
 // One look for everything in the header, the chat toggles on the left and the
 // site links on the right: a borderless 32px item that tints on hover. "On" (a
@@ -161,8 +165,14 @@ export default function App() {
   // re-renders the components that subscribe to streaming, not
   // every component that destructured the whole tuple. The
   // mount-time SSE resume effect lives in useChatLifecycle()
-  // because Zustand stores can't host React effects.
-  useChatLifecycle();
+  // because Zustand stores can't host React effects. It waits for
+  // personKnown: /auth/me has said who this is (lib/person.ts).
+  const [personKnown, setPersonKnown] = useState(false);
+  // Until then a question could go out with the temporary-chat setting of the person
+  // before. It waits for an answer of any kind, and not for ever: the login service
+  // may hang, and a chat must still be possible.
+  const [sendHeld, setSendHeld] = useState(true);
+  useChatLifecycle(personKnown);
   const messages = useChatStore(s => s.messages);
   const conversationId = useChatStore(s => s.conversationId);
   const conversationPersona = useChatStore(s => s.conversationPersona);
@@ -227,8 +237,11 @@ export default function App() {
 
   // Load user info on mount
   useEffect(() => {
+    const release = () => setSendHeld(false);
+    const timer = setTimeout(release, SEND_HELD_MS);
     fetchMe()
       .then(res => {
+        setPersonKnown(true);
         setUserProfile(res);
         setGreeting(getGreeting(res.name));
       })
@@ -241,7 +254,9 @@ export default function App() {
           return;
         }
         setGreeting(getGreeting(null));
-      });
+      })
+      .finally(release);
+    return () => clearTimeout(timer);
   }, [setGreeting, setUserProfile]);
 
   // Load announcement and admin status on mount
@@ -288,7 +303,7 @@ export default function App() {
             id: 'munin',
             name: 'Munin',
             description: 'Munin routes each question automatically.',
-            icon_url: '/shared/munin_logo_without_script.svg',
+            icon_url: appUrl('/shared/munin_logo_without_script.svg'),
             tags: [],
             capabilities: {},
             prompt_suggestions: [],
@@ -301,20 +316,20 @@ export default function App() {
   // URL routing: read conversation ID, persona, and knowledge route from URL on mount
   // Presenter deck at the unlinked /demo URL. demoMode stays on after a card
   // hands over to a chat, so the Slides button can bring the deck back.
-  const [showDemo, setShowDemo] = useState(() => window.location.pathname === '/demo');
+  const [showDemo, setShowDemo] = useState(() => appLocation().pathname === '/demo');
   const [demoMode] = useState(showDemo);
   const [demoSlide, setDemoSlide] = useState(0);
   // True while the /c/<id> this page was opened at is still loading. Until it
   // settles, conversationId says nothing about where the address bar should be.
-  const initialChatLoading = useRef(/^\/c\/.+/.test(window.location.pathname));
+  const initialChatLoading = useRef(/^\/c\/.+/.test(appLocation().pathname));
 
   useEffect(() => {
-    const path = window.location.pathname;
+    const path = appLocation().pathname;
     // /#api and the other tab names open Settings on that tab. The hash leaves
     // the page's own entry; Settings' entry gets it back while it is open.
     const tabFromHash = settingsTabFromHash(window.location.hash);
     if (tabFromHash) {
-      window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
+      replaceUrl(window.history.state, `${path}${window.location.search}`);
       setShowSettings(true, tabFromHash);
     }
     const knowledgeMatch = path.match(/^\/knowledge(?:\/(.+))?$/);
@@ -325,13 +340,13 @@ export default function App() {
     // The Compute page: /compute, /compute/new, /compute/<id>. The old
     // /jobs/* paths and the plan's /#jobs are rewritten to /compute.
     if ((path === '/' || path === '') && window.location.hash === '#jobs') {
-      window.history.replaceState(window.history.state, '', '/compute');
+      replaceUrl(window.history.state, '/compute');
       setShowJobsPage(true);
       return;
     }
     const legacyJobs = path.match(/^\/jobs(\/.*)?$/);
     if (legacyJobs) {
-      window.history.replaceState(window.history.state, '', `/compute${legacyJobs[1] || ''}`);
+      replaceUrl(window.history.state, `/compute${legacyJobs[1] || ''}`);
     }
     const jobsMatch = path.match(/^\/(?:compute|jobs)(?:\/(.+))?$/);
     if (jobsMatch) {
@@ -358,14 +373,14 @@ export default function App() {
     }
     if (persona || project) {
       // Clean the URL
-      window.history.replaceState(null, '', window.location.pathname);
+      replaceUrl(null, appLocation().pathname);
     }
   }, [loadConversation, setActiveProjectId, setIsEphemeral, setSelectedPersona, setShowJobsPage, setShowKnowledgePage, setShowSettings]);
 
   // Update URL when conversation changes
   useEffect(() => {
     if (showDemo) return;
-    const currentPath = window.location.pathname;
+    const currentPath = appLocation().pathname;
     // Not a chat URL, and whoever leaves it pushes the right path themselves.
     if (/^\/(knowledge|compute|jobs)(\/|$)/.test(currentPath) || initialChatLoading.current) return;
     const expectedPath = conversationId ? conversationPath(conversationId) : '/';
@@ -847,11 +862,11 @@ export default function App() {
       // The drawer's entry under a dialog that opened from it: not open again.
       if (skipStaleEntry()) return;
       const closedOverlay = popClosedOverlay();
-      if (!closedOverlay && leavesChat(window.location.pathname) && !mayDropArtifactDraft()) {
+      if (!closedOverlay && leavesChat(appLocation().pathname) && !mayDropArtifactDraft()) {
         // History cannot refuse a step, so the page the user stays on comes back
         // as a new entry. A draft only exists in a saved chat, which has an id.
         const chatId = useChatStore.getState().conversationId;
-        window.history.pushState(null, '', showDemoRef.current ? '/demo' : chatId ? conversationPath(chatId) : '/');
+        pushUrl(null, showDemoRef.current ? '/demo' : chatId ? conversationPath(chatId) : '/');
         return;
       }
       const overlay = readOverlayEntry();
@@ -860,7 +875,7 @@ export default function App() {
       setEditingProject(overlay.view === 'project' ? overlay.project as Project : null);
       if (isBelowLg()) setSidebarOpen(overlay.drawer);
 
-      const path = window.location.pathname;
+      const path = appLocation().pathname;
       if (path === '/demo') {
         setShowDemo(true);
         return;
@@ -898,7 +913,8 @@ export default function App() {
 
   // PWA install prompt
   useEffect(() => {
-    if (localStorage.getItem('munin_pwa_dismissed')) return;
+    // The host application is the one to install, not a part of it.
+    if (EMBEDDED || localStorage.getItem('munin_pwa_dismissed')) return;
     // Already installed as PWA
     if (window.matchMedia('(display-mode: standalone)').matches) return;
     // Only show on mobile/tablet
@@ -1074,7 +1090,7 @@ export default function App() {
             <MenuIcon size={18} />
           </button>
           <a href={SITE_HOME} className="flex-shrink-0 flex items-center gap-2 px-1 no-underline whitespace-nowrap">
-            <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
+            <img src={appUrl('/shared/munin_logo_horizon_moon.svg')} alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
             <span className="max-md:hidden text-text-primary font-semibold text-[15px]">Munin</span>
           </a>
           <div className="flex-1" />
@@ -1084,7 +1100,7 @@ export default function App() {
             <a href={DOCS_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
             <button type="button" onClick={() => setShowMuninCode(true)} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>
             <a
-              href="/knowledge"
+              href={appUrl('/knowledge')}
               onClick={(e) => {
                 if (isModifiedClick(e)) return;
                 e.preventDefault();
@@ -1094,7 +1110,7 @@ export default function App() {
             >Knowledge</a>
             <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Compute</span>
             <a
-              href="/"
+              href={appUrl('/')}
               onClick={(e) => {
                 if (isModifiedClick(e)) return;
                 e.preventDefault();
@@ -1135,7 +1151,7 @@ export default function App() {
             <MenuIcon size={18} />
           </button>
           <a href={SITE_HOME} className="flex-shrink-0 flex items-center gap-2 px-1 no-underline whitespace-nowrap">
-            <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
+            <img src={appUrl('/shared/munin_logo_horizon_moon.svg')} alt="Munin" className={`h-7 ${LOGO_FILTER}`} />
             <span className="max-md:hidden text-text-primary font-semibold text-[15px]">Munin</span>
           </a>
           <div className="flex-1" />
@@ -1150,7 +1166,7 @@ export default function App() {
                 a plain hidden. */}
             {jobsAvailable && (
               <a
-                href="/compute"
+                href={appUrl('/compute')}
                 onClick={(e) => {
                   if (isModifiedClick(e)) return;
                   e.preventDefault();
@@ -1160,7 +1176,7 @@ export default function App() {
               >Compute</a>
             )}
             <a
-              href="/"
+              href={appUrl('/')}
               onClick={(e) => {
                 if (isModifiedClick(e)) return;
                 e.preventDefault();
@@ -1328,7 +1344,7 @@ export default function App() {
             {/* xl only: at md/lg the busy header has no room (responsive.spec "busy header"); the account menu carries it below xl. */}
             <button type="button" onClick={() => setShowMuninCode(true)} className={`${NAV_ITEM} ${NAV_IDLE} max-xl:hidden`}>Munin Code</button>
             <a
-              href="/knowledge"
+              href={appUrl('/knowledge')}
               onClick={(e) => {
                 if (isModifiedClick(e)) return;
                 e.preventDefault();
@@ -1337,7 +1353,7 @@ export default function App() {
               className={`${NAV_ITEM} ${NAV_IDLE}`}
             >Knowledge</a>
             <a
-              href={conversationId ? conversationPath(conversationId) : '/'}
+              href={appUrl(conversationId ? conversationPath(conversationId) : '/')}
               onClick={(e) => {
                 if (isModifiedClick(e)) return;
                 e.preventDefault();
@@ -1511,6 +1527,7 @@ export default function App() {
                   onSend={handleSend}
                   onSendMultimodal={handleSendMultimodal}
                   onStop={stopGenerating}
+                  sendHeld={sendHeld}
                   isStreaming={isStreaming}
                   persona={currentPersona}
                   suggestions={currentPersona?.prompt_suggestions}
@@ -1527,6 +1544,7 @@ export default function App() {
                   onSend={handleSend}
                   onSendMultimodal={handleSendMultimodal}
                   onStop={stopGenerating}
+                  sendHeld={sendHeld}
                   isStreaming={isStreaming}
                   researchActive={drJobActive}
                   persona={currentPersona}

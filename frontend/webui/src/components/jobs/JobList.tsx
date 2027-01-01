@@ -6,6 +6,7 @@ import { fetchJobs } from '../../lib/jobsApi';
 import { formatBytes, formatDuration, formatTime, isActive, runtimeSeconds } from '../../lib/jobsFormat';
 import type { Job, JobListFilter } from '../../lib/jobsTypes';
 import { isModifiedClick } from '../../lib/nav';
+import { appUrl } from '../../lib/base';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { useNow, usePolling } from './jobsHooks';
 import { CARD, SECONDARY, StateBadge } from './jobsUi';
@@ -122,7 +123,7 @@ export function JobList({ onOpen, refreshKey = 0 }: { onOpen: (id: string) => vo
                 <tr key={job.id}>
                   <td className="px-4 py-2.5 max-w-[16rem]">
                     <a
-                      href={`/compute/${job.id}`}
+                      href={appUrl(`/compute/${job.id}`)}
                       onClick={e => {
                         if (isModifiedClick(e)) return;
                         e.preventDefault();

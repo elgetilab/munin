@@ -6,6 +6,7 @@ import {
   loadLibraries,
   openableLink,
   parsePreviewMessage,
+  previewLinkAddress,
   versionNotes,
   type PreviewLibrary,
 } from '../lib/htmlPreview';
@@ -75,7 +76,7 @@ export function HtmlPreview({ html, title, className = '' }: HtmlPreviewProps) {
       } else if (msg.type === 'error') {
         update(r => r.problems.errors.length >= 5 ? {} : { problems: { ...r.problems, errors: [...r.problems.errors, msg.message] } });
       } else {
-        update(() => ({ link: msg.href }));
+        update(() => ({ link: previewLinkAddress(msg) }));
       }
     };
     window.addEventListener('message', onMessage);

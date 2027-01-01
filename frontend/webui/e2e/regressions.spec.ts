@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { conversationSummary, artifactSummary, simpleReply } from './fixtures/scenarios';
 import { buildSSE } from './fixtures/sse';

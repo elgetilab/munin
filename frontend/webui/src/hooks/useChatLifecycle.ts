@@ -22,11 +22,14 @@
 import { useEffect } from 'react';
 
 import { readActiveStream } from '../lib/api';
+import { appLocation } from '../lib/base';
 import { useChatStore } from '../stores/chatStore';
 
 
-export function useChatLifecycle(): void {
+export function useChatLifecycle(ready: boolean): void {
   useEffect(() => {
+    // The pointer may be another person's until /auth/me has said who this is.
+    if (!ready) return;
     const active = readActiveStream();
     if (!active) return;
     // The URL wins over the pointer: App.tsx's routing effect loads
@@ -36,12 +39,15 @@ export function useChatLifecycle(): void {
     // Only navigate to the pending conversation from the root path;
     // everywhere else the sidebar's "generating" dot is the signal,
     // and opening that conversation re-attaches via loadConversation.
-    if (window.location.pathname !== '/') return;
+    if (appLocation().pathname !== '/') return;
+    // Nor over a question asked while that answer was on its way.
+    const chat = useChatStore.getState();
+    if (chat.conversationId || chat.messages.length > 0) return;
     // loadConversation handles the rest: re-attach when the server
     // reports a live stream, plain transcript render otherwise. A
     // 404 (conversation deleted since) just surfaces the normal
     // load error; the pointer is cleared when the stream ends or
     // the next turn starts, so we don't clear it here.
-    void useChatStore.getState().loadConversation(active.conversation_id);
-  }, []); // mount-only
+    void chat.loadConversation(active.conversation_id);
+  }, [ready]);
 }

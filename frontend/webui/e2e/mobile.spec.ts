@@ -1,4 +1,5 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { installJobsMocks } from './fixtures/jobs';
 import { conversationSummary } from './fixtures/scenarios';
@@ -117,6 +118,8 @@ test.describe('on a phone', () => {
 // first visit, and over Settings, which is drawn while the chat is empty.
 test.describe('the install banner on a phone', () => {
   const banner = (page: Page) => page.getByText(/^Install Munin/);
+  // In a host application there is none (embedded.spec.ts).
+  test.skip(({ appBase }) => appBase !== '/', 'not in a host application');
 
   test('stays away on the first visit, even after a reply, and shows on a later visit', async ({ page, context }) => {
     await installMocks(page, { chatScript: script() });

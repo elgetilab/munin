@@ -9,6 +9,7 @@
  */
 
 import { apiFetch } from '../api';
+import { appUrl } from '../base';
 
 export interface VoiceStatus {
   enabled: boolean;
@@ -24,7 +25,7 @@ export interface Transcript {
 
 export type SpeakLang = 'auto' | 'de' | 'en';
 
-const API = '/api/voice';
+const API = appUrl('/api/voice');
 
 export const VOICE_OFF: VoiceStatus = { enabled: false, call_mode: false };
 

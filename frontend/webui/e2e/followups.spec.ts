@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { appPathOf, test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { conversationSummary } from './fixtures/scenarios';
 
@@ -59,7 +59,7 @@ test('Cancel stops the upload in the browser and frees the composer', async ({ p
   await page.route(/\/api\/documents\/upload$/, () => {});
   let cancelled = '';
   await page.route(/\/cancel$/, (route) => {
-    cancelled = new URL(route.request().url()).pathname;
+    cancelled = appPathOf(route.request().url());
     return route.fulfill({ json: { cancelled: true, deleted: false } });
   });
   const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/documents/upload'));
@@ -106,7 +106,7 @@ test('a failing sign-in check that is not 401 stays on the page', async ({ page 
   await page.route(/\/auth\/me$/, (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }));
   await page.goto('/');
   await expect(page.getByTestId('composer-textarea')).toBeVisible();
-  await expect(page).toHaveURL(/localhost:\d+\/$/);
+  await expect(page).toHaveURL(/localhost:\d+\/(munin\/)?$/);
 });
 
 test('Sign out posts to the auth service as a whole-page navigation', async ({ page }) => {

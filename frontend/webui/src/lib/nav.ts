@@ -7,6 +7,8 @@
  * A plain left click is still handled in-app (preventDefault, then a store
  * update), so ordinary use never reloads the SPA.
  *
+ * The paths here are app addresses. An href gets them through appUrl (lib/base.ts).
+ *
  * Every href below is a URL that loads correctly in a fresh tab: Caddy serves
  * the chat app with `try_files {path} /index.html`, and App.tsx resolves
  * `/c/<id>`, `/knowledge` and `?project=` on mount.
@@ -50,6 +52,7 @@ export function newChatPath(projectId?: string | null): string {
 }
 
 import { hasOpenLayer, takeLayerEntries } from '../hooks/useHistoryLayer';
+import { appLocation, pushUrl, replaceUrl } from './base';
 
 // ── Overlays in the browser history ─────────────────────────────────────────
 //
@@ -93,7 +96,7 @@ export function readOverlayEntry(): OverlayEntry {
 }
 
 function overlayUrl(hashOverride?: string): string {
-  const { pathname, search, hash } = window.location;
+  const { pathname, search, hash } = appLocation();
   return `${pathname}${search}${hashOverride ?? hash}`;
 }
 
@@ -110,8 +113,8 @@ export function syncOverlayHistory(wanted: OverlayState): void {
   const sameHash = wanted.hash === undefined || !wanted.view || wanted.hash === (current.hash ?? '');
   if (sameView && wanted.drawer === current.drawer && sameHash) return;
 
-  const write = (method: 'pushState' | 'replaceState', depth: number) => {
-    window.history[method]({ [OVERLAY_KEY]: { ...wanted, depth } }, '', overlayUrl(wanted.view ? wanted.hash : undefined));
+  const write = (to: typeof pushUrl, depth: number) => {
+    to({ [OVERLAY_KEY]: { ...wanted, depth } }, overlayUrl(wanted.view ? wanted.hash : undefined));
     knownDepth = depth;
   };
   // Entries of history layers (useHistoryLayer) that closed as this changed,
@@ -123,7 +126,7 @@ export function syncOverlayHistory(wanted: OverlayState): void {
       // stepping back would take its entry and close it. Its entry says what is
       // open instead; Back from the layer lands on what was open before it.
       const state = (window.history.state as Record<string, unknown> | null) ?? {};
-      window.history.replaceState({ ...state, [OVERLAY_KEY]: { ...wanted, depth: current.depth } }, '', overlayUrl(wanted.view ? wanted.hash : undefined));
+      replaceUrl({ ...state, [OVERLAY_KEY]: { ...wanted, depth: current.depth } }, overlayUrl(wanted.view ? wanted.hash : undefined));
       knownDepth = current.depth;
       // The entry under it still has the closed overlay open; skipStaleEntry
       // steps over it when the layer closes.
@@ -139,19 +142,19 @@ export function syncOverlayHistory(wanted: OverlayState): void {
     // Only the drawer closed: step back to what was under it. Otherwise an item
     // in the drawer opened a view, which takes over the drawer's entry.
     if (sameView) stepBack(1);
-    else write('replaceState', current.depth);
+    else write(replaceUrl, current.depth);
   } else if ((wanted.drawer && !current.drawer) || (wanted.view && !current.view)) {
     // Over a closed layer's entry, which is one above the overlay entry it copied.
-    write(closedLayers > 0 ? 'replaceState' : 'pushState', current.depth + 1);
+    write(closedLayers > 0 ? replaceUrl : pushUrl, current.depth + 1);
   } else {
-    write('replaceState', current.depth);
+    write(replaceUrl, current.depth);
   }
 }
 
 /** Overlays do not survive a reload, though history.state does. */
 export function dropStaleOverlayEntry(): void {
   staleEntry = null;
-  if (readOverlayEntry().depth > 0) window.history.replaceState(null, '', overlayUrl());
+  if (readOverlayEntry().depth > 0) replaceUrl(null, overlayUrl());
   knownDepth = 0;
 }
 
@@ -173,9 +176,9 @@ export function pushAppPath(path: string): void {
     pendingPath = path;
     window.history.go(-(depth - 1));
   } else if (depth === 1) {
-    window.history.replaceState(null, '', path);
+    replaceUrl(null, path);
   } else {
-    window.history.pushState(null, '', path);
+    pushUrl(null, path);
   }
   knownDepth = 0;
 }
@@ -199,7 +202,7 @@ export function skipStaleEntry(): boolean {
 /** For the popstate handler: true if this was pushAppPath stepping down, now done. */
 export function finishAppPath(): boolean {
   if (pendingPath === null) return false;
-  window.history.replaceState(null, '', pendingPath);
+  replaceUrl(null, pendingPath);
   pendingPath = null;
   knownDepth = 0;
   return true;
@@ -213,11 +216,11 @@ export function syncChatPath(path: string): void {
   if (pendingPath !== null) pendingPath = path;
   else if (readOverlayEntry().depth > 0) {
     // The overlay keeps its own hash (a Settings tab) under the new path.
-    window.history.replaceState(window.history.state, '', `${path}${readOverlayEntry().hash ?? ''}`);
+    replaceUrl(window.history.state, `${path}${readOverlayEntry().hash ?? ''}`);
   }
   // Over the entry of a layer that closed as the chat changed (a menu's New chat).
-  else if (takeLayerEntries() > 0) window.history.replaceState(null, '', path);
-  else window.history.pushState(null, '', path);
+  else if (takeLayerEntries() > 0) replaceUrl(null, path);
+  else pushUrl(null, path);
 }
 
 /**
@@ -233,5 +236,5 @@ export function popClosedOverlay(): boolean {
 }
 
 export function correctChatPath(path: string): void {
-  window.history.replaceState(window.history.state, '', path);
+  replaceUrl(window.history.state, path);
 }

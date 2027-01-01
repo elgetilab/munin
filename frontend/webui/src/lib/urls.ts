@@ -18,8 +18,14 @@
  * their own ports) does not follow the subdomain layout, so it sets the
  * VITE_* overrides; see .env.example at the repo root.
  *
- * The API itself is NOT here: it is relative (`/api`, `/paper`), same origin.
+ * The API itself is NOT here: it is relative (`/api`, `/paper`), same origin, through
+ * appUrl in lib/base.ts.
+ *
+ * Shown by a host application there is no site around the page: who somebody is comes
+ * from the same server, under the same path, and the chat's address has that path.
  */
+
+import { BASE, EMBEDDED } from './base';
 
 export interface SiteUrls {
   AUTH_BASE: string;
@@ -47,12 +53,13 @@ export function baseDomain(hostname: string): string {
 
 /** Pure, for tests: every site URL for a given location and env. */
 export function resolveSiteUrls(
-  loc: { protocol: string; hostname: string },
+  loc: { protocol: string; hostname: string; host?: string },
   env: Record<string, string | undefined>,
+  embeddedAt: string | null = null,
 ): SiteUrls {
   const d = baseDomain(loc.hostname);
   const at = (sub: string) => `${loc.protocol}//${sub ? `${sub}.` : ''}${d}`;
-  return {
+  const urls = {
     // The only FUNCTIONAL one: `/auth/me` and `/admin/*` are fetched from it,
     // so a wrong value breaks login and the admin panel.
     AUTH_BASE: pick(env.VITE_AUTH_BASE, at('auth')),
@@ -65,11 +72,15 @@ export function resolveSiteUrls(
     // Shown in Settings as the base_url for API-key clients; display only.
     API_PUBLIC_URL: pick(env.VITE_API_PUBLIC_URL, `${at('api')}/v1`),
   };
+  if (embeddedAt === null) return urls;
+  const root = embeddedAt.replace(/\/$/, '');
+  return { ...urls, AUTH_BASE: root, CHAT_URL: `${loc.protocol}//${loc.host ?? loc.hostname}${root}` };
 }
 
 const urls = resolveSiteUrls(
   typeof window !== 'undefined' ? window.location : { protocol: 'https:', hostname: '' },
   import.meta.env as Record<string, string | undefined>,
+  EMBEDDED ? BASE : null,
 );
 
 export const {

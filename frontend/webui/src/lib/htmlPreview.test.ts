@@ -108,6 +108,8 @@ describe('bundled versions', () => {
 describe('messages and links', () => {
   it('parses only the runtime message shapes', () => {
     expect(parsePreviewMessage({ type: 'link', href: 'https://a.org' })).toEqual({ type: 'link', href: 'https://a.org' });
+    expect(parsePreviewMessage({ type: 'link', href: 'https://a.org', written: '//a.org' })).toEqual({ type: 'link', href: 'https://a.org', written: '//a.org' });
+    expect(parsePreviewMessage({ type: 'link', href: 'https://a.org', written: 1 })).toEqual({ type: 'link', href: 'https://a.org' });
     expect(parsePreviewMessage({ type: 'blocked', url: 'https://x' })).toEqual({ type: 'blocked', url: 'https://x', directive: '' });
     expect(parsePreviewMessage({ type: 'state' })).toBeNull();
     expect(parsePreviewMessage('link')).toBeNull();

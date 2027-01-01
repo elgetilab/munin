@@ -8,6 +8,7 @@
  * calls, a call's own arguments and tools that return the model's own text do
  * not. Unknown is the safe answer: it only means the user is asked.
  */
+import { EMBEDDED, isInsideApp } from './base';
 import { SITE_HOME, AUTH_BASE, CHAT_URL, DOCS_URL, SEARCH_URL, UPLOAD_URL } from './urls';
 import type { Message, ToolCall } from './types';
 import type { ResearchEvent } from '../stores/deepResearchStore';
@@ -54,8 +55,13 @@ function collect(value: unknown, into: Set<string>): void {
   }
 }
 
-/** Munin's own pages, on whichever hosts this install uses. */
+/**
+ * Munin's own pages, on whichever hosts this install uses. On an address shared with
+ * a host application only what is under Munin's path: the rest of the site is the
+ * host's, where a click or an image can do something in the user's name.
+ */
 export function isOwnAddress(address: string): boolean {
+  if (EMBEDDED) return isInsideApp(address);
   try {
     const origin = new URL(address, window.location.origin).origin;
     return [window.location.origin, SITE_HOME, AUTH_BASE, CHAT_URL, DOCS_URL, SEARCH_URL, UPLOAD_URL]
@@ -65,8 +71,9 @@ export function isOwnAddress(address: string): boolean {
   }
 }
 
-/** Only this app's own server may be asked for an image without a click. */
+/** Only this app's own server may be asked for an image without a click. The same rule in a host. */
 export function isOwnImage(src: string): boolean {
+  if (EMBEDDED) return isInsideApp(src);
   try {
     return new URL(src, window.location.origin).origin === window.location.origin;
   } catch {

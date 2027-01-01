@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { ev, tokens } from './fixtures/sse';
 import { cssVarColor, expectProjectTheme, PALETTE } from './fixtures/theme';
@@ -355,6 +356,9 @@ test.describe('keyboard', () => {
     await page.goto('/');
     const ring = PALETTE[await expectProjectTheme(page, info)].accent;
     await expect(page.getByRole('link', { name: 'A chat' })).toBeVisible();
+    // These two appear with answers of their own, and Tab would go past before.
+    await expect(page.getByText('e2e@test.local')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sources' })).toBeVisible();
     const seen: string[] = [];
     // Header items, sidebar rows and the account button: read at once after each
     // Tab, as a transition on outline-color once faded the ring in from the text
@@ -587,6 +591,9 @@ test('the support button is hidden on a Knowledge browse page, and only there', 
 });
 
 test.describe('support widget', () => {
+  // The support form talks to Munin's login service, which a host application has not.
+  test.skip(({ appBase }) => appBase !== '/', 'not in a host application');
+
   const WIDGET = fileURLToPath(new URL('../../static/shared/support-widget.js', import.meta.url));
 
   // The widget on a bare page, against the signed-out answer from /auth/me,

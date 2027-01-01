@@ -8,6 +8,7 @@
 // same cookie and sets data-theme before any CSS loads, so there is no flash.
 
 import { useSyncExternalStore } from 'react';
+import { BASE, EMBEDDED } from './base';
 
 export type ThemePref = 'light' | 'dark' | 'system';
 export type Theme = 'light' | 'dark';
@@ -75,10 +76,13 @@ function notify() {
 }
 
 export function setThemePref(pref: ThemePref): void {
-  const domain = cookieDomain(window.location.hostname);
+  // In a host application the cookie is for Munin's path alone. The host may have one
+  // of the same name; the browser lists the one with the longer path first, and that
+  // is the one readPref and the head script take.
+  const domain = EMBEDDED ? null : cookieDomain(window.location.hostname);
   const secure = window.location.protocol === 'https:' ? '; Secure' : '';
   document.cookie =
-    `${THEME_COOKIE}=${pref}; Path=/; Max-Age=${ONE_YEAR}; SameSite=Lax` +
+    `${THEME_COOKIE}=${pref}; Path=${EMBEDDED ? BASE : '/'}; Max-Age=${ONE_YEAR}; SameSite=Lax` +
     (domain ? `; Domain=${domain}` : '') + secure;
   notify();
 }

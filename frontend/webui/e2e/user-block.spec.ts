@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { formatFailures, measureContrast } from './fixtures/contrast';
 import * as S from './fixtures/scenarios';

@@ -1,8 +1,10 @@
 import type { ActionList, Persona, ConversationSummary, Conversation, ChatRequest, SystemStatus, SSEEvent, MuninProfile, ArtifactSummary, ArtifactFull, Project, TagCatalog, TagPapersResponse, EmbeddingMap } from './types';
 import { AUTH_BASE } from './urls';
+import { appUrl } from './base';
+import { notePerson } from './person';
 import { blockedMessage, checkBlocked, classifyApiFailure, isSessionEnded, noteUserBlocked, reportApiFailure, sessionChecked } from './session';
 
-const API = '/api';
+const API = appUrl('/api');
 
 /**
  * fetch for every request below, so that a session that ended while the tab
@@ -102,7 +104,9 @@ export interface UserProfile {
 export async function fetchMe(): Promise<UserProfile> {
   const res = await fetch(`${AUTH_BASE}/auth/me`, { credentials: 'include' });
   if (!res.ok) throw Object.assign(new Error('Failed to fetch user info'), { status: res.status });
-  return res.json();
+  const me = await res.json() as UserProfile;
+  notePerson(me.user);
+  return me;
 }
 
 export async function updateProfile(data: { full_name?: string; nickname?: string; avatar?: string }): Promise<UserProfile> {
@@ -1490,7 +1494,7 @@ export async function fetchEmbeddingMap(): Promise<EmbeddingMap> {
 }
 
 export async function fetchPaperEnriched(doi: string): Promise<Record<string, unknown>> {
-  const res = await apiFetch(`/paper/${encodeURIComponent(doi)}/enriched`);
+  const res = await apiFetch(appUrl(`/paper/${encodeURIComponent(doi)}/enriched`));
   if (!res.ok) throw new Error('Failed to fetch paper details');
   return res.json();
 }

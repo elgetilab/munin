@@ -20,6 +20,7 @@
  */
 
 import { AUTH_BASE } from './urls';
+import { notePerson } from './person';
 
 /** The least time between two checks of /auth/me. */
 export const SESSION_CHECK_INTERVAL_MS = 30_000;
@@ -133,9 +134,11 @@ async function checkSession(): Promise<void> {
   try {
     const res = await fetch(`${AUTH_BASE}/auth/me`, { credentials: 'include' });
     if (res.status === 401) setEnded();
+    else if (res.ok) notePerson((await res.json() as { user?: unknown }).user);
     else await checkBlocked(res);
   } catch {
-    // The auth service cannot be reached either, which says nothing about the session.
+    // The auth service cannot be reached either, or what answered is not the auth
+    // service. Neither says anything about the session.
   }
 }
 

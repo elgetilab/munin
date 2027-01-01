@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import type { TagCatalog, TagChip } from '../lib/types';
 import { isModifiedClick } from '../lib/nav';
+import { appUrl, pushUrl } from '../lib/base';
 import { useUiStore } from '../stores/uiStore';
 import { useHistoryLayer } from '../hooks/useHistoryLayer';
 import { useBelowMd, useBelowXl, useModal } from '../hooks/useModal';
@@ -165,7 +166,7 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
     e.preventDefault();
     onClose();
     setShowKnowledgePage(true);
-    window.history.pushState(null, '', '/knowledge');
+    pushUrl(null, '/knowledge');
   };
 
   return (
@@ -211,7 +212,7 @@ export function KnowledgePanel({ catalog, activeTags, onTagsChange }: KnowledgeP
         <>
           <div className="px-4 py-3 border-b border-border text-xs text-text-secondary">
             <p>Pick groups, people or topics to limit what Munin searches when you send a message. Numbers are paper counts.</p>
-            <a href="/knowledge" onClick={openKnowledgePage} className="inline-block mt-1.5 text-accent hover:underline">
+            <a href={appUrl('/knowledge')} onClick={openKnowledgePage} className="inline-block mt-1.5 text-accent hover:underline">
               Browse all papers
             </a>
           </div>

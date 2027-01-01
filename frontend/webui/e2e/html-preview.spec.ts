@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { ev, tokens, type SseEvent } from './fixtures/sse';
 
@@ -78,6 +79,14 @@ test.describe('HTML preview', () => {
     await expect(frameOf(page).locator('#l')).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByTestId('preview-link')).toBeHidden();
+  });
+
+  test('a link to a file of Munin leads to where the page is', async ({ page, appBase, baseURL }) => {
+    await withDocument(page, 'a-own', 'Links', 'text/html', '<a id="l" href="/api/artifacts/conv-e2e/a1">file</a>');
+    await page.goto('/');
+    await send(page);
+    await frameOf(page).locator('#l').click();
+    await expect(page.getByTestId('preview-link')).toContainText(new URL(`${appBase}api/artifacts/conv-e2e/a1`, baseURL).href);
   });
 
   test('a page that sends its own frame elsewhere is put back', async ({ page }) => {

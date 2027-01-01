@@ -10,6 +10,7 @@ import { useUserStore } from '../stores/userStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from '../lib/urls';
 import { conversationPath, isModifiedClick, newChatPath } from '../lib/nav';
+import { appUrl } from '../lib/base';
 import { groupByTime } from '../lib/chatGrouping';
 import { isApplePlatform, isSearchKey, isSearchShortcut, searchShortcutAria, searchShortcutLabel } from '../lib/searchShortcut';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -82,16 +83,19 @@ async function fetchFirstChats(projectId: string, count: number) {
 
 const STARRED_KEY = 'munin_starred_chats';
 
-async function migrateStarredToPinned() {
+/** Resolves to whether there was something to move. */
+async function migrateStarredToPinned(): Promise<boolean> {
   try {
     const raw = localStorage.getItem(STARRED_KEY);
-    if (!raw) return;
+    if (!raw) return false;
     const ids: string[] = JSON.parse(raw);
-    if (ids.length === 0) { localStorage.removeItem(STARRED_KEY); return; }
+    if (ids.length === 0) { localStorage.removeItem(STARRED_KEY); return false; }
     await Promise.allSettled(ids.map(id => pinChat(id)));
     localStorage.removeItem(STARRED_KEY);
+    return true;
   } catch {
     // If migration fails, leave localStorage for next attempt
+    return false;
   }
 }
 
@@ -404,7 +408,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
     // Still on the ⋮ button: this re-read has not moved the row yet.
     if (!id || (document.activeElement && document.activeElement !== document.body)) return;
     refocusChat.current = null;
-    document.querySelector<HTMLElement>(`[data-chat-link][href="${CSS.escape(conversationPath(id))}"]`)?.focus();
+    document.querySelector<HTMLElement>(`[data-chat-link][href="${CSS.escape(appUrl(conversationPath(id)))}"]`)?.focus();
   }, [chats, pinnedFiled, projectChats]);
 
   // Nothing else tells the sidebar that a background turn has ended. Only the
@@ -418,8 +422,12 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
     return () => clearInterval(timer);
   }, [anyGenerating, load]);
 
-  // One-time migration from localStorage starring to backend pinning
-  useEffect(() => { migrateStarredToPinned().then(load); }, [load]);
+  // One-time migration from localStorage starring to backend pinning. Waits for the
+  // profile: by then another person's stars are gone (lib/person.ts).
+  const signedIn = userProfile !== null;
+  useEffect(() => {
+    if (signedIn) void migrateStarredToPinned().then(moved => { if (moved) load(); });
+  }, [load, signedIn]);
 
   // The expanded project's chats. Keyed on the project itself, so expanding
   // one always fetches a fresh list: the previous version only fetched when
@@ -536,7 +544,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
       await deleteChat(id);
       // Read before the lists re-read, while the chat's rows are still there.
       const links = Array.from(asideRef.current?.querySelectorAll<HTMLElement>('[data-chat-link]') ?? []);
-      deleteReturnFocus.current = nextSurvivor(links, el => el.getAttribute('href') === conversationPath(id), newChatRef.current);
+      deleteReturnFocus.current = nextSurvivor(links, el => el.getAttribute('href') === appUrl(conversationPath(id)), newChatRef.current);
       load();
       if (id === currentId) onNewChat();
     } catch {
@@ -752,7 +760,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
             <p>Projects keep chats together and can share instructions.</p>
             {!archived && onNewChatInProject && (
               <a
-                href={newChatPath(projectId)}
+                href={appUrl(newChatPath(projectId))}
                 onClick={(e) => {
                   if (isModifiedClick(e)) return;
                   e.preventDefault();
@@ -779,7 +787,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
       <div className="h-[49px] flex-shrink-0 px-4 flex items-center justify-between border-b border-border">
         <a href={SITE_HOME} className="flex items-center gap-2 no-underline">
           <img
-            src="/shared/munin_logo_horizon_moon.svg"
+            src={appUrl('/shared/munin_logo_horizon_moon.svg')}
             alt="Munin"
             className={`h-7 ${LOGO_FILTER}`}
           />
@@ -802,7 +810,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
         {/* New chat */}
         <a
           ref={newChatRef}
-          href={newChatPath()}
+          href={appUrl(newChatPath())}
           onClick={(e) => {
             // Ctrl/cmd/shift-click and middle-click belong to the
             // browser: it opens "/" in a new tab or window and this
@@ -834,7 +842,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
         {/* Jobs: run a script on the cluster (Munin jobs, 2026-12). */}
         {jobsAvailable && onOpenJobs && (
           <a
-            href="/compute"
+            href={appUrl('/compute')}
             onClick={(e) => {
               if (isModifiedClick(e)) return;
               e.preventDefault();
@@ -852,7 +860,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
             was the missing way out of the chat (2026-12-22). */}
         {onOpenKnowledge && (
           <a
-            href="/knowledge"
+            href={appUrl('/knowledge')}
             onClick={(e) => {
               if (isModifiedClick(e)) return;
               e.preventDefault();
@@ -1073,7 +1081,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                 </a>
                 <a
                   role="menuitem"
-                  href="/knowledge"
+                  href={appUrl('/knowledge')}
                   onClick={(e) => {
                     profileMenu.close();
                     if (isModifiedClick(e) || !onOpenKnowledge) return;
@@ -1204,7 +1212,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                     {group.chats.map(chat => (
                       <a
                         key={chat.id}
-                        href={conversationPath(chat.id)}
+                        href={appUrl(conversationPath(chat.id))}
                         onClick={(e) => {
                           // Modified click opens the conversation in a
                           // new tab and leaves this overlay up, so a
@@ -1346,7 +1354,7 @@ function ProjectRow({
           {onNewChatInProject && (
             <a
               role="menuitem"
-              href={newChatPath(project.id)}
+              href={appUrl(newChatPath(project.id))}
               onClick={(e) => {
                 // Modified click: let the browser open the link, which carries
                 // ?project so the new tab files its first message into this
@@ -1517,7 +1525,7 @@ function ChatRow({
           />
         ) : (
           <a
-            href={conversationPath(chat.id)}
+            href={appUrl(conversationPath(chat.id))}
             data-chat-link
             tabIndex={tabbable ? 0 : -1}
             aria-current={isCurrent ? 'page' : undefined}
