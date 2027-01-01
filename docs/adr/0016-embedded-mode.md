@@ -219,6 +219,8 @@ Hiding is for clarity. Every hidden thing is also refused on the server, and a t
 
 ### Decisions for the owner
 
+The owner said on 2027-01-01 to go ahead with D7. It is built as proposed here.
+
 | # | Question | Proposed |
 |---|---|---|
 | 1 | The page would run on the host's own address. A flaw in one could then reach into the other. Is that acceptable? | Yes, as decided before (same address). The guide says so plainly. An address of its own, such as `munin.lab.example.edu`, separates them better and can come later |
