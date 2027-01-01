@@ -32,6 +32,7 @@ in the CSV whose email is not yet present in user_emails are imported
 authoritative source; the CSV remains as a backup / manual-edit path.
 """
 
+import html
 import asyncio
 import csv
 import logging
@@ -2053,10 +2054,10 @@ async def support_contact(request: Request):
     html_body = f"""
     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background: #1a1f26; color: #e6edf3; border-radius: 8px;">
       <h3 style="color: #58a6ff; margin-top: 0;">Support Request</h3>
-      <p style="color: #8b949e; margin: 4px 0;"><strong>From:</strong> {sender_name} &lt;{sender_email}&gt;</p>
-      <p style="color: #8b949e; margin: 4px 0;"><strong>Subject:</strong> {subject or '(no subject)'}</p>
+      <p style="color: #8b949e; margin: 4px 0;"><strong>From:</strong> {html.escape(sender_name)} &lt;{html.escape(sender_email)}&gt;</p>
+      <p style="color: #8b949e; margin: 4px 0;"><strong>Subject:</strong> {html.escape(subject) or '(no subject)'}</p>
       <hr style="border: none; border-top: 1px solid #30363d; margin: 16px 0;">
-      <div style="white-space: pre-wrap; line-height: 1.6;">{message}</div>
+      <div style="white-space: pre-wrap; line-height: 1.6;">{html.escape(message)}</div>
     </div>
     """
 
