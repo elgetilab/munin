@@ -2,6 +2,7 @@
 
 - Status: **proposed**; D6 is built (blocking a user, and the host's login)
 - Date: 2026-12-27, checked against the code and made concrete 2026-12-31 (see "D6 in detail")
+  and 2027-01-01 ("D7 in detail")
 - Slices: D6 to D8
 
 ## Context
@@ -166,3 +167,89 @@ Both are off, or change nothing visible, until used. Tests must show:
 
 The page under one path and the sample tab (D7), context from the host (D8), uploads to the
 shared paper library, the search and docs sites, and voice in embedded mode (D7 decides).
+
+## D7 in detail (proposal, 2027-01-01)
+
+D7 is the page: Munin's own chat page under the host's path, in a frame or on its own, without
+Munin's login and account pages. Nothing here is built.
+
+### What the check against the code found
+
+| Finding | Consequence |
+|---|---|
+| **One build can serve both `/` and `/munin/`.** Tried with a prototype: Vite loads the parts of the page relative to the script, and the server puts the path into `index.html`. The page then starts under `/munin/` and in a frame of another page. | No second build, and a ready-made image stays possible. |
+| In the prototype, these left the path: all `/api` calls, `/shared` files (also fonts and logos named in the CSS), `/auth/me`, and the page's address, which jumped to `/`. | Everything goes through one small module that knows the path. About 130 lines use an address today; most go through a handful of constants. |
+| Nobody would serve the page. Caddy does it today and does not run in embedded mode; the gateway serves no files. | The gateway serves the built page and `/shared`, only in embedded mode. |
+| Stored answers contain `/api/artifacts/...`. | The path is put in front when they are shown, as ADR 0017 already says. Stored chats stay as they are. |
+| The service worker sits at `/sw.js` and would answer for the host's whole site. | Not registered in embedded mode. No "install the app" hint either. |
+| Files that Munin generates are sent as downloads, and previews run in a closed frame. Neither can run scripts on the host's address. | Kept, and tested in embedded mode. The gateway adds `Content-Security-Policy: sandbox` and `nosniff` to everything that is not the page itself, as a second lock. |
+| The live page does not say who may show it in a frame. | `frame-ancestors 'self'` for Munin itself, as decided above. None of Munin's own pages puts the chat in a frame. |
+| The theme choice is a cookie for the whole site, and a few notes (a running answer, reported chats, "temporary chat") are in the browser's storage without a user. | In embedded mode the cookie is limited to the path. When another person signs in on the same browser, the notes are deleted. The second also helps Munin itself. |
+| The Users tab, the Groups tab, sign-in addresses, name, sign-out, and the support form call `munin-auth`. | Hidden, or answered by the gateway, see below. The server refuses them already. |
+
+### How it works
+
+- **The path** comes from `MUNIN_PUBLIC_URL`, which `configure.sh --embedded` writes already.
+  The gateway writes it, and that the mode is on, into `index.html` once at its start. The page
+  reads both from there, before it asks for anything. The host still removes the path before it
+  passes a request on.
+- **Opening the page** needs a registered, unblocked user like everything else. The built files,
+  which are the same for everybody, need the host's secret only.
+- **In a frame or not.** Both work. `frame-ancestors` is `'self'` plus `MUNIN_HOST_ORIGIN`. A chat's
+  address, `/munin/c/<id>`, opens the page on its own.
+- **Who am I:** the gateway answers `GET /auth/me` in `munin-auth`'s form, from the directory.
+- **The session ends at the host.** The host answers 401 to Munin's calls, not with its login
+  page. Munin then says that the session has ended and offers to reload, and keeps the unsent
+  text. It does not know the host's login page and does not link to it.
+
+### What people see
+
+| Part | In embedded mode |
+|---|---|
+| Chat, projects, files, sharing, Deep Research, knowledge page, previews | as in Munin |
+| Compute, voice | as in Munin, if the installation has them switched on |
+| Links to Home, Search, Docs, Upload; sign-out; support form | gone |
+| Settings: General, Personalization, Documents, Credit | stay. Name and address are shown and come from the host; nickname, picture and sign-in addresses are gone |
+| Settings: API & tools | the API key and Munin Code parts are gone; the tab goes if nothing is left |
+| Admin: Users | a list from the directory with name, groups, admin yes/no and blocked, and the block button. Nothing else can be changed there |
+| Admin: Groups | gone, the host has the groups |
+| Admin: the other tabs | as in Munin |
+
+Hiding is for clarity. Every hidden thing is also refused on the server, and a test checks both.
+
+### Decisions for the owner
+
+| # | Question | Proposed |
+|---|---|---|
+| 1 | The page would run on the host's own address. A flaw in one could then reach into the other. Is that acceptable? | Yes, as decided before (same address). The guide says so plainly. An address of its own, such as `munin.lab.example.edu`, separates them better and can come later |
+| 2 | May people open Munin on its own as well as in the tab? | Yes. Links to chats need it, and phones have little room for a frame |
+| 3 | May people set a nickname or picture in Munin? | No. Both come from the host. What they tell Munin about themselves under Personalization stays |
+| 4 | Should Munin's logo and top bar stay inside the host? | The logo stays, the links go. Name, logo and colours are D9 |
+| 5 | Should light and dark follow the host? | Not in D7. People choose in Munin, and "match system" is the default. The host can say so in D8 |
+
+### Steps and proof
+
+1. **The path.** One module for addresses, the relative build, the helper for stored links, no
+   service worker, notes deleted for another person. In normal mode nothing visible changes.
+   This goes live in Munin with `frame-ancestors`.
+2. **The page in embedded mode.** The gateway serves it, answers `/auth/me`, lists the
+   directory for admins, sets the headers. Hidden parts. `configure.sh --embedded` also builds
+   the page.
+
+Tests must show:
+
+- The browser tests run at `/` and at `/munin/`, the second time inside a frame as well. Any request
+  outside the path fails the test, and so does any address in the bar outside it.
+- A test refuses new addresses in the page's code that go around the module.
+- The sample host shows Munin in a tab without a second login, in a real browser: ask, open a
+  generated file, share, be blocked, lose the session.
+- With another site as the frame, the browser refuses to show the page.
+- The live page under `/` is the same as before, except for the new header. Checked by the existing
+  browser tests and by comparing `index.html`.
+
+### Not in D7
+
+Context from the host and its theme (D8). Name, logo and colours (D9). The search, upload and docs
+sites. An address of its own for embedded Munin.
+
+**D8 needs a new plan.** It was to build on B5, which will not be built.

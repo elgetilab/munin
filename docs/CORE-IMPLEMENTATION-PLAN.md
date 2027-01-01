@@ -532,7 +532,8 @@ blocking it.
   2026-12-31, off unless `MUNIN_EMBEDDED=1`: [EMBEDDING.md](EMBEDDING.md),
   [BACKEND-API.md](../shared/docs/BACKEND-API.md) 4.29. The CI job `sample-host` runs
   [tests/sample_host](../tests/sample_host/README.md) against the real gateway and retrieval.
-- **D7** ([ADR 0016](adr/0016-embedded-mode.md)): the Playwright suite runs at `/`
+- **D7** ([ADR 0016](adr/0016-embedded-mode.md), "D7 in detail"): made concrete on 2027-01-01, not
+  built; five decisions are open. Two steps: the path, then the page in embedded mode. In short: the Playwright suite runs at `/`
   and at `/munin/`. Embedded mode registers no service worker.
 - **D9** ([ADR 0017](adr/0017-product-name.md)): can run at any time. With default
   settings the rendered prompts are byte-identical.
