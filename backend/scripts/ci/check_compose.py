@@ -103,8 +103,8 @@ MODES = {
 EXPECT = {  # services each mode must bring up, and ones it must not
     "all (laptop)": ({"retrieval", "caddy", "munin-auth", "webui-build"}, set()),
     "all (server)": ({"retrieval", "caddy", "munin-auth"}, set()),
-    "embedded": ({"retrieval", "api-gateway", "sandbox", "pipeline-watcher"},
-                 {"caddy", "munin-auth", "tusd", "hook-service", "webui-build"}),
+    "embedded": ({"retrieval", "api-gateway", "sandbox", "pipeline-watcher", "webui-build"},
+                 {"caddy", "munin-auth", "tusd", "hook-service"}),
     "backend": ({"retrieval", "qdrant", "tunnel"}, {"caddy", "munin-auth"}),
     "frontend": ({"caddy", "munin-auth", "api-gateway"}, {"retrieval", "qdrant"}),
 }
@@ -203,6 +203,11 @@ def _check_modes(root: str, files: list, scratch: str) -> None:
             clash = published & set(HOST_NETWORK_PORTS)
             check(f"{name}: no published port collides with a host-network listener",
                   not clash, f"{sorted(clash)}: {[HOST_NETWORK_PORTS[p] for p in clash]}")
+        page = {v["target"]: v.get("read_only") for v in
+                cfg["services"].get("api-gateway", {}).get("volumes", []) if v["target"].startswith("/srv/")}
+        check(f"{name}: the gateway has the page's files only in embedded mode",
+              page == (dict.fromkeys(("/srv/munin/chat", "/srv/munin/shared", "/srv/munin/caddy"), True)
+                       if name == "embedded" else {}), str(page))
         if name == "embedded":
             gw, ret = (cfg["services"][s]["environment"] for s in ("api-gateway", "retrieval"))
             tokens = {gw["MUNIN_HOST_TOKEN"], gw["MUNIN_GATEWAY_TOKEN"], gw["KB_GATE_TOKEN"]}
@@ -211,6 +216,7 @@ def _check_modes(root: str, files: list, scratch: str) -> None:
                   and gw["MUNIN_HOST_ORIGIN"] == "https://lab.example.edu:8443" and not gw["ADMIN_EMAILS"]
                   and ret["MUNIN_PUBLIC_URL"] == "https://lab.example.edu:8443/munin"
                   and ret["AUTH_CHECK_ROLE_URL"].endswith(":8070/host/check-role")
+                  and gw["MUNIN_PUBLIC_URL"] == ret["MUNIN_PUBLIC_URL"]
                   and ret["KB_GATE_TOKEN"] == gw["KB_GATE_TOKEN"] and not ret.get("CONTRIBUTORS_SYNC_URL"))
             check(f"{name}: a gateway that does not start is noticed",
                   bool(cfg["services"]["api-gateway"].get("healthcheck")))

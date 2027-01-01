@@ -1,4 +1,5 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { installJobsMocks } from './fixtures/jobs';
 import { conversationSummary } from './fixtures/scenarios';
@@ -43,7 +44,7 @@ test.describe('on a phone', () => {
   });
 
   // iOS zooms the page in on a field under 16px and leaves it zoomed.
-  test('form fields are at least 16px, so iOS does not zoom in on them', async ({ page }) => {
+  test('form fields are at least 16px, so iOS does not zoom in on them', async ({ page, appBase }) => {
     await installMocks(page);
     await page.goto('/');
     await page.getByRole('button', { name: 'Show sidebar' }).tap();
@@ -51,6 +52,7 @@ test.describe('on a phone', () => {
     expect(await fontPx(page, 'Search conversations')).toBeGreaterThanOrEqual(16);
     await page.keyboard.press('Escape');
 
+    if (appBase !== '/') return;    // no name to change
     await page.getByText('e2e@test.local').tap();
     await page.getByRole('menuitem', { name: 'Settings' }).tap();
     expect(await fontPx(page, 'Full name')).toBeGreaterThanOrEqual(16);
@@ -117,6 +119,8 @@ test.describe('on a phone', () => {
 // first visit, and over Settings, which is drawn while the chat is empty.
 test.describe('the install banner on a phone', () => {
   const banner = (page: Page) => page.getByText(/^Install Munin/);
+  // In a host application there is none (embedded.spec.ts).
+  test.skip(({ appBase }) => appBase !== '/', 'not in a host application');
 
   test('stays away on the first visit, even after a reply, and shows on a later visit', async ({ page, context }) => {
     await installMocks(page, { chatScript: script() });
@@ -272,7 +276,8 @@ test.describe('Back on a phone closes the top overlay and stays in the chat', ()
     await expect(page.getByTestId('composer-textarea')).toBeVisible();
   });
 
-  test('the Munin Code dialog', async ({ page }) => {
+  test('the Munin Code dialog', async ({ page, appBase }) => {
+    test.skip(appBase !== '/', 'no Munin Code in a host application');
     await installMocks(page, { chatScript: script() });
     await page.goto('/');
     await send(page);
@@ -286,7 +291,8 @@ test.describe('Back on a phone closes the top overlay and stays in the chat', ()
 
   // The drawer closed as the dialog opened; its entry under the dialog's must
   // not open it again when the dialog closes by its own button.
-  test('the Munin Code dialog closed by its button leaves the drawer closed', async ({ page }) => {
+  test('the Munin Code dialog closed by its button leaves the drawer closed', async ({ page, appBase }) => {
+    test.skip(appBase !== '/', 'no Munin Code in a host application');
     await installMocks(page, { chatScript: script() });
     await page.goto('/');
     await send(page);

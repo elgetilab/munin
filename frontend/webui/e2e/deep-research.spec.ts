@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 
 // The area that just shipped three regressions by hand-testing: the toggle being

@@ -9,14 +9,14 @@ import {
   removeAdminUserEmail,
   setAdminUserPrimaryEmail,
   fetchApiAccessSummary,
-  fetchUserBlocks,
   userKeyOf,
 } from '../../lib/api';
 import type { AdminUser, AdminGroup, AdminRole, ApiAccessSummary, UserBlock, UserBlockResult } from '../../lib/api';
 import { useUserStore } from '../../stores/userStore';
 import { ApiAccessSection } from './ApiAccessSection';
 import { BlockAccessSection } from './BlockAccessSection';
-import { blockedLine } from './blockText';
+import { BlockedMark } from './BlockedMark';
+import { useUserBlocks } from './useUserBlocks';
 import { formatTokens } from './tokenAmounts';
 import { Dialog } from '../ui/Dialog';
 import { ErrorNotice } from '../ui/ErrorNotice';
@@ -169,29 +169,7 @@ export function UsersTab({ initialGroup = ALL_GROUPS }: { initialGroup?: string 
     return () => { cancelled = true; };
   }, [reloadKey, apiReloadKey]);
 
-  // Who is blocked, by user key; null until it is known.
-  const [blocks, setBlocks] = useState<Record<string, UserBlock> | null>(null);
-  const [blocksError, setBlocksError] = useState<string | null>(null);
-  const [blocksReloadKey, setBlocksReloadKey] = useState(0);
-  const reloadBlocks = useCallback(() => setBlocksReloadKey(k => k + 1), []);
-  useEffect(() => {
-    let cancelled = false;
-    fetchUserBlocks()
-      .then(b => { if (!cancelled) { setBlocks(b); setBlocksError(null); } })
-      .catch(e => { if (!cancelled) setBlocksError(e instanceof Error ? e.message : 'Failed to load'); });
-    return () => { cancelled = true; };
-  }, [reloadKey, blocksReloadKey]);
-  // The answer to a change counts at once. The new read also drops an older one
-  // still on its way, which would bring the old state back.
-  const blockChanged = (r: UserBlockResult) => {
-    setBlocks(prev => {
-      const next = { ...prev };
-      if (r.blocked) next[r.user_key] = r;
-      else delete next[r.user_key];
-      return next;
-    });
-    reloadBlocks();
-  };
+  const { blocks, blocksError, reloadBlocks, blockChanged } = useUserBlocks(reloadKey);
 
   const groupNames = new Map(groups.map(g => [g.slug, g.display_name]));
   const groupName = (slug: string) => groupNames.get(slug) ?? slug;
@@ -403,20 +381,6 @@ function ApiCell({ loaded, use }: { loaded: boolean; use?: ApiAccessSummary }) {
   return (
     <span className={near ? 'text-error' : 'text-text-secondary'} title={split}>
       {formatTokens(use.used)}{use.limit !== null ? ` / ${formatTokens(use.limit)}` : ''}
-    </span>
-  );
-}
-
-
-// Beside the first name, the column a phone shows without panning.
-function BlockedMark({ block }: { block?: UserBlock }) {
-  if (!block?.blocked) return null;
-  return (
-    <span
-      title={[blockedLine(block), block.reason].filter(Boolean).join('. ')}
-      className="inline-block text-[10px] font-medium uppercase tracking-wide px-1.5 py-0.5 rounded border border-error/50 text-error"
-    >
-      Blocked
     </span>
   );
 }

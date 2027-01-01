@@ -2,9 +2,14 @@
 // (#general, #personalization, #documents, #api, #credit). A link to /#api opens Settings
 // on that tab; App.tsx reads the hash once on load.
 
-export const SETTINGS_TABS = ['general', 'personalization', 'documents', 'api', 'credit'] as const;
+import { HAS } from './installation';
 
-export type SettingsTab = typeof SETTINGS_TABS[number];
+const ALL_TABS = ['general', 'personalization', 'documents', 'api', 'credit'] as const;
+
+export type SettingsTab = typeof ALL_TABS[number];
+
+/** The tabs this installation shows, in order. */
+export const SETTINGS_TABS: readonly SettingsTab[] = ALL_TABS.filter(t => t !== 'api' || HAS.apiKeys);
 
 export const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
   general: 'General',
@@ -15,13 +20,15 @@ export const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
 };
 
 export function isSettingsTab(value: unknown): value is SettingsTab {
-  return typeof value === 'string' && (SETTINGS_TABS as readonly string[]).includes(value);
+  return typeof value === 'string' && (ALL_TABS as readonly string[]).includes(value);
 }
 
-/** The tab a hash such as "#api" names, or null for any other hash. */
+/** The tab a hash such as "#api" names, the first one for a tab that is not shown here,
+ *  or null for any other hash. */
 export function settingsTabFromHash(hash: string): SettingsTab | null {
   const name = hash.replace(/^#/, '');
-  return isSettingsTab(name) ? name : null;
+  if (!isSettingsTab(name)) return null;
+  return SETTINGS_TABS.includes(name) ? name : SETTINGS_TABS[0];
 }
 
 /** Element ids tying each tab to its panel, from one useId() base. */

@@ -161,6 +161,8 @@ services:
       MUNIN_HOST_TOKEN: ${MUNIN_HOST_TOKEN:-}
       MUNIN_HOST_TOKEN_NEXT: ${MUNIN_HOST_TOKEN_NEXT:-}
       MUNIN_HOST_ORIGIN: ${MUNIN_HOST_ORIGIN:-}
+      # The host's address with the path it gives Munin: the page is under it.
+      MUNIN_PUBLIC_URL: ${MUNIN_PUBLIC_URL:-}
 
   # ── webui-build - build the chat SPA without a host Node toolchain ─────────
   # Profile `webui`, which configure.sh enables, so an install needs no Node on

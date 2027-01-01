@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { ev, tokens } from './fixtures/sse';
 import { cssVarColor, expectProjectTheme, PALETTE } from './fixtures/theme';
@@ -134,11 +135,11 @@ test.describe('header', () => {
     await expect(page.getByText('Report this chat').last()).toBeVisible();
   });
 
-  test('on a tablet the header keeps its site links and the sidebar opens over the page', async ({ page }) => {
+  test('on a tablet the header keeps its site links and the sidebar opens over the page', async ({ page, appBase }) => {
     await page.setViewportSize({ width: 820, height: 1180 });
     await installMocks(page, { chatScript: script() });
     await page.goto('/');
-    await expect(page.getByRole('link', { name: 'Search papers' }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: appBase === '/' ? 'Search papers' : 'Knowledge' }).first()).toBeVisible();
     await page.getByRole('button', { name: 'Show sidebar' }).click();
     const drawer = page.locator('aside').first();
     await expect(drawer).toBeVisible();
@@ -159,6 +160,7 @@ test.describe('header', () => {
 });
 
 test.describe('profile menu', () => {
+  test.skip(({ appBase }) => appBase !== '/', 'embedded.spec.ts has the shorter menu of a host application');
   test('gives a phone Help, Home, Knowledge, Docs and Upload', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installMocks(page);
@@ -349,12 +351,15 @@ test.describe('keyboard', () => {
     await expect(bubble).toHaveCSS('outline-style', 'solid');
   });
 
-  test('every focus ring is one colour from its first frame', async ({ page }, info) => {
+  test('every focus ring is one colour from its first frame', async ({ page, appBase }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await installMocks(page, { conversations: [{ id: 'c1', title: 'A chat', created_at: new Date(0).toISOString(), updated_at: new Date(0).toISOString() }] });
     await page.goto('/');
     const ring = PALETTE[await expectProjectTheme(page, info)].accent;
     await expect(page.getByRole('link', { name: 'A chat' })).toBeVisible();
+    // These two appear with answers of their own, and Tab would go past before.
+    await expect(page.getByText('e2e@test.local')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sources' })).toBeVisible();
     const seen: string[] = [];
     // Header items, sidebar rows and the account button: read at once after each
     // Tab, as a transition on outline-color once faded the ring in from the text
@@ -373,7 +378,7 @@ test.describe('keyboard', () => {
       seen.push(now.name);
     }
     // The account button is named by the signed-in user.
-    for (const name of ['New chat', 'A chat', 'EE2E Tester', 'Sources', 'Docs']) {
+    for (const name of ['New chat', 'A chat', 'EE2E Tester', 'Sources', appBase === '/' ? 'Docs' : 'Knowledge']) {
       expect(seen.some((s) => s.startsWith(name)), name).toBe(true);
     }
   });
@@ -537,7 +542,7 @@ test.describe('busy header', () => {
   ];
 
   for (const [width, sidebar] of [[1024, 'open'], [768, 'closed']] as const) {
-    test(`keeps the last nav link inside the viewport at ${width}px with the sidebar ${sidebar}`, async ({ page }) => {
+    test(`keeps the last nav link inside the viewport at ${width}px with the sidebar ${sidebar}`, async ({ page, appBase }) => {
       await page.setViewportSize({ width, height: 800 });
       await installMocks(page, { chatScript: manyArtifacts() });
       await page.route('**/api/tags', (route) => route.fulfill({
@@ -558,9 +563,9 @@ test.describe('busy header', () => {
       const toggle = page.getByRole('button', { name: /sidebar$/ });
       if ((await toggle.getAttribute('aria-label')) !== (sidebar === 'open' ? 'Hide sidebar' : 'Show sidebar')) await toggle.click();
 
-      const upload = page.getByRole('banner').getByRole('link', { name: 'Upload', exact: true });
-      await expect(upload).toBeVisible();
-      const box = await upload.boundingBox();
+      const last = page.getByRole('banner').getByRole('link', { name: appBase === '/' ? 'Upload' : 'Chat', exact: true });
+      await expect(last).toBeVisible();
+      const box = await last.boundingBox();
       expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
     });
   }
@@ -587,6 +592,9 @@ test('the support button is hidden on a Knowledge browse page, and only there', 
 });
 
 test.describe('support widget', () => {
+  // The support form talks to Munin's login service, which a host application has not.
+  test.skip(({ appBase }) => appBase !== '/', 'not in a host application');
+
   const WIDGET = fileURLToPath(new URL('../../static/shared/support-widget.js', import.meta.url));
 
   // The widget on a bare page, against the signed-out answer from /auth/me,

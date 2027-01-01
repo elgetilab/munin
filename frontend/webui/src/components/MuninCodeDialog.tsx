@@ -1,4 +1,5 @@
 import { DOCS_URL } from '../lib/urls';
+import { appUrl } from '../lib/base';
 import { isModifiedClick } from '../lib/nav';
 import { useHistoryLayer } from '../hooks/useHistoryLayer';
 import { useBelowMd } from '../hooks/useModal';
@@ -40,7 +41,7 @@ export function MuninCodeDialog() {
             >
               How it works
             </a>
-            <a href="/#api" onClick={openKeys} className="text-accent hover:underline">
+            <a href={appUrl('/#api')} onClick={openKeys} className="text-accent hover:underline">
               Your keys
             </a>
           </span>

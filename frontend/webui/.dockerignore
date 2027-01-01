@@ -1,0 +1,8 @@
+# The image installs and builds these itself (Dockerfile).
+node_modules
+dist
+test-results
+playwright-report
+.vite
+*.log
+.env*.local

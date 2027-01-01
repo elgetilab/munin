@@ -6,13 +6,14 @@
  * on demand, so it only loads when a call starts.
  */
 
+import { appUrl } from '../base';
 import { MIC_CONSTRAINTS } from './recorder';
 
 // The folder is set by vite.config.ts; it is absent under vitest, where the
 // VAD is mocked anyway.
-export const VAD_ASSET_BASE = `${import.meta.env.BASE_URL}${
+export const VAD_ASSET_BASE = appUrl(`/${
   (import.meta.env.VITE_VAD_ASSET_DIR as string | undefined) ?? 'vad/'
-}`;
+}`);
 
 export interface VadHandlers {
   /** Speech has gone on long enough to count (not a click or a cough). */

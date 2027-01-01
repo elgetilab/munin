@@ -4,6 +4,8 @@
 // with no network sources. The difference is that the page's code is model text,
 // not ours, so the CSP and our runtime go in front of every byte of it.
 
+import { storedUrl } from './base';
+
 // No network: no fetch, no external <img>, no beacons, no CSS url() to a server.
 // 'unsafe-eval' adds nothing an inline script cannot already do in this frame,
 // and Plotly's WebGL traces compile their shaders' glue code with new Function.
@@ -42,7 +44,7 @@ export const PREVIEW_RUNTIME = [
   "    var href = a.getAttribute('href') || '';",
   "    if (href.charAt(0) === '#') return;",
   '    e.preventDefault();',
-  "    post({ type: 'link', href: a.href });",
+  "    post({ type: 'link', href: a.href, written: href });",
   '  }, true);',
   "  document.addEventListener('submit', function (e) { e.preventDefault(); }, true);",
   '})();',
@@ -188,7 +190,7 @@ export function buildHtmlPreviewDocument(html: string, libraries: Partial<Record
 export type PreviewMessage =
   | { type: 'blocked'; url: string; directive: string }
   | { type: 'error'; message: string }
-  | { type: 'link'; href: string };
+  | { type: 'link'; href: string; written?: string };
 
 export function parsePreviewMessage(data: unknown): PreviewMessage | null {
   if (typeof data !== 'object' || data === null) return null;
@@ -197,8 +199,23 @@ export function parsePreviewMessage(data: unknown): PreviewMessage | null {
     return { type: 'blocked', url: d.url, directive: typeof d.directive === 'string' ? d.directive : '' };
   }
   if (d.type === 'error' && typeof d.message === 'string') return { type: 'error', message: d.message };
-  if (d.type === 'link' && typeof d.href === 'string') return { type: 'link', href: d.href };
+  if (d.type === 'link' && typeof d.href === 'string') {
+    return { type: 'link', href: d.href, ...(typeof d.written === 'string' ? { written: d.written } : {}) };
+  }
   return null;
+}
+
+/**
+ * Where a link of a preview leads. The frame reads `/api/...` from the root of the
+ * site, which under a host application's path is the host's (lib/base.ts).
+ */
+export function previewLinkAddress(link: { href: string; written?: string }): string {
+  if (!link.written || !/^\s*[/\\]/.test(link.written)) return link.href;
+  try {
+    return new URL(storedUrl(link.written), window.location.href).href;
+  } catch {
+    return link.href;
+  }
 }
 
 /** Only web links leave a preview, and only after the user agrees. */

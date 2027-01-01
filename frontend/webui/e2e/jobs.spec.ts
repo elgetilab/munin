@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { CLUSTER_DRAINED, installJobsMocks } from './fixtures/jobs';
 
@@ -24,7 +25,7 @@ const headerOverflow = (page: Page) =>
   });
 
 test.describe('jobs', () => {
-  test('submit a job from the page, watch it run, and open its results', async ({ page }) => {
+  test('submit a job from the page, watch it run, and open its results', async ({ page, appBase }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await installMocks(page);
     const broker = await installJobsMocks(page);
@@ -74,7 +75,7 @@ test.describe('jobs', () => {
     await expect(page.getByText(`ok ${job.id}`)).toBeVisible();
     await results.getByRole('button', { name: 'Show table.csv' }).click();
     await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Download results (zip)' })).toHaveAttribute('href', `/api/jobs/${job.id}/zip?area=results`);
+    await expect(page.getByRole('link', { name: 'Download results (zip)' })).toHaveAttribute('href', `${appBase}api/jobs/${job.id}/zip?area=results`);
 
     // Run again with changes: an editable copy with the same inputs.
     await page.getByRole('button', { name: 'Run again with changes' }).click();
@@ -102,7 +103,7 @@ test.describe('jobs', () => {
   });
 
   for (const width of [390, 768, 1024, 1280]) {
-    test(`the Compute page header fits at ${width}px`, async ({ page }) => {
+    test(`the Compute page header fits at ${width}px`, async ({ page, appBase }) => {
       await page.setViewportSize({ width, height: 900 });
       await installMocks(page);
       await installJobsMocks(page);
@@ -114,7 +115,7 @@ test.describe('jobs', () => {
       const box = await header.boundingBox();
       expect(box?.height ?? 0).toBeLessThan(60);
       // On a phone the menu button opens the chat's drawer, whose account menu has Upload.
-      for (const name of width < 768 ? ['Chat'] : ['Chat', 'Upload']) {
+      for (const name of width < 768 || appBase !== '/' ? ['Chat'] : ['Chat', 'Upload']) {
         const link = header.getByRole('link', { name, exact: true });
         await expect(link).toBeInViewport();
       }

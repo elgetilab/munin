@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../lib/api';
+import { appUrl } from '../lib/base';
 
 // Four-slide presenter deck at /demo. It is unlinked on purpose: the presenter
 // opens the URL, and the live cards on slide 3 hand over to a real chat. Prompts
@@ -51,7 +52,7 @@ export function DemoDeck({ slide, onSlide, offline, onRun, onOpenChat }: Props) 
 
   useEffect(() => {
     // The service worker serves static files cache-first; the query defeats that.
-    apiFetch(`/demo/demo.json?v=${Date.now()}`)
+    apiFetch(appUrl(`/demo/demo.json?v=${Date.now()}`))
       .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then(setConfig)
       .catch(() => setConfigError(true));
@@ -128,7 +129,7 @@ function SlideWhat({ setupNote }: { setupNote: string | null }) {
       </div>
       <figure>
         <img
-          src="/demo/cluster.webp"
+          src={appUrl('/demo/cluster.webp')}
           alt="The open case of the Munin cluster machine, with two GeForce RTX graphics cards"
           className="w-full rounded-xl border border-border"
         />

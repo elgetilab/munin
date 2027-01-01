@@ -8,6 +8,7 @@ import {
   formatBytes, formatDuration, formatMinutes, formatTime, isActive, isEnded, joinArgs, reasonText, runtimeSeconds, waitText,
 } from '../../lib/jobsFormat';
 import type { Job, JobOptions } from '../../lib/jobsTypes';
+import { appUrl } from '../../lib/base';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { JobFiles } from './JobFiles';
@@ -196,7 +197,7 @@ export function JobDetail({ jobId, options, onNavigate, onChanged }: {
         {job.rerun_of && (
           <Item term="Copy of">
             <a
-              href={`/compute/${job.rerun_of}`}
+              href={appUrl(`/compute/${job.rerun_of}`)}
               onClick={e => { e.preventDefault(); onNavigate(job.rerun_of); }}
               className="text-accent hover:underline font-mono text-xs"
             >{job.rerun_of}</a>

@@ -34,6 +34,13 @@ import type { Project, TagCatalog, TagChip } from '../lib/types';
 enableMapSet();
 
 
+// Off in a tab that is about to load again for somebody else, whose notes the
+// browser already has (forgetPerson.ts).
+let saving = true;
+export function stopSavingWorkspace(): void {
+  saving = false;
+}
+
 interface WorkspaceState {
   activeProjectId: string | null;
   editingProject: Project | null;
@@ -83,7 +90,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     })),
     {
       name: 'munin-workspace',
-      storage: createJSONStorage(() => localStorage, {
+      storage: createJSONStorage(() => {
+        const storage = localStorage;
+        return {
+          getItem: key => storage.getItem(key),
+          setItem: (key, value) => { if (saving) storage.setItem(key, value); },
+          removeItem: key => storage.removeItem(key),
+        };
+      }, {
         // Sets aren't JSON-serialisable; (de)serialise reportedChats
         // as a plain array on the wire. Other fields pass through
         // the default JSON pipeline.
@@ -136,6 +150,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
 
 export function _resetWorkspaceStoreForTests(): void {
+  saving = true;
   useWorkspaceStore.setState({
     activeProjectId: null,
     editingProject: null,

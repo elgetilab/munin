@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { conversationSummary } from './fixtures/scenarios';
 
@@ -13,7 +14,8 @@ async function loadWithDraft(page: Page) {
   await page.locator('#composer-textarea').fill('A draft I have not sent');
 }
 
-test('an API request that fails once the session has ended shows a notice and keeps the page', async ({ page }) => {
+test('an API request that fails once the session has ended shows a notice and keeps the page', async ({ page, appBase }) => {
+  test.skip(appBase !== '/', 'embedded.spec.ts has this for a host application');
   await loadWithDraft(page);
   await page.route(/\/auth\/me$/, (route) => route.fulfill({ status: 401, body: '' }));
   await page.route(/\/api\/chats(\?|$)/, (route) => route.abort());

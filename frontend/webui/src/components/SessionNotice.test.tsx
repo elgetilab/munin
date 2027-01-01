@@ -36,6 +36,20 @@ describe('SessionNotice for a blocked user', () => {
   });
 });
 
+describe('SessionNotice at the end of a session in Munin itself', () => {
+  it('offers the login page, and the errors of the requests stay beside it', async () => {
+    server.use(http.get(`${AUTH_BASE}/auth/me`, () => new HttpResponse(null, { status: 401 })));
+    render(<><ErrorNotice message="Failed to fetch chats" /><SessionNotice /></>);
+    await act(async () => {
+      reportApiFailure('unauthorized');
+      await vi.waitFor(() => expect(isSessionEnded()).toBe(true));
+    });
+    expect(screen.getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', expect.stringContaining('/login?redirect='));
+    expect(screen.queryByRole('button', { name: 'Reload' })).not.toBeInTheDocument();
+    expect(screen.getByText('Failed to fetch chats')).toBeInTheDocument();
+  });
+});
+
 describe('the uploads, which do not use fetch', () => {
   it('notice a block in a document upload', async () => {
     server.use(http.post('/api/documents/upload', () => HttpResponse.json(REFUSAL, { status: 403 })));

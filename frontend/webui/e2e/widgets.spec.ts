@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { test, expect, type Frame, type Page } from '@playwright/test';
+import type { Frame, Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { ev, tokens } from './fixtures/sse';
 import { cssVarColor } from './fixtures/theme';
@@ -76,7 +77,11 @@ test.describe('protein viewer', () => {
 
   test('the controls keep it rendering, and Expand opens the panel', async ({ page }) => {
     const errors: string[] = [];
-    page.on('pageerror', e => errors.push(e.message));
+    page.on('pageerror', e => {
+      // Playwright's own script that turns service workers off (playwright.config.ts)
+      // cannot run in a sandboxed frame, and says so.
+      if (!/'serviceWorker' property/.test(e.message)) errors.push(e.message);
+    });
     await openViewer(page);
     const viewer = page.getByTestId('protein-viewer');
     for (const style of ['stick', 'sphere', 'line', 'cartoon']) await viewer.getByLabel('Style').selectOption(style);

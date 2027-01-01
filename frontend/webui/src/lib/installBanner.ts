@@ -3,6 +3,8 @@
 // "Promote install": do not prompt on first load). A visit is a browser session,
 // so a reload is the same visit and a new tab or a fresh launch is a later one.
 
+import { HAS } from './installation';
+
 const FIRST_REPLY_KEY = 'munin_pwa_first_reply_visit';
 const VISIT_KEY = 'munin_pwa_visit';
 
@@ -29,8 +31,9 @@ export function noteFinishedReply(): void {
   storageSet(globalThis.localStorage, FIRST_REPLY_KEY, currentVisit());
 }
 
-/** True from the visit after the one with the first finished reply. */
+/** True from the visit after the one with the first finished reply. Never in a host: it is the host's app. */
 export function installBannerEligible(): boolean {
+  if (!HAS.installable) return false;
   const firstReplyVisit = storageGet(globalThis.localStorage, FIRST_REPLY_KEY);
   return !!firstReplyVisit && firstReplyVisit !== currentVisit();
 }

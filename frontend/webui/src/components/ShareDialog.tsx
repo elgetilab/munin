@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { changeCollection, findPerson, type Collection, type Collections } from '../lib/api';
+import { HAS } from '../lib/installation';
 import { Dialog } from './ui/Dialog';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { FIELD_LABEL, PRIMARY_BUTTON, TEXT_INPUT } from './settingsUi';
@@ -92,7 +93,7 @@ export function ShareDialog({ collection, options, onChange, onClose }: ShareDia
       {options.can_share ? (
         <>
           <form onSubmit={addPerson} className="mb-4">
-            <label htmlFor={`${id}-email`} className={FIELD_LABEL}>Add a person by the e-mail address they sign in with</label>
+            <label htmlFor={`${id}-email`} className={FIELD_LABEL}>{HAS.ownAccounts ? 'Add a person by the e-mail address they sign in with' : 'Add a person by their e-mail address'}</label>
             <div className="flex gap-2">
               <input
                 id={`${id}-email`}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ToolCall } from '../lib/types';
 import { fetchArtifact } from '../lib/api';
+import { storedUrl } from '../lib/base';
 import { mayOpenArtifact } from '../lib/artifactDraft';
 import {
   artifactRefsFromToolCalls,
@@ -197,7 +198,7 @@ function ArtifactPreview({ artifact, conversationId }: { artifact: ArtifactRef; 
     return () => { cancelled = true; };
   }, [url, conversationId, id, version]);
 
-  const src = url ?? (source !== null ? svgDataUrl(source) : null);
+  const src = url ? storedUrl(url) : (source !== null ? svgDataUrl(source) : null);
   // The message outlives the sandbox's copy of the file, which is gone after a
   // reset and, on a lite host, after a restart.
   if (failed) return <ArtifactCard artifact={artifact} note="preview unavailable" />;

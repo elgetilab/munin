@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import type { Persona, PromptSuggestion, TagCatalog, TagChip } from '../lib/types';
 import { uploadDocument, cancelUpload, startDeepResearch } from '../lib/api';
 import type { UploadedDocument } from '../lib/api';
-import { blockedMessage, subscribeSession } from '../lib/session';
+import { accessLost, subscribeSession } from '../lib/session';
+import { noteTyped, takeUnsentText } from '../lib/unsentText';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { useChatStore } from '../stores/chatStore';
 import { useDeepResearchStore } from '../stores/deepResearchStore';
@@ -184,6 +185,9 @@ interface ChatInputProps {
   onStop: () => void;
   isStreaming: boolean;
   researchActive?: boolean;   // a Deep Research job is running for this chat
+  sendHeld?: boolean;         // not known yet who is asking; typing goes on
+  sessionOver?: boolean;      // in a host application: nothing can be sent, typing goes on
+  unsentOf?: string;          // whose text from before a reload goes in here, once it may
   persona: Persona | null;
   suggestions?: PromptSuggestion[];
   showSuggestions?: boolean;
@@ -241,6 +245,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   onStop,
   isStreaming,
   researchActive = false,
+  sendHeld: whoIsUnknown = false,
+  sessionOver = false,
+  unsentOf,
   suggestions: _suggestions,
   showSuggestions,
   conversationId,
@@ -257,7 +264,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const deciding = useChatStore(s => s.decidingAction !== null);
   const unsent = useChatStore(s => s.unsent);
   // SessionNotice says it, once.
-  const blocked = useSyncExternalStore(subscribeSession, blockedMessage) !== null;
+  const blocked = useSyncExternalStore(subscribeSession, accessLost);
   // A running job blocks starting another and (via researchActive) the composer.
   const drActive = researchActive;
   const drQueued = useDeepResearchStore(s => s.job?.status === 'queued');
@@ -273,6 +280,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     if (conversationId == null || modeChat != null) setMode('auto');
   }
   const [input, setInput] = useState('');
+  useEffect(() => noteTyped(input), [input]);
+  useEffect(() => {
+    const text = unsentOf && takeUnsentText(unsentOf);
+    if (text) setInput(prev => (prev ? `${text}\n${prev}` : text));
+  }, [unsentOf]);
+  const sendHeld = whoIsUnknown || sessionOver;
   const attachMenu = useMenu({ closeOnBack: true });
   const [knowledgePickerOpen, setKnowledgePickerOpen] = useState(false);
   const knowledgePicker = useMenu({ kind: 'popover', open: knowledgePickerOpen, onOpenChange: setKnowledgePickerOpen, closeOnBack: true });
@@ -477,7 +490,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   const handleSubmit = () => {
     const trimmed = input.trim();
-    if ((!trimmed && !hasAttachments) || isStreaming || researchActive || actionRunning || deciding || deepResearchBlocked || uploading) return;
+    if ((!trimmed && !hasAttachments) || sendHeld || isStreaming || researchActive || actionRunning || deciding || deepResearchBlocked || uploading) return;
 
     // Deep Research mode: the composer's send starts a background research job
     // instead of a chat turn (Claude-style toggle in the "+" menu).
@@ -1144,7 +1157,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               type="button"
               data-testid="composer-call"
               onClick={openCall}
-              disabled={researchActive || callOpen}
+              disabled={sendHeld || researchActive || callOpen}
               aria-label="Start voice call"
               title={callOpen ? 'Voice call open' : 'Voice call'}
               className="p-2 max-md:p-[13px] short-landscape:p-[13px] text-text-secondary rounded-lg transition-colors cursor-pointer enabled:hover:text-text-primary enabled:hover:bg-bg-tertiary disabled:opacity-50 disabled:cursor-not-allowed"
@@ -1170,10 +1183,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             <button
               data-testid="composer-send"
               onClick={handleSubmit}
-              disabled={(!input.trim() && !hasAttachments) || drStarting || researchActive || actionRunning || deciding || deepResearchBlocked || uploading}
+              disabled={(!input.trim() && !hasAttachments) || sendHeld || drStarting || researchActive || actionRunning || deciding || deepResearchBlocked || uploading}
               className="p-2.5 max-md:p-3.5 short-landscape:p-3.5 bg-accent rounded-full text-bg-primary cursor-pointer enabled:hover:bg-accent-hover transition-colors disabled:bg-bg-tertiary disabled:text-text-secondary disabled:cursor-not-allowed"
               title={
-                uploading ? 'Waiting for upload to finish'
+                sessionOver ? 'Your session has ended'
+                : sendHeld ? 'Waiting for the sign-in check'
+                : uploading ? 'Waiting for upload to finish'
                 : actionRunning ? 'Wait until the action has finished.'
                 : deepResearchBlocked ? 'Deep Research cannot use attachments'
                 : deepResearchMode ? 'Start Deep Research'

@@ -21,7 +21,7 @@ const lightCookie = {
   origins: [],
 };
 
-export default defineConfig({
+export default defineConfig<{ appBase: string }>({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
   fullyParallel: true,
@@ -31,6 +31,9 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: 'on-first-retry',
+    // A request the service worker makes does not pass the mocks. embedded.spec.ts
+    // turns it on to look at the worker itself.
+    serviceWorkers: 'block',
     // The app calls /auth/me and /api/* on boot; tests stub these. Fail fast if
     // a real request somehow escapes the mocks.
     actionTimeout: 10_000,
@@ -49,6 +52,15 @@ export default defineConfig({
       metadata: { theme: 'light' },
       testIgnore: ['**/theme.spec.ts', '**/contrast-math.spec.ts'],
       use: { ...devices['Desktop Chrome'], colorScheme: 'light', storageState: lightCookie },
+    },
+    {
+      // Every spec again, with the page under a host application's path. The preview
+      // server does what the host and the gateway do there (vite.config.ts), and
+      // e2e/fixtures/test.ts fails a test whose page leaves the path.
+      name: 'chromium-munin',
+      metadata: { theme: 'dark' },
+      testIgnore: '**/contrast-math.spec.ts',
+      use: { ...devices['Desktop Chrome'], colorScheme: 'dark', appBase: '/munin/' },
     },
   ],
   webServer: {

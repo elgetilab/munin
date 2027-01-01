@@ -5,11 +5,15 @@ there without signing in a second time. The application is called the **host** h
 came to be this way: [ADR 0016](adr/0016-embedded-mode.md).
 
 [`tests/sample_host/host.py`](../tests/sample_host/host.py) is a complete host in one file,
-with Python's standard library only. CI runs it against a real Munin on every push.
+with Python's standard library only. CI runs it against a real Munin on every push, also in a
+real browser.
 
-**What there is so far is the server side.** Munin's page does not work under a path of
-the host yet, so for now a host shows its own page and calls Munin's API. The page is the
-next step, see [the end](#what-comes-next).
+**Munin then runs on your application's own address.** For the browser both are one site. So a
+security flaw in one can reach into the other: a script that somebody smuggled into Munin could
+act in your application as the person who is signed in, and the other way round. Munin locks
+every file it hands out so that it cannot run as a page there. If that is not enough for what
+your application holds, an address of its own (`munin.lab.example.edu`) separates the two
+better. Munin does not support that yet.
 
 ## How it works
 
@@ -20,6 +24,7 @@ browser ──> host (its own login) ──/munin/...──> Munin's gateway ─
 
 - The host passes one path, for example `/munin/`, on to Munin's **gateway**, never to
   retrieval. To each request it adds a secret and the id of the person who is signed in.
+  Munin's page comes that way too: in a frame of yours, or on its own.
 - Everything else about a person (name, address, groups, admin rights) the host's server
   tells Munin beforehand. A request only says who it is from, never what that person may do.
 - `munin-auth`, Munin's own login, does not run.
@@ -38,18 +43,22 @@ everybody starts with an empty one. Nothing is deleted.
        --llm-url http://gpu01:8000 --llm-model <served-model-name>
    ```
 
-   The address is your application's, plus the path you give Munin. This writes `.env`. These
+   The address is your application's, plus the path you give Munin. The path may contain
+   letters, digits and `_ . ~ -`, and no part of it may begin with a dot. Its first part must
+   not be one that Munin uses itself: `api`, `assets`, `auth`, `c`, `compute`, `demo`, `host`,
+   `icons`, `jobs`, `knowledge`, `paper`, `shared`, `vad`. This writes `.env`. These
    settings in it make the difference:
 
    | Setting | Value |
    |---|---|
-   | `COMPOSE_FILE` | `frontend/embedded.yml` comes last: Munin's login, web server and paper uploads are not started |
+   | `COMPOSE_FILE` | `frontend/embedded.yml` comes last: Munin's login, web server and paper uploads are not started, and the gateway serves the page |
+   | `COMPOSE_PROFILES` | contains `webui`, which builds the page |
    | `MUNIN_EMBEDDED` | `1` |
    | `MUNIN_HOST_TOKEN` | the host's secret, made for you, at least 32 characters. **Give it to your application** |
    | `MUNIN_GATEWAY_TOKEN` | between gateway and retrieval |
    | `KB_GATE_TOKEN` | for the question who somebody is |
    | `MUNIN_HOST_ORIGIN` | address of the host's pages as the browser shows it, without a path: `https://lab.example.edu`. Several with commas |
-   | `MUNIN_PUBLIC_URL` | the same with the path: `https://lab.example.edu/munin`. Links to papers in answers begin with it |
+   | `MUNIN_PUBLIC_URL` | the same with the path: `https://lab.example.edu/munin`. The page takes its path from it, and links to papers in answers begin with it |
    | `AUTH_CHECK_ROLE_URL` | the gateway as **retrieval** reaches it, plus `/host/check-role`. On one machine `http://host.docker.internal:8070/host/check-role` |
    | `CONTRIBUTORS_SYNC_URL` | empty |
 
@@ -63,9 +72,15 @@ everybody starts with an empty one. Nothing is deleted.
    docker compose up -d --wait api-gateway
    ```
 
-   The second command fails if the gateway does not run. If a setting is missing or wrong it
+   The first command takes several minutes, because it also builds the page. Only then does
+   anything start. The second command fails if the gateway does not run. If a setting is missing or wrong it
    does not start, and `docker compose logs api-gateway` says which. To you as the host that
    looks like "connection refused".
+
+   The service `webui-build` then puts the page where the gateway finds it, and ends. If the
+   gateway still answers 503, "Munin's page is not ready yet", look at
+   `docker compose logs webui-build`: it has to say `chat UI published to /out`. The gateway
+   needs no restart.
 
    This includes `pipeline-watcher`, which adds the PDFs you put into
    `.runtime/data/papers/pdf/` to the paper library. If you want none, take `pipeline` out of
@@ -82,9 +97,13 @@ everybody starts with an empty one. Nothing is deleted.
    sudo ufw deny 8070/tcp
    ```
 4. **Register your users**, all of them, and again at each change.
-5. **Switch on the proxy.**
-6. **Check it**, as a signed-in person who is in a group:
+5. **Switch on the proxy**, see [Pass requests on](#pass-requests-on).
+6. **Show the page**, see [Show Munin](#show-munin).
+7. **Check it**, as a signed-in person who is in a group:
 
+   - Munin opens, and a question gets an answer that grows word by word. If it comes in one
+     piece, your proxy collects it.
+   - Sign out in a second tab, then send something in Munin. It says that your session has ended.
    - `GET /munin/api/profile` answers 200. The same request to the gateway without the secret
      answers 401 `host_required`.
    - `GET /munin/api/collections` shows `"can_share": true` and the person's groups. This is
@@ -175,10 +194,14 @@ X-Munin-Host-User: p-1001
 
 | Path at the gateway | What it is |
 |---|---|
+| `/`, `/c/...`, `/knowledge`, `/compute`, `/jobs/...`, `/demo` | Munin's page |
+| `/assets/...`, `/shared/...`, `/vad/...`, `/icons/...`, `/demo/...` | its files. The same for everybody: the secret is enough, and a user header does no harm |
+| `/auth/me` | who is signed in, for the page |
 | `/api/...` | everything Munin does: [BACKEND-API.md](../shared/docs/BACKEND-API.md). What you can build on is listed there in section 1a |
 | `/paper/<doi>/pdf`, `/paper/<doi>/pdf/exists`, `/paper/<doi>/enriched` | papers from the library |
 
-For example, one question and its streamed answer, from a page of the host:
+Pass on everything below your path except `/host/`, and let Munin decide. Your page can call
+the API as well. One question and its streamed answer:
 
 ```js
 await fetch("/munin/api/chat/completions", {
@@ -195,14 +218,39 @@ The proxy has to:
 - **break off when Munin breaks off.** A blocked person's answer ends in the middle. Do not
   finish it properly towards the browser, or half an answer looks like a whole one.
 - **keep the path as the browser sent it.** A DOI can contain `%2F` and `%3F`.
-- **pass on `Origin`**, `Accept`, `Content-Type`, `Range` and `Last-Event-ID`. With the last
-  one a page whose connection broke gets the rest of an answer, not all of it again
-  ([BACKEND-API.md](../shared/docs/BACKEND-API.md) 4.8a).
+- **pass on `Origin`**, `Accept`, `Content-Type`, `Range`, `If-None-Match` and `Last-Event-ID`.
+  With the last one a page whose connection broke gets the rest of an answer, not all of it
+  again ([BACKEND-API.md](../shared/docs/BACKEND-API.md) 4.8a).
+- **pass Munin's answer headers back, unchanged**: `Content-Type`, `Content-Disposition`,
+  `Content-Range`, `Cache-Control`, `ETag`, and above all `Content-Security-Policy` and
+  `X-Content-Type-Options`. Those two keep a file that Munin hands out from running as a page of
+  your application. Many web servers add such headers to everything. Switch that off below this
+  path: a second `Content-Security-Policy` of yours applies on top and breaks the page, and
+  `X-Frame-Options: DENY` keeps it out of your own frame.
+- **send `/munin` to `/munin/`.**
+- **answer 401 when nobody is signed in**, see [When the session ends](#when-the-session-ends).
 - **let 100 MB through**, the largest upload.
+
+### When the session ends
+
+Somebody signs out in another tab, or your session runs out, while Munin is open. Munin's page
+notices at its next request, and what you answer then matters:
+
+- **`/munin/api/...` and everything else the page asks in the background: 401**, with any body.
+  **Never a redirect to your login page**, and never the login page itself: the page may take it
+  for an answer. On 401 it says that the session has ended, keeps the text that was not sent, and
+  offers to reload.
+- **An address that somebody opens** (`GET` with `text/html` in `Accept`, not below
+  `/munin/api/`): redirect to your login, and afterwards back to that address. Lead back only to
+  a path of your own.
+
+Your login page can then appear inside the frame. `target="_top"` on its form brings the person
+out of it.
 
 ### When Munin refuses
 
-`{"error": {"code": "...", "message": "..."}}`, with:
+`{"error": {"code": "...", "message": "..."}}`, and for a page that somebody opens the message as
+a sentence, with:
 
 | Status | `code` | Meaning |
 |---|---|---|
@@ -212,10 +260,47 @@ The proxy has to:
 | 403 | `unknown_user` | not registered yet |
 | 403 | `user_blocked` | blocked |
 | 403 | `wrong_origin` | a change that did not come from a page in `MUNIN_HOST_ORIGIN` |
-| 403 | `not_in_embedded_mode` | an API key, or a route that makes them |
+| 403 | `not_in_embedded_mode` | an API key, or a route that makes them or limits them |
+| 503 | `page_not_ready` | the page is not built yet (step 2) |
 | 503 | `directory_unavailable`, `block_state_unknown` | Munin cannot read its own database. It lets nobody in then |
 
 Only `/health` and `/api/system` answer without the secret.
+
+## Show Munin
+
+In a tab of your application:
+
+```html
+<iframe src="/munin/" title="Munin" allow="microphone; clipboard-write; fullscreen"></iframe>
+```
+
+- `allow` is for voice, the copy buttons and full screen. The browser asks for it when the page
+  around the frame is on another address than Munin, for example the second one in
+  `MUNIN_HOST_ORIGIN`. If your application sends a `Permissions-Policy` header, it must not
+  forbid these three. Microphone and clipboard also need HTTPS (or `localhost`).
+- Give the frame as much room as you can. On a phone, link to `/munin/` instead.
+- **On its own** works too, without a frame: `/munin/`, and `/munin/c/<id>` for one chat. Links to
+  chats that people copy look like that.
+- Only pages on your own address and on those in `MUNIN_HOST_ORIGIN` may show Munin in a frame.
+  The page around the frame must also be on the same site as Munin's address, for example two
+  subdomains of `lab.example.edu`. From another site the browser does not send your `SameSite`
+  cookie along, and the frame shows your login.
+
+What people see:
+
+| | |
+|---|---|
+| As in Munin | chats, projects, files, previews, sharing, Deep Research, the knowledge page; compute and voice if they are switched on |
+| From your application, only shown | name and address in the settings, groups where people share |
+| Not there | sign-in and sign-out, nickname and picture, own e-mail addresses, API keys and Munin Code, the links to Munin's other sites, the support form |
+| Munin's admins | a list of the people you registered, where they can block somebody, and the other admin pages. Groups and rights are changed in your application |
+
+What is not there is refused by the server as well.
+
+Munin keeps a few notes in the browser: the theme and the window layout, and for the person an
+answer that is being written and a few choices. When another person signs in, Munin deletes the
+notes of the one before. A page that was left open asks `/auth/me` when somebody comes back to it,
+and starts again if it is somebody else. The theme is a cookie for your path only. Munin installs no service worker.
 
 ## What the host has to do
 
@@ -255,8 +340,8 @@ change, and would stay valid. Then restart the gateway and switch the host over.
 
 As in [INSTALL.md](../INSTALL.md): check out the new release and run `scripts/upgrade.sh`. It
 backs up the gateway's database and starts only what this mode needs, because `COMPOSE_FILE`
-in `.env` contains `frontend/embedded.yml`. If you wrote `.env` by hand without it, the script
-stops and says so.
+in `.env` contains `frontend/embedded.yml`. If you wrote `.env` by hand without it, or the new
+gateway would refuse a setting, the script says so before it stops anything.
 
 ## Limits
 
@@ -266,15 +351,19 @@ stops and says so.
 - **No paper uploads, no search page and no documentation pages.** An admin of the server can
   still add papers there, through the folder that `pipeline-watcher` reads (step 2). Files in
   chats work.
-- **Addresses inside answers**, for example of a generated file, begin with `/api/`, not
-  with your path. Put the path in front. Links to papers are complete, from `MUNIN_PUBLIC_URL`.
+- **If you call the API yourself:** addresses inside answers, for example of a generated file,
+  begin with `/api/`, not with your path. Put the path in front. Munin's page does that by itself.
+  Links to papers are complete, from `MUNIN_PUBLIC_URL`.
+- **One path at a time.** `MUNIN_HOST_ORIGIN` can name several addresses, but the path is the same
+  on all of them, and links to papers lead to the one in `MUNIN_PUBLIC_URL`.
+- **Light and dark** do not follow your application. People choose in Munin; at first it follows
+  their system.
 - **Users and blocks are in the gateway's database** (volume `gateway_data`). Back it up. If you
   lose it or go back to an older copy, register and block everybody again.
 
 ## What comes next
 
-- **D7:** Munin's own page under the host's path, without its login, account and key
-  pages, and rules for which pages may show it in a frame.
 - **D8:** the host tells Munin what the person is looking at.
+- **D9:** a name and a logo of your own.
 
 Steps and state: [CORE-IMPLEMENTATION-PLAN.md](CORE-IMPLEMENTATION-PLAN.md).

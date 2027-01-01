@@ -38,6 +38,7 @@
  * turn that suite red.
  */
 import { useState, type ComponentPropsWithoutRef, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { storedUrl } from '../lib/base';
 import { copyText } from '../lib/copyText';
 import { addressOrigin, isOwnImage, type AddressOrigin } from '../lib/knownAddresses';
 import { useChatStore } from '../stores/chatStore';
@@ -229,9 +230,12 @@ export function Markdown({ content }: { content: string }) {
     e.preventDefault();
     setAsking({ href: absolute, origin });
   };
-  const link = (href: string, children: ReactNode, props: ComponentPropsWithoutRef<'a'> = {}) => (
-    <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline" onClick={guard(href)} onAuxClick={guard(href)}>{children}</a>
-  );
+  const link = (written: string, children: ReactNode, props: ComponentPropsWithoutRef<'a'> = {}) => {
+    const href = storedUrl(written);
+    return (
+      <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline" onClick={guard(href)} onAuxClick={guard(href)}>{children}</a>
+    );
+  };
   return (
     <div className="prose-munin">
       <ReactMarkdown
@@ -262,7 +266,7 @@ export function Markdown({ content }: { content: string }) {
             if (!src) return null;
             // Loading an image is a request, so an outside one waits for a click.
             if (!isOwnImage(src)) return link(src, `Image: ${alt || src}`);
-            return <img src={src} alt={alt ?? ''} loading="lazy" className="max-w-full rounded bg-white" {...props} />;
+            return <img src={storedUrl(src)} alt={alt ?? ''} loading="lazy" className="max-w-full rounded bg-white" {...props} />;
           },
           table({ children, ...props }) {
             return (

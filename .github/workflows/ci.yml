@@ -193,16 +193,35 @@ jobs:
         run: backend/scripts/ci/run_sample_edition.sh
 
   sample-host:
-    name: sample host (Munin inside another application, over HTTP)
-    # Every push and PR: the real gateway and retrieval in embedded mode behind
-    # a small application with its own login (docs/EMBEDDING.md), against a stub
-    # LLM. Builds the same CPU image as sample-edition; no port is published.
+    name: sample host (Munin inside another application, in a browser)
+    # Every push and PR: the real gateway, page and retrieval in embedded mode
+    # behind a small application with its own login (docs/EMBEDDING.md), against a
+    # stub LLM, over HTTP and in Chromium. Builds the same CPU image as sample-edition.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/webui/package-lock.json
+      - name: Install Playwright and its browser
+        working-directory: frontend/webui
+        run: npm ci && npx playwright install --with-deps chromium
       - name: Build, boot, use it, try to get around it, block somebody
-        run: backend/scripts/ci/run_sample_host.sh
+        run: |
+          mkdir -p "$SAMPLE_SHOTS"
+          backend/scripts/ci/run_sample_host.sh
+        env:
+          SAMPLE_SHOTS: ${{ runner.temp }}/sample-host
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: sample-host-pictures
+          path: ${{ runner.temp }}/sample-host/
+          if-no-files-found: ignore
+          retention-days: 7
 
   sandbox-live:
     name: sandbox live suite (artifacts, inputs, bundles)

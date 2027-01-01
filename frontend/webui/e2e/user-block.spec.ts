@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMocks } from './fixtures/mock';
 import { formatFailures, measureContrast } from './fixtures/contrast';
 import * as S from './fixtures/scenarios';
@@ -50,7 +51,8 @@ async function installAdmin(page: Page, waiting: string[]) {
 }
 
 for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone', PHONE]] as const) {
-  test(`an admin blocks a user, with the keyboard, on a ${label}`, async ({ page }) => {
+  test(`an admin blocks a user, with the keyboard, on a ${label}`, async ({ page, appBase }) => {
+    test.skip(appBase !== '/', 'embedded.spec.ts has the list of a host application');
     await page.setViewportSize(size);
     await installAdmin(page, ['backend']);
     await page.goto('/?admin=users');

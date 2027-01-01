@@ -6,6 +6,8 @@
 // reopen the dashboard. Whether the dashboard then opens is up to the caller:
 // only an admin gets it.
 
+import { appLocation, replaceUrl } from './base';
+
 export interface AdminDeepLink {
   tab: string;
   week: string | null;
@@ -16,13 +18,15 @@ const WEEK_RE = /^\d{4}-W\d{2}$/;
 
 export function takeAdminDeepLink(): AdminDeepLink | null {
   if (typeof window === 'undefined') return null;
-  const url = new URL(window.location.href);
-  const tab = url.searchParams.get('admin');
+  const { pathname, search, hash } = appLocation();
+  const params = new URLSearchParams(search);
+  const tab = params.get('admin');
   if (tab === null) return null;
-  const week = url.searchParams.get('week');
-  url.searchParams.delete('admin');
-  url.searchParams.delete('week');
-  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  const week = params.get('week');
+  params.delete('admin');
+  params.delete('week');
+  const rest = params.toString();
+  replaceUrl(window.history.state, pathname + (rest ? `?${rest}` : '') + hash);
   if (!TAB_RE.test(tab)) return null;
   return { tab, week: week && WEEK_RE.test(week) ? week : null };
 }

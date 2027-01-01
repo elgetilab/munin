@@ -1866,3 +1866,22 @@ describe('Sidebar polish', () => {
     });
   });
 });
+
+// Stars from before chats could be pinned. They lie in the browser without a name on
+// them, so they wait until it is known who is signed in (lib/person.ts).
+describe('stars from before pinning', () => {
+  afterEach(() => localStorage.removeItem('munin_starred_chats'));
+
+  it('become pins once the profile is there, not before', async () => {
+    const pinned: string[] = [];
+    server.use(http.post('/api/chats/:id/pin', ({ params }) => { pinned.push(String(params.id)); return new HttpResponse(null, { status: 200 }); }));
+    localStorage.setItem('munin_starred_chats', '["c1"]');
+    useUserStore.setState({ userProfile: null });
+    renderSidebar();
+    await new Promise(r => setTimeout(r, 30));
+    expect(pinned).toEqual([]);
+    act(() => useUserStore.setState({ userProfile: { email: 'a@b.c', name: 'A', full_name: 'A', nickname: '', avatar: '' } }));
+    await waitFor(() => expect(localStorage.getItem('munin_starred_chats')).toBeNull());
+    expect(pinned).toEqual(['c1']);
+  });
+});

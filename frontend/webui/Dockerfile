@@ -43,7 +43,7 @@ FROM alpine:3.20.10
 
 COPY --from=build /dist /dist
 
-# Publish into the mounted output directory. `rm` first so a stale bundle from
-# an earlier build cannot linger: Vite emits content-hashed filenames, so old
-# ones are never overwritten, only orphaned.
-CMD ["sh", "-c", "rm -rf /out/* && cp -a /dist/. /out/ && echo 'chat UI published to /out'"]
+# Publish into the mounted output directory. Vite puts a hash of the content into the
+# names, so files of an earlier build are not overwritten. They stay (publish.sh).
+COPY publish.sh /publish.sh
+CMD ["sh", "/publish.sh"]

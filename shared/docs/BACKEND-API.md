@@ -2979,7 +2979,7 @@ The first check that fails decides:
 | Check | Answer |
 |---|---|
 | a control character in the path | 400 `invalid_path` |
-| an API key, or `/api/keys`, `/api/munin-code/*`, `/munin-code/*` | 403 `not_in_embedded_mode` |
+| an API key, or `/api/keys`, `/api/munin-code/*`, `/munin-code/*`, `/api/admin/api-access*` | 403 `not_in_embedded_mode` |
 | the secret is missing or wrong | 401 `host_required` |
 | not GET, HEAD or OPTIONS, and `Origin` is not in `MUNIN_HOST_ORIGIN` | 403 `wrong_origin` |
 | the id is missing, sent twice or malformed | 400 `invalid_request` |
@@ -3008,6 +3008,39 @@ token, also with the host's secret; 404 with any `X-Munin-*` header.
 
 **Papers**: `GET /paper/{doi}/pdf`, `/paper/{doi}/pdf/exists` and `/paper/{doi}/enriched` pass
 through the gateway in this mode, with the path as it was sent. Otherwise Caddy does that.
+
+**Who am I**: `GET /auth/me`, for the signed-in user, as munin-auth answers it:
+
+```json
+{"email": "ada@example.org", "login_email": "ada@example.org", "user": "h-p-1001",
+ "name": "Ada Example", "full_name": "Ada Example", "nickname": "", "avatar": ""}
+```
+
+`email` and `login_email` are `""` for somebody without an address. Nothing of it can be changed
+here: other methods, and every other `/auth/...` address, answer 404.
+
+**The users, for Munin's admins**: `GET /api/admin/host-users` lists everybody the host has
+registered, by name. 403 `forbidden` for others.
+
+- `q` searches name, address, key and groups. `limit` (from 1; all without it) and `offset`
+  take a part. 400 `invalid_request` when one is not a number.
+- `{"users": [{"key": "h-p-1001", "name", "email": "..." | null, "groups": ["Office"], "admin",
+  "blocked", "created_at", "updated_at"}], "total": 3}`. `groups` holds names, `total` counts what
+  `q` found.
+- To block one: `PUT /api/admin/user-blocks/{key}` (§4.26). Nothing else can be changed here.
+
+**The page** (`frontend/gateway/host_page.py`). `GET` and `HEAD` only:
+
+- `/`, `/demo`, `/c...`, `/knowledge...`, `/compute...` and `/jobs...` answer `index.html`, with the
+  path of `MUNIN_PUBLIC_URL` written into it. They need a registered, unblocked user. A refusal is
+  a sentence in HTML when the request accepts `text/html`. 503 `page_not_ready` until
+  `webui-build` has built the page.
+- `/assets/`, `/shared/`, `/vad/`, `/icons/` and `/demo/` are files and need only the secret. A
+  missing one is 404.
+- The page and its files carry the policy of `frontend/caddy/chat-csp.caddy`, with
+  `frame-ancestors 'self' <MUNIN_HOST_ORIGIN>`. Everything else carries
+  `Content-Security-Policy: sandbox; default-src 'none'`. `X-Content-Type-Options: nosniff` is on
+  every answer.
 
 ---
 

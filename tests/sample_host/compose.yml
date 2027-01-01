@@ -1,8 +1,9 @@
 # What run_sample_host.sh changes in Munin's two compose files. Needs Docker
 # Compose 2.24 or newer (!override, !reset).
 #
-# Nothing is published on this machine and the network has no way out, so it
-# can run beside a live Munin and cannot reach one.
+# Only the sample host is published, on a free port of 127.0.0.1 for the browser.
+# Munin's own network has no way out, so it can run beside a live Munin and cannot
+# reach one.
 services:
   qdrant:
     ports: !reset []
@@ -23,8 +24,17 @@ services:
   api-gateway:
     image: munin-sample-host-gateway:local
     network_mode: !reset null
+    # As in frontend/embedded.yml, but with the page outside the checkout.
     volumes: !override
       - ${SAMPLE_WORK}/gateway:/data
+      - ${SAMPLE_WORK}/chat:/srv/munin/chat:ro
+      - ${SAMPLE_REPO}/frontend/static/shared:/srv/munin/shared:ro
+      - ${SAMPLE_REPO}/frontend/caddy:/srv/munin/caddy:ro
+
+  webui-build:
+    image: munin-sample-host-webui:local
+    volumes: !override
+      - ${SAMPLE_WORK}/chat:/out
 
   # The application that Munin is a part of. Only it knows the people's
   # passwords, and only it and the gateway know MUNIN_HOST_TOKEN.
@@ -37,10 +47,25 @@ services:
       MUNIN_GATEWAY: http://api-gateway:8070
       MUNIN_HOST_TOKEN: ${MUNIN_HOST_TOKEN}
       HOST_ORIGIN: ${MUNIN_HOST_ORIGIN}
+    ports:
+      - "127.0.0.1:${SAMPLE_PORT}:8000"
+    networks: [default, browser]
 
   stub-llm:
     image: python:3.11.14-slim
-    command: ["python", "-u", "/stub_llm.py", "--model", "stub", "--reply", "The stub answers.", "--slow", "slowly"]
+    # The leaflet says whether its own frame is closed towards Munin and the host.
+    command:
+      - python
+      - -u
+      - /stub_llm.py
+      - --model=stub
+      - --reply=The stub answers.
+      - --slow=slowly
+      - --tool-word=leaflet
+      - >-
+        --tool-call=create_artifact={"title": "Leaflet", "content_type": "text/html", "content":
+        "<!doctype html><p id=out>waiting</p><script>let r = 'closed'; try { parent.document.title; r = 'open' } catch {}
+        try { document.cookie; r = 'open' } catch {} document.getElementById('out').textContent = 'ran, ' + r</script>"}
     volumes:
       - ${SAMPLE_REPO}/backend/scripts/ci/stub_llm.py:/stub_llm.py:ro
 
@@ -52,6 +77,8 @@ services:
     entrypoint: ["python", "-u", "/check.py"]
     volumes:
       - ${SAMPLE_SRC}/check.py:/check.py:ro
+      - ${SAMPLE_SRC}/host.py:/host.py:ro
+      - ${SAMPLE_REPO}/frontend/auth/main.py:/munin_auth.py:ro      # only read, for its addresses
     environment:
       MUNIN_HOST_TOKEN: ${MUNIN_HOST_TOKEN}
       MUNIN_HOST_TOKEN_NEXT: ${MUNIN_HOST_TOKEN_NEXT}
@@ -62,3 +89,5 @@ services:
 networks:
   default:
     internal: true
+  # A network without a way out publishes no port.
+  browser:

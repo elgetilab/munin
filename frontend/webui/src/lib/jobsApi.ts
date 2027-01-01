@@ -10,7 +10,9 @@
  */
 
 import { apiFetch, errorMessage } from './api';
-import { classifyApiFailure, noteUserBlocked, reportApiFailure } from './session';
+import { appUrl } from './base';
+import { HAS } from './installation';
+import { classifyApiFailure, noteRefusal, reportApiFailure, xhrAnswer } from './session';
 import { UPLOAD_CHUNK_BYTES } from './jobsTypes';
 import type {
   AdminJob, AdminJobList, AdminJobsStatus, ClusterLoad, CreateJobRequest, DeleteFileResult, Job, JobFileList,
@@ -18,8 +20,8 @@ import type {
   LogChunk, PoolReleaseResult, UpdateJobRequest, UpdateUserJobSettings, UploadResult, UserJobSettings, ZipArea,
 } from './jobsTypes';
 
-const JOBS = '/api/jobs';
-const ADMIN = '/api/admin/jobs';
+const JOBS = appUrl('/api/jobs');
+const ADMIN = appUrl('/api/admin/jobs');
 
 export class JobsApiError extends Error {
   status: number;
@@ -52,7 +54,7 @@ function fallbackCode(status: number): JobsErrorCode {
 
 function fallbackMessage(status: number): string {
   if (status === 0) return 'The job service could not be reached. Check your connection and try again.';
-  if (status === 401) return 'Your session has ended. Sign in again.';
+  if (status === 401) return HAS.ownAccounts ? 'Your session has ended. Sign in again.' : 'Your session has ended.';
   if (status === 404) return 'This job was not found.';
   if (status === 502 || status === 503 || status === 504) return 'The job service is not reachable right now.';
   return `The request failed (${status}).`;
@@ -217,8 +219,8 @@ function putChunk(url: string, body: Blob, onLoaded: (loaded: number) => void, s
       } catch {
         /* not JSON */
       }
-      reportApiFailure(classifyApiFailure({ status: xhr.status }));
-      noteUserBlocked(parsed);
+      reportApiFailure(classifyApiFailure(xhrAnswer(xhr)));
+      if (xhr.status === 403) noteRefusal(parsed);
       if (xhr.status >= 200 && xhr.status < 300) resolve(parsed as UploadResult);
       else reject(jobsError(xhr.status, parsed));
     };

@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { fetchJobOptions, JobsApiError } from '../../lib/jobsApi';
 import { drainSoon, formatTime } from '../../lib/jobsFormat';
+import { appUrl, pushUrl } from '../../lib/base';
 import type { JobOptions } from '../../lib/jobsTypes';
 import { useUiStore } from '../../stores/uiStore';
 import { ErrorNotice } from '../ui/ErrorNotice';
@@ -41,7 +42,7 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
   }, [optionsKey]);
 
   const navigate = (route: string | null) => {
-    window.history.pushState(null, '', route ? `/compute/${route}` : '/compute');
+    pushUrl(null, route ? `/compute/${route}` : '/compute');
     setShowJobsPage(route ?? true);
   };
   const changed = () => {
@@ -59,7 +60,7 @@ export function JobsPage({ initialRoute }: { initialRoute?: string }) {
         <div className="max-w-4xl mx-auto px-6 pt-8 pb-6 md:pt-10 md:pb-7">
           {view.type !== 'list' || view.form ? (
             <a
-              href="/compute"
+              href={appUrl('/compute')}
               onClick={e => { e.preventDefault(); navigate(null); }}
               className="inline-block max-md:inline-flex max-md:items-center max-md:min-h-11 max-md:-my-3 mb-3 text-text-secondary hover:text-text-primary text-sm no-underline"
             >&larr; All jobs</a>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { ArtifactSummary, ArtifactFull } from '../lib/types';
 import { apiFetch, fetchArtifact, fetchArtifactStructure, fetchBundle, sandboxArtifactId, updateArtifact } from '../lib/api';
+import { storedUrl } from '../lib/base';
 import { copyText } from '../lib/copyText';
 import { downloadFilename, saveBlob } from '../lib/artifactDownload';
 import { fileSizeBytes, formatBytes, getContentTypeIcon, getContentTypeLabel, isFilePlaceholder, isWidget, parseProteinSpec, svgDataUrl } from '../lib/artifactDisplay';
@@ -234,7 +235,7 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
     setDownloading(true);
     try {
       if (!url) throw new Error('no file URL');
-      const res = await apiFetch(url, { credentials: 'include' });
+      const res = await apiFetch(storedUrl(url), { credentials: 'include' });
       if (!res.ok) throw new Error(`status ${res.status}`);
       saveBlob(await res.blob(), filename);
     } catch {
@@ -725,7 +726,7 @@ function PdfViewer({ url, title }: { url: string; title: string }) {
   useEffect(() => {
     let cancelled = false;
     let createdUrl: string | null = null;
-    apiFetch(url, { credentials: 'include' })
+    apiFetch(storedUrl(url), { credentials: 'include' })
       .then(r => {
         if (!r.ok) throw new Error(`Failed to load PDF (${r.status})`);
         return r.blob();
@@ -747,7 +748,7 @@ function PdfViewer({ url, title }: { url: string; title: string }) {
     return (
       <div className="text-error text-sm">
         {error}{' '}
-        <a href={url} target="_blank" rel="noopener" className="underline">Open in new tab</a>
+        <a href={storedUrl(url)} target="_blank" rel="noopener" className="underline">Open in new tab</a>
       </div>
     );
   }
@@ -763,6 +764,7 @@ function PdfViewer({ url, title }: { url: string; title: string }) {
   );
 }
 
+// As it is stored. storedUrl makes an address to fetch of it.
 function getBinaryArtifactUrl(artifact: ArtifactFull): string | null {
   if (artifact.external_url) return artifact.external_url;
   // Fallback: sandbox-generated binaries embed the fetch URL in their placeholder text
@@ -792,7 +794,7 @@ function SandboxHtml({ url, title, view, artifact, downloading, onDownload, onDo
   const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    apiFetch(url, { credentials: 'include' })
+    apiFetch(storedUrl(url), { credentials: 'include' })
       .then(async r => {
         if (!r.ok) throw new Error(`status ${r.status}`);
         const size = Number(r.headers.get('content-length') || 0);
@@ -930,7 +932,7 @@ function ArtifactContent({ artifact, conversationId, view, downloading, onDownlo
     if (url) {
       return (
         <PanZoom label={artifact.title}>
-          <img src={url} alt={artifact.title} draggable={false} className="max-w-full rounded bg-white" />
+          <img src={storedUrl(url)} alt={artifact.title} draggable={false} className="max-w-full rounded bg-white" />
         </PanZoom>
       );
     }

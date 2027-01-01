@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { updateProfile } from '../lib/api';
 import type { UserProfile } from '../lib/api';
+import { HAS } from '../lib/installation';
 import { useUiStore } from '../stores/uiStore';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { EmailAddresses } from './EmailAddresses';
@@ -23,7 +24,46 @@ interface SettingsGeneralProps {
 }
 
 /** Settings > General: Appearance, then the account (picture, names, addresses). */
-export function SettingsGeneral({ profile, onUpdate, onUnsavedChange }: SettingsGeneralProps) {
+export function SettingsGeneral(props: SettingsGeneralProps) {
+  const fieldId = useId();
+  return (
+    <>
+      <section aria-labelledby={`${fieldId}-appearance`}>
+        <h3 id={`${fieldId}-appearance`} className={`${SECTION_HEADING} mb-6`}>Appearance</h3>
+        <div className="mb-6">
+          <ThemePicker />
+        </div>
+        <PreviewsSetting />
+      </section>
+
+      <div className={SECTION_DIVIDER} />
+
+      {HAS.ownAccounts ? <AccountForm {...props} /> : <HostAccount profile={props.profile} />}
+    </>
+  );
+}
+
+/** Who somebody is, where the host application decides that. */
+function HostAccount({ profile }: { profile: UserProfile }) {
+  const id = useId();
+  const rows = [['Name', profile.full_name || profile.name], ['E-mail address', profile.email]].filter(([, value]) => value);
+  return (
+    <section aria-labelledby={id}>
+      <h3 id={id} className={`${SECTION_HEADING} mb-6`}>Account</h3>
+      <dl className="space-y-4 mb-4">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className={FIELD_LABEL}>{label}</dt>
+            <dd className="text-sm text-text-primary wrap-anywhere">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-text-secondary">These come from the application that Munin is part of, and can only be changed there.</p>
+    </section>
+  );
+}
+
+function AccountForm({ profile, onUpdate, onUnsavedChange }: SettingsGeneralProps) {
   const fieldId = useId();
   const [fullName, setFullName] = useState(profile.full_name);
   const [nickname, setNickname] = useState(profile.nickname);
@@ -76,106 +116,94 @@ export function SettingsGeneral({ profile, onUpdate, onUnsavedChange }: Settings
   const initials = (fullName || profile.email)[0].toUpperCase();
 
   return (
-    <>
-      <section aria-labelledby={`${fieldId}-appearance`}>
-        <h3 id={`${fieldId}-appearance`} className={`${SECTION_HEADING} mb-6`}>Appearance</h3>
-        <div className="mb-6">
-          <ThemePicker />
-        </div>
-        <PreviewsSetting />
-      </section>
+    <section aria-labelledby={`${fieldId}-account`}>
+      <h3 id={`${fieldId}-account`} className={`${SECTION_HEADING} mb-6`}>Account</h3>
 
-      <div className={SECTION_DIVIDER} />
-
-      <section aria-labelledby={`${fieldId}-account`}>
-        <h3 id={`${fieldId}-account`} className={`${SECTION_HEADING} mb-6`}>Account</h3>
-
-        <fieldset className="mb-8">
-          <legend className="text-sm text-text-secondary mb-3">Profile picture</legend>
-          <div className="flex items-center gap-4">
+      <fieldset className="mb-8">
+        <legend className="text-sm text-text-secondary mb-3">Profile picture</legend>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            aria-label="Change profile picture"
+            className="relative w-16 h-16 rounded-full overflow-hidden bg-accent/20 flex items-center justify-center cursor-pointer hover:opacity-80 transition-opacity"
+          >
+            {avatar ? (
+              <img src={avatar} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-accent text-xl font-semibold">{initials}</span>
+            )}
+          </button>
+          <div>
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              aria-label="Change profile picture"
-              className="relative w-16 h-16 rounded-full overflow-hidden bg-accent/20 flex items-center justify-center cursor-pointer hover:opacity-80 transition-opacity"
+              className="text-sm text-accent hover:text-accent-hover transition-colors cursor-pointer"
             >
-              {avatar ? (
-                <img src={avatar} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-accent text-xl font-semibold">{initials}</span>
-              )}
+              Upload photo
             </button>
-            <div>
+            <p className="text-[11px] text-text-secondary mt-1">Image up to 150 KB</p>
+            {avatar && (
               <button
                 type="button"
-                onClick={() => fileRef.current?.click()}
-                className="text-sm text-accent hover:text-accent-hover transition-colors cursor-pointer"
+                onClick={() => { setAvatar(''); setAvatarError(''); }}
+                aria-label="Remove profile picture"
+                className="block text-xs text-text-secondary hover:text-error transition-colors cursor-pointer mt-1"
               >
-                Upload photo
+                Remove
               </button>
-              <p className="text-[11px] text-text-secondary mt-1">Image up to 150 KB</p>
-              {avatar && (
-                <button
-                  type="button"
-                  onClick={() => { setAvatar(''); setAvatarError(''); }}
-                  aria-label="Remove profile picture"
-                  className="block text-xs text-text-secondary hover:text-error transition-colors cursor-pointer mt-1"
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              onChange={handleAvatarChange}
-              className="hidden"
-            />
+            )}
           </div>
-          {avatarError && <p role="alert" className="text-xs text-error mt-2">{avatarError}</p>}
-        </fieldset>
-
-        <div className="mb-6">
-          <label htmlFor={`${fieldId}-full-name`} className={FIELD_LABEL}>Full name</label>
           <input
-            id={`${fieldId}-full-name`}
-            type="text"
-            value={fullName}
-            onChange={e => setFullName(e.target.value)}
-            placeholder="Your full name"
-            className={TEXT_INPUT}
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            onChange={handleAvatarChange}
+            className="hidden"
           />
         </div>
+        {avatarError && <p role="alert" className="text-xs text-error mt-2">{avatarError}</p>}
+      </fieldset>
 
-        <div className="mb-8">
-          <label htmlFor={`${fieldId}-nickname`} className={FIELD_LABEL}>What should Munin call you?</label>
-          <input
-            id={`${fieldId}-nickname`}
-            type="text"
-            value={nickname}
-            onChange={e => setNickname(e.target.value)}
-            placeholder="A name, nickname, whatever you like"
-            className={TEXT_INPUT}
-          />
-          <p className="text-[11px] text-text-secondary mt-1.5">
-            This is used in greetings like "Good morning, {nickname || fullName || 'you'}"
-          </p>
+      <div className="mb-6">
+        <label htmlFor={`${fieldId}-full-name`} className={FIELD_LABEL}>Full name</label>
+        <input
+          id={`${fieldId}-full-name`}
+          type="text"
+          value={fullName}
+          onChange={e => setFullName(e.target.value)}
+          placeholder="Your full name"
+          className={TEXT_INPUT}
+        />
+      </div>
+
+      <div className="mb-8">
+        <label htmlFor={`${fieldId}-nickname`} className={FIELD_LABEL}>What should Munin call you?</label>
+        <input
+          id={`${fieldId}-nickname`}
+          type="text"
+          value={nickname}
+          onChange={e => setNickname(e.target.value)}
+          placeholder="A name, nickname, whatever you like"
+          className={TEXT_INPUT}
+        />
+        <p className="text-[11px] text-text-secondary mt-1.5">
+          This is used in greetings like "Good morning, {nickname || fullName || 'you'}"
+        </p>
+      </div>
+
+      <div className="mb-8">
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={handleSave} disabled={saving} className={PRIMARY_BUTTON}>
+            {saving ? 'Saving…' : justSaved ? 'Saved' : 'Save'}
+          </button>
+          {unsaved && !saving && <span className={UNSAVED_NOTE}>Unsaved changes</span>}
         </div>
+        {saveError && <ErrorNotice message={saveError} className="mt-3" />}
+      </div>
 
-        <div className="mb-8">
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={handleSave} disabled={saving} className={PRIMARY_BUTTON}>
-              {saving ? 'Saving…' : justSaved ? 'Saved' : 'Save'}
-            </button>
-            {unsaved && !saving && <span className={UNSAVED_NOTE}>Unsaved changes</span>}
-          </div>
-          {saveError && <ErrorNotice message={saveError} className="mt-3" />}
-        </div>
-
-        <EmailAddresses fallbackEmail={profile.email} />
-      </section>
-    </>
+      <EmailAddresses fallbackEmail={profile.email} />
+    </section>
   );
 }
 
