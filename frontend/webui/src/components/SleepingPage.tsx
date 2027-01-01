@@ -1,6 +1,7 @@
 import { useRef, useEffect } from 'react';
 import { HAS } from '../lib/installation';
 import { SEARCH_URL, UPLOAD_URL } from '../lib/urls';
+import { PRODUCT } from '../lib/product';
 
 declare function createVortex(canvas: HTMLCanvasElement, featherCount: number, sizeMultiplier: number, speedMultiplier?: number): () => void;
 
@@ -54,7 +55,7 @@ export function SleepingPage({ nextStart }: SleepingPageProps) {
         {nightly ? (
           <>
             <h1 className="text-2xl font-semibold text-text-primary mb-3">
-              Munin is resting
+              {PRODUCT} is resting
             </h1>
             <p className="text-text-secondary text-sm leading-relaxed mb-1">
               The cluster GPUs are reserved for experiments between {nightly.start} and {nightly.end}.

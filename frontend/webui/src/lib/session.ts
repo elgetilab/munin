@@ -33,6 +33,7 @@
 import { EMBEDDED } from './base';
 import { AUTH_BASE } from './urls';
 import { notePerson, personLeft } from './person';
+import { PRODUCT } from './product';
 
 /** The least time between two checks of /auth/me. */
 export const SESSION_CHECK_INTERVAL_MS = 30_000;
@@ -47,7 +48,7 @@ export type ApiFailure = 'network' | 'unauthorized' | 'host';
 export const BLOCKED_MESSAGE = 'Your access has been blocked by an admin.';
 
 /** For a user the host application has not registered. Theirs are the words for its developers. */
-export const UNKNOWN_MESSAGE = 'You do not have access to Munin. Ask whoever runs this application.';
+export const UNKNOWN_MESSAGE = `You do not have access to ${PRODUCT}. Ask whoever runs this application.`;
 
 let ended = false;
 let blocked: string | null = null;

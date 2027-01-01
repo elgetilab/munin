@@ -22,6 +22,7 @@ from starlette.datastructures import Headers
 import chat_store
 import research_store
 import stream_registry
+from site_config import PRODUCT_NAME
 from user_key import request_user_key
 
 logger = logging.getLogger(__name__)
@@ -192,7 +193,7 @@ class BlockGuard:
                 refusal = None
                 if not await readable():
                     refusal = 503, {"error": {"code": "block_state_unknown",
-                                              "message": "Munin cannot check your access at the moment."}}
+                                              "message": f"{PRODUCT_NAME} cannot check your access at the moment."}}
                 elif is_blocked(key):
                     refusal = 403, error_body()
                 if refusal:

@@ -8,6 +8,7 @@ Munin that breaks it is noticed there.
 | File | What it is |
 |---|---|
 | `.env.example` | Settings. All of them are Munin's own, except `EDITION_BASE_IMAGE`. |
+| `.env.example`, `MUNIN_PRODUCT_NAME` | What the assistant calls itself. Logo and colours: [PRODUCT-NAME.md](../../docs/PRODUCT-NAME.md). |
 | `compose.yml` | What differs from Munin's compose file. |
 | `Dockerfile` | Munin's retrieval image plus the extension. |
 | `extensions/wheelhouse/` | One tool, `repair_price`. See [EXTENSIONS.md](../../docs/EXTENSIONS.md). |

@@ -1,4 +1,5 @@
 import type { SystemStatus } from './types';
+import { PRODUCT } from './product';
 
 /**
  * The notice to show when Munin is answering in a degraded way
@@ -16,7 +17,7 @@ export function degradedMessage(status: SystemStatus | null | undefined): string
   if (!status) return null;
   if (status.backend?.mode === 'reduced') {
     return status.backend.history_note
-      || 'Reduced mode: the main Munin server cannot be reached. Older chats are not shown until it returns.';
+      || `Reduced mode: the main ${PRODUCT} server cannot be reached. Older chats are not shown until it returns.`;
   }
   if (status.llm_fallback?.active) {
     const model = status.llm_fallback.model || 'a hosted model';

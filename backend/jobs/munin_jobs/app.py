@@ -39,6 +39,7 @@ from .models import (
 )
 from .paths import file_size, open_dir, open_file_read, split_rel, split_wire_read, walk_files, check_entry
 from .poller import Poller
+from .product import PRODUCT
 from .service import Broker
 from .slurm import BackendError, SlurmBackend
 
@@ -55,7 +56,7 @@ _CHUNK = 1024 * 1024
 def _user(request: Request) -> tuple[str, str]:
     key = (request.headers.get("x-munin-user") or "").strip()
     if not key or not _USER_KEY.fullmatch(key):
-        raise JobError(401, "unauthorized", "Sign in to use Munin jobs.")
+        raise JobError(401, "unauthorized", f"Sign in to use {PRODUCT.name} jobs.")
     email = (request.headers.get("x-munin-email") or "").strip()
     if len(email) > 320 or any(ord(ch) < 32 for ch in email):
         email = ""
@@ -834,7 +835,7 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
                     lo, hi = bounds[k]
                     if v > hi:
                         raise JobError(400, "resources_exceed_limit",
-                                       f"{k} can be at most {hi} (the limit for all Munin jobs together).",
+                                       f"{k} can be at most {hi} (the limit for all {PRODUCT.name} jobs together).",
                                        field=k, limit=hi)
                     if v < lo:
                         raise invalid(k, f"{k} must be at least {lo}.")

@@ -1,7 +1,7 @@
 #!/bin/sh
 # munin-code-launcher
 # Munin Code launcher for Linux. Munin Code is Qwen Code (Apache-2.0,
-# https://github.com/QwenLM/qwen-code), unmodified, configured for Munin.
+# https://github.com/QwenLM/qwen-code), unmodified, configured for {{$name := env "MUNIN_PRODUCT_NAME" | trim | default "Munin"}}{{$name}}.
 # Installed by install.sh as ~/.local/bin/munin-code.
 #
 #   munin-code [qwen args]   start Munin Code (all args go to qwen)
@@ -126,11 +126,11 @@ fs.writeFileSync(out, JSON.stringify(merge(u, c), null, 2) + "\n");
 refresh_settings() {
     make_tmp
     if ! fetch "$BASE/munin-code/settings.json" "$MC_TMP/settings.json"; then
-        err "Could not download the Munin settings from $BASE."
+        err "Could not download the {{$name}} settings from $BASE."
         return 1
     fi
     if ! merge_settings "$1" "$MC_TMP/settings.json" 2>/dev/null; then
-        err "The Munin settings could not be applied."
+        err "The {{$name}} settings could not be applied."
         return 1
     fi
 }
@@ -151,7 +151,7 @@ refresh_launcher() {
 install_latest() {
     make_tmp
     platform="$ST_PLATFORM"
-    [ -n "$platform" ] || die "Unknown platform. Re-run the install command from Munin Settings."
+    [ -n "$platform" ] || die "Unknown platform. Re-run the install command from {{$name}} Settings."
     say "Checking for the newest Munin Code version..."
     status=$(curl -sSL --connect-timeout 15 --max-time 60 -o "$MC_TMP/latest.json" \
         -w '%{http_code}' "$BASE/munin-code/latest.json" 2>/dev/null) ||
@@ -159,7 +159,7 @@ install_latest() {
     case "$status" in
         200) ;;
         404) die "No Munin Code version is available yet. Please try again later." ;;
-        *) die "The Munin server answered with an error (HTTP $status). Please try again in a few minutes." ;;
+        *) die "The {{$name}} server answered with an error (HTTP $status). Please try again in a few minutes." ;;
     esac
     new_ver=$(json_str version "$MC_TMP/latest.json")
     block=$(asset_block "$platform" "$MC_TMP/latest.json")
@@ -190,7 +190,7 @@ install_latest() {
             die "The download failed. Check your internet connection and try again."
         got=$(sha256_of "$MC_TMP/asset")
         if [ "$got" != "$(printf '%s' "$sha" | tr 'A-F' 'a-f')" ]; then
-            die "The download is damaged (checksum mismatch). Nothing was changed. Please try again; if this keeps happening, tell your Munin admin."
+            die "The download is damaged (checksum mismatch). Nothing was changed. Please try again; if this keeps happening, tell your {{$name}} admin."
         fi
         say "Checksum OK. Unpacking..."
         if ! { mkdir -p "$MC_TMP/x" && tar -xzf "$MC_TMP/asset" -C "$MC_TMP/x"; }; then
@@ -256,14 +256,14 @@ maybe_check_update() {
 
 cmd_run() {
     [ -f "$MC_STATE" ] ||
-        die "Munin Code is not installed. Get the install command in Munin > Settings > Munin Code."
+        die "Munin Code is not installed. Get the install command in {{$name}} > Settings > Munin Code."
     load_state
     maybe_check_update
     qwen="$MC_ROOT/app/$ST_VERSION/qwen-code/bin/qwen"
     [ -x "$qwen" ] ||
-        die "Munin Code is not installed correctly. Run 'munin-code update' or the install command from Munin Settings again."
+        die "Munin Code is not installed correctly. Run 'munin-code update' or the install command from {{$name}} Settings again."
     [ -s "$MC_ROOT/key" ] ||
-        die "No Munin API key found. Get a new install command in Munin > Settings > Munin Code and run it."
+        die "No {{$name}} API key found. Get a new install command in {{$name}} > Settings > Munin Code and run it."
     MUNIN_API_KEY=$(tr -d ' \t\r\n' < "$MC_ROOT/key")
     QWEN_HOME="$MC_ROOT/home"
     export MUNIN_API_KEY QWEN_HOME
@@ -274,7 +274,7 @@ cmd_run() {
 
 cmd_update() {
     [ -f "$MC_STATE" ] ||
-        die "Munin Code is not installed. Get the install command in Munin > Settings > Munin Code."
+        die "Munin Code is not installed. Get the install command in {{$name}} > Settings > Munin Code."
     load_state
     force=""
     [ "${1:-}" = "--force" ] && force=force
@@ -311,9 +311,9 @@ cmd_uninstall() {
     rm -f "$MC_BIN"
     say "Munin Code was removed from this computer."
     if [ -n "$key_name" ]; then
-        say "Its API key \"$key_name\" still works until you revoke it in Munin > Settings > API & tools > Your keys."
+        say "Its API key \"$key_name\" still works until you revoke it in {{$name}} > Settings > API & tools > Your keys."
     else
-        say "Its API key still works until you revoke it in Munin > Settings > API & tools > Your keys."
+        say "Its API key still works until you revoke it in {{$name}} > Settings > API & tools > Your keys."
     fi
 }
 

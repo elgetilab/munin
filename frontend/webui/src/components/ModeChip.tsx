@@ -1,4 +1,5 @@
 import { useMenu } from '../hooks/useMenu';
+import { OWN_LOGO } from '../lib/product';
 import { MODES, routedLabel, type Mode } from '../lib/modes';
 import { ChatIcon, CheckIcon, ChevronDownIcon, CodeIcon, FlaskIcon, SearchIcon } from './ui/icons';
 
@@ -7,6 +8,7 @@ export function ModeIcon({ mode, size = 14 }: { mode: Mode; size?: number }) {
   if (mode === 'chat') return <ChatIcon size={size} />;
   if (mode === 'code') return <CodeIcon size={size} />;
   if (mode === 'research') return <SearchIcon size={size} />;
+  if (OWN_LOGO) return <img src={OWN_LOGO} alt="" className="inline-block object-contain" style={{ width: size + 2, height: size + 2 }} />;
   return (
     <span
       aria-hidden="true"

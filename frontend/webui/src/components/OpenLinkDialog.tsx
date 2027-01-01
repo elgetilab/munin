@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { DIALOG_BACKDROP } from './ui/themeClasses';
 import type { AddressOrigin } from '../lib/knownAddresses';
+import { PRODUCT } from '../lib/product';
 
 /** Asks before a link opens that neither the user nor a search brought in. */
 export function OpenLinkDialog({ href, origin, onClose }: { href: string; origin: AddressOrigin; onClose: () => void }) {
@@ -35,7 +36,7 @@ export function OpenLinkDialog({ href, origin, onClose }: { href: string; origin
         <p id={textId} className="text-sm text-text-secondary">
           {origin === 'file'
             ? 'This address comes from a file, not from you or a search.'
-            : 'Munin wrote this address itself. It is not in your messages or in anything it looked up.'}
+            : `${PRODUCT} wrote this address itself. It is not in your messages or in anything it looked up.`}
           {' '}Check that it leads where you expect and contains nothing private.
         </p>
         <p data-testid="open-link-address" className="max-h-40 overflow-y-auto rounded border border-border bg-bg-tertiary px-3 py-2 text-xs text-text-primary wrap-anywhere select-text">{href}</p>

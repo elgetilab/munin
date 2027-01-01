@@ -52,7 +52,7 @@ topics:
   personas:
     question: "What are chat, code and research?"
     answer: |
-      Three ways of working. Munin picks one for each message; there is
+      Three ways of working. {{MUNIN_PRODUCT_NAME}} picks one for each message; there is
       nothing to switch.
       - **chat**: everyday questions, writing, web search, quick lookups.
       - **code**: scientific Python, HPC/SLURM, debugging, data files. It
@@ -66,7 +66,7 @@ topics:
   agents:
     question: "What are agents?"
     answer: |
-      Munin's specialised agents are tools the main model calls
+      {{MUNIN_PRODUCT_NAME}}'s specialised agents are tools the main model calls
       directly: `search` finds papers and web sources across the local
       corpus, Semantic Scholar and the web; `source` reads a paper or
       page and answers grounded questions about it (or compares
@@ -132,11 +132,11 @@ topics:
   memory:
     question: "What does the model remember about me?"
     answer: |
-      Munin maintains TWO complementary stores of facts about you:
+      {{MUNIN_PRODUCT_NAME}} maintains TWO complementary stores of facts about you:
       - **User profile** (you curate): set via the settings page.
         Fields: `about_me`, `response_format`, `timezone`. Cap of 1500
         chars per field. Applied to every persistent chat automatically.
-      - **User memory** (you confirm): after a turn, Munin may propose
+      - **User memory** (you confirm): after a turn, {{MUNIN_PRODUCT_NAME}} may propose
         a fact worth keeping across sessions, shown as a pill under the
         reply with accept and reject buttons. Accepted facts are stored
         (capped at 20 entries, 200 chars per value, LRU eviction on

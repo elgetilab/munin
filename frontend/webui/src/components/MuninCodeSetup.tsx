@@ -5,6 +5,7 @@ import type { MuninCodeConnect } from '../lib/api';
 import { DOCS_URL } from '../lib/urls';
 import { CopyButton } from './ui/CopyButton';
 import { ErrorNotice } from './ui/ErrorNotice';
+import { PRODUCT } from '../lib/product';
 
 // Munin Code: upstream Qwen Code, set up to talk to Munin. The panel asks the
 // gateway for a one-time install command; the API key itself never shows here.
@@ -89,7 +90,7 @@ export function MuninCodeSetup({ variant = 'settings' }: MuninCodeSetupProps = {
         <>
           <h3 id={`${id}-h`} className="text-lg font-semibold text-text-primary mb-2">Munin Code</h3>
           <p className="text-sm text-text-secondary mb-4">
-            A terminal coding assistant on your computer, powered by Qwen Code and connected to Munin.{' '}
+            A terminal coding assistant on your computer, powered by Qwen Code and connected to {PRODUCT}.{' '}
             <a href={`${DOCS_URL}/guide.html#munin-code`} className="text-accent hover:underline">How it works</a>
           </p>
         </>

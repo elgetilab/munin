@@ -7,6 +7,7 @@ import { ErrorNotice } from './ui/ErrorNotice';
 import { EmailAddresses } from './EmailAddresses';
 import { ThemePicker } from './ThemePicker';
 import { FIELD_LABEL, PRIMARY_BUTTON, SECTION_DIVIDER, SECTION_HEADING, TEXT_INPUT, UNSAVED_NOTE } from './settingsUi';
+import { PRODUCT } from '../lib/product';
 
 // The picture is stored as a data URL in the profile, so it has to stay small.
 const AVATAR_LIMIT_BYTES = 150_000;
@@ -58,7 +59,7 @@ function HostAccount({ profile }: { profile: UserProfile }) {
           </div>
         ))}
       </dl>
-      <p className="text-xs text-text-secondary">These come from the application that Munin is part of, and can only be changed there.</p>
+      <p className="text-xs text-text-secondary">These come from the application that {PRODUCT} is part of, and can only be changed there.</p>
     </section>
   );
 }
@@ -178,7 +179,7 @@ function AccountForm({ profile, onUpdate, onUnsavedChange }: SettingsGeneralProp
       </div>
 
       <div className="mb-8">
-        <label htmlFor={`${fieldId}-nickname`} className={FIELD_LABEL}>What should Munin call you?</label>
+        <label htmlFor={`${fieldId}-nickname`} className={FIELD_LABEL}>What should {PRODUCT} call you?</label>
         <input
           id={`${fieldId}-nickname`}
           type="text"
@@ -218,7 +219,7 @@ function PreviewsSetting() {
       <div className="flex-1 min-w-0">
         <label htmlFor={id} className="block text-sm text-text-primary">Open previews automatically</label>
         <p className="text-xs text-text-secondary mt-1">
-          When Munin writes a document or a web page, show it in the side panel. On a phone, a bar above the message box says it is ready instead.
+          When {PRODUCT} writes a document or a web page, show it in the side panel. On a phone, a bar above the message box says it is ready instead.
         </p>
       </div>
       <button

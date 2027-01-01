@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 import deep_research_manager as manager
 import safeguard
 import user_blocks
+from site_config import PRODUCT_NAME
 from user_key import request_user_key
 from maintenance import read_maintenance
 
@@ -45,7 +46,7 @@ async def start(request: Request) -> dict:
     # its first model call. Same flag /api/status reports to the UI.
     if read_maintenance().get("active"):
         raise HTTPException(status_code=503, detail={"error": {
-            "message": "Munin is in maintenance; Deep Research is unavailable until it ends."}})
+            "message": f"{PRODUCT_NAME} is in maintenance; Deep Research is unavailable until it ends."}})
     body = await request.json()
     question = (body.get("question") or "").strip()
     if not question:

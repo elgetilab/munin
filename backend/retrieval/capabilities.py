@@ -24,6 +24,8 @@ from __future__ import annotations
 import os
 from typing import Optional
 
+from site_config import PRODUCT_NAME
+
 
 # Static user-facing feature list. Kept in code rather than the FAQ
 # YAML because these are structural capabilities, not tunable
@@ -51,7 +53,7 @@ _STATIC_FEATURES = (
     "Show proteins in an interactive 3D viewer in the chat, from a PDB id or an "
     "AlphaFold model",
     *(_CORPUS_FEATURES if os.getenv("MUNIN_CORPUS", "1") != "0" else _NO_CORPUS_FEATURES),
-    "Munin picks the way of working (chat, code or research) for each message; "
+    f"{PRODUCT_NAME} picks the way of working (chat, code or research) for each message; "
     "starting a message with /chat, /code or /research sets it for that message",
     "Organize chats into Projects with per-project instructions and docs",
     "Versioned document artifacts in the side panel (drafts, code, plots, spreadsheets)",

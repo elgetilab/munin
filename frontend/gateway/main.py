@@ -33,10 +33,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 import api_access
 import backend_failover
 import host_login
+import host_page
 import munin_code
 import user_blocks
 from backend_failover import NORMAL, REDUCED
 from models import CreateKeyRequest, CreateKeyResponse, KeyInfo
+from product import PRODUCT
 
 # ── Configuration ────────────────────────────────────────────────────────────
 
@@ -51,6 +53,8 @@ try:
 except ValueError as e:
     sys.exit(f"The gateway does not start: {e}")
 EMBEDDED = HOST_SETTINGS is not None
+if EMBEDDED and PRODUCT.logo and not (host_page.ROOT / "brand" / PRODUCT.logo).is_file():
+    sys.exit(f"The gateway does not start: MUNIN_LOGO: there is no file {PRODUCT.logo} in MUNIN_BRAND_DIR.")
 if EMBEDDED:
     # The host decides who has which address, so an address gives no rights.
     ADMIN_EMAILS = set()
@@ -124,7 +128,7 @@ backend_state = backend_failover.BackendFailover(
 )
 REDUCED_NOTE = os.environ.get(
     "BACKEND_REDUCED_NOTE",
-    "Reduced mode: the main Munin server cannot be reached, so a standby is "
+    f"Reduced mode: the main {PRODUCT.name} server cannot be reached, so a standby is "
     "answering. Chats from before {since} are not shown and will be back when "
     "the main server returns. Paper search is off, and uploads wait in the "
     "queue until then.",
@@ -958,13 +962,16 @@ async def api_system():
 # flagged `inferred`. Deep Research tokens come from the backend (its jobs
 # run outside chat turns). Metadata only: no chat content is read.
 
-MUNIN_HOST_LINE = os.environ.get(
-    "MUNIN_HOST_LINE",
+# An installation with a name of its own is not the one these two describe.
+MUNIN_HOST_LINE = os.environ.get("MUNIN_HOST_LINE") or (
+    "an assistant" if PRODUCT.own_name else
     "the research assistant hosted by the Elgeti Lab, Leipzig University Medical Faculty")
-MUNIN_ACK_LINE = os.environ.get(
-    "MUNIN_ACK_LINE",
+MUNIN_ACK_LINE = os.environ.get("MUNIN_ACK_LINE") or (
+    "" if PRODUCT.own_name else
     "We thank the Elgeti Lab (Leipzig University Medical Faculty) for providing the "
     "Munin research assistant and the compute it runs on.")
+# The paper that is cited is Munin's, whatever the installation is called.
+BASED_ON = " based on Munin" if PRODUCT.own_name else ""
 
 
 def _parse_day(value: str | None) -> datetime | None:
@@ -1101,8 +1108,8 @@ def build_statement(models: list[dict], facts: dict) -> dict:
         s += f", served locally with vLLM{' ' + m['vllm_version'] if m.get('vllm_version') else ''}{cite}"
         s += ", " + _span(m)
         sentences.append(s)
-    methods = (f"We used Munin, {MUNIN_HOST_LINE} (Fischer et al., 2026), between {first} and {last} "
-               f"to [PURPOSE]. Munin answered with the following language models: "
+    methods = (f"We used {PRODUCT.name}, {MUNIN_HOST_LINE}{BASED_ON} (Fischer et al., 2026), between {first} and {last} "
+               f"to [PURPOSE]. {PRODUCT.name} answered with the following language models: "
                + "; ".join(sentences) + ("." if sentences else ""))
     for m in hosted:
         n = m["requests"] + m["deep_research_jobs"]
@@ -1111,7 +1118,7 @@ def build_statement(models: list[dict], facts: dict) -> dict:
                     f"accessed through the {m['hosted_by']}.")
     methods += (" All outputs were checked by [WHO / HOW]; the authors take full responsibility "
                 "for the content of this work.")
-    writing = (f"During the preparation of this work the authors used Munin ({names}) to [REASON]. "
+    writing = (f"During the preparation of this work the authors used {PRODUCT.name} ({names}) to [REASON]. "
                "After using this tool, the authors reviewed and edited the content as needed and "
                "take full responsibility for the content of the publication.")
     references = []

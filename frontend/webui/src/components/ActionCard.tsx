@@ -3,6 +3,7 @@ import type { Action } from '../lib/types';
 import { useChatStore } from '../stores/chatStore';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { BTN_PRIMARY, BTN_QUIET, BTN_SECONDARY } from './ui/cardButton';
+import { PRODUCT } from '../lib/product';
 
 /**
  * One call that changes something outside Munin, for the user to approve or
@@ -60,7 +61,7 @@ function Value({ label, text }: { label: string; text: string | null }) {
 
 function statusLine(action: Action, othersOpen: boolean): string {
   switch (action.status) {
-    case 'pending': return othersOpen ? 'Munin continues when you have decided on all of them.' : '';
+    case 'pending': return othersOpen ? `${PRODUCT} continues when you have decided on all of them.` : '';
     case 'running': return 'Running...';
     case 'done': return 'Done.';
     case 'failed': return `It did not work. ${action.error ?? ''}`.trim();

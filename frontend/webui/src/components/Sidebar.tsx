@@ -17,10 +17,12 @@ import { groupByTime } from '../lib/chatGrouping';
 import { isApplePlatform, isSearchKey, isSearchShortcut, searchShortcutAria, searchShortcutLabel } from '../lib/searchShortcut';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { ErrorNotice } from './ui/ErrorNotice';
-import { DIALOG_BACKDROP, LOGO_FILTER } from './ui/themeClasses';
+import { Logo } from './ui/Logo';
+import { DIALOG_BACKDROP } from './ui/themeClasses';
 import { BookIcon, ChatIcon, CodeIcon, FolderIcon, PageIcon, PlusIcon, SearchIcon, HomeIcon } from './ui/icons';
 import { JobsIcon } from './jobs/jobsUi';
 import { useJobsAvailable } from './jobs/jobsHooks';
+import { PRODUCT, PRODUCT_LINKS } from '../lib/product';
 
 // P2 #26 commit 3: user identity slots (userEmail / userName /
 // userAvatar / isAdmin) and activeProjectId pulled from stores
@@ -788,12 +790,8 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
       {/* As tall as the chat header beside it, so their bottom borders meet. */}
       <div className="h-[49px] flex-shrink-0 px-4 flex items-center justify-between border-b border-border">
         <HomeLink className="flex items-center gap-2 no-underline">
-          <img
-            src={appUrl('/shared/munin_logo_horizon_moon.svg')}
-            alt="Munin"
-            className={`h-7 ${LOGO_FILTER}`}
-          />
-          <span className="text-[15px] font-semibold text-text-primary">Munin</span>
+          <Logo />
+          <span className="text-[15px] font-semibold text-text-primary">{PRODUCT}</span>
         </HomeLink>
         {onCloseDrawer && (
           <button
@@ -1113,6 +1111,12 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   Docs
                 </a>
                 </>}
+                {PRODUCT_LINKS.map(l => (
+                  <a key={l.label} role="menuitem" href={l.url} target="_blank" rel="noopener noreferrer" className={ACCOUNT_ITEM}>
+                    <PageIcon size={16} className="text-text-secondary" />
+                    {l.label}
+                  </a>
+                ))}
                 {HAS.apiKeys && <button role="menuitem" onClick={openMuninCode} className={`${ACCOUNT_ITEM} xl:hidden`}>
                   <CodeIcon size={16} className="text-text-secondary" />
                   Munin Code

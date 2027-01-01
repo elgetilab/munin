@@ -28,6 +28,7 @@ import document_collections
 import labkit_hints
 import results_outline
 import retype_check
+from site_config import PRODUCT_NAME
 from text_edits import apply_edits as _apply_edits, near_misses
 
 from ..context import current_user_email, current_conversation_id
@@ -252,7 +253,7 @@ def apply_edits(source: str, edits: list) -> tuple[str, dict]:
     return _apply_edits(source, edits, old_key="old", new_key="new")
 
 
-_INPUTS_UNCHECKED = {"error": "The code did not run: Munin could not check which input files "
+_INPUTS_UNCHECKED = {"error": f"The code did not run: {PRODUCT_NAME} could not check which input files "
                               "may be used. Try again."}
 
 

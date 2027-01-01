@@ -21,6 +21,7 @@ from typing import Any, Callable, Iterable, Optional
 import chat_store
 import outside_text
 from metrics import observe_action
+from site_config import PRODUCT_NAME
 from tool_result import truncate_tool_result
 
 logger = logging.getLogger(__name__)
@@ -31,8 +32,8 @@ OPEN = ("pending", "running")
 # The model has something to continue with. A rejection alone starts no turn.
 RAN = ("done", "failed", "changed", "unknown")
 
-NOTICE = "[From Munin, not typed by the user: what became of the proposed actions.]"
-LOST = "Munin stopped before the action reported back. It may or may not have taken effect."
+NOTICE = f"[From {PRODUCT_NAME}, not typed by the user: what became of the proposed actions.]"
+LOST = f"{PRODUCT_NAME} stopped before the action reported back. It may or may not have taken effect."
 
 
 class ActionRunning(Exception):

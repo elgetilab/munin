@@ -36,13 +36,14 @@ from importlib import metadata
 from pathlib import Path
 from typing import Optional
 
+from .product import PRODUCT
 from .store import ConversationStore
 
 BUNDLE_MAX_BYTES = int(os.environ.get("SANDBOX_BUNDLE_MAX_BYTES", str(1536 * 1024 ** 2)))
 
 _ENVIRONMENT: Optional[str] = None
 
-_README = """Munin analysis bundle
+_README = f"""{PRODUCT.name} analysis bundle
 
 outputs/        the files you selected, exactly as produced
 inputs/         the input files the analysis read, exactly as uploaded
@@ -238,7 +239,7 @@ def build_bundle(store: ConversationStore, artifact_ids: Optional[list[str]],
             seqs = [e.get("exec_seq") for e in entries if e.get("exec_seq")]
             last = max(seqs) if seqs else (store.execs[-1]["seq"] if store.execs else 0)
             script_parts = [
-                "# Reproduces the outputs of a Munin conversation.\n"
+                f"# Reproduces the outputs of a {PRODUCT.name} conversation.\n"
                 "# Successful runs, and failed runs that wrote files, in the order\n"
                 "# they were executed. Run from the bundle directory so relative\n"
                 "# paths such as inputs/ resolve.\n"

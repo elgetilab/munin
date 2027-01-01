@@ -10,6 +10,7 @@ import { Dialog } from './ui/Dialog';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { ShareDialog } from './ShareDialog';
 import { FIELD_LABEL, PRIMARY_BUTTON, SECTION_DIVIDER, SECTION_HEADING, SECTION_INTRO, TEXT_INPUT } from './settingsUi';
+import { PRODUCT } from '../lib/product';
 
 interface Data {
   documents: UploadedDocument[];
@@ -234,8 +235,8 @@ export function SettingsDocuments({ active }: { active: boolean }) {
       <section aria-labelledby={`${id}-shared`}>
         <h3 id={`${id}-shared`} className={SECTION_HEADING}>Shared with you</h3>
         <p className={SECTION_INTRO}>
-          Munin finds these in its document search and says whose they are. A chat that has used one is
-          answered only by Munin's own model, so it waits while that model is down.
+          {PRODUCT} finds these in its document search and says whose they are. A chat that has used one is
+          answered only by {PRODUCT}'s own model, so it waits while that model is down.
         </p>
         {data.shared.length === 0 ? (
           <p className="text-sm text-text-secondary">Nobody shares documents with you yet.</p>
@@ -304,7 +305,7 @@ export function SettingsDocuments({ active }: { active: boolean }) {
             return `${asking.document.filename} deleted.`;
           })}
         >
-          Munin can no longer read or search it, for you and for everyone you share it with. It cannot be brought back.
+          {PRODUCT} can no longer read or search it, for you and for everyone you share it with. It cannot be brought back.
         </ConfirmDialog>
       )}
       {asking?.what === 'file' && (

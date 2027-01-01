@@ -10,6 +10,7 @@ from .config import OVERRIDABLE, JobsConfig, Limits
 from .db import Store
 from .errors import JobError
 from .models import JobLimits
+from .product import PRODUCT
 
 
 def override_bounds(cfg: JobsConfig) -> dict[str, tuple[int, int]]:
@@ -47,7 +48,7 @@ def check_open(store: Store, user_key: str, c: Optional[sqlite3.Connection] = No
         raise JobError(403, "jobs_paused", "An admin has paused your jobs for now. Ask them if you need to run something.")
     if not store.accepting():
         notice = store.notice()
-        raise JobError(503, "jobs_closed", notice or "Munin jobs are closed for now. Try again later.")
+        raise JobError(503, "jobs_closed", notice or f"{PRODUCT.name} jobs are closed for now. Try again later.")
 
 
 def check_resources(cfg: JobsConfig, lim: Limits, res: dict[str, int], image: dict[str, Any]) -> None:

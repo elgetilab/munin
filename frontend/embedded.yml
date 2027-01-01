@@ -13,6 +13,18 @@ services:
   hook-service:
     profiles: [own-login]
 
+  # The gateway writes the name, logo and links into the page (host_page.py). The page
+  # on disk stays without them, so a setting that is removed is gone with a restart.
+  webui-build:
+    environment:
+      MUNIN_PRODUCT_NAME: ""
+      MUNIN_LOGO: ""
+      MUNIN_ACCENT_DARK: ""
+      MUNIN_ACCENT_LIGHT: ""
+      MUNIN_CONTACT_URL: ""
+      MUNIN_IMPRINT_URL: ""
+      MUNIN_PRIVACY_URL: ""
+
   api-gateway:
     # The page, which Caddy serves otherwise: the build of webui-build, the files
     # beside it, and the policy from the one place that has it. Folders, because a
@@ -22,6 +34,7 @@ services:
       - ${MUNIN_FRONTEND_SRC:-.}/static/chat:/srv/munin/chat:ro
       - ${MUNIN_FRONTEND_SRC:-.}/static/shared:/srv/munin/shared:ro
       - ${MUNIN_FRONTEND_SRC:-.}/caddy:/srv/munin/caddy:ro
+      - ${MUNIN_BRAND_DIR:-${MUNIN_FRONTEND_SRC:-.}/static/shared}:/srv/munin/brand:ro
     # So that `docker compose up -d --wait api-gateway` fails when a setting is
     # wrong. Without it the container restarts for ever and `up` reports success.
     healthcheck:

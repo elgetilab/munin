@@ -19,6 +19,7 @@ import { useVoiceStatus } from '../hooks/useVoiceStatus';
 import { useVoiceStore } from '../stores/voiceStore';
 import { MicButton } from './voice/MicButton';
 import { WaveIcon } from './voice/voiceIcons';
+import { PRODUCT } from '../lib/product';
 
 // Router-recognized per-turn overrides (backend parse_slash: research|code|chat).
 // These force Munin's routing for one turn; otherwise it auto-routes.
@@ -1002,8 +1003,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           onBlur={() => setKeyboardFocus(false)}
           data-keyboard-focus={keyboardFocus || undefined}
           disabled={researchActive}
-          aria-label="Message Munin"
-          placeholder={researchActive ? undefined : 'Ask Munin…'}
+          aria-label={`Message ${PRODUCT}`}
+          placeholder={researchActive ? undefined : `Ask ${PRODUCT}…`}
           rows={1}
           className="w-full resize-none bg-transparent px-5 pt-4 pb-3 short-landscape:w-auto short-landscape:flex-1 short-landscape:min-w-0 short-landscape:px-2 short-landscape:py-2.5 short-landscape:max-h-[4.25rem] text-base text-text-primary placeholder-text-secondary outline-none disabled:opacity-50"
         />
@@ -1214,13 +1215,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       {/* The empty screen teaches the two shortcuts once, quietly. */}
       {showSuggestions && (
         <p className="text-center text-xs text-text-secondary mt-3 short-landscape:hidden" data-testid="composer-hint">
-          Type <kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">#</kbd> to choose which sources Munin searches, or <kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">/</kbd> for a mode.
+          Type <kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">#</kbd> to choose which sources {PRODUCT} searches, or <kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">/</kbd> for a mode.
         </p>
       )}
       {/* A little more air under the composer on a phone; none on its side,
           where every line of height goes to the transcript. */}
       <p data-testid="composer-disclaimer" className="text-center text-[11px] text-text-secondary mt-3 md:mt-2 short-landscape:hidden">
-        Munin can make mistakes. Verify important information.
+        {PRODUCT} can make mistakes. Verify important information.
       </p>
     </div>
   );

@@ -168,6 +168,7 @@ For per-side internals see [`backend/README.md`](backend/README.md) and
 
 - Add tools and hooks without changing Munin: [docs/EXTENSIONS.md](docs/EXTENSIONS.md). A
   whole repo that does this: [tests/sample_edition](tests/sample_edition/README.md).
+- Give it a name, a logo and colours of your own: [docs/PRODUCT-NAME.md](docs/PRODUCT-NAME.md).
 - Offer Munin inside an application that has its own login (server side so far):
   [docs/EMBEDDING.md](docs/EMBEDDING.md).
 

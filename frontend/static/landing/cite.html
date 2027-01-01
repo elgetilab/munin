@@ -1,3 +1,6 @@
+{{/* This installation's own name, logo, colours and links (docs/PRODUCT-NAME.md). Without
+     them the page is as it is written here. */ -}}
+{{$own := env "MUNIN_PRODUCT_NAME" | trim | html}}{{if eq $own "Munin"}}{{$own = ""}}{{end}}{{$name := $own | default "Munin"}}{{$logo := env "MUNIN_LOGO" | trim | html -}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,20 +9,23 @@
     <script data-munin-theme>(function(){var p="system",d=document.documentElement;try{var m=document.cookie.match(/(?:^|;\s*)munin_theme=(light|dark|system)(?:;|$)/);if(m)p=m[1]}catch(e){}var t=p;if(p==="system"){try{t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}catch(e){t="dark"}}d.setAttribute("data-theme-pref",p);d.setAttribute("data-theme",t)})()</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cite Munin</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
+    {{if $logo}}<link rel="icon" href="/brand/{{$logo}}">
+    <link rel="apple-touch-icon" href="/brand/{{$logo}}">{{else}}<link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
     <link rel="icon" type="image/svg+xml" href="/shared/munin_favicon.svg">
-    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">
+    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">{{end}}
     <link rel="stylesheet" href="/shared/style.css?v=3">
     <link rel="stylesheet" href="/shared/site.css?v=1">
     <link rel="stylesheet" href="/shared/docs.css?v=2">
     <script src="/shared/theme.js?v=2" defer></script>
+{{with env "MUNIN_ACCENT_DARK" | trim}}<style>:root{--brand-dark:{{html .}};--brand-light:{{env "MUNIN_ACCENT_LIGHT" | trim | html}}}</style><link rel="stylesheet" href="/shared/brand-colors.css">{{end -}}
+{{with $logo}}<style>:root{--brand-logo:url("/brand/{{.}}")}</style><link rel="stylesheet" href="/shared/brand-logo.css">{{end -}}
 </head>
 <body>
     <header>
         <div class="container header-content">
             <a href="/" class="logo">
-                <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" class="logo-img">
-                <span class="logo-text">Munin</span>
+                <img src="{{if $logo}}/brand/{{$logo}}{{else}}/shared/munin_logo_horizon_moon.svg{{end}}" alt="{{$name}}" class="logo-img">
+                <span class="logo-text">{{$name}}</span>
             </a>
             <nav>
                 <a href="{{env "MUNIN_URL_HOME"}}">Home</a>
@@ -62,23 +68,24 @@
 {{- $mref := dig "reference" dict $b -}}
 {{- $s := dig "serving" dict $f -}}{{- if not (kindIs "map" $s) }}{{ $s = dict }}{{ end }}
             <h1>Cite Munin</h1>
-            <p class="lede">How to credit Munin, and the language model behind it, when it helped with your research or your writing.</p>
+            <p class="lede">{{with $own}}{{.}} is based on Munin, and its paper is the one to cite. {{end}}How to credit Munin, and the language model behind it, when it helped with your research or your writing.</p>
 
             <h2 id="short">The short answer</h2>
-            <p>Munin and its model are tools, not authors: no journal accepts an AI system as an author, because it cannot take responsibility for the work. What journals ask for instead is disclosure. In practice that is three things:</p>
+            <p>{{$name}} and its model are tools, not authors: no journal accepts an AI system as an author, because it cannot take responsibility for the work. What journals ask for instead is disclosure. In practice that is three things:</p>
             <ol>
-                <li><strong>A disclosure statement</strong> saying what you used, for what, and how you checked the output. It goes in Methods when Munin did research work (literature search, analysis, code), or in the journal's AI-use declaration when it only helped with writing.</li>
+                <li><strong>A disclosure statement</strong> saying what you used, for what, and how you checked the output. It goes in Methods when {{$name}} did research work (literature search, analysis, code), or in the journal's AI-use declaration when it only helped with writing.</li>
                 <li><strong>References</strong> to the Munin paper, to the model's own report, and to vLLM, the software that serves the model.</li>
                 <li><strong>An acknowledgment</strong> of the lab that hosts the service.</li>
             </ol>
-            <div class="callout"><p>The model behind Munin changes over time. Today it is <strong>{{ $model }}</strong>{{ with $b.since }} (since {{ substr 0 10 . }}){{ end }}, but your project may have used another one. <a href="#usage">Your own usage</a> tells you exactly which models answered you and when.</p></div>
+            <div class="callout"><p>The model behind {{$name}} changes over time. Today it is <strong>{{ $model }}</strong>{{ with $b.since }} (since {{ substr 0 10 . }}){{ end }}, but your project may have used another one. <a href="#usage">Your own usage</a> tells you exactly which models answered you and when.</p></div>
 
             <h2 id="disclose">1. Disclosure statement</h2>
             <h3>Research use (Methods)</h3>
             <p>Fill in the bracketed parts. The model details below are today's; the statement generated in Settings uses the models from your own date range.</p>
-            <pre class="code">We used Munin, the research assistant hosted by the Elgeti Lab,
-Leipzig University Medical Faculty (Fischer et al., 2026), between
-[START] and [END] to [PURPOSE]. Munin answered with {{ $model }}
+            <pre class="code">{{if $own}}We used {{$name}}, a self-hosted research assistant
+based on Munin{{else}}We used Munin, the research assistant hosted by the Elgeti Lab,
+Leipzig University Medical Faculty{{end}} (Fischer et al., 2026), between
+[START] and [END] to [PURPOSE]. {{$name}} answered with {{ $model }}
 {{- with $mref.author }} ({{ . }}{{ with $mref.year }}, {{ . }}{{ end }}){{ end }}
 {{- with $b.quantization }}, as the {{ . }} checkpoint{{ end }}
 {{- with $b.checkpoint }} {{ . }}{{ end }}
@@ -87,7 +94,7 @@ served locally with vLLM{{ with $b.vllm_version }} {{ . }}{{ end }} (Kwon et al.
 All outputs were checked by [WHO / HOW]; the authors take full
 responsibility for the content of this work.</pre>
             <h3>Writing help only (AI-use declaration)</h3>
-            <pre class="code">During the preparation of this work the authors used Munin
+            <pre class="code">During the preparation of this work the authors used {{$name}}
 ({{ $model }}) to [REASON]. After using this tool, the authors
 reviewed and edited the content as needed and take full
 responsibility for the content of the publication.</pre>
@@ -108,7 +115,7 @@ responsibility for the content of the publication.</pre>
             {{- if $mref.apa }}
             <p>{{ $mref.apa }}</p>
             <pre class="code">{{ $mref.bibtex }}</pre>
-            <p class="note">Cite the model developer's own report, as the model card asks; the developer, not Munin, is the author of a model reference. If you used a model that is no longer serving, the statement in Settings gives its reference.</p>
+            <p class="note">Cite the model developer's own report, as the model card asks; the developer, not {{$name}}, is the author of a model reference. If you used a model that is no longer serving, the statement in Settings gives its reference.</p>
             {{- else }}
             <p>Cite the report or model card of the model that answered you; the statement in Settings lists it.</p>
             {{- end }}
@@ -119,12 +126,12 @@ responsibility for the content of the publication.</pre>
             {{- end }}
 
             <h2 id="acknowledge">3. Acknowledgment</h2>
-            <pre class="code">We thank the Elgeti Lab (Leipzig University Medical Faculty)
-for providing the Munin research assistant and the compute it
+            <pre class="code">We thank {{if $own}}[WHO RUNS IT]{{else}}the Elgeti Lab (Leipzig University Medical Faculty){{end}}
+for providing the {{$name}} research assistant and the compute it
 runs on.</pre>
 
             <h2 id="usage">Your own usage</h2>
-            <p>In <a href="{{env "MUNIN_URL_CHAT"}}">Chat</a>, open <strong>Settings</strong> and go to <strong>Credit Munin in a paper</strong>. Pick the date range of your project and you get:</p>
+            <p>In <a href="{{env "MUNIN_URL_CHAT"}}">Chat</a>, open <strong>Settings</strong> and go to <strong>Credit {{$name}} in a paper</strong>. Pick the date range of your project and you get:</p>
             <ul>
                 <li>every model that answered you in that range, with checkpoint, revision, serving software and first and last use;</li>
                 <li>request, conversation, Deep Research and token counts per model, and a CSV export;</li>
@@ -153,7 +160,7 @@ runs on.</pre>
             <h2 id="reproducibility">Reproducibility</h2>
             <ul>
                 <li>Name the exact model, checkpoint and revision. "An LLM" or a model family is not enough.</li>
-                <li>Give dates. The model behind Munin is replaced from time to time, and the history is kept, so your dates identify the model.</li>
+                <li>Give dates. The model behind {{$name}} is replaced from time to time, and the history is kept, so your dates identify the model.</li>
                 <li>Expect run-to-run variation: a locally served model's output depends on batch size and hardware even at temperature 0. Archive the outputs your results rest on, not only the prompts.</li>
                 <li>For clinical prediction work, see <a href="https://doi.org/10.1038/s41591-024-03425-5">TRIPOD-LLM</a>; for chatbot health-advice studies, the <a href="https://www.equator-network.org/reporting-guidelines/reporting-guideline-for-chatbot-health-advice-studies-the-chart-statement/">CHART</a> statement.</li>
             </ul>
@@ -164,8 +171,8 @@ runs on.</pre>
     <div class="wrap">
         <div class="f-grid">
             <div>
-                <div class="f-brand"><img src="/shared/munin_logo_horizon_moon.svg" alt="">Munin</div>
-                <p>An open-source research assistant by the <a href="https://elgetilab.github.io/">Elgeti Lab</a>, Leipzig University Medical Faculty.</p>
+                <div class="f-brand"><img src="{{if $logo}}/brand/{{$logo}}{{else}}/shared/munin_logo_horizon_moon.svg{{end}}" alt="">{{$name}}</div>
+                <p>{{if $own}}Based on Munin, an{{else}}An{{end}} open-source research assistant by the <a href="https://elgetilab.github.io/">Elgeti Lab</a>, Leipzig University Medical Faculty.</p>
             </div>
             <div class="f-col">
                 <h4>Use</h4>
@@ -197,7 +204,14 @@ runs on.</pre>
         </div>
         <div class="f-base">
             <span>Apache-2.0 licensed</span>
-            <span>Munin can make mistakes. Verify important information.</span>
+            {{- with env "MUNIN_CONTACT_URL" | trim | regexFind "^(https?://|mailto:).*" | html}}
+            <a href="{{.}}">Contact</a>
+            {{- end}}{{with env "MUNIN_IMPRINT_URL" | trim | regexFind "^https?://.*" | html}}
+            <a href="{{.}}">Imprint</a>
+            {{- end}}{{with env "MUNIN_PRIVACY_URL" | trim | regexFind "^https?://.*" | html}}
+            <a href="{{.}}">Privacy</a>
+            {{- end}}
+            <span>{{$name}} can make mistakes. Verify important information.</span>
         </div>
     </div>
 </footer>

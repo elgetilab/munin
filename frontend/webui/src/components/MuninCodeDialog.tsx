@@ -7,6 +7,7 @@ import { useUiStore } from '../stores/uiStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { MuninCodeSetup } from './MuninCodeSetup';
 import { Dialog } from './ui/Dialog';
+import { PRODUCT } from '../lib/product';
 
 // The header's way into Munin Code: the same install panel as on the Settings
 // page, in a dialog so nobody has to find it there first.
@@ -57,7 +58,7 @@ export function MuninCodeDialog() {
     >
       <p className="text-sm text-text-secondary mb-4">
         A coding assistant in your terminal, on Windows or Linux. It works on the files on your own
-        computer and is connected to Munin. Powered by Qwen Code.
+        computer and is connected to {PRODUCT}. Powered by Qwen Code.
       </p>
       <MuninCodeSetup variant="dialog" />
     </Dialog>

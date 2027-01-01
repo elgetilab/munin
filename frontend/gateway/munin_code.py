@@ -36,6 +36,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 import user_blocks
+from product import PRODUCT
 
 log = logging.getLogger("api-gateway.munin-code")
 
@@ -171,14 +172,14 @@ def build_settings(facts: dict | None, dom: str) -> dict:
     if not isinstance(vision, bool):
         vision = True
     display = backbone.get("display")
-    name = f"Munin ({display})" if isinstance(display, str) and display.strip() else "Munin"
+    name = f"{PRODUCT.name} ({display})" if isinstance(display, str) and display.strip() else PRODUCT.name
     ui = {
         "customBannerTitle": "Munin Code",
         "customBannerSubtitle": "powered by Qwen Code",
         "hideTips": False,
     }
     art = raven_art()
-    if art:
+    if art and not PRODUCT.logo:
         ui["customAsciiArt"] = art
     return {
         "modelProviders": {"openai": [{
@@ -449,7 +450,7 @@ def register(app: FastAPI, gw) -> None:
         code = normalize_code(body.get("code"))
         invalid = _err(400, "invalid_code",
                        "This code is not valid. It may have expired or been used already. "
-                       "Get a new one in Munin Settings.")
+                       f"Get a new one in {PRODUCT.name} Settings.")
         if len(code) != 8 or any(c not in CODE_ALPHABET for c in code):
             return invalid
 

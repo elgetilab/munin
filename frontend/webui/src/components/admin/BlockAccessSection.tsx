@@ -10,6 +10,7 @@ import { Dialog } from '../ui/Dialog';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { blockedLine } from './blockText';
 import { SECONDARY_BUTTON } from './formControls';
+import { PRODUCT } from '../../lib/product';
 
 const BUTTON = 'shrink-0 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap border';
 const MAX_REASON = 500;
@@ -51,7 +52,7 @@ export function BlockAccessSection({ userKey, name, block, loaded, loadError, on
 
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-3 border-t border-border pt-3">
-      <h3 id={`${id}-title`} className="text-sm font-medium text-text-primary">Access to Munin</h3>
+      <h3 id={`${id}-title`} className="text-sm font-medium text-text-primary">Access to {PRODUCT}</h3>
       {/* Without the list nobody knows which of the two buttons is right. */}
       {!loaded && loadError && (
         <ErrorNotice message={`Could not load whether this user is blocked: ${loadError}`} onRetry={onRetry} />
@@ -64,7 +65,7 @@ export function BlockAccessSection({ userKey, name, block, loaded, loadError, on
             <p className="text-[11px] text-text-secondary mt-0.5 wrap-anywhere">
               {blocked
                 ? block.reason ? `Reason: ${block.reason}` : 'No reason was given.'
-                : HAS.apiKeys ? 'Blocking closes the browser, the API and Munin Code for this user.' : 'Blocking closes Munin for this user.'}
+                : HAS.apiKeys ? 'Blocking closes the browser, the API and Munin Code for this user.' : `Blocking closes ${PRODUCT} for this user.`}
             </p>
             {/* Always there, so that a screen reader announces the text put into it. */}
             <p role="status" className="text-xs text-text-primary mt-1">{result && resultText(result)}</p>
@@ -102,9 +103,9 @@ function resultText(r: UserBlockResult): string {
   if (r.confirmed) return done;
   // Only the part that stops work, or signs people in, can still be at that. A
   // standby that is switched off never answers, and nothing runs there.
-  if (r.blocked && r.waiting.includes('backend')) return `${done} Munin is still stopping running work.`;
+  if (r.blocked && r.waiting.includes('backend')) return `${done} ${PRODUCT} is still stopping running work.`;
   if (!r.blocked && r.waiting.includes('munin-auth')) return `${done} It can take a moment until signing in works.`;
-  return `${done} One part of Munin has not answered yet and will be told as soon as it does.`;
+  return `${done} One part of ${PRODUCT} has not answered yet and will be told as soon as it does.`;
 }
 
 function ConfirmBlock({ name, busy, error, onCancel, onConfirm }: {
@@ -143,7 +144,7 @@ function ConfirmBlock({ name, busy, error, onCancel, onConfirm }: {
         onSubmit={e => { e.preventDefault(); onConfirm(reason.trim()); }}
       >
         <ul id={`${id}-what`} className="list-disc pl-5 space-y-1 text-sm text-text-primary">
-          <li>{HAS.apiKeys ? 'They are signed out everywhere, and their API keys stop working.' : 'They cannot open Munin any more. The rest of the application is not affected.'}</li>
+          <li>{HAS.apiKeys ? 'They are signed out everywhere, and their API keys stop working.' : `They cannot open ${PRODUCT} any more. The rest of the application is not affected.`}</li>
           <li>Running answers and Deep Research stop.</li>
           <li>Cluster jobs that already run go on. New ones are refused.</li>
           <li>Nothing is deleted. Documents they shared stay shared.</li>

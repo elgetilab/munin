@@ -5,10 +5,11 @@
     <!-- Sets light or dark before any CSS loads. Keep identical to static/shared/theme-snippet.html. -->
     <script data-munin-theme>(function(){var p="system",d=document.documentElement;try{var m=document.cookie.match(/(?:^|;\s*)munin_theme=(light|dark|system)(?:;|$)/);if(m)p=m[1]}catch(e){}var t=p;if(p==="system"){try{t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}catch(e){t="dark"}}d.setAttribute("data-theme-pref",p);d.setAttribute("data-theme",t)})()</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% if blocked %}Access blocked{% else %}Verify Code{% endif %} - Munin</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
+    <title>{% if blocked %}Access blocked{% else %}Verify Code{% endif %} - {{ product.name }}</title>
+    {% if product.logo %}<link rel="icon" href="/brand/{{ product.logo }}">
+    <link rel="apple-touch-icon" href="/brand/{{ product.logo }}">{% else %}<link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
     <link rel="icon" type="image/svg+xml" href="/shared/munin_favicon.svg">
-    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">
+    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">{% endif %}
     <link rel="stylesheet" href="/shared/style.css?v=3">
     <link rel="stylesheet" href="/shared/site.css?v=1">
     <link rel="stylesheet" href="/shared/auth.css?v=1">
@@ -19,7 +20,7 @@
         .auth-field input#verify-code { height: 60px; font-size: 28px; font-weight: 500; text-align: center; letter-spacing: 0.4em; padding-left: calc(14px + 0.4em); font-variant-numeric: tabular-nums; }
         .auth-resend { margin-top: 10px; }
     </style>
-</head>
+{{ brand_head }}</head>
 <body>
     <svg class="horizon" viewBox="0 0 1440 180" preserveAspectRatio="none" aria-hidden="true">
         <g fill="none" stroke="currentColor" stroke-width="1.2">
@@ -30,7 +31,7 @@
     </svg>
     <main class="auth-container">
         <div id="auth-card" class="auth-card" data-send-id="{{ send_id }}" data-send-state="{{ send_state }}">
-            <span class="auth-mark" role="img" aria-label="Munin"></span>
+            <span class="auth-mark" role="img" aria-label="{{ product.name }}"></span>
             {% if blocked %}
             <h1 class="auth-title">Access blocked</h1>
             <p class="auth-subtitle auth-hint"><strong>{{ email }}</strong></p>
@@ -94,7 +95,10 @@
                 {% if support_email %}
                 <a href="mailto:{{ support_email }}">Need help? {{ support_email }}</a>
                 {% endif %}
-                <a href="{{ site_url or '/' }}">&larr; Back to Munin</a>
+                {% if product.contact_url %}<a href="{{ product.contact_url }}">Contact</a>
+                {% endif %}{% if product.imprint_url %}<a href="{{ product.imprint_url }}">Imprint</a>
+                {% endif %}{% if product.privacy_url %}<a href="{{ product.privacy_url }}">Privacy</a>
+                {% endif %}<a href="{{ site_url or '/' }}">&larr; Back to {{ product.name }}</a>
             </div>
         </div>
     </main>

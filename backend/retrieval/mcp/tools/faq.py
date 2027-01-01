@@ -41,6 +41,8 @@ from typing import Any, Optional
 
 import yaml
 
+from site_config import PRODUCT_NAME
+
 logger = logging.getLogger(__name__)
 
 FAQ_PATH = os.environ.get("FAQ_PATH", "/app/config/faq.yml")
@@ -49,6 +51,11 @@ FAQ_PATH = os.environ.get("FAQ_PATH", "/app/config/faq.yml")
 # for the lifetime of the process. None = not yet attempted;
 # {} = attempted and either empty or failed to load.
 _cached_topics: Optional[dict[str, dict]] = None
+
+
+def _named(text) -> str:
+    """The file says {{MUNIN_PRODUCT_NAME}} where the assistant is named."""
+    return (text or "").replace("{{MUNIN_PRODUCT_NAME}}", PRODUCT_NAME).strip()
 
 
 def _load_topics() -> dict[str, dict]:
@@ -66,8 +73,8 @@ def _load_topics() -> dict[str, dict]:
             for key, entry in raw.items():
                 if not isinstance(entry, dict):
                     continue
-                question = (entry.get("question") or "").strip()
-                answer = (entry.get("answer") or "").strip()
+                question = _named(entry.get("question"))
+                answer = _named(entry.get("answer"))
                 if not question and not answer:
                     continue
                 topics[str(key)] = {

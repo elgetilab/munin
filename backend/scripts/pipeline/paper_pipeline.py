@@ -125,6 +125,7 @@ STATE_SCHEMA_VERSION = 1
 
 # User agent email for API requests
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL") or os.getenv("MUNIN_CONTACT_EMAIL") or "admin@example.com"
+BOT_NAME = os.getenv("MUNIN_BOT_NAME", "").strip() or "MuninCluster"      # in the User-Agent
 
 # Quality filtering configuration
 MIN_PAGE_COUNT = int(os.getenv("MIN_PAGE_COUNT", "3"))
@@ -1443,7 +1444,7 @@ class PaperPipeline:
         """Fetch metadata from CrossRef"""
         try:
             url = f"https://api.crossref.org/works/{doi}"
-            headers = {"User-Agent": f"MuninCluster/1.0 (mailto:{ADMIN_EMAIL})"}
+            headers = {"User-Agent": f"{BOT_NAME}/1.0 (mailto:{ADMIN_EMAIL})"}
             response = requests.get(url, headers=headers, timeout=10)
             if response.status_code == 200:
                 return response.json().get("message", {})
@@ -1489,7 +1490,7 @@ class PaperPipeline:
                     break
             if first_author:
                 params["query.author"] = first_author
-            headers = {"User-Agent": f"MuninCluster/1.0 (mailto:{ADMIN_EMAIL})"}
+            headers = {"User-Agent": f"{BOT_NAME}/1.0 (mailto:{ADMIN_EMAIL})"}
             response = requests.get(
                 "https://api.crossref.org/works",
                 params=params, headers=headers, timeout=15,
@@ -1535,7 +1536,7 @@ class PaperPipeline:
         try:
             url = f"https://api.openalex.org/works/https://doi.org/{doi}"
             params = {"api_key": api_key} if api_key else {}
-            headers = {"User-Agent": f"MuninCluster/1.0 (mailto:{ADMIN_EMAIL})"}
+            headers = {"User-Agent": f"{BOT_NAME}/1.0 (mailto:{ADMIN_EMAIL})"}
             response = requests.get(url, params=params, headers=headers, timeout=15)
             if response.status_code == 200:
                 return response.json()

@@ -53,6 +53,9 @@ from fastapi import BackgroundTasks, FastAPI, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from itsdangerous import TimestampSigner, BadSignature
 from jinja2 import Environment, FileSystemLoader
+from markupsafe import Markup
+
+from product import PRODUCT, head_html
 
 # ── Configuration ────────────────────────────────────────────────────────────
 
@@ -162,6 +165,8 @@ templates = Environment(
 )
 # Templates link back to the instance's landing page and load its logo.
 templates.globals["site_url"] = SITE_URL
+templates.globals["product"] = PRODUCT
+templates.globals["brand_head"] = Markup(head_html(PRODUCT))
 # Sign-in pages and the login email name these.
 templates.globals["support_email"] = SUPPORT_EMAIL
 templates.globals["sender_address"] = parseaddr(SMTP_SENDER)[1]
@@ -1368,18 +1373,18 @@ def _ascii_domain(domain: str) -> str:
 # it can never complete a login, and a login code can never confirm an alias.
 OTP_MAIL_TEXT = {
     "login": {
-        "title": "Your Munin login code",
-        "subject": "Munin login code: {code}",
+        "title": f"Your {PRODUCT.name} login code",
+        "subject": f"{PRODUCT.name} login code: {{code}}",
         "intro": "Your login code is:",
-        "instruction": "Enter this code on the Munin sign-in page you just opened.",
-        "plain": "Your Munin login code is: {code}",
+        "instruction": f"Enter this code on the {PRODUCT.name} sign-in page you just opened.",
+        "plain": f"Your {PRODUCT.name} login code is: {{code}}",
     },
     "alias": {
-        "title": "Confirm your email address for Munin",
-        "subject": "Munin: confirm this email address: {code}",
-        "intro": "To add this address to your Munin account, enter this code:",
-        "instruction": "Enter it in Munin under Settings, Email addresses. It does not sign you in.",
-        "plain": "To add this address to your Munin account, enter this code: {code}",
+        "title": f"Confirm your email address for {PRODUCT.name}",
+        "subject": f"{PRODUCT.name}: confirm this email address: {{code}}",
+        "intro": f"To add this address to your {PRODUCT.name} account, enter this code:",
+        "instruction": f"Enter it in {PRODUCT.name} under Settings, Email addresses. It does not sign you in.",
+        "plain": f"To add this address to your {PRODUCT.name} account, enter this code: {{code}}",
     },
 }
 
@@ -1473,10 +1478,10 @@ async def send_alias_added_notice(primary: str, name: str, added: str):
     Best effort: a failure is logged, the address stays added."""
     body = (
         f"Hi {name},\n\n"
-        f"The address {added} was added to your Munin account and can now be "
+        f"The address {added} was added to your {PRODUCT.name} account and can now be "
         "used to sign in.\n\n"
         "If this was you, there is nothing to do. If it was not, remove it in "
-        "Munin under Settings, Email addresses"
+        f"{PRODUCT.name} under Settings, Email addresses"
         + (f", and write to {SUPPORT_EMAIL}." if SUPPORT_EMAIL else ".")
         + "\n"
     )
@@ -1484,7 +1489,7 @@ async def send_alias_added_notice(primary: str, name: str, added: str):
         log.warning("AUTH_DEV_ECHO_OTP is on: alias notice to %s not emailed", primary)
         return
     msg = MIMEText(body, "plain")
-    _address(msg, primary, "Munin: an email address was added to your account")
+    _address(msg, primary, f"{PRODUCT.name}: an email address was added to your account")
     try:
         await _smtp_send(msg, "Alias notice")
     except Exception as e:  # noqa: BLE001
@@ -2042,7 +2047,7 @@ async def support_contact(request: Request):
     if not message:
         return JSONResponse({"error": "Message is required."}, status_code=400)
 
-    email_subject = f"[Munin Support] {subject}" if subject else f"[Munin Support] Message from {sender_name}"
+    email_subject = f"[{PRODUCT.name} Support] {subject}" if subject else f"[{PRODUCT.name} Support] Message from {sender_name}"
 
     plain_body = f"From: {sender_name} <{sender_email}>\nSubject: {subject or '(no subject)'}\n\n{message}"
     html_body = f"""

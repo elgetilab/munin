@@ -184,6 +184,7 @@ def persona_placeholders(cfg: Optional[dict] = None) -> dict[str, str]:
     cfg = cfg or site_config.resolve()
     public = cfg["public_url"] or "https://search.<your-domain>"
     return {
+        "{{MUNIN_PRODUCT_NAME}}": cfg["product_name"],
         "{{MUNIN_CLUSTER_NAME}}": cfg["cluster_name"],
         "{{MUNIN_PUBLIC_URL}}": public,
         "{{MUNIN_PUBLIC_HOST}}": site_config.public_host({"public_url": public}),
@@ -428,9 +429,9 @@ def public_personas() -> dict:
                 suggestions.append(s)
     munin = {
         "id": AUTO_PERSONA_ID,
-        "name": "Munin",
+        "name": site_config.PRODUCT_NAME,
         "description": (
-            "Munin routes each question automatically. Use /research, /code, "
+            f"{site_config.PRODUCT_NAME} routes each question automatically. Use /research, /code, "
             "or /chat to steer a single turn explicitly."
         ),
         "icon_url": None,   # the frontend supplies the Munin brand logo

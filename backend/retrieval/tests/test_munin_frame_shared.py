@@ -56,7 +56,7 @@ def _load_joined(pid: str) -> dict:
 
 def test_all_three_are_named_munin():
     for pid in _PROFILES:
-        assert _load(pid)["name"] == "Munin", f"{pid}.json name must be 'Munin'"
+        assert _load(pid)["name"] == "{{MUNIN_PRODUCT_NAME}}", f"{pid}.json name must be the placeholder"
 
 
 def test_internal_ids_unchanged():

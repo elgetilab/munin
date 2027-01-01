@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import host_page
+from product import Product
 
 from .test_host_login import HOST, ORIGIN, embedded, put, seen, user  # noqa: F401
 from .test_user_blocks import BLOCKED, calls, set_block, world  # noqa: F401
@@ -62,6 +63,26 @@ def test_index_says_where_it_is(client):
     assert r.headers["x-content-type-options"] == "nosniff"
     head = client.head("/", headers=user())
     assert (head.status_code, head.headers["content-length"]) == (200, r.headers["content-length"])
+
+
+def test_the_page_has_the_name_of_the_installation(client, root, monkeypatch):
+    ada = Product(name="Ada Lab", logo="ada.svg", accent_dark="#aabbcc", accent_light="#112233", imprint_url="https://example.org/i?a=1&b=2")
+    monkeypatch.setattr(host_page, "PRODUCT", ada)
+    (root / "chat/index.html").write_text((FRONTEND / "webui/index.html").read_text())
+    (root / "brand").mkdir()
+    for name in ("ada.svg", "other.svg"):
+        (root / "brand" / name).write_text("<svg/>")
+    put(client)
+    page = client.get("/", headers=user()).text
+    assert '<meta name="munin-product" content="Ada Lab">' in page and "<title>Chat - Ada Lab</title>" in page
+    assert '<meta name="munin-imprint" content="https://example.org/i?a=1&amp;b=2">' in page
+    assert page.count('href="/munin/brand/ada.svg"') == 3 and 'url("/munin/brand/ada.svg")' in page
+    assert 'href="/munin/shared/brand-colors.css"' in page and "--brand-dark:#aabbcc;--brand-light:#112233" in page
+    assert not re.search(r'(?:src|href|url\()="?/(?!munin/|/)', page)
+    # Of the folder that one file, and nothing else.
+    assert client.get("/brand/ada.svg", headers=user()).text == "<svg/>"
+    for path in ("other.svg", "", "../secret.txt", "ada.svg/", "%2e%2e/secret.txt"):
+        assert client.get(f"/brand/{path}", headers=user()).status_code == 404, path
 
 
 def test_page_addresses_and_nothing_else(client, seen):  # noqa: F811
@@ -318,7 +339,8 @@ def test_the_folders_are_mounted_where_they_are_read():
     import yaml
     mounts = yaml.safe_load((FRONTEND / "embedded.yml").read_text())["services"]["api-gateway"]["volumes"]
     assert sorted(m.split("}", 1)[1] for m in mounts) == [
-        "/caddy:/srv/munin/caddy:ro", "/static/chat:/srv/munin/chat:ro", "/static/shared:/srv/munin/shared:ro"]
+        "/caddy:/srv/munin/caddy:ro", "/static/chat:/srv/munin/chat:ro", "/static/shared:/srv/munin/shared:ro",
+        "/static/shared}:/srv/munin/brand:ro"]
     assert 'ROOT = Path("/srv/munin")' in (FRONTEND / "gateway/host_page.py").read_text()
     assert "/srv/munin" not in (FRONTEND / "docker-compose.yml").read_text()
 
