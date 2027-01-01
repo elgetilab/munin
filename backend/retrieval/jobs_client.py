@@ -38,7 +38,7 @@ from fastapi import HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 import metrics_proxy
-from user_key import request_user_key
+from user_key import USER_KEY, request_user_key, role_subject
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ MAX_PATH_SEGMENTS = 8          # after the area, as the contract counts them
 MAX_PATH_CHARS = 512
 MAX_READ_SEGMENTS = 64         # downloads: names a job wrote (munin_jobs.paths)
 MAX_READ_CHARS = 4096
-# u<id> keys, plus the address form callers from before user keys still send.
+# u<id> and h-<id> keys, plus the address form callers from before user keys still send.
 USER_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+-]{0,253}$")
 POOL_USER_RE = re.compile(r"^munin-job-[0-9]{3}$")
 
@@ -110,16 +110,16 @@ def require_user(request: Request) -> str:
 
 
 async def is_admin(request: Request) -> bool:
-    """main._require_admin_email as a yes/no: a missing X-Munin-Email, an
+    """main._require_admin_email as a yes/no: no user in the headers, an
     unconfigured role lookup or a failed lookup are all no."""
     if not metrics_proxy.is_configured():
         return False
-    email = (request.headers.get("X-Munin-Email") or "").strip().lower()
-    if not email:
+    subject = role_subject(request.headers)
+    if not subject:
         return False
     try:
         async with httpx.AsyncClient() as client:
-            role = await metrics_proxy.lookup_role(client, email)
+            role = await metrics_proxy.lookup_role(client, subject)
     except Exception as exc:
         logger.warning("jobs: admin role lookup failed (%s)", type(exc).__name__)
         return False
@@ -138,13 +138,17 @@ async def require_jobs_user(request: Request) -> str:
 
 
 def user_headers(request: Request, key: str) -> dict[str, str]:
-    return {"X-Munin-User": key,
-            "X-Munin-Email": (request.headers.get("X-Munin-Email") or "").strip()}
+    # For a user without an address the gateway sends the key there. The broker
+    # would take that for a mailbox.
+    email = (request.headers.get("X-Munin-Email") or "").strip()
+    return {"X-Munin-User": key, "X-Munin-Email": email if "@" in email else ""}
 
 
 def admin_headers(request: Request) -> dict[str, str]:
-    # main._require_admin_email already checked this address is an admin's.
-    return {"X-Munin-Admin-Email": (request.headers.get("X-Munin-Email") or "").strip().lower()}
+    # main._require_admin_email already checked that the caller is an admin. This
+    # is only the record of who did it; an admin from a host may have no address.
+    who = (request.headers.get("X-Munin-Email") or "").strip().lower() or request_user_key(request.headers)
+    return {"X-Munin-Admin-Email": who or ""}
 
 
 # ── Path parameters ─────────────────────────────────────────────────────────
@@ -190,7 +194,8 @@ def file_path(value: str, *, area: Optional[str] = None, read: bool = False) -> 
 
 
 def user_key_param(value: str) -> str:
-    if not USER_KEY_RE.match(value or "") or ".." in value:
+    # A host's id may contain "..", which its "h-" keeps from being a dot segment.
+    if not USER_KEY_RE.match(value or "") or (".." in value and not USER_KEY.fullmatch(value)):
         raise error(400, "invalid_request", "That is not a user key.", field="user_key")
     return quote(value, safe="@")
 

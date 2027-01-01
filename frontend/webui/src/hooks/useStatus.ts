@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { fetchStatus } from '../lib/api';
+import { blockedMessage, isSessionEnded } from '../lib/session';
 import type { SystemStatus } from '../lib/types';
 
 export function useStatus(pollInterval = 60000) {
@@ -21,6 +22,9 @@ export function useStatus(pollInterval = 60000) {
           setStatus(s);
         }
       } catch {
+        // Refused, not down. The sleeping page would take the composer away,
+        // and with it a draft the notice says can still be copied.
+        if (blockedMessage() !== null || isSessionEnded()) return;
         // Only mark offline after 3 consecutive failures.
         // A single 429 or transient error shouldn't trigger sleeping page.
         failCountRef.current += 1;

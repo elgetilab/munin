@@ -11,6 +11,12 @@
  *
  * Nothing navigates: the page may hold a draft the user has not sent. App shows
  * a notice with a link to sign in again (SessionNotice).
+ *
+ * The same notice says when an admin has blocked the user. A block also ends the
+ * session, so on the live site it looks like the above, and /auth/me answers 403
+ * `user_blocked` instead of 401. A request that gets through to the gateway is
+ * refused with the same body. Either answer is enough to know. The page shows the
+ * notice in place of the errors of each request (ErrorNotice, App).
  */
 
 import { AUTH_BASE } from './urls';
@@ -20,9 +26,14 @@ export const SESSION_CHECK_INTERVAL_MS = 30_000;
 
 export type ApiFailure = 'network' | 'unauthorized';
 
+/** What the server says to a blocked user, for a refusal that carries no text. */
+export const BLOCKED_MESSAGE = 'Your access has been blocked by an admin.';
+
 let ended = false;
+let blocked: string | null = null;
 let lastCheckAt = Number.NEGATIVE_INFINITY;
 let checking = false;
+let check: Promise<void> = Promise.resolve();
 const listeners = new Set<() => void>();
 
 function setEnded() {
@@ -34,6 +45,37 @@ function setEnded() {
 /** True once /auth/me has said the session is over. */
 export function isSessionEnded(): boolean {
   return ended;
+}
+
+/** The server's message once it has refused this user as blocked, otherwise null. */
+export function blockedMessage(): string | null {
+  return blocked;
+}
+
+/**
+ * Takes the body of an error (a refused request or a stream's error event) and
+ * notes when it says that the user is blocked. Returns whether it does. The
+ * gateway sends {"error": ...}; retrieval's own errors have it under "detail".
+ */
+export function noteUserBlocked(body: unknown): boolean {
+  const b = body as { error?: unknown; detail?: { error?: unknown } } | null | undefined;
+  const error = (b?.error ?? b?.detail?.error) as { code?: unknown; message?: unknown } | null | undefined;
+  if (error?.code !== 'user_blocked') return false;
+  if (blocked === null) {
+    blocked = typeof error.message === 'string' && error.message ? error.message : BLOCKED_MESSAGE;
+    listeners.forEach(fn => fn());
+  }
+  return true;
+}
+
+/** noteUserBlocked for a response, whose body stays unread for the caller. */
+export async function checkBlocked(res: Response): Promise<void> {
+  if (res.status !== 403) return;
+  try {
+    noteUserBlocked(await res.clone().json());
+  } catch {
+    // Not JSON, so not this refusal.
+  }
 }
 
 export function subscribeSession(onChange: () => void): () => void {
@@ -75,13 +117,23 @@ export function reportApiFailure(failure: ApiFailure | null): void {
   if (!shouldCheckSession({ ended, checking, lastCheckAt, now })) return;
   checking = true;
   lastCheckAt = now;
-  void checkSession().finally(() => { checking = false; });
+  check = checkSession().finally(() => { checking = false; });
+}
+
+/**
+ * Resolves once a check that is under way has its answer, so that a request that
+ * just failed can say why. Not longer than `maxMs`: the auth service may hang too.
+ */
+export function sessionChecked(maxMs = 3000): Promise<void> {
+  if (!checking) return Promise.resolve();
+  return Promise.race([check, new Promise<void>(resolve => { setTimeout(resolve, maxMs); })]);
 }
 
 async function checkSession(): Promise<void> {
   try {
     const res = await fetch(`${AUTH_BASE}/auth/me`, { credentials: 'include' });
     if (res.status === 401) setEnded();
+    else await checkBlocked(res);
   } catch {
     // The auth service cannot be reached either, which says nothing about the session.
   }
@@ -90,7 +142,9 @@ async function checkSession(): Promise<void> {
 /** Test helper, same pattern as the stores' _reset*ForTests. */
 export function _resetSessionForTests(): void {
   ended = false;
+  blocked = null;
   lastCheckAt = Number.NEGATIVE_INFINITY;
   checking = false;
+  check = Promise.resolve();
   listeners.clear();
 }

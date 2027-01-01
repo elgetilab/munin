@@ -23,6 +23,7 @@ default:
   tokens_per_month: 100000000   # 100M weighted tokens/month per user (api_key usage; browser chat is free)
   input_weight: 0.1             # 0 to 1; global only (ignored in overrides); 0.1 when absent
 
+# By address. In embedded mode (docs/EMBEDDING.md) by user key, h-<id>.
 overrides:
   # Admin users bypass the quota (unlimited: true)
   admin@example.org:

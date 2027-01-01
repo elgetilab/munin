@@ -18,7 +18,6 @@ import json
 import logging
 import os
 from typing import Any, Optional, Union
-from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -187,7 +186,7 @@ def persona_placeholders(cfg: Optional[dict] = None) -> dict[str, str]:
     return {
         "{{MUNIN_CLUSTER_NAME}}": cfg["cluster_name"],
         "{{MUNIN_PUBLIC_URL}}": public,
-        "{{MUNIN_PUBLIC_HOST}}": urlparse(public).netloc,
+        "{{MUNIN_PUBLIC_HOST}}": site_config.public_host({"public_url": public}),
     }
 
 

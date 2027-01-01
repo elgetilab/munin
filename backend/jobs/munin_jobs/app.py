@@ -62,6 +62,13 @@ def _user(request: Request) -> tuple[str, str]:
     return key, email
 
 
+def _mail_to(key: str, email: str, before: str) -> str:
+    """Where a job's mail goes. A caller that sends no address keeps the one from
+    before, but not a user from a host (ADR 0016): there none means none, and the
+    old one may be somebody else's by now."""
+    return email if key.startswith("h-") else email or before
+
+
 def _admin_email(request: Request) -> Optional[str]:
     v = (request.headers.get("x-munin-admin-email") or "").strip()
     return v[:320] or None
@@ -667,7 +674,7 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
             limits.check_retained(store, lim, key, cur["input_bytes"] or 0, c)
             seq = c.execute("SELECT COALESCE(MAX(submit_seq), 0) + 1 FROM jobs").fetchone()[0]
             store.transition(c, job_id, "queued", now, expect={"draft"}, submitted_at=iso(now), expires_at=None,
-                             wait_reason=wait, submit_seq=seq, user_email=email or cur["user_email"])
+                             wait_reason=wait, submit_seq=seq, user_email=_mail_to(key, email, cur["user_email"]))
         poller.wake()
         return JSONResponse(broker.job_model(store.get(job_id)).model_dump(mode="json"))
 
@@ -712,7 +719,7 @@ def create_app(config: JobsConfig, backend: SlurmBackend, jobdirs: JobDirs, mail
             raise wrong_state(st, "A job can be run again once it has ended.")
         limits.check_open(store, key)
         lim = lim_for(key)
-        row = await _new_draft(key, email or src["user_email"], name=src["name"], image=src["image"],
+        row = await _new_draft(key, _mail_to(key, email, src["user_email"]), name=src["name"], image=src["image"],
                                entry=src["entry"], args=src["args"],
                                res={k: src[k] for k in ("cpus", "mem_gb", "gpus", "time_min")},
                                notify=bool(src["notify"]), lim=lim, rerun_of=job_id)

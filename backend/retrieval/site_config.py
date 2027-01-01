@@ -6,7 +6,8 @@ group's install quietly linked to, and identified itself as, the reference
 deployment. They all derive from here now.
 
   MUNIN_DOMAIN         the instance's base domain (required by compose)
-  MUNIN_PUBLIC_URL     paper links,           default https://search.<domain>
+  MUNIN_PUBLIC_URL     paper links,           default https://search.<domain>;
+                       in embedded mode the host's address with its path
   MUNIN_SITE_URL       the landing page,      default https://<domain>
   MUNIN_CONTACT_EMAIL  polite-pool mailto,    no default: omitted when unset
   MUNIN_CLUSTER_NAME   named in the prompt,   default "your group's research cluster"
@@ -73,6 +74,13 @@ def bot_user_agent(cfg: dict | None = None, *, kind: str = "api") -> str:
     return f"MuninBot/1.0 ({'; '.join(parts)})" if parts else "MuninBot/1.0"
 
 
+def public_host(cfg: dict | None = None) -> str:
+    """MUNIN_PUBLIC_URL without the scheme: "search.<domain>", or in embedded
+    mode with the path the host has for Munin, "lab.example.edu/munin"."""
+    url = urlparse((cfg or resolve())["public_url"])
+    return url.netloc + url.path if url.netloc else ""
+
+
 def paper_url_pattern(cfg: dict | None = None) -> re.Pattern:
     """Matches a `<public_url>/paper/...` link anywhere in text.
 
@@ -80,8 +88,7 @@ def paper_url_pattern(cfg: dict | None = None) -> re.Pattern:
     to be the literal `search.muninai.org`, which made the audit a silent no-op
     on every other domain.
     """
-    cfg = cfg or resolve()
-    host = urlparse(cfg["public_url"]).netloc
+    host = public_host(cfg)
     if not host:
         # No public URL configured: match nothing rather than everything.
         return re.compile(r"(?!x)x")

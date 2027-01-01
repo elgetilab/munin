@@ -446,6 +446,12 @@ describe('support widget', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('offers a blocked user the address, whose session has ended too', async () => {
+    await open(403);
+    expect(panel().querySelector('.sp-email-info')).not.toBeNull();
+    expect(panel().querySelector('#munin-sp-message')).toBeNull();
+  });
+
   it('offers a signed-out visitor a sign-in that comes back to this page', async () => {
     await open(401);
     const signIn = panel().querySelector<HTMLAnchorElement>('.sp-footer a')!;

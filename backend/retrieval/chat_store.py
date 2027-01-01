@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Schema version of chats.db, kept in PRAGMA user_version (0: before 1.1.0).
 # Raise it with every schema change, together with the migration in init_db.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 CHATS_DB_PATH = os.getenv("CHATS_DB_PATH", "/data/chats.db")
 
 # How long a write waits for another process's lock (the eval instance or a
@@ -350,6 +350,12 @@ async def init_db() -> aiosqlite.Connection:
             PRIMARY KEY (kind, id)
         );
         CREATE INDEX IF NOT EXISTS idx_shared_text_user ON shared_text(user_email);
+
+        -- Schema 6: a copy of the gateway's list of blocked users (user_blocks.py).
+        CREATE TABLE IF NOT EXISTS user_blocks (
+            user_key        TEXT PRIMARY KEY,
+            at              TEXT NOT NULL
+        );
         """
     )
 

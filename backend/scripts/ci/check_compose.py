@@ -92,6 +92,8 @@ MODES = {
     "all (server)": ["--mode", "all", "--domain", "lab.example.edu",
                      "--llm-url", "http://gpu:8000", "--llm-model", "m",
                      "--smtp-host", "smtp.example.edu"],
+    "embedded": ["--mode", "all", "--embedded", "https://lab.example.edu:8443/munin/",
+                 "--llm-url", "http://gpu:8000", "--llm-model", "m"],
     "backend": ["--mode", "backend", "--domain", "lab.example.edu",
                 "--llm-url", "http://gpu:8000", "--llm-model", "m",
                 "--vps-host", "vps.lab.example.edu"],
@@ -101,6 +103,8 @@ MODES = {
 EXPECT = {  # services each mode must bring up, and ones it must not
     "all (laptop)": ({"retrieval", "caddy", "munin-auth", "webui-build"}, set()),
     "all (server)": ({"retrieval", "caddy", "munin-auth"}, set()),
+    "embedded": ({"retrieval", "api-gateway", "sandbox", "pipeline-watcher"},
+                 {"caddy", "munin-auth", "tusd", "hook-service", "webui-build"}),
     "backend": ({"retrieval", "qdrant", "tunnel"}, {"caddy", "munin-auth"}),
     "frontend": ({"caddy", "munin-auth", "api-gateway"}, {"retrieval", "qdrant"}),
 }
@@ -189,7 +193,7 @@ def _check_modes(root: str, files: list, scratch: str) -> None:
                   and not local and any("ghcr.io/elgetilab/" in v.get("image", "")
                                         and v["image"].endswith(":9.9.9") for v in withimg.values()),
                   f"built {sorted(built)}, unbuilt local images {sorted(local)}")
-        if name.startswith("all"):
+        if name.startswith("all") or name == "embedded":
             # Frontend services on the host network listen on fixed host
             # ports that compose does not publish, so it cannot see a clash
             # with a backend port. GROBID's 8070 against the gateway's 8070
@@ -199,6 +203,17 @@ def _check_modes(root: str, files: list, scratch: str) -> None:
             clash = published & set(HOST_NETWORK_PORTS)
             check(f"{name}: no published port collides with a host-network listener",
                   not clash, f"{sorted(clash)}: {[HOST_NETWORK_PORTS[p] for p in clash]}")
+        if name == "embedded":
+            gw, ret = (cfg["services"][s]["environment"] for s in ("api-gateway", "retrieval"))
+            tokens = {gw["MUNIN_HOST_TOKEN"], gw["MUNIN_GATEWAY_TOKEN"], gw["KB_GATE_TOKEN"]}
+            check(f"{name}: gateway and retrieval have what docs/EMBEDDING.md lists",
+                  gw["MUNIN_EMBEDDED"] == "1" and len(tokens) == 3 and all(len(t) >= 32 for t in tokens)
+                  and gw["MUNIN_HOST_ORIGIN"] == "https://lab.example.edu:8443" and not gw["ADMIN_EMAILS"]
+                  and ret["MUNIN_PUBLIC_URL"] == "https://lab.example.edu:8443/munin"
+                  and ret["AUTH_CHECK_ROLE_URL"].endswith(":8070/host/check-role")
+                  and ret["KB_GATE_TOKEN"] == gw["KB_GATE_TOKEN"] and not ret.get("CONTRIBUTORS_SYNC_URL"))
+            check(f"{name}: a gateway that does not start is noticed",
+                  bool(cfg["services"]["api-gateway"].get("healthcheck")))
         if name == "frontend" and peer:
             a = _env_values(peer)
             b = _env_values(os.path.join(work, ".env"))

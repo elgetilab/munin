@@ -26,12 +26,15 @@ WHAT IT ALSO CHECKS
 
 USAGE
     stub_llm.py [--port 8000] [--model NAME] [--strict] [--reply TEXT]
-                [--tool-call 'NAME={"arg": 1}']
+                [--tool-call 'NAME={"arg": 1}'] [--slow WORD]
 
     With --tool-call, the first request of a turn that offers the tool NAME is
     answered with a call of it, and the next one with TEXT plus the tool's
     result. So a turn proves that a tool is offered, runs, and that its result
     comes back.
+
+    With --slow, a streamed answer to a user message that contains WORD takes a
+    minute, one word every half second, so that a test can interrupt it.
 ==============================================================================
 """
 
@@ -137,7 +140,9 @@ class Handler(BaseHTTPRequestHandler):
         message = reply_to(body)
         finish = "tool_calls" if message.get("tool_calls") else "stop"
         if body.get("stream"):
-            self._send_stream(message, finish)
+            asked = [m.get("content") for m in body.get("messages") or [] if m.get("role") == "user"]
+            slow = bool(ARGS.slow and asked and ARGS.slow in json.dumps(asked[-1]))
+            self._send_stream(message, finish, slow)
             return
 
         self._send(200, {
@@ -149,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
         })
 
-    def _send_stream(self, message: dict, finish: str):
+    def _send_stream(self, message: dict, finish: str, slow: bool = False):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -166,6 +171,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         frame({"role": "assistant", "content": ""})
+        for i in range(120 if slow else 0):
+            try:
+                frame({"content": f"word{i} "})
+            except OSError:             # stopped, which is what it is for
+                self.close_connection = True
+                return
+            time.sleep(0.5)
         frame({k: v for k, v in message.items() if k != "role"})
         frame({}, finish=finish)
         self.wfile.write(b"data: [DONE]\n\n")
@@ -183,6 +195,8 @@ def main() -> int:
     ap.add_argument("--reply", default="This is a stub response.")
     ap.add_argument("--tool-call", default="", metavar="NAME=JSON",
                     help="call this tool once per turn when it is offered")
+    ap.add_argument("--slow", default="", metavar="WORD",
+                    help="stream slowly when the last user message contains WORD")
     ap.add_argument("--api-key", default="",
                     help="require 'Authorization: Bearer <key>', like a hosted API")
     ap.add_argument("--strict", action="store_true",

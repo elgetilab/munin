@@ -71,6 +71,20 @@ addresses to account numbers. Without it people see an empty account.
   search them. A chat that used a shared document is answered only by the local model, not by
   the Claude fallback, and stays out of the weekly chat review. The same page lists one's own
   uploads. Needs the auth service, gateway and chat page of the same release.
+- Blocking a user: in the admin page, Users, "Block access" closes Munin for one account, in the
+  browser and through the API. The user is signed out everywhere, running answers and Deep
+  Research stop, and nothing new starts. Running cluster jobs go on, nothing is deleted, and shared
+  documents stay shared. "Unblock" opens it again. Pausing only the API keys works as before.
+  Needs the auth service, gateway, retrieval and chat page of the same release. Older versions
+  do not know blocks: after going back to one, blocked users have access again. Before that, pause
+  their API keys, and to keep them out of the browser delete the account and its row in
+  `whitelist.csv`. Unblock everybody before going back with the gateway alone, or nobody can.
+- Embedded mode, off by default (`MUNIN_EMBEDDED=1` in the gateway): another application signs
+  its people in and passes them on to Munin, and tells it their names, groups and admin rights.
+  [docs/EMBEDDING.md](docs/EMBEDDING.md) says how to build such an application, and
+  [tests/sample_host](tests/sample_host/README.md) is one that CI runs. So far this is the server
+  side; Munin's page under the application's address follows. For new installations only:
+  `scripts/configure.sh --embedded` sets one up.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 - The admin page shows how much of each prompt the model server had in its cache. The figures
@@ -100,6 +114,11 @@ addresses to account numbers. Without it people see an empty account.
 - PDFs uploaded in the chat no longer go through GROBID. Papers still do.
 - The model is no longer told that the text extraction failed for a stored spreadsheet or
   archive.
+- The gateway passes a path on exactly as it checked it. An encoded `?`, or a letter encoded
+  twice, got API keys past the rule that jobs are for the browser only. Control characters in
+  a path are refused with 400.
+- A streamed answer whose connection broke goes on where it was. The gateway dropped
+  `Last-Event-ID`, so it came again from the beginning.
 - The monthly API quota counts input tokens at a tenth (`input_weight` in `quotas.yml`).
 - The gateway keeps its last answer about a key's owner while the login service is down.
 - Cluster installs: the limit for chat history follows the model's context window after
@@ -135,8 +154,12 @@ addresses to account numbers. Without it people see an empty account.
   same policy.
 - **On by default now:** skills (`MUNIN_SKILLS=off` turns them off).
 - **Schema versions:** `chats.db` and `gateway.db` carry one in `PRAGMA user_version`,
-  now 4 for `chats.db` (new tables `pending_actions`, `documents`, `collections`) and 1 for
-  `gateway.db`. The auth database gets a table `group_ids`, a permanent number per group.
+  now 6 for `chats.db` (new tables `pending_actions`, `documents`, `collections`, and one for
+  blocked users) and 3 for `gateway.db` (`user_blocks`, and three for the users of a host). The auth database gets a table
+  `group_ids`, a permanent number per group, and its own copy of the blocked users.
+- **User keys** are `u<id>`, or `h-<id>` in embedded mode, and groups `g<id>` or `hg-<id>`. Code
+  that reads the number out of a key has to accept both. `X-Munin-Email` holds the key for a user
+  without an address, so check for an `@` before sending mail there.
 - **External tools:** `munin_ext.register_tool` needs a `preview` for `effect="external"`.
 - **Update the gateway together with retrieval.** It says whether a request comes from a
   browser (`X-Munin-Auth-Source`); without that, approving and rejecting are refused.

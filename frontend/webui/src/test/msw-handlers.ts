@@ -237,6 +237,7 @@ export const handlers = [
   http.get('/api/usage/admin/activity', () => HttpResponse.json(MOCK_ADMIN_ACTIVITY)),
   http.get('/api/usage/admin', () => HttpResponse.json(MOCK_ADMIN_USAGE)),
   http.get('/api/admin/api-access', () => HttpResponse.json(MOCK_API_ACCESS_SUMMARY)),
+  http.get('/api/admin/user-blocks', () => HttpResponse.json({ users: {} })),
   http.get('/api/admin/api-access/:key', ({ params }) => HttpResponse.json(mockApiAccess({ user_key: params.key }))),
 
   http.get(`${ADMIN}/users`, () => HttpResponse.json({ users: MOCK_ADMIN_USERS })),

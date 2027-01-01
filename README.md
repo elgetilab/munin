@@ -164,6 +164,13 @@ worked example in
 For per-side internals see [`backend/README.md`](backend/README.md) and
 [`frontend/README.md`](frontend/README.md).
 
+### Building on Munin
+
+- Add tools and hooks without changing Munin: [docs/EXTENSIONS.md](docs/EXTENSIONS.md). A
+  whole repo that does this: [tests/sample_edition](tests/sample_edition/README.md).
+- Offer Munin inside an application that has its own login (server side so far):
+  [docs/EMBEDDING.md](docs/EMBEDDING.md).
+
 ### What no install gives you
 
 A fresh install will not reproduce the paper's numbers. Those need the

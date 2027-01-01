@@ -35,6 +35,8 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
+import user_blocks
+
 log = logging.getLogger("api-gateway.munin-code")
 
 _gw = None  # the main module, set by register()
@@ -390,7 +392,8 @@ def register(app: FastAPI, gw) -> None:
 
     @app.on_event("startup")
     async def _start_mirror():
-        if os.environ.get("MUNIN_CODE_MIRROR_DISABLED") == "1":
+        # Embedded mode has no API keys, so no Munin Code either.
+        if os.environ.get("MUNIN_CODE_MIRROR_DISABLED") == "1" or gw.EMBEDDED:
             return
         app.state.munin_code_mirror = asyncio.create_task(mirror_loop())
 
@@ -463,6 +466,17 @@ def register(app: FastAPI, gw) -> None:
             if not row:
                 conn.rollback()
                 return invalid
+            # The one route that knows its user from the body, so the guard in
+            # user_blocks cannot. Refuse, and leave the code unused.
+            try:
+                blocked = user_blocks.is_blocked(conn, row["user_key"].lower())
+            except sqlite3.Error as e:
+                log.error("munin-code: cannot read who is blocked: %s", e)
+                conn.rollback()
+                return user_blocks.unknown_response()
+            if blocked:
+                conn.rollback()
+                return user_blocks.blocked_response()
             # Paused by an admin: refuse, and leave the code unused.
             disabled = conn.execute("SELECT disabled FROM api_access WHERE user_key = ?",
                                     (row["user_key"],)).fetchone()

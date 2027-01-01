@@ -1,8 +1,9 @@
-import { useState, useRef, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
+import { useState, useRef, useEffect, useMemo, forwardRef, useImperativeHandle, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { Persona, PromptSuggestion, TagCatalog, TagChip } from '../lib/types';
 import { uploadDocument, cancelUpload, startDeepResearch } from '../lib/api';
 import type { UploadedDocument } from '../lib/api';
+import { blockedMessage, subscribeSession } from '../lib/session';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { useChatStore } from '../stores/chatStore';
 import { useDeepResearchStore } from '../stores/deepResearchStore';
@@ -255,6 +256,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const actionRunning = useChatStore(s => s.actionsPoll);
   const deciding = useChatStore(s => s.decidingAction !== null);
   const unsent = useChatStore(s => s.unsent);
+  // SessionNotice says it, once.
+  const blocked = useSyncExternalStore(subscribeSession, blockedMessage) !== null;
   // A running job blocks starting another and (via researchActive) the composer.
   const drActive = researchActive;
   const drQueued = useDeepResearchStore(s => s.job?.status === 'queued');
@@ -924,7 +927,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         )}
 
         {/* Image error */}
-        {imageError && (
+        {imageError && !blocked && (
           <div className="px-5 pt-2 text-xs text-error short-landscape:order-first short-landscape:basis-full short-landscape:px-4">{imageError}</div>
         )}
 

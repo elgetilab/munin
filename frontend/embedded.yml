@@ -1,0 +1,24 @@
+# Munin inside another application (docs/EMBEDDING.md). `configure.sh --embedded`
+# puts this file into COMPOSE_FILE in .env. The host application has the login and
+# the web server, so of the frontend only the gateway is left: these four are in a
+# profile that nothing turns on, and plain `docker compose up -d` and
+# scripts/upgrade.sh leave them alone.
+services:
+  caddy:
+    profiles: [own-login]
+  munin-auth:
+    profiles: [own-login]
+  tusd:
+    profiles: [own-login]
+  hook-service:
+    profiles: [own-login]
+
+  # So that `docker compose up -d --wait api-gateway` fails when a setting is
+  # wrong. Without it the container restarts for ever and `up` reports success.
+  api-gateway:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8070/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

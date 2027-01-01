@@ -316,6 +316,9 @@ class Broker:
         """Mail exactly when this transition set notified_at."""
         if before.get("notified_at") or not after.get("notified_at"):
             return
+        if not after["user_email"]:     # a host's user may have none
+            log.info("no mail for job %s: its owner has no address", after["id"])
+            return
         subject, body = end_mail(self.cfg, after)
         try:
             self.mailer.send(after["user_email"], subject, body)

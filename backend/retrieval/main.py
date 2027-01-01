@@ -125,6 +125,18 @@ app = FastAPI(
     version="1.0.0"
 )
 
+# A blocked user is refused (user_blocks.py). Added first, so it runs last: after
+# the identity was found to come from the gateway.
+import user_blocks  # noqa: E402
+app.add_middleware(user_blocks.BlockGuard)
+
+
+@app.exception_handler(user_blocks.AccessBlocked)
+async def _access_blocked(_request: Request, _exc: user_blocks.AccessBlocked) -> JSONResponse:
+    """Blocked since the request came in."""
+    return JSONResponse(user_blocks.error_body(), status_code=403)
+
+
 # run_python kernels live in the sandbox container, which shares sandbox-net
 # with us; refuse its address so a kernel cannot call this API as any user.
 from sandbox_peer_guard import SandboxPeerGuard  # noqa: E402
@@ -133,7 +145,7 @@ app.add_middleware(SandboxPeerGuard)
 # Forwarded identity must come with the gateway's token when one is configured
 # (MUNIN_GATEWAY_TOKEN); see gateway_token_guard.py.
 from gateway_token_guard import GatewayTokenGuard  # noqa: E402
-from user_key import request_user_key  # noqa: E402
+from user_key import request_user_key, role_subject  # noqa: E402
 import safeguard  # noqa: E402
 app.add_middleware(GatewayTokenGuard)
 
@@ -167,6 +179,10 @@ import action_store  # noqa: E402
 import turn_runner  # noqa: E402
 from action_routes import router as action_router  # noqa: E402
 app.include_router(action_router)
+
+# The gateway's list of blocked users (ADR 0016). Not under /api, see there.
+from user_block_routes import router as user_block_router  # noqa: E402
+app.include_router(user_block_router)
 
 # Expose Prometheus /metrics on the same FastAPI app (P1 #12). Caddy
 # only proxies /api/* and /paper/* externally, so /metrics is naturally
@@ -1558,7 +1574,8 @@ async def _raw_chat_proxy(
     if not wants_stream:
         # Simple JSON round-trip; external client didn't ask to stream.
         try:
-            r = await client.post(endpoint, json=forward, headers=LLM_HEADERS)
+            # As a task of the user: nothing else ends it when the client is gone.
+            r = await user_blocks.run(user_email, client.post(endpoint, json=forward, headers=LLM_HEADERS))
             # Safety net: if vLLM still rejects for context length despite the
             # preemptive clamp, halve max_tokens and retry. Any other error
             # passes straight through with vLLM's message and status intact.
@@ -1567,7 +1584,8 @@ async def _raw_chat_proxy(
                    and retries < _RAW_MAX_REFIT_RETRIES
                    and _halve_for_retry(forward)):
                 retries += 1
-                r = await client.post(endpoint, json=forward, headers=LLM_HEADERS)
+                r = await user_blocks.run(
+                    user_email, client.post(endpoint, json=forward, headers=LLM_HEADERS))
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             # vLLM is not listening: the nightly window, or an unplanned
             # outage. Deliberately narrow -- a ReadTimeout means vLLM IS up
@@ -1601,7 +1619,10 @@ async def _raw_chat_proxy(
         )
 
     try:
-        upstream = await _open_upstream()
+        upstream = await user_blocks.run(user_email, _open_upstream())
+    except user_blocks.AccessBlocked:
+        await client.aclose()
+        raise
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
         # Same guard as the non-streaming branch above. This one also leaked
         # the httpx client on the way out, since nothing closed it when the
@@ -1618,7 +1639,11 @@ async def _raw_chat_proxy(
                 and retries < _RAW_MAX_REFIT_RETRIES
                 and _halve_for_retry(forward)):
             retries += 1
-            upstream = await _open_upstream()
+            try:
+                upstream = await user_blocks.run(user_email, _open_upstream())
+            except user_blocks.AccessBlocked:
+                await client.aclose()
+                raise
             continue
         await client.aclose()
         return Response(
@@ -1631,6 +1656,8 @@ async def _raw_chat_proxy(
         tail = b""   # the usage chunk is the last one before [DONE]
         try:
             async for chunk in upstream.aiter_raw():
+                if user_blocks.is_blocked(user_email):
+                    return
                 if chunk:
                     tail = (tail + chunk)[-4096:]
                     yield chunk
@@ -1966,7 +1993,8 @@ async def api_chat_completions(request: Request):
         try:
             await action_store.user_moves_on(
                 conversation_id, user_email, replace_from,
-                lambda: action_runner.is_busy(user_email, conversation_id))
+                # Asked inside the transaction: a user blocked meanwhile loses nothing.
+                lambda: user_blocks.check(user_email) or action_runner.is_busy(user_email, conversation_id))
         except action_store.ActionRunning:
             raise action_routes.fail(409, "action_running", action_routes.ACTION_RUNNING)
         except action_store.MessageNotFound:
@@ -1983,9 +2011,7 @@ async def api_chat_completions(request: Request):
     # still gets its answer persisted. A WiFi blip or browser refresh
     # resumes the in-flight turn via GET /api/chat/completions/resume;
     # explicit cancellation is POST /api/chat/completions/{id}/cancel.
-    stream = turn_runner.start_turn(
-        user_email=user_email,
-        conversation_id=conversation_id,
+    turn = dict(
         persona_id=persona_id,
         user_message=user_message,
         rag_config=rag_config,
@@ -1996,6 +2022,14 @@ async def api_chat_completions(request: Request):
         query_tags=query_tags,
         voice=voice,
     )
+    try:
+        stream = turn_runner.start_turn(user_email=user_email, conversation_id=conversation_id, **turn)
+    except user_blocks.AccessBlocked:
+        # Blocked while the deletion above was written: the question it took
+        # away must not be gone. Otherwise nothing has changed.
+        if replace_from is not None:
+            await turn_runner.end_blocked(conversation_id, user_email, turn)
+        raise
 
     return EventSourceResponse(
         stream_registry_module.serve_stream(stream),
@@ -4629,6 +4663,7 @@ async def startup():
                 by_address)
     except Exception:
         logger.exception("Failed to initialize chat store")
+    await user_blocks.load()
 
     # Records for documents from before the table. The start does not wait: a
     # document without a record belongs to whoever it belonged to before.
@@ -4755,29 +4790,29 @@ async def startup():
 # ============================================================================
 # Forwards PromQL queries from the webui Admin panel -> Metrics tab to
 # the Prometheus container next door. Gated by checking that the
-# caller's X-Munin-Email (set by Caddy forward-auth) has role=admin
-# via auth.muninai.org/admin/check-role. See metrics_proxy.py for the
+# caller (user_key.role_subject) has role=admin via the auth service's
+# /admin/check-role. See metrics_proxy.py for the
 # wire details.
 
 
 async def _require_admin_email(request: Request) -> str:
-    """Resolve X-Munin-Email and verify admin role. Returns the email
-    on success; raises HTTPException on missing header / unknown user /
+    """Verify that the caller has the admin role. Returns the user key, or
+    the address of a caller without one, on success; raises HTTPException on missing header / unknown user /
     non-admin role / proxy not configured."""
     if not metrics_proxy.is_configured():
         raise HTTPException(
             status_code=503,
             detail={"error": {"message": "Metrics proxy not configured (KB_GATE_TOKEN unset)"}},
         )
-    email = (request.headers.get("X-Munin-Email") or "").strip().lower()
-    if not email:
+    subject = role_subject(request.headers)
+    if not subject:
         raise HTTPException(
             status_code=401,
-            detail={"error": {"message": "Missing X-Munin-Email header"}},
+            detail={"error": {"message": "Missing X-Munin-User or X-Munin-Email header"}},
         )
     try:
         async with httpx.AsyncClient() as client:
-            role = await metrics_proxy.lookup_role(client, email)
+            role = await metrics_proxy.lookup_role(client, subject)
     except httpx.HTTPError as e:
         raise HTTPException(
             status_code=502,
@@ -4788,7 +4823,7 @@ async def _require_admin_email(request: Request) -> str:
             status_code=403,
             detail={"error": {"message": "Admin role required"}},
         )
-    return email
+    return subject
 
 
 # Weekly chat review, read-only (review_routes.py; REVIEW-LOOP-PLAN.md).

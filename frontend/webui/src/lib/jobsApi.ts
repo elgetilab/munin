@@ -10,7 +10,7 @@
  */
 
 import { apiFetch, errorMessage } from './api';
-import { classifyApiFailure, reportApiFailure } from './session';
+import { classifyApiFailure, noteUserBlocked, reportApiFailure } from './session';
 import { UPLOAD_CHUNK_BYTES } from './jobsTypes';
 import type {
   AdminJob, AdminJobList, AdminJobsStatus, ClusterLoad, CreateJobRequest, DeleteFileResult, Job, JobFileList,
@@ -218,6 +218,7 @@ function putChunk(url: string, body: Blob, onLoaded: (loaded: number) => void, s
         /* not JSON */
       }
       reportApiFailure(classifyApiFailure({ status: xhr.status }));
+      noteUserBlocked(parsed);
       if (xhr.status >= 200 && xhr.status < 300) resolve(parsed as UploadResult);
       else reject(jobsError(xhr.status, parsed));
     };

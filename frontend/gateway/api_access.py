@@ -144,7 +144,8 @@ def quota(conn: sqlite3.Connection, user_key: str, email: str, now: datetime | N
     month = month_label(now)
     row = _row(conn, user_key)
     mode = limit_mode(row)
-    yaml_q = _gw.get_user_quotas(email)
+    # In embedded mode the host decides who has which address, so it lifts no limit.
+    yaml_q = _gw.get_user_quotas(user_key if _gw.EMBEDDED else email)
 
     if mode == "unlimited":
         base = None
@@ -231,7 +232,7 @@ def _valid_key(user_key: str) -> bool:
 
 async def _address(conn: sqlite3.Connection, user_key: str, hint: str | None) -> str:
     """The user's address, for the quotas.yml override lookup."""
-    if not _gw._USER_KEY_RE.match(user_key):
+    if not _gw.EMBEDDED and not _gw._USER_KEY_RE.match(user_key):
         return user_key
     owner = await _gw.resolve_key_owner(user_key)
     if owner and owner.email != user_key:

@@ -8,7 +8,6 @@ Each tool has:
 """
 
 import os
-from urllib.parse import urlparse
 
 import doc_index
 import search_gather
@@ -17,7 +16,7 @@ import skills
 
 # The paper host the model is told never to construct links on. Rendered from
 # MUNIN_PUBLIC_URL so the reference deployment's text is unchanged.
-_PAPER_HOST = urlparse(site_config.PUBLIC_URL).netloc or "search.<your-domain>"
+_PAPER_HOST = site_config.public_host() or "search.<your-domain>"
 
 # P1 #7 — deferred tool schema. Only CORE_TOOLS ship in the vLLM `tools`
 # array by default; everything else is discoverable at runtime via

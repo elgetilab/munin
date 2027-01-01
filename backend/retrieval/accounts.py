@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -16,15 +15,13 @@ from typing import Optional
 import httpx
 
 import metrics_proxy
+from user_key import GROUP_KEY, USER_KEY
 
 logger = logging.getLogger(__name__)
 
 KEEP_S = 60.0           # so long a changed membership can take to arrive here
 KEEP_FAILURE_S = 10.0   # not every document call waits for an auth service that is down
 TIMEOUT_S = 3.0
-
-USER_KEY = re.compile(r"u[1-9]\d*")
-GROUP_KEY = re.compile(r"g[1-9]\d*")
 
 
 class Unavailable(Exception):
@@ -76,7 +73,9 @@ async def _ask(key: str) -> object:
     try:
         answer: object = await _fetch(key)
     except Exception as e:
-        logger.warning("the auth service did not say who %s is: %s", key, type(e).__name__)
+        # With the address: a wrong AUTH_CHECK_ROLE_URL shows only here.
+        logger.warning("the auth service (%s) did not say who %s is: %s", metrics_proxy._AUTH_CHECK_ROLE_URL,
+                       key, e if isinstance(e, Unavailable) else type(e).__name__)
         answer = Unavailable(str(e))
     keep = KEEP_FAILURE_S if isinstance(answer, Unavailable) else KEEP_S
     if len(_known) > 5000:
@@ -111,7 +110,8 @@ async def find(address: str) -> Optional[Account]:
     except Unavailable:
         raise
     except Exception as e:
-        logger.warning("the auth service did not look up an address: %s", type(e).__name__)
+        logger.warning("the auth service (%s) did not look up an address: %s", metrics_proxy._AUTH_CHECK_ROLE_URL,
+                       type(e).__name__)
         raise Unavailable(type(e).__name__) from None
 
 

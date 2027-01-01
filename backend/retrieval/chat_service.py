@@ -26,6 +26,7 @@ import contextlib
 import contextvars
 import json
 import logging
+import mimetypes
 import os
 import re
 import time
@@ -51,6 +52,7 @@ import vision
 import doc_outline
 import outside_text
 import own_model
+import user_blocks
 import site_config
 from database import VLLM_MODEL_NAME, reasoning_effort_fields, thinking_budget_fields
 import database
@@ -2387,6 +2389,70 @@ def _record_tool_result_urls(
     bucket.update(_extract_urls(result) - _extract_urls(arguments))
 
 
+async def _write_whole(write) -> tuple[Any, Optional[asyncio.CancelledError]]:
+    """Await one database write to its end even when the turn is cancelled
+    meanwhile: (its result, the cancellation for the caller to raise). Cut off
+    during the commit it could be saved, and saved a second time on the way out."""
+    task, stopped = asyncio.ensure_future(write), None
+    while True:         # a block can be repeated, so more than one cancellation
+        try:
+            return await asyncio.shield(task), stopped
+        except asyncio.CancelledError as again:
+            if task.cancelled():
+                raise
+            stopped = again
+
+
+async def keep_question(conversation_id: Optional[str], user_email: str, turn: dict) -> Optional[str]:
+    """Store the question of a turn (the arguments of stream_chat_completion) that
+    was stopped before it did so itself: what was typed, and which files were
+    attached, without reading them. Returns the chat, a new one if the turn had none yet."""
+    import document_access  # lazy, as in _resolve_user_content_images
+    import document_store
+    content, persona = turn["user_message"].get("content", ""), turn.get("persona_id")
+    if conversation_id is None:
+        created = await chat_store.create_conversation(
+            user_email, persona or persona_module.AUTO_PERSONA_ID, title=None,
+            default_tags=_normalize_query_tags(turn.get("query_tags")))
+        conversation_id = created["id"]
+        if turn.get("file_into_project_id"):
+            await project_store.file_conversation(
+                project_id=turn["file_into_project_id"], conversation_id=conversation_id, user_email=user_email)
+    elif await chat_store.get_conversation(conversation_id, user_email) is None:
+        return None
+    attachments = []
+    for block in content if isinstance(content, list) else ():
+        if not isinstance(block, dict):
+            continue
+        url = (block.get("image_url") or {}).get("url") or ""
+        doc_id, name, source = block.get("document_id"), block.get("filename"), "document"
+        try:
+            if url.startswith("data:image/"):
+                data, subtype = vision.parse_inline_data_url(url)
+                doc = await document_store.upload_document(
+                    filename=f"pasted-{uuid.uuid4().hex[:8]}.{subtype}", file_bytes=data,
+                    user_email=user_email, conversation_id=conversation_id)
+                doc_id, name, source = doc["document_id"], doc["filename"], "inline"
+            elif url.startswith("document:"):
+                doc_id = url.removeprefix("document:")
+                name = (await document_access.for_model(user_email, [doc_id]))[doc_id].filename
+        except Exception as exc:        # the text is worth keeping without it
+            logger.warning("an attachment of a stopped turn was not kept: %s", exc)
+            continue
+        if doc_id:
+            name = name or doc_id
+            attachments.append({
+                "document_id": doc_id, "filename": name, "source": source,
+                "content_type": block.get("content_type") or mimetypes.guess_type(name)[0]
+                or "application/octet-stream",
+                **({"kind": "data"} if document_store.is_data_file(name) else {})})
+    await chat_store.add_message(
+        conversation_id=conversation_id, role="user", content=content_text(content),
+        attachments=attachments or None,
+        persona=None if persona in ("", "auto", persona_module.AUTO_PERSONA_ID) else persona)
+    return conversation_id
+
+
 def apply_stream_error_marker(final_content: str, error_message: str) -> str:
     """
     Append a stream-interrupted marker to the assistant content that will be
@@ -3201,6 +3267,7 @@ async def stream_chat_completion(
     # --- 1. Resolve the conversation ---
     is_new = False
     conversation: Optional[dict]
+    _reg_stream = stream_registry.registry.get(stream_id) if stream_id else None
     if ephemeral:
         # Synthesise an in-memory conversation. History comes from the
         # request body (frontend echoes prior turns) since nothing is stored.
@@ -3237,13 +3304,23 @@ async def stream_chat_completion(
         # conversation's default_tags so future turns that omit `tags`
         # still get scoped. `normalized_tags` may be None here — in
         # that case nothing is persisted and default_tags stays NULL.
-        created = await chat_store.create_conversation(
+        created, _stopped = await _write_whole(chat_store.create_conversation(
             user_email,
             stored_persona_id,   # user-facing identity (munin/profile), NOT the
                                  # routed profile, so reopening re-routes per turn
             title=None,
             default_tags=normalized_tags,
-        )
+        ))
+        # Background turns: backfill the registry stream's conversation_id.
+        # For a NEW conversation the Stream was constructed before this id
+        # existed (the POST body has none), so without this the
+        # `active_stream` / `generating` lookups never match first-message
+        # turns: exactly the close-tab-on-first-question case. At once, so
+        # that a turn stopped from here on knows its chat.
+        if _reg_stream is not None and _reg_stream.conversation_id is None:
+            _reg_stream.conversation_id = created["id"]
+        if _stopped:
+            raise _stopped
         conversation = await chat_store.get_conversation(created["id"], user_email)
         is_new = True
         # §21: if the caller asked to file this brand-new conversation
@@ -3270,17 +3347,6 @@ async def stream_chat_completion(
     current_conversation_id.set(conversation["id"])
     await own_model.begin(conversation["id"], user_email,
                           has_history=any(m.get("role") != "user" for m in conversation.get("messages") or []))
-
-    # Background turns: backfill the registry stream's conversation_id.
-    # For a NEW conversation the Stream was constructed before this id
-    # existed (the POST body has none), so without this the
-    # `active_stream` / `generating` lookups never match first-message
-    # turns — exactly the close-tab-on-first-question case. Ephemeral
-    # ids are synthetic and never queried, skip them.
-    if stream_id and not ephemeral:
-        _reg_stream = stream_registry.registry.get(stream_id)
-        if _reg_stream is not None and _reg_stream.conversation_id is None:
-            _reg_stream.conversation_id = conversation["id"]
 
     # §28 follow-up: fold conversation default_tags into effective_tags.
     # Body tags (when present) win; otherwise inherit the persisted
@@ -3368,13 +3434,17 @@ async def stream_chat_completion(
             if m["index_in_conversation"] < saved_message["index_in_conversation"]]
         new_msg = {"role": "user", "content": chat_context._augment_with_attachments(saved_message)}
     elif not ephemeral:
-        _saved_user = await chat_store.add_message(
+        _saved_user, _stopped = await _write_whole(chat_store.add_message(
             conversation_id=conversation["id"],
             role="user",
             content=persisted_text,
             attachments=user_attachments or None,
             persona=persona_id,
-        )
+        ))
+        if _reg_stream is not None:
+            _reg_stream.question_saved = True
+        if _stopped:
+            raise _stopped
         if _saved_user:  # a test stub may return nothing
             saved_ids["user"] = _saved_user["id"]
             await action_store.withdraw_pending(conversation["id"], user_email)
@@ -4592,10 +4662,10 @@ async def stream_chat_completion(
                 persona=persona_id,
             )
             _actions: list[dict] = []
-            _asked = None
+            _asked = _stopped = None
             if asked_user:
-                _asked = await action_store.save_answer(
-                    action_scope.held, user_key=user_email, asked_by=saved_ids.get("user"), message=_reply)
+                _asked, _stopped = await _write_whole(action_store.save_answer(
+                    action_scope.held, user_key=user_email, asked_by=saved_ids.get("user"), message=_reply))
             if _asked:
                 _saved_reply, _actions = _asked
             else:
@@ -4606,10 +4676,15 @@ async def stream_chat_completion(
                         final_content, final_tool_calls, action_scope.held,
                         "you wrote something else before you were asked.")
                     yield _sse("answer_revised", {"content": final_content})
-                _saved_reply = await chat_store.add_message(**_reply)
+                if _stopped is None:
+                    _saved_reply, _stopped = await _write_whole(chat_store.add_message(**_reply))
+                else:
+                    raise _stopped
             if _saved_reply:  # a test stub may return nothing
                 saved_ids["assistant"] = _saved_reply["id"]
             assistant_persisted = True
+            if _stopped:
+                raise _stopped
             if _actions:
                 yield _sse("action_pending", {"actions": [action_store.view(r) for r in _actions]})
 
@@ -4735,11 +4810,13 @@ async def stream_chat_completion(
             and conversation_id
             and user_email
         ):
-            asyncio.create_task(
-                chat_context._maybe_precompact(conversation_id, user_email,
-                                               schema_tokens=turn_schema_tokens),
-                name=f"precompact-{conversation_id[:8]}",
-            )
+            with contextlib.suppress(user_blocks.AccessBlocked):
+                user_blocks.start(
+                    user_email,
+                    chat_context._maybe_precompact(conversation_id, user_email,
+                                                   schema_tokens=turn_schema_tokens),
+                    name=f"precompact-{conversation_id[:8]}",
+                )
     finally:
         # Save-always (chat 3951063c, 2026-05-08): the assistant turn
         # MUST be persisted even if the consumer disconnected (yielding

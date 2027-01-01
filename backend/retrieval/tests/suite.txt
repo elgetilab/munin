@@ -45,6 +45,7 @@ test_claim_audit.py                      hermetic        pytest
 test_code_repair.py                      hermetic        pytest
 test_decides_model.py                    hermetic        pytest
 test_extensions.py                       hermetic
+test_host_users.py                       hermetic
 test_inner_loop.py                       hermetic        pytest
 test_jobs_routes.py                      hermetic        pytest
 test_llm_roles.py                        hermetic        pytest
@@ -175,6 +176,7 @@ test_upload_cancel.py                    hermetic
 test_upload_doi_hint.py                  hermetic
 test_url_guard.py                        hermetic
 test_usage_models.py                     hermetic        pytest
+test_user_blocks.py                      hermetic
 test_user_key.py                         hermetic  pytest
 test_usage_tracking.py                   hermetic
 test_vision_synthesis.py                 hermetic
