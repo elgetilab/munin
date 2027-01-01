@@ -5,12 +5,15 @@ without MUNIN_EMBEDDED.
 import asyncio
 import json
 import logging
+import re
 import sqlite3
+from pathlib import Path
 
 import httpx
 import pytest
 
 import host_login
+import host_page
 
 from .test_user_blocks import (AUTH_TOKEN, BLOCKED, GATEWAY_TOKEN, RAW, add_key, calls, no_backend,  # noqa: F401
                                set_block, until, world)
@@ -19,7 +22,7 @@ TOKEN, NEXT = "h" * 40, "n" * 40
 ORIGIN = "https://lab.example.edu"
 ENV = {"MUNIN_EMBEDDED": "1", "MUNIN_HOST_TOKEN": TOKEN, "MUNIN_HOST_TOKEN_NEXT": NEXT,
        "MUNIN_HOST_ORIGIN": f"{ORIGIN}, http://localhost:3000",
-       "MUNIN_GATEWAY_TOKEN": GATEWAY_TOKEN, "KB_GATE_TOKEN": AUTH_TOKEN}
+       "MUNIN_PUBLIC_URL": f"{ORIGIN}/munin", "MUNIN_GATEWAY_TOKEN": GATEWAY_TOKEN, "KB_GATE_TOKEN": AUTH_TOKEN}
 HOST = {"X-Munin-Host-Token": TOKEN}
 ROLE = {"Authorization": f"Bearer {AUTH_TOKEN}"}
 
@@ -88,6 +91,23 @@ def code(r):
     ({"MUNIN_HOST_ORIGIN": "lab.example.edu"}, "scheme"),
     ({"MUNIN_HOST_ORIGIN": f"{ORIGIN},*"}, "not an origin"),
     ({"MUNIN_EMBEDDED": "ja"}, "MUNIN_EMBEDDED"),
+    ({"MUNIN_PUBLIC_URL": ""}, "MUNIN_PUBLIC_URL"),
+    ({"MUNIN_PUBLIC_URL": ORIGIN}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}/"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": "/munin"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}//evil.example/munin"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}/munin//"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}/a/../munin"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f'{ORIGIN}/mu"nin'}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}/munin?x=1"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}/munin\n/x"}, "the path for Munin"),
+    # Retrieval puts the setting in front of its links as it is.
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN} /munin"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}\n/munin"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}\u00a0/munin"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": "https://other.example.edu/munin"}, "not one of the addresses"),
+    ({"MUNIN_PUBLIC_URL": "http://lab.example.edu/munin"}, "not one of the addresses"),
+    ({"MUNIN_PUBLIC_URL": "https://me:pw@lab.example.edu/munin"}, "MUNIN_PUBLIC_URL: .* is not an origin"),
 ])
 def test_does_not_start_and_says_why(change, says):
     with pytest.raises(ValueError, match=says) as e:
@@ -104,11 +124,14 @@ def test_the_gateway_itself_stops(gw_env, monkeypatch):
 
 def test_settings():
     s = host_login.load({**ENV, "MUNIN_HOST_ORIGIN": "https://Lab.example.edu:443, http://[::1]:8080,http://a:80"})
+    assert s.base == "/munin/"
     assert s.origins == {"https://lab.example.edu", "http://[::1]:8080", "http://a"}
     assert s.tokens == (TOKEN.encode(), NEXT.encode())
     assert TOKEN not in repr(s)
     assert len(host_login.load({**ENV, "MUNIN_HOST_TOKEN_NEXT": ""}).tokens) == 1
     assert host_login.load({**ENV, "MUNIN_EMBEDDED": "0"}) is None
+    for url, base in (("HTTPS://LAB.example.edu:443/Apps/ai.v2/", "/Apps/ai.v2/"), ("http://localhost:3000/m", "/m/")):
+        assert host_login.load({**ENV, "MUNIN_PUBLIC_URL": url}).base == base
 
 
 def test_a_second_secret_is_mentioned_at_the_start(gw_env, monkeypatch, caplog):
@@ -408,6 +431,66 @@ def test_check_role_is_for_retrieval_only(client):
     assert code(client.get("/host/users/ada", headers=ROLE)) == (401, "host_required")
 
 
+def test_who_am_i_has_munin_auths_form(client, seen):
+    put(client, name="Zoë 李", email="Zoe@example.org", admin=True)
+    put(client, "bob", name="Bob")
+    r = client.get("/auth/me", headers={**user(), "X-Munin-User": "h-bob"})
+    assert (r.status_code, r.headers["cache-control"]) == (200, "no-store")
+    assert r.json() == {"email": "zoe@example.org", "login_email": "zoe@example.org", "user": "h-ada", "name": "Zoë 李",
+                        "full_name": "Zoë 李", "nickname": "", "avatar": ""}
+    bob = client.get("/auth/me", headers=user("bob")).json()
+    assert (bob["user"], bob["email"], bob["login_email"]) == ("h-bob", "", "")
+    # The same fields as munin-auth, read from its source: it cannot be imported here.
+    source = (Path(__file__).parents[2] / "auth/main.py").read_text(encoding="utf-8")
+    answer = source.split('@app.get("/auth/me")')[1].split("return JSONResponse({\n")[1].split("})")[0]
+    assert re.findall(r'^ +"(\w+)":', answer, re.M) == list(bob)
+    for method in ("HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+        assert client.request(method, "/auth/me", headers=user()).status_code == 404, method
+    for path in ("/auth", "/auth/", "/auth/check", "/auth/me/", "/auth/me/x", "/auth/emails", "/login", "/logout"):
+        assert client.get(path, headers=user(), follow_redirects=False).status_code == 404, path
+    assert code(client.get("/auth/me")) == (401, "host_required")
+    assert code(client.get("/auth/me", headers=user("eve"))) == (403, "unknown_user")
+    assert seen == []
+
+
+def test_admins_see_everybody(client, gw_env, seen, monkeypatch):
+    put(client, "root", name="root", admin=True)
+    put(client, "a1", name="Émile", email="e@example.org", groups=[{"id": "z", "name": "Zoo"}, {"id": "b", "name": "Büro"}])
+    put(client, "a2", name="anna")
+    put(client, "a0", name="Anna")
+    set_block(gw_env, "h-a2")
+
+    def ask(**params):
+        r = client.get("/api/admin/host-users", headers=user("root"), params=params)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+        return [u["key"] for u in r.json()["users"]], r.json()["total"]
+    assert ask() == (["h-a0", "h-a2", "h-root", "h-a1"], 4)
+    assert ask(limit=2) == (["h-a0", "h-a2"], 4)
+    assert ask(limit=2, offset=3) == (["h-a1"], 4)
+    assert ask(offset=9) == ([], 4)
+    assert ask(q=" ANNA ", limit=1) == (["h-a0"], 2)
+    for q in ("émile", "e@EXAMPLE", "h-a1", "büro"):
+        assert ask(q=q) == (["h-a1"], 1), q
+    assert ask(q="%") == ([], 0)
+    users = {u["key"]: u for u in client.get("/api/admin/host-users", headers=user("root")).json()["users"]}
+    one = users["h-a1"]
+    assert one.pop("created_at") and one.pop("updated_at")
+    assert one == {"key": "h-a1", "name": "Émile", "email": "e@example.org", "groups": ["Zoo", "Büro"],
+                   "admin": False, "blocked": False}
+    assert users["h-a2"]["blocked"] is True and users["h-a2"]["email"] is None and users["h-root"]["admin"] is True
+    for bad in ({"limit": "0"}, {"limit": "-1"}, {"limit": "x"}, {"offset": "-1"}, {"limit": ""}):
+        r = client.get("/api/admin/host-users", headers=user("root"), params=bad)
+        assert code(r) == (400, "invalid_request"), bad
+    assert code(client.get("/api/admin/host-users", headers=user("a1"))) == (403, "forbidden")
+    assert code(client.get("/api/admin/host-users")) == (401, "host_required")
+
+    def broken():
+        raise sqlite3.OperationalError("disk I/O error")
+    monkeypatch.setattr(host_login, "everybody", broken)
+    assert code(client.get("/api/admin/host-users", headers=user("root"))) == (503, "directory_unavailable")
+    assert seen == []
+
+
 # ── Blocking ─────────────────────────────────────────────────────────────────
 
 def test_blocked_user_is_refused_on_every_route(client, gw_env, seen):
@@ -416,7 +499,7 @@ def test_blocked_user_is_refused_on_every_route(client, gw_env, seen):
     for public in (False, True):
         for method, path in calls(gw_env.app, public=public):
             if path in ("/health", "/api/system") or path.startswith("/host") or \
-                    host_login._under(path, *host_login.REFUSED):
+                    host_login._under(path, *host_login.REFUSED) or host_page.is_file(path):
                 continue
             assert client.request(method, path, headers=user()).json() == BLOCKED, (method, path)
     assert seen == []

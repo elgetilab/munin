@@ -13,9 +13,17 @@ services:
   hook-service:
     profiles: [own-login]
 
-  # So that `docker compose up -d --wait api-gateway` fails when a setting is
-  # wrong. Without it the container restarts for ever and `up` reports success.
   api-gateway:
+    # The page, which Caddy serves otherwise: the build of webui-build, the files
+    # beside it, and the policy from the one place that has it. Folders, because a
+    # single mounted file stays the old one when it is replaced. The page may
+    # arrive later than the gateway starts.
+    volumes:
+      - ${MUNIN_FRONTEND_SRC:-.}/static/chat:/srv/munin/chat:ro
+      - ${MUNIN_FRONTEND_SRC:-.}/static/shared:/srv/munin/shared:ro
+      - ${MUNIN_FRONTEND_SRC:-.}/caddy:/srv/munin/caddy:ro
+    # So that `docker compose up -d --wait api-gateway` fails when a setting is
+    # wrong. Without it the container restarts for ever and `up` reports success.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8070/health', timeout=3)"]
       interval: 10s

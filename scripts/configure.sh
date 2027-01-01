@@ -140,7 +140,7 @@ ask MODE "Install mode (all / backend / frontend)" "all"
 case "$MODE" in all|backend|frontend) ;; *) die "--mode must be all, backend or frontend" ;; esac
 if [ -n "$EMBEDDED" ]; then
     [ "$MODE" = all ] || die "--embedded needs --mode all (for two machines see docs/EMBEDDING.md)"
-    [[ "$EMBEDDED" =~ ^(https?://([A-Za-z0-9.-]+)(:[0-9]+)?)(/[A-Za-z0-9._~/-]*[A-Za-z0-9._~-])/?$ ]] \
+    [[ "$EMBEDDED" =~ ^(https?://([A-Za-z0-9.-]+)(:[0-9]+)?)((/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)/?$ ]] \
         || die "--embedded needs the application's address with the path for Munin, like https://lab.example.edu/munin"
     HOST_ORIGIN=${BASH_REMATCH[1]} EMBEDDED="${BASH_REMATCH[1]}${BASH_REMATCH[4]}"
     DOMAIN=${DOMAIN:-${BASH_REMATCH[2]}}
@@ -253,7 +253,7 @@ case "$MODE" in
 esac
 if [ -n "$EMBEDDED" ]; then
     FILES="$FILES:frontend/embedded.yml"
-    PROFILES="rag,pipeline,monitoring"
+    PROFILES="rag,pipeline,monitoring,webui"
 fi
 TUNNEL_KEY="$RT/config/tunnel/id_ed25519"
 if [ "$MODE" = backend ] && [ -n "$VPS_HOST" ]; then
