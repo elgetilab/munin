@@ -356,7 +356,7 @@ def test_embedded_mode(install):
     before = install.snapshot_of("gateway.db")
     install.upgrade("--dry-run")
     assert not any(l.startswith(("build", "stop", "up")) for l in install.log.read_text().splitlines())
-    install.upgrade("--yes")
+    assert "Add webui to COMPOSE_PROFILES" in install.upgrade("--yes")      # from before the gateway had the page
     assert install.snapshot_of("gateway.db") == before
     [saved] = install.data.glob("gateway.db.pre-upgrade-*")
     assert sqlite3.connect(saved).execute("SELECT id FROM host_users").fetchall() == [("ada",)]
@@ -364,5 +364,5 @@ def test_embedded_mode(install):
     assert "munin-auth" not in log and "caddy" not in log and "stop api-gateway retrieval" in log
     assert log.splitlines()[-1] == "up -d"
 
-    install.set(("api-gateway",))       # the gateway on a machine of its own
-    install.upgrade("--yes")
+    install.set(("api-gateway", "webui-build"))     # the gateway on a machine of its own
+    assert "COMPOSE_PROFILES" not in install.upgrade("--yes")

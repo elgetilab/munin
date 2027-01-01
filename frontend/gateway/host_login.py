@@ -13,7 +13,9 @@ The directory: the host's server registers its users under /host/users. Name,
 address, groups and admin rights come only from there, never from a request.
 
 Who is this: /host/check-role answers retrieval in munin-auth's form, because
-munin-auth does not run in embedded mode.
+munin-auth does not run in embedded mode. /auth/me answers the page the same way.
+
+The page itself: host_page.py.
 """
 
 import hmac
@@ -28,6 +30,8 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+import api_access
+import host_page
 import user_blocks
 from api_access import _err
 
@@ -64,16 +68,28 @@ _ORIGIN_RE = re.compile(r"(https?)://([a-z0-9._-]+|\[[0-9a-f:.]+\])(?::(\d{1,5})
 class Settings:
     tokens: tuple[bytes, ...]
     origins: frozenset[str]
+    base: str       # the path the host gives Munin, with a slash at both ends
 
 
-def _origin(text: str) -> str:
+def _origin(text: str, setting: str = "MUNIN_HOST_ORIGIN") -> str:
     m = _ORIGIN_RE.fullmatch(text.strip().lower())
     if not m:
-        raise ValueError(f"MUNIN_HOST_ORIGIN: {text.strip()!r} is not an origin. Give scheme and host without "
+        raise ValueError(f"{setting}: {text.strip()!r} is not an origin. Give scheme and host without "
                          "a path or a slash at the end, for example https://lab.example.edu")
     scheme, host, port = m.groups()
     # Browsers leave the standard port out of Origin.
     return f"{scheme}://{host}" + (f":{port}" if port and port != {"http": "80", "https": "443"}[scheme] else "")
+
+
+def _base(text: str, origins: frozenset[str]) -> str:
+    """The path in MUNIN_PUBLIC_URL. It is written into the page, hence the narrow pattern."""
+    m = re.fullmatch(r"([^/\s]+//[^/\s]+)((?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)/?", text)
+    if not m:
+        raise ValueError(f"MUNIN_PUBLIC_URL: {text!r} is not the host's address with the path for Munin, "
+                         "for example https://lab.example.edu/munin")
+    if _origin(m[1], "MUNIN_PUBLIC_URL") not in origins:
+        raise ValueError(f"MUNIN_PUBLIC_URL: {m[1]} is not one of the addresses in MUNIN_HOST_ORIGIN")
+    return m[2] + "/"
 
 
 def load(env) -> Settings | None:
@@ -85,8 +101,9 @@ def load(env) -> Settings | None:
         # Taken for "off", it would trust identity headers from the host's proxy.
         raise ValueError("MUNIN_EMBEDDED must be 1 or empty")
     names = ("MUNIN_HOST_TOKEN", "MUNIN_GATEWAY_TOKEN", "KB_GATE_TOKEN")
-    value = {n: (env.get(n) or "").strip() for n in (*names, "MUNIN_HOST_TOKEN_NEXT", "MUNIN_HOST_ORIGIN")}
-    missing = [n for n in (*names, "MUNIN_HOST_ORIGIN") if not value[n]]
+    value = {n: (env.get(n) or "").strip() for n in (*names, "MUNIN_HOST_TOKEN_NEXT", "MUNIN_HOST_ORIGIN",
+                                                       "MUNIN_PUBLIC_URL")}
+    missing = [n for n in (*names, "MUNIN_HOST_ORIGIN", "MUNIN_PUBLIC_URL") if not value[n]]
     if missing:
         raise ValueError(f"MUNIN_EMBEDDED=1 also needs {', '.join(missing)}")
     for n in (*names, "MUNIN_HOST_TOKEN_NEXT"):
@@ -102,7 +119,7 @@ def load(env) -> Settings | None:
     if not origins:
         raise ValueError("MUNIN_HOST_ORIGIN names no origin")
     return Settings(tuple(value[n].encode() for n in ("MUNIN_HOST_TOKEN", "MUNIN_HOST_TOKEN_NEXT") if value[n]),
-                    origins)
+                    origins, _base(value["MUNIN_PUBLIC_URL"], origins))
 
 
 # ── Directory ────────────────────────────────────────────────────────────────
@@ -183,6 +200,27 @@ def find(who: str) -> HostUser | None:
     if "@" in who:
         return _find("email", who)
     return _find("id", who[2:]) if who.startswith("h-") else None
+
+
+def everybody() -> list[dict]:
+    """For the admin page, by name. Raises when the database cannot be read."""
+    conn = _gw.get_db()
+    try:
+        # One statement, as in _find.
+        rows = conn.execute(
+            "SELECT u.*, g.name AS gname, COALESCE(b.blocked, 0) AS blocked FROM host_users u "
+            "LEFT JOIN host_user_groups m ON m.user_id = u.id LEFT JOIN host_groups g ON g.id = m.group_id "
+            "LEFT JOIN user_blocks b ON b.user_key = 'h-' || u.id ORDER BY u.id, m.position").fetchall()
+    finally:
+        conn.close()
+    users: dict[str, dict] = {}
+    for r in rows:
+        u = users.setdefault(r["id"], {
+            "key": f"h-{r['id']}", "name": r["name"], "email": r["email"], "groups": [], "admin": bool(r["admin"]),
+            "blocked": bool(r["blocked"]), "created_at": r["created_at"], "updated_at": r["updated_at"]})
+        if r["gname"] is not None:
+            u["groups"].append(r["gname"])
+    return sorted(users.values(), key=lambda u: (u["name"].casefold(), u["key"]))
 
 
 def owner(user_key: str):
@@ -289,6 +327,8 @@ class HostLogin:
             origin = values(b"origin")
             if len(origin) != 1 or origin[0].decode("latin-1").lower() not in self.settings.origins:
                 return _err(403, "wrong_origin", "This change did not come from the application's own page.")
+        if method in host_page.READ and host_page.is_file(path):
+            return clean        # the same for everybody, so nobody is looked up
         sent = values(HOST_USER)
         user_id = sent[0].decode("latin-1") if len(sent) == 1 else ""
         if not ID_RE.fullmatch(user_id):
@@ -382,6 +422,14 @@ def _entry(u: HostUser) -> dict:
             "blocked": blocked, "created_at": u.created_at, "updated_at": u.updated_at}
 
 
+def _number(text: str | None, default: int | None, least: int) -> int | None:
+    if text is None:
+        return default
+    if not re.fullmatch(r"[0-9]{1,9}", text) or int(text) < least:
+        raise ValueError
+    return int(text)
+
+
 PAPER_ROUTES = ("/pdf", "/pdf/exists", "/enriched")
 # For a PDF viewer that asks for parts of the file or has it already.
 _PAPER_ASKS = ("Accept", "Range", "If-Range", "If-None-Match", "If-Modified-Since")
@@ -393,6 +441,10 @@ def register(app: FastAPI, gw, settings: Settings) -> None:
     global _gw
     _gw = gw
     app.add_middleware(HostLogin, settings=settings)
+    host_page.register(app, settings)
+    # The router would send "/assets" to "/assets/" on the gateway's own address,
+    # which is not the one the browser knows.
+    app.router.redirect_slashes = False
     if len(settings.tokens) > 1:
         log.warning("a second host secret is accepted (MUNIN_HOST_TOKEN_NEXT). Empty it when the change is done.")
 
@@ -458,6 +510,41 @@ def register(app: FastAPI, gw, settings: Settings) -> None:
         return {"user": u.key, "email": u.email, "name": u.name, "role": u.role, "group": u.group,
                 "groups": [{"key": f"hg-{gid}", "slug": f"hg-{gid}", "name": name} for gid, name in u.groups],
                 "allowed_kb_contribution": False}
+
+    @app.api_route("/auth/me", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+    async def auth_me(request: Request):
+        """Who am I, for the page, in munin-auth's form. Nothing of it can be changed here."""
+        if request.method != "GET":
+            return _err(404, "not_found", "Not found.")
+        try:
+            u = find(request.headers.get("X-Munin-User", ""))
+        except (sqlite3.Error, OSError) as e:
+            return _unreadable(e)
+        if u is None:
+            return _err(403, "unknown_user", "This user has not been registered with Munin.")
+        return JSONResponse({"email": u.email or "", "login_email": u.email or "", "user": u.key, "name": u.name,
+                             "full_name": u.name, "nickname": "", "avatar": ""}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/admin/host-users")
+    async def host_users(request: Request):
+        """Everybody the host has registered: ?q= searches name, address, key and groups; limit, offset."""
+        if not api_access._admin(request):
+            return api_access._forbidden()
+        ask = request.query_params
+        try:
+            limit, offset = _number(ask.get("limit"), None, 1), _number(ask.get("offset"), 0, 0)
+        except ValueError:
+            return _err(400, "invalid_request", "limit must be a number from 1 and offset one from 0.")
+        try:
+            users = everybody()
+        except (sqlite3.Error, OSError) as e:
+            return _unreadable(e)
+        q = ask.get("q", "").strip().casefold()
+        if q:
+            users = [u for u in users
+                     if any(q in t.casefold() for t in (u["name"], u["email"] or "", u["key"], *u["groups"]))]
+        return JSONResponse({"users": users[offset:][:limit], "total": len(users)},
+                            headers={"Cache-Control": "no-store"})
 
     @app.get("/paper/{path:path}")
     async def paper(request: Request, path: str):

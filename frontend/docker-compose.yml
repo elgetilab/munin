@@ -161,6 +161,8 @@ services:
       MUNIN_HOST_TOKEN: ${MUNIN_HOST_TOKEN:-}
       MUNIN_HOST_TOKEN_NEXT: ${MUNIN_HOST_TOKEN_NEXT:-}
       MUNIN_HOST_ORIGIN: ${MUNIN_HOST_ORIGIN:-}
+      # The host's address with the path it gives Munin: the page is under it.
+      MUNIN_PUBLIC_URL: ${MUNIN_PUBLIC_URL:-}
 
   # ── webui-build - build the chat SPA without a host Node toolchain ─────────
   # Profile `webui`, which configure.sh enables, so an install needs no Node on
@@ -189,6 +191,21 @@ services:
     image: ${MUNIN_PREFIX:-munin}-webui:latest
     container_name: ${MUNIN_PREFIX:-munin}-webui-build
     restart: "no"
+    # Instead of the image's own command. The page is served while this runs, and
+    # browsers keep /assets for a year: so a file gets its name only when it is
+    # complete, and index.html comes after the files it names. Files of earlier
+    # builds stay; open tabs may still ask for them.
+    command:
+      - sh
+      - -ec
+      - |
+        cd /dist
+        find . -type d | while read -r d; do mkdir -p "/out/$$d"; done
+        { find . -type f ! -path ./index.html; echo ./index.html; } | while read -r f; do
+          cp -a "$$f" "/out/$${f%/*}/.new"
+          mv -f "/out/$${f%/*}/.new" "/out/$$f"
+        done
+        echo 'chat UI published to /out'
     volumes:
       - ${MUNIN_FRONTEND_SRC:-.}/static/chat:/out
     profiles:

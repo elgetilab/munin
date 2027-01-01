@@ -239,3 +239,13 @@ EOF
 else
     say "Done. Munin $VERSION is starting; INSTALL.md section 6 shows how to check it."
 fi
+# An installation from before the gateway served the page has no profile for it.
+if [ "$EMBEDDED" = 1 ] && ! has webui-build; then
+    cat <<EOF
+
+WARNING: nothing here builds Munin's page, so people would only read that it is
+not ready yet. Add webui to COMPOSE_PROFILES in .env, then run
+docker compose up -d --build webui-build
+(Not needed if you put the build into frontend/static/chat yourself.)
+EOF
+fi
