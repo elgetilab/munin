@@ -1,8 +1,9 @@
 import type { ActionList, Persona, ConversationSummary, Conversation, ChatRequest, SystemStatus, SSEEvent, MuninProfile, ArtifactSummary, ArtifactFull, Project, TagCatalog, TagPapersResponse, EmbeddingMap } from './types';
 import { AUTH_BASE } from './urls';
 import { appUrl } from './base';
+import { HAS } from './installation';
 import { notePerson } from './person';
-import { blockedMessage, checkBlocked, classifyApiFailure, isSessionEnded, noteUserBlocked, reportApiFailure, sessionChecked } from './session';
+import { accessLost, askHostWhoThisIs, blockedMessage, checkBlocked, classifyApiFailure, endedBy, isSessionEnded, noteRefusal, noteUserBlocked, reportApiFailure, samePerson, sessionChecked, xhrAnswer } from './session';
 
 const API = appUrl('/api');
 
@@ -11,9 +12,11 @@ const API = appUrl('/api');
  * was open, or a user who has been blocked, is noticed in one place
  * (lib/session.ts). It only reports: what it resolves or throws is exactly what
  * fetch did. A block is known before the caller sees the refusal. Use it for any request behind
- * the sign-in, also outside this file.
+ * the sign-in, also outside this file. In a host application a change is not sent, like an
+ * aborted one, when somebody else has signed in meanwhile.
  */
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  if (!HAS.ownAccounts && (init?.method ?? 'GET') !== 'GET') await onlyForSamePerson();
   let res: Response;
   try {
     res = await fetch(input, init);
@@ -24,6 +27,10 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   reportApiFailure(classifyApiFailure(res));
   await checkBlocked(res);
   return res;
+}
+
+async function onlyForSamePerson(): Promise<void> {
+  if (!await samePerson()) throw new DOMException('Somebody else has signed in', 'AbortError');
 }
 
 // ── Personas ─────────────────────────────────────────────────────────────────
@@ -100,8 +107,15 @@ export interface UserProfile {
 }
 
 // Plain fetch: this is the request the session check makes, and App answers a
-// 401 here on page load by going to the login page.
+// 401 here on page load by going to the login page. In a host application there is none
+// to go to: lib/session.ts notes why there is no answer.
 export async function fetchMe(): Promise<UserProfile> {
+  if (!HAS.ownAccounts) {
+    const me = await askHostWhoThisIs() as UserProfile | null;
+    if (!me) throw new Error('Failed to fetch user info');
+    notePerson(me.user);
+    return me;
+  }
   const res = await fetch(`${AUTH_BASE}/auth/me`, { credentials: 'include' });
   if (!res.ok) throw Object.assign(new Error('Failed to fetch user info'), { status: res.status });
   const me = await res.json() as UserProfile;
@@ -519,6 +533,27 @@ export async function resetApiUsage(userKey: string, reason?: string): Promise<A
   return apiAccessJSON(`/${encodeURIComponent(userKey)}/reset`, {
     method: 'POST', body: JSON.stringify({ reason: reason || undefined }),
   });
+}
+
+// ── Admin: the users of a host application (gateway /api/admin/host-users) ──
+
+export interface HostUser {
+  /** "h-3f9a": for requests, not for people. */
+  key: string;
+  name: string;
+  email: string | null;
+  groups: string[];
+  admin: boolean;
+  blocked: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Everybody the host application has registered, by name. */
+export async function fetchHostUsers(): Promise<HostUser[]> {
+  const res = await apiFetch(`${API}/admin/host-users`);
+  if (!res.ok) throw new Error(errorMessage(await res.json().catch(() => null)) || `Request failed (${res.status})`);
+  return (await res.json()).users;
 }
 
 // ── Admin: blocking a user (gateway /api/admin/user-blocks) ─────────────────
@@ -1133,6 +1168,10 @@ export async function uploadDocument(
   signal?: AbortSignal,
   uploadId?: string,
 ): Promise<UploadedDocument> {
+  if (!HAS.ownAccounts) {
+    await onlyForSamePerson();
+    signal?.throwIfAborted();
+  }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API}/documents/upload`);
@@ -1144,7 +1183,7 @@ export async function uploadDocument(
     }
 
     xhr.onload = () => {
-      if (xhr.status === 401) reportApiFailure('unauthorized');
+      reportApiFailure(classifyApiFailure(xhrAnswer(xhr)));
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText));
@@ -1158,10 +1197,11 @@ export async function uploadDocument(
         let msg = `Upload failed (${xhr.status})`;
         try {
           const body: unknown = JSON.parse(xhr.responseText);
-          noteUserBlocked(body);
+          if (xhr.status === 403) noteRefusal(body);
           msg = errorMessage(body) || msg;
         } catch {
-          /* non-JSON body - keep the status-based message */
+          // Not JSON: the message keeps the status.
+          if (xhr.status === 403) noteRefusal(null);
         }
         reject(new Error(msg));
       }
@@ -1659,6 +1699,7 @@ async function _attemptResume(
   } catch {
     return 'drop';
   }
+  if (await endedBy(res)) return 'drop';
   if (res.status === 410) return 'gone';
   if (!res.ok) return 'error';
   return _consumeSSE(res, state, onEvent);
@@ -1687,6 +1728,9 @@ function _shutOut(onEvent: (event: SSEEvent) => void): boolean {
   return true;
 }
 
+// Of a message that did not get past the host application: it goes back to the composer.
+const SESSION_ENDED = { message: 'Your session has ended.', code: 'session_ended' };
+
 export async function streamChat(
   request: ChatRequest,
   onEvent: (event: SSEEvent) => void,
@@ -1705,8 +1749,13 @@ export async function streamChat(
     // The message was not sent, so it is reported like the gateway's refusal.
     if (e instanceof TypeError) await sessionChecked();
     const blocked = blockedMessage();
-    if (blocked === null || signal?.aborted) throw e;
-    onEvent({ type: 'error', data: { message: blocked, code: 'user_blocked' } });
+    if (!accessLost() || signal?.aborted) throw e;
+    onEvent({ type: 'error', data: blocked === null ? SESSION_ENDED : { message: blocked, code: 'user_blocked' } });
+    return;
+  }
+
+  if (await endedBy(res)) {
+    onEvent({ type: 'error', data: SESSION_ENDED });
     return;
   }
 

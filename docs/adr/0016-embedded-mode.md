@@ -1,6 +1,6 @@
 # 0016: The host proxies one path to the gateway
 
-- Status: **proposed**; D6 is built (blocking a user, and the host's login)
+- Status: **proposed**; D6 is built (blocking a user, and the host's login), D7 on a branch
 - Date: 2026-12-27, checked against the code and made concrete 2026-12-31 (see "D6 in detail")
   and 2027-01-01 ("D7 in detail")
 - Slices: D6 to D8
@@ -171,7 +171,32 @@ shared paper library, the search and docs sites, and voice in embedded mode (D7 
 ## D7 in detail (proposal, 2027-01-01)
 
 D7 is the page: Munin's own chat page under the host's path, in a frame or on its own, without
-Munin's login and account pages. Nothing here is built.
+Munin's login and account pages.
+
+**Built 2027-01-01 on the branch `varghele/core-d7-page`, not merged and not live.** Addresses:
+`frontend/webui/src/lib/base.ts`. What an installation has: `lib/installation.ts` beside it. The
+gateway's part: `frontend/gateway/host_page.py`, and `/auth/me` and the list of users in
+`host_login.py`. For whoever builds a host: [EMBEDDING.md](../EMBEDDING.md); routes:
+[BACKEND-API.md](../../shared/docs/BACKEND-API.md) 4.29. `backend/scripts/ci/run_sample_host.sh`
+uses Munin in a tab of `tests/sample_host` in a real browser, in CI too. What is different from
+the proposal below, or was decided while building:
+
+- The gateway writes the path into `index.html` when it reads the file, and reads it again when it
+  has changed, not once at its start. The page is built by a container that may finish later. Until
+  then there is a sentence with status 503.
+- The policy for the page comes from `frontend/caddy/chat-csp.caddy`, the same file Caddy uses.
+- The path must not begin with one of Munin's own addresses, such as `/api` or `/c`: stored
+  addresses could not be told from ones that have the path already. Gateway and `configure.sh` refuse it.
+- On a shared address "same origin" no longer means Munin. An image or a link in an answer that
+  leads to another path of the host is treated like one of a foreign site.
+- After the session has ended Munin takes 401 and 403 from the host and also a login page for it,
+  because not every proxy can be taught. The guide asks for 401.
+- "Reload" can show the host's login inside the frame. The sample host leads out of it with
+  `target="_top"`.
+- The whole browser suite runs at `/munin/`, but not a second time inside a frame: one test and
+  the sample host do that.
+- The sample host has no code sandbox, so the generated file it opens is a page the model wrote. Files
+  that code made are covered by the gateway's tests of the headers.
 
 ### What the check against the code found
 

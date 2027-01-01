@@ -166,7 +166,7 @@ test.describe('contrast', () => {
     await expectReadable(page);
   });
 
-  test('settings', async ({ page }, info) => {
+  test('settings', async ({ page, appBase }, info) => {
     await installMocks(page);
     await page.goto('/');
     await expectProjectTheme(page, info);
@@ -174,7 +174,7 @@ test.describe('contrast', () => {
     await page.getByRole('menuitem', { name: 'Settings' }).click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
     // Each tab in turn, so every panel's text is checked, not only General's.
-    for (const name of ['General', 'Personalization', 'Documents', 'API & tools', 'Credit']) {
+    for (const name of ['General', 'Personalization', 'Documents', ...(appBase === '/' ? ['API & tools'] : []), 'Credit']) {
       await page.getByRole('tab', { name }).click();
       await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
       if (name === 'Documents') await expect(page.getByText('western-blot-protocol.pdf')).toBeVisible();
@@ -216,7 +216,8 @@ test.describe('contrast', () => {
     await expectReadable(page);
   });
 
-  test('the Users tab and a user dialog with API access', async ({ page }, info) => {
+  test('the Users tab and a user dialog with API access', async ({ page, appBase }, info) => {
+    test.skip(appBase !== '/', 'embedded.spec.ts has the list of a host application');
     await installMocks(page);
     const now = new Date().toISOString();
     const user = (id: number, first: string, email: string) => ({

@@ -352,8 +352,15 @@ def test_embedded_mode(install):
     c.execute("INSERT INTO host_users (id, name, created_at, updated_at) VALUES ('ada', 'Ada', '', '')")
     c.commit(); c.close()
     (install.data / "chats.db").unlink()
+    install.gateway.update(MUNIN_EMBEDDED="1", MUNIN_HOST_TOKEN="a" * 32, MUNIN_GATEWAY_TOKEN="b" * 32, KB_GATE_TOKEN="c" * 32,
+                           MUNIN_HOST_ORIGIN="https://lab.example", MUNIN_PUBLIC_URL="https://lab.example/shared")
     install.set(("api-gateway", "retrieval", "qdrant"))
     before = install.snapshot_of("gateway.db")
+    said = install.upgrade("--yes", ok=False)       # a path that configure.sh took before the gateway had the page
+    assert "must not begin with /shared" in said and "Traceback" not in said
+    assert not any(l.startswith(("stop", "up")) for l in install.log.read_text().splitlines())
+    install.gateway["MUNIN_PUBLIC_URL"] = "https://lab.example/munin"
+    install.set(("api-gateway", "retrieval", "qdrant"))
     install.upgrade("--dry-run")
     assert not any(l.startswith(("build", "stop", "up")) for l in install.log.read_text().splitlines())
     assert "Add webui to COMPOSE_PROFILES" in install.upgrade("--yes")      # from before the gateway had the page

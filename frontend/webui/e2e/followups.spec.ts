@@ -90,7 +90,8 @@ test('if the server cannot be told about a Cancel, the user hears about it', asy
   await expect(page.getByText(/server may have kept it/)).toBeVisible();
 });
 
-test('a signed-out page goes to the login page and comes back to the same place', async ({ page }) => {
+test('a signed-out page goes to the login page and comes back to the same place', async ({ page, appBase }) => {
+  test.skip(appBase !== '/', 'a host application has its own, see embedded.spec.ts');
   await installMocks(page);
   await page.route(/\/auth\/me$/, (route) => route.fulfill({ status: 401, json: { error: 'Not authenticated' } }));
   await page.route(/\/login\?/, (route) =>
@@ -109,7 +110,8 @@ test('a failing sign-in check that is not 401 stays on the page', async ({ page 
   await expect(page).toHaveURL(/localhost:\d+\/(munin\/)?$/);
 });
 
-test('Sign out posts to the auth service as a whole-page navigation', async ({ page }) => {
+test('Sign out posts to the auth service as a whole-page navigation', async ({ page, appBase }) => {
+  test.skip(appBase !== '/', 'a host application has its own');
   await installMocks(page);
   let method = '';
   await page.route(/\/logout$/, (route) => {

@@ -51,7 +51,8 @@ async function installAdmin(page: Page, waiting: string[]) {
 }
 
 for (const [label, size] of [['desktop', { width: 1280, height: 800 }], ['phone', PHONE]] as const) {
-  test(`an admin blocks a user, with the keyboard, on a ${label}`, async ({ page }) => {
+  test(`an admin blocks a user, with the keyboard, on a ${label}`, async ({ page, appBase }) => {
+    test.skip(appBase !== '/', 'embedded.spec.ts has the list of a host application');
     await page.setViewportSize(size);
     await installAdmin(page, ['backend']);
     await page.goto('/?admin=users');

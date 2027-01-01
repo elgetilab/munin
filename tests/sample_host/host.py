@@ -2,11 +2,12 @@
 
 It shows what docs/EMBEDDING.md asks of a host, with Python's standard library
 only. The people are made up and have their passwords in this file; everything
-else is meant to be copied. Four parts:
+else is meant to be copied. Five parts:
 
   register()   tells Munin who the users are
   block()      closes Munin for one of them, and opens it again
   signed_in()  this application's own login. Munin never sees it
+  TAB          shows Munin in a tab of this application
   proxy()      passes /munin/... on to Munin's gateway
 
 Settings from the environment: MUNIN_GATEWAY (http://api-gateway:8070),
@@ -29,6 +30,11 @@ GATEWAY = urlsplit(os.environ["MUNIN_GATEWAY"]).netloc
 SECRET = os.environ["MUNIN_HOST_TOKEN"]
 ORIGIN = os.environ["HOST_ORIGIN"]
 PREFIX = "/munin"
+
+# Munin in a frame below this application's own navigation. `allow` is for voice, the
+# copy buttons and full screen. A page on another address than Munin's needs it.
+TAB = (f'<iframe src="{PREFIX}/" title="Munin" allow="microphone; clipboard-write; fullscreen" '
+       'style="flex:1;border:0"></iframe>')
 
 # Login name -> person. "id" is what Munin knows them by: it never changes and
 # is never given to somebody else, so it is not the login name or the address.
@@ -113,11 +119,14 @@ class Host(BaseHTTPRequestHandler):
         self.close_connection = True
 
     def handle_request(self) -> None:
-        path = self.path.partition("?")[0]
+        path, _, query = self.path.partition("?")
         if path.startswith(PREFIX + "/"):
             return self.proxy()
-        if self.command == "GET" and path == "/":
-            return self.home()
+        if self.command == "GET" and path == PREFIX:
+            # With the slash, or the page's own links would lead out of the path.
+            return self.answer(307, "", {"Location": f"{PREFIX}/" + (f"?{query}" if query else "")})
+        if self.command == "GET" and path in ("/", "/tab"):
+            return self.home(TAB if path == "/tab" else "<p>Three bicycles are waiting for repair.</p>")
         if self.command != "POST":
             return self.answer(404, "Not found.")
         # Protection of this application's own changes against other sites,
@@ -139,16 +148,18 @@ class Host(BaseHTTPRequestHandler):
         raw = self.rfile.read(min(int(size), 10_000)) if size.isdigit() else b""
         return {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace")).items()}
 
-    def home(self) -> None:
+    def home(self, content: str) -> None:
         person = self.signed_in()
         if person:
-            page = (f"<p>Signed in as {html.escape(person['name'])}.</p>"
-                    f"<p><a href='{PREFIX}/api/chats'>My chats in Munin</a></p>"
-                    "<form method=post action=/logout><button>Sign out</button></form>")
+            page = (f"<nav><a href='/'>Workshop</a> <a href='/tab'>Munin</a> "
+                    f"<a href='{PREFIX}/' target=_blank>Munin on its own</a> {html.escape(person['name'])} "
+                    f"<form method=post action=/logout style='display:inline'><button>Sign out</button></form></nav>{content}")
         else:
-            page = ("<form method=post action=/login><input name=name placeholder=Name> "
+            # target: this page may have opened inside the frame, after the session ended.
+            page = ("<form method=post action=/login target=_top><input name=name placeholder=Name> "
                     "<input name=password type=password placeholder=Password> <button>Sign in</button></form>")
-        self.answer(200, f"<!doctype html><title>Sample host</title><h1>Sample host</h1>{page}", kind="text/html")
+        self.answer(200, "<!doctype html><meta charset=utf-8><title>Sample host</title>"
+                    f"<body style='margin:0;height:100vh;display:flex;flex-direction:column'>{page}", kind="text/html")
 
     def login(self) -> None:
         form = self.form()
@@ -179,10 +190,21 @@ class Host(BaseHTTPRequestHandler):
             return self.answer(502, "Munin does not answer. Nothing was changed.")
         self.answer(status, json.dumps(answer), kind="application/json")
 
+    def session_over(self) -> None:
+        """Munin's page asks in the background. It has to get a plain 401: then it
+        says that the session has ended, and keeps what the person was writing. It
+        may take a login page for an answer. Only an address that somebody
+        opens leads to the login. A real application leads back there afterwards."""
+        opened = self.command == "GET" and "text/html" in self.headers.get("Accept", "")
+        if opened and not self.path.startswith(f"{PREFIX}/api/"):
+            return self.answer(303, "", {"Location": "/"})
+        self.answer(401, json.dumps({"error": {"code": "session_ended", "message": "Your session has ended."}}),
+                    kind="application/json")
+
     def proxy(self) -> None:
         person = self.signed_in()
         if not person:
-            return self.answer(401, "Sign in first.")
+            return self.session_over()
         # The path as the browser sent it, without our prefix. Not decoded and
         # encoded again: a DOI in it may contain "%2F" or "%3F".
         target = self.path[len(PREFIX):]
@@ -221,7 +243,10 @@ class Host(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def pass_back(self, answer: http.client.HTTPResponse) -> None:
-        """Piece by piece as it comes, so that people see an answer grow."""
+        """Piece by piece as it comes, so that people see an answer grow. With
+        Munin's headers, all of them and unchanged: Content-Security-Policy and
+        X-Content-Type-Options keep a file from Munin from acting as a page of
+        this application. Add no policy of your own to them."""
         self.send_response(answer.status)
         for k, v in answer.getheaders():
             if k.lower() not in NOT_BACK:

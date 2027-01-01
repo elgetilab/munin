@@ -23,13 +23,12 @@ def publish(tmp_path):
         d.mkdir(parents=True)
     (tools / "cp").write_text(COPY)
     (tools / "cp").chmod(0o755)
-    command = yaml.safe_load((ROOT / "frontend/docker-compose.yml").read_text())["services"]["webui-build"]["command"]
-    script = command[-1].replace("$$", "$").replace("/dist", str(dist)).replace("/out", str(out))
+    script = (ROOT / "frontend/webui/publish.sh").read_text().replace("/dist", str(dist)).replace("/out", str(out))
 
     def run():
         seen = tmp_path / "seen"
         seen.write_text("")
-        r = subprocess.run([*command[:-1], script], capture_output=True, text=True,
+        r = subprocess.run(["sh", "-c", script], capture_output=True, text=True,
                            env={"PATH": f"{tools}:/usr/bin:/bin", "OUT": str(out), "SEEN": str(seen)})
         return r, seen.read_text().splitlines()
     return dist, out, run
@@ -58,3 +57,10 @@ def test_a_failed_copy_is_an_error(publish):
     (out / "assets").write_text("in the way")
     r, _ = run()
     assert r.returncode != 0 and not (out / "index.html").exists()
+
+
+def test_the_image_runs_this_script_and_compose_does_not_replace_it():
+    service = yaml.safe_load((ROOT / "frontend/docker-compose.yml").read_text())["services"]["webui-build"]
+    assert not {"command", "entrypoint"} & set(service)
+    last = (ROOT / "frontend/webui/Dockerfile").read_text().strip().splitlines()
+    assert last[-2:] == ["COPY publish.sh /publish.sh", 'CMD ["sh", "/publish.sh"]']

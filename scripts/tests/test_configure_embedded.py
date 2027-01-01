@@ -10,6 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "frontend/gateway"))
 import host_login  # noqa: E402
+import host_page  # noqa: E402
 
 
 @pytest.fixture
@@ -29,7 +30,9 @@ def configure(tmp_path):
 
 @pytest.mark.parametrize("url, base", [
     ("https://lab.example.edu/munin", "/munin/"), ("http://lab.example.edu:8080/apps/ai.v2/", "/apps/ai.v2/"),
-    ("https://Lab.example.edu/~m/_x-y", "/~m/_x-y/")])
+    ("https://Lab.example.edu/~m/_x-y", "/~m/_x-y/"),
+    # Only a whole first part is one of Munin's own.
+    ("https://lab.example.edu/apis", "/apis/"), ("https://lab.example.edu/apps/api", "/apps/api/")])
 def test_the_gateway_starts_with_what_it_writes(configure, url, base):
     r, env = configure(url)
     assert r.returncode == 0, r.stderr
@@ -47,3 +50,13 @@ def test_both_refuse(configure, url):
     assert r.returncode != 0 and env is None and "--embedded needs" in r.stderr
     with pytest.raises(ValueError, match="MUNIN_PUBLIC_URL"):
         host_login._base(url, frozenset({"https://lab.example.edu"}))
+
+
+def test_both_refuse_munins_own_addresses(configure):
+    assert host_page.OWN == set("api c shared paper knowledge compute jobs demo auth host assets vad icons".split())
+    for name in host_page.OWN:
+        url = f"https://lab.example.edu/{name}/x" if name == "api" else f"https://lab.example.edu/{name}"
+        r, env = configure(url)
+        assert r.returncode != 0 and env is None and f"does not begin with /{name}," in r.stderr, name
+        with pytest.raises(ValueError, match=f"must not begin with /{name},"):
+            host_login._base(url, frozenset({"https://lab.example.edu"}))

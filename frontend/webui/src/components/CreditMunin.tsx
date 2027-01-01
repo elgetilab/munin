@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { fetchUsageSummary, usageSummaryCsvUrl } from '../lib/api';
 import type { UsageSummary } from '../lib/api';
 import { useVoiceStatus } from '../hooks/useVoiceStatus';
+import { HAS } from '../lib/installation';
 import { SITE_HOME } from '../lib/urls';
 import { CopyButton } from './ui/CopyButton';
 import { ErrorNotice } from './ui/ErrorNotice';
@@ -62,8 +63,13 @@ export function CreditMunin() {
       <p className="text-sm text-text-secondary mb-4">
         Munin is a tool, not an author. If it helped with your research or writing, disclose which models you
         used and when. Pick your project's dates to see exactly which models answered you, with a statement you can
-        complete. Only metadata is used, never chat content. Templates and publisher rules are on the{' '}
-        <a href={`${SITE_HOME}/cite`} className="text-accent hover:underline">Cite Munin</a> page.
+        complete. Only metadata is used, never chat content.
+        {HAS.siteLinks && (
+          <>
+            {' '}Templates and publisher rules are on the{' '}
+            <a href={`${SITE_HOME}/cite`} className="text-accent hover:underline">Cite Munin</a> page.
+          </>
+        )}
       </p>
 
       <div className="flex flex-wrap items-end gap-3 mb-4">

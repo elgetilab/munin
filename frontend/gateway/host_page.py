@@ -38,6 +38,11 @@ FILES = {"assets": "chat/assets", "vad": "chat/vad", "icons": "chat/icons", "dem
 PAGES = ("c", "knowledge", "compute", "jobs")      # and what is below; also "/" and "/demo"
 READ = ("GET", "HEAD")
 
+# What Munin's own addresses begin with. The host's path for Munin must not begin
+# like that: "/api/chats" in a stored answer would look as if it had the path already.
+# scripts/configure.sh has the same list.
+OWN = frozenset((*FILES, *PAGES, "api", "paper", "auth", "host"))
+
 # Opened in a tab: no script, no form, nothing loaded, and not the host's origin.
 LOCKED = "sandbox; default-src 'none'"
 

@@ -8,6 +8,8 @@ import { useBelowMd, useModal } from '../hooks/useModal';
 import { useUiStore } from '../stores/uiStore';
 import { useUserStore } from '../stores/userStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
+import { HAS } from '../lib/installation';
+import { HomeLink } from './ui/HomeLink';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from '../lib/urls';
 import { conversationPath, isModifiedClick, newChatPath } from '../lib/nav';
 import { appUrl } from '../lib/base';
@@ -785,14 +787,14 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
       {/* Logo */}
       {/* As tall as the chat header beside it, so their bottom borders meet. */}
       <div className="h-[49px] flex-shrink-0 px-4 flex items-center justify-between border-b border-border">
-        <a href={SITE_HOME} className="flex items-center gap-2 no-underline">
+        <HomeLink className="flex items-center gap-2 no-underline">
           <img
             src={appUrl('/shared/munin_logo_horizon_moon.svg')}
             alt="Munin"
             className={`h-7 ${LOGO_FILTER}`}
           />
           <span className="text-[15px] font-semibold text-text-primary">Munin</span>
-        </a>
+        </HomeLink>
         {onCloseDrawer && (
           <button
             type="button"
@@ -1037,7 +1039,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
       </div>
 
       {/* User profile */}
-      {userEmail && (
+      {(userName || userEmail) && (
         <div className="relative border-t border-border px-2 py-2">
           {/* Profile menu popup */}
           {profileMenu.open && (
@@ -1072,13 +1074,13 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   Admin
                 </button>
               )}
-              <div className="border-t border-border" role="none">
+              <div className={`border-t border-border ${HAS.siteLinks ? '' : 'lg:hidden'}`} role="none">
                 {/* The header nav only appears from lg while the sidebar is open,
                     so below that these are the way to these pages. */}
-                <a role="menuitem" href={SITE_HOME} className={`lg:hidden ${ACCOUNT_ITEM}`}>
+                {HAS.siteLinks && <a role="menuitem" href={SITE_HOME} className={`lg:hidden ${ACCOUNT_ITEM}`}>
                   <HomeIcon size={16} className="text-text-secondary" />
                   Home
-                </a>
+                </a>}
                 <a
                   role="menuitem"
                   href={appUrl('/knowledge')}
@@ -1093,6 +1095,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   <BookIcon size={16} className="text-text-secondary" />
                   Knowledge
                 </a>
+                {HAS.siteLinks && <>
                 <a role="menuitem" href={SEARCH_URL} className={`lg:hidden ${ACCOUNT_ITEM}`}>
                   <SearchIcon size={16} className="text-text-secondary" />
                   Search papers
@@ -1109,20 +1112,21 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   <PageIcon size={16} className="text-text-secondary" />
                   Docs
                 </a>
-                <button role="menuitem" onClick={openMuninCode} className={`${ACCOUNT_ITEM} xl:hidden`}>
+                </>}
+                {HAS.apiKeys && <button role="menuitem" onClick={openMuninCode} className={`${ACCOUNT_ITEM} xl:hidden`}>
                   <CodeIcon size={16} className="text-text-secondary" />
                   Munin Code
-                </button>
+                </button>}
               </div>
-              <button role="menuitem" onClick={openHelp} className={`border-t border-border ${ACCOUNT_ITEM}`}>
+              {HAS.support && <button role="menuitem" onClick={openHelp} className={`border-t border-border ${ACCOUNT_ITEM}`}>
                 <ChatIcon size={16} className="text-text-secondary" />
                 Help
-              </button>
+              </button>}
               {/* A real form post, not fetch: it navigates the whole page to the
                   auth service, which clears the cookie and answers with its login
                   page. A top-level post involves no CORS, and the Lax session
                   cookie is sent because the chat and auth hosts are same-site. */}
-              <form method="post" action={`${AUTH_BASE}/logout`} role="none">
+              {HAS.ownAccounts && <form method="post" action={`${AUTH_BASE}/logout`} role="none">
                 <button type="submit" role="menuitem" className={ACCOUNT_ITEM}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-text-secondary">
                     <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
@@ -1131,7 +1135,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   </svg>
                   Sign out
                 </button>
-              </form>
+              </form>}
             </div>
           )}
 

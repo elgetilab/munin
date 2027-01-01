@@ -26,12 +26,12 @@ WHAT IT ALSO CHECKS
 
 USAGE
     stub_llm.py [--port 8000] [--model NAME] [--strict] [--reply TEXT]
-                [--tool-call 'NAME={"arg": 1}'] [--slow WORD]
+                [--tool-call 'NAME={"arg": 1}'] [--tool-word WORD] [--slow WORD]
 
     With --tool-call, the first request of a turn that offers the tool NAME is
     answered with a call of it, and the next one with TEXT plus the tool's
     result. So a turn proves that a tool is offered, runs, and that its result
-    comes back.
+    comes back. With --tool-word, only when the user message contains WORD.
 
     With --slow, a streamed answer to a user message that contains WORD takes a
     minute, one word every half second, so that a test can interrupt it.
@@ -58,6 +58,12 @@ OPENAI_FIELDS = {
 ARGS = None
 
 
+def asks_for(body: dict, word: str) -> bool:
+    """Whether the last user message contains the word. Always, without a word."""
+    asked = [m.get("content") for m in body.get("messages") or [] if m.get("role") == "user"]
+    return not word or bool(asked) and word in json.dumps(asked[-1])
+
+
 def reply_to(body: dict) -> dict:
     """The assistant message for one request."""
     if ARGS.tool_call:
@@ -68,7 +74,7 @@ def reply_to(body: dict) -> dict:
         if results:
             return {"role": "assistant", "content": f"{ARGS.reply} {results[-1]}"}
         name, _, arguments = ARGS.tool_call.partition("=")
-        if name in [t["function"]["name"] for t in body.get("tools") or []]:
+        if asks_for(body, ARGS.tool_word) and name in [t["function"]["name"] for t in body.get("tools") or []]:
             return {"role": "assistant", "content": "", "tool_calls": [{
                 "index": 0, "id": "call_stub", "type": "function",
                 "function": {"name": name, "arguments": arguments}}]}
@@ -140,8 +146,7 @@ class Handler(BaseHTTPRequestHandler):
         message = reply_to(body)
         finish = "tool_calls" if message.get("tool_calls") else "stop"
         if body.get("stream"):
-            asked = [m.get("content") for m in body.get("messages") or [] if m.get("role") == "user"]
-            slow = bool(ARGS.slow and asked and ARGS.slow in json.dumps(asked[-1]))
+            slow = bool(ARGS.slow) and asks_for(body, ARGS.slow)
             self._send_stream(message, finish, slow)
             return
 
@@ -195,6 +200,8 @@ def main() -> int:
     ap.add_argument("--reply", default="This is a stub response.")
     ap.add_argument("--tool-call", default="", metavar="NAME=JSON",
                     help="call this tool once per turn when it is offered")
+    ap.add_argument("--tool-word", default="", metavar="WORD",
+                    help="only when the last user message contains WORD")
     ap.add_argument("--slow", default="", metavar="WORD",
                     help="stream slowly when the last user message contains WORD")
     ap.add_argument("--api-key", default="",

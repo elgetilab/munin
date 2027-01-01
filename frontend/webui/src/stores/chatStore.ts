@@ -1070,9 +1070,9 @@ export const useChatStore = create<ChatState>()(
             // interrupted bubble below.
             stopPacer();
             const actionRunning = event.data.code === 'action_running';
-            // A blocked user's message, unless its turn had begun: then the
-            // server has it, and the partial answer below stays.
-            const refusedBlocked = event.data.code === 'user_blocked' && !resumeOpts && !get().streaming.streamId;
+            // The message of somebody who has no access (any more), unless its turn
+            // had begun: then the server has it, and the partial answer below stays.
+            const refusedBlocked = ['user_blocked', 'unknown_user', 'session_ended'].includes(event.data.code ?? '') && !resumeOpts && !get().streaming.streamId;
             if (actionRunning || refusedBlocked) {
               // Refused before anything was stored: the transcript goes back
               // to what it was and the text to the composer. The poll reads

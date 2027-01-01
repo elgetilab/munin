@@ -80,11 +80,11 @@ addresses to account numbers. Without it people see an empty account.
   their API keys, and to keep them out of the browser delete the account and its row in
   `whitelist.csv`. Unblock everybody before going back with the gateway alone, or nobody can.
 - Embedded mode, off by default (`MUNIN_EMBEDDED=1` in the gateway): another application signs
-  its people in and passes them on to Munin, and tells it their names, groups and admin rights.
-  [docs/EMBEDDING.md](docs/EMBEDDING.md) says how to build such an application, and
-  [tests/sample_host](tests/sample_host/README.md) is one that CI runs. So far this is the server
-  side; Munin's page under the application's address follows. For new installations only:
-  `scripts/configure.sh --embedded` sets one up.
+  its people in and shows Munin under a path of its own address, in a tab or on its own. It tells
+  Munin their names, groups and admin rights. Munin's login, account and key pages are gone in this
+  mode. [docs/EMBEDDING.md](docs/EMBEDDING.md) says how to build such an application, and
+  [tests/sample_host](tests/sample_host/README.md) is one that CI runs in a browser. For new
+  installations only: `scripts/configure.sh --embedded` sets one up.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 - The admin page shows how much of each prompt the model server had in its cache. The figures
@@ -92,6 +92,9 @@ addresses to account numbers. Without it people see an empty account.
 
 ### Changed
 
+- No other site may show the chat page in a frame any more (`frame-ancestors 'self'`).
+- When somebody else signs in on the same browser, the chat page deletes the notes that the person
+  before left there, such as the pointer to a running answer. Theme and window layout stay.
 - The content safeguard's second check asks the model of `LLM_BASE_URL`, with its name and key.
   Before, it asked port 8000 of the own host unless `LLM_PRIMARY_URL` was set. It still never goes
   through `llm-failover`.

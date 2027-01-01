@@ -21,6 +21,7 @@
  *   the whole utterance replaces it and is the only text sent.
  */
 
+import { micErrorText } from './micError';
 import type { SSEEvent } from '../types';
 import { AudioQueue, claimPlayback, releasePlayback, type AudioLoader, type AudioQueueEvents } from './audioQueue';
 import { guessLang } from './lang';
@@ -165,13 +166,7 @@ export class CallSession {
       const vad = this.vad;
       this.vad = null;
       void vad?.destroy().catch(() => {});
-      const denied = e instanceof DOMException && e.name === 'NotAllowedError';
-      this.update({
-        state: 'error',
-        error: denied
-          ? 'Microphone access was denied. Allow it in the site settings to talk to Munin.'
-          : 'The microphone could not be started.',
-      });
+      this.update({ state: 'error', error: micErrorText(e, 'talk to Munin') });
     }
   }
 

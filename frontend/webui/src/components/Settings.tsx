@@ -1,6 +1,7 @@
 import { useCallback, useId, useMemo, useState } from 'react';
 import type { UserProfile } from '../lib/api';
 import { useUiStore } from '../stores/uiStore';
+import { HAS } from '../lib/installation';
 import { SETTINGS_TABS, settingsPanelId, settingsTabId, type SettingsTab } from '../lib/settingsTabs';
 import { PageHeader } from './ui/PageHeader';
 import { CreditMunin } from './CreditMunin';
@@ -17,7 +18,8 @@ interface SettingsProps {
   // P2 #26 commit 3: isAdmin + personas dropped; pulled from userStore.
 }
 
-// The page in five tabs: General, Personalization, Documents, API & tools, Credit. The tab
+// The page in tabs: General, Personalization, Documents, API & tools (where there are
+// API keys, lib/installation.ts), Credit. The tab
 // showing lives in uiStore (settingsTab), so a link can open any of them, and
 // App.tsx puts it in the URL hash (#api) while Settings is open.
 //
@@ -39,7 +41,7 @@ export function Settings({ profile, onUpdate }: SettingsProps) {
     general: <SettingsGeneral profile={profile} onUpdate={onUpdate} onUnsavedChange={generalUnsaved} />,
     personalization: <SettingsPersonalization onUnsavedChange={personalUnsaved} />,
     documents: <SettingsDocuments active={tab === 'documents'} />,
-    api: <SettingsApi />,
+    api: HAS.apiKeys ? <SettingsApi /> : null,
     credit: <CreditMunin />,
   }), [profile, onUpdate, generalUnsaved, personalUnsaved, tab]);
 

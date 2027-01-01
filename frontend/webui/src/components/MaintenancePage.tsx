@@ -1,4 +1,5 @@
 import { useRef, useEffect } from 'react';
+import { HAS } from '../lib/installation';
 import { SEARCH_URL, UPLOAD_URL } from '../lib/urls';
 
 declare function createVortex(canvas: HTMLCanvasElement, featherCount: number, sizeMultiplier: number, speedMultiplier?: number): () => void;
@@ -63,7 +64,7 @@ export function MaintenancePage({ message, since }: MaintenancePageProps) {
         )}
       </div>
 
-      <div className="flex flex-col gap-3 w-full max-w-xs">
+      {HAS.siteLinks && <div className="flex flex-col gap-3 w-full max-w-xs">
         <a
           href={SEARCH_URL}
           className="flex items-center justify-between px-4 py-3 bg-bg-secondary border border-border rounded-lg text-sm text-text-primary hover:border-accent transition-colors no-underline"
@@ -78,7 +79,7 @@ export function MaintenancePage({ message, since }: MaintenancePageProps) {
           <span>Upload papers</span>
           <span className="text-accent">{'→'}</span>
         </a>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { setAudioSessionType } from '../../lib/voice/audioQueue';
 import { MIC_CONSTRAINTS, startRecording, type Recording } from '../../lib/voice/recorder';
 import { LiveTranscriber } from '../../lib/voice/liveTranscript';
+import { micErrorText } from '../../lib/voice/micError';
 import { transcribe, transcribePartial } from '../../lib/voice/voiceApi';
 import { useUiStore } from '../../stores/uiStore';
 import { SpinnerIcon } from '../ui/icons';
@@ -68,12 +69,7 @@ export function MicButton({ onTranscript, disabled = false }: {
       stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
     } catch (e) {
       setPhase('idle');
-      showToast(
-        e instanceof DOMException && e.name === 'NotAllowedError'
-          ? 'Microphone access was denied. Allow it in the site settings to dictate.'
-          : 'The microphone could not be started.',
-        6000,
-      );
+      showToast(micErrorText(e, 'dictate'), 6000);
       return;
     }
     try {

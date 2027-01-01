@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { blockedMessage, subscribeSession } from '../../lib/session';
+import { accessLost, subscribeSession } from '../../lib/session';
 
 /**
  * An error shown in the page, announced to screen readers as it appears.
@@ -12,7 +12,7 @@ import { blockedMessage, subscribeSession } from '../../lib/session';
  * - onDismiss: shows a dismiss button.
  * - className: for spacing around the notice, such as margins.
  *
- * Shows nothing once the user is blocked: every request fails then, and
+ * Shows nothing once the user has no access any more: every request fails then, and
  * SessionNotice says why, once.
  */
 
@@ -24,8 +24,8 @@ export interface ErrorNoticeProps {
 }
 
 export function ErrorNotice({ message, onRetry, onDismiss, className = '' }: ErrorNoticeProps) {
-  const blocked = useSyncExternalStore(subscribeSession, blockedMessage);
-  if (blocked) return null;
+  const lost = useSyncExternalStore(subscribeSession, accessLost);
+  if (lost) return null;
   return (
     <div
       role="alert"

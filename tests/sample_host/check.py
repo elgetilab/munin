@@ -1,17 +1,21 @@
 """Uses Munin through the sample host, as its people and as somebody who tries
 to get around it. run_sample_host.sh runs it inside the project's network:
 
-    check.py use | refuse | block | block-while-down | after-restart
+    check.py before-the-page | page | use | refuse | hidden | block | block-while-down | after-restart
 
-Only HTTP. Mostly the sample host is asked, as a browser would. GATEWAY and
+Only HTTP; browser.mjs is the real browser. Mostly the sample host is asked, as a browser would. GATEWAY and
 RETRIEVAL are asked directly where the question is what they do on their own.
 """
 
 import json
 import os
+import re
+import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import httpx
 
@@ -21,6 +25,8 @@ RETRIEVAL = "http://retrieval:8080"
 ORIGIN = os.environ["HOST_ORIGIN"]
 SECRET = os.environ["MUNIN_HOST_TOKEN"]
 ADA, NIKOS, CLEO = "h-p-1001", "h-p-1002", "h-p-1003"
+OPENED = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}    # somebody opens an address
+LOCKED = "sandbox; default-src 'none'"
 NIKOS_NAME = "Νίκος Παράδειγμα"
 
 problems = []
@@ -118,6 +124,93 @@ def last_message(c: httpx.Client, chat: str) -> str:
     return messages[-1]["content"] if messages and messages[-1]["role"] == "assistant" else ""
 
 
+# ── The page ─────────────────────────────────────────────────────────────────
+
+def before_the_page() -> None:
+    wait_for("the sample host registered its people", lambda: httpx.get(HOST).status_code == 200)
+    r = browser("nikos").get("/munin/", headers=OPENED)
+    check("before the page is built, a sentence says so",
+          r.status_code == 503 and "text/html" in r.headers["content-type"] and "not ready yet" in r.text, r.text)
+
+
+def page() -> None:
+    """What the host has to pass on so that the page works and its files stay files."""
+    nikos = browser("nikos")
+    r = nikos.get("/munin/", headers=OPENED)
+    check("without a restart of the gateway the page is there",
+          r.status_code == 200 and '<meta name="munin-base" content="/munin/">' in r.text
+          and '<meta name="munin-embedded" content="1">' in r.text, r.text[:500])
+    policy = r.headers.get_list("content-security-policy")
+    check("its policy names who may show it in a frame", len(policy) == 1 and "default-src 'self'" in policy[0]
+          and policy[0].endswith(f"frame-ancestors 'self' {ORIGIN}"), policy)
+    check("it is asked for again each time", "no-cache" in r.headers["cache-control"], r.headers)
+    script = re.search(r'src="(/munin/assets/[^"]+\.js)"', r.text)[1]
+    first = nikos.get(script)
+    check("its script comes with all headers", first.status_code == 200 and "immutable" in first.headers["cache-control"]
+          and first.headers["x-content-type-options"] == "nosniff" and "etag" in first.headers, first.headers)
+    again = nikos.get(script, headers={"If-None-Match": first.headers["etag"]})
+    check("a file the browser has is not sent again", (again.status_code, again.content) == (304, b""), again.status_code)
+    part = nikos.get(script, headers={"Range": "bytes=10-19"})
+    check("a part of a file is a part", part.status_code == 206 and part.content == first.content[10:20]
+          and part.headers["content-range"].startswith("bytes 10-19/"), part.headers)
+    r = nikos.get("/munin/api/chats")
+    check("everything else from Munin cannot act as a page of the host", r.status_code == 200
+          and r.headers.get_list("content-security-policy") == [LOCKED] and r.headers["x-content-type-options"] == "nosniff", r.headers)
+    r = nikos.get("/munin?x=1")
+    check("without the slash the host adds it", r.status_code == 307 and r.headers["location"] == "/munin/?x=1", r.headers)
+
+    # No session at the host.
+    for what, path, headers in (("a question in the background", "/munin/api/chats", {}), ("who am I", "/munin/auth/me", {}),
+                                ("an address of the API that somebody opens", "/munin/api/chats", OPENED)):
+        refused(f"session over, {what}", httpx.get(HOST + path, headers=headers), 401, "session_ended")
+    refused("session over, a new question", httpx.post(f"{HOST}/munin/api/chat/completions", json={}), 401, "session_ended")
+    for path in ("/munin/", "/munin/c/abc"):
+        r = httpx.get(HOST + path, headers=OPENED)
+        check(f"session over, {path} opened: to the host's login", r.status_code == 303 and r.headers["location"] == "/", r)
+    only_what_munin_needs()
+
+
+def only_what_munin_needs() -> None:
+    """A second sample host in front of a listener, to see what it passes on."""
+    got = []
+
+    class Listener(BaseHTTPRequestHandler):
+        def do_PUT(self) -> None:       # the host registers its people
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self._answer()
+
+        def do_GET(self) -> None:
+            got.append(self.headers)
+            self._answer()
+
+        def _answer(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *args) -> None:
+            pass
+
+    listener = HTTPServer(("127.0.0.1", 8101), Listener)
+    threading.Thread(target=listener.serve_forever, daemon=True).start()
+    host = subprocess.Popen([sys.executable, "/host.py"], stdout=subprocess.DEVNULL, env={
+        **os.environ, "MUNIN_GATEWAY": "http://127.0.0.1:8101", "PORT": "8102"})
+    try:
+        c = httpx.Client(base_url="http://127.0.0.1:8102", headers={"Origin": ORIGIN})
+        wait_for("a second sample host", lambda: c.get("/").status_code == 200, 20)
+        c.post("/login", data={"name": "nikos", "password": "nikos-sample"})
+        c.get("/munin/api/chats", headers={"Cookie": f"session={c.cookies['session']}; theirs=1", "Authorization": "Bearer x",
+                                           "X-Munin-User": ADA, "X-Munin-Host-User": "p-1001", "X-Forwarded-For": "1.2.3.4"})
+        names = {k.lower() for k in got[0]} if got else set()
+        check("the host passes on neither its cookie nor identity headers",
+              names == {"host", "accept", "origin", "x-munin-host-token", "x-munin-host-user"}
+              and got[0].get_all("X-Munin-Host-User") == ["p-1002"], names)
+    finally:
+        host.terminate()
+        listener.shutdown()
+
+
 # ── What people do ───────────────────────────────────────────────────────────
 
 def use() -> None:
@@ -162,6 +255,8 @@ def use() -> None:
           [(d["document_id"], d["owner"]) for d in shared] == [(doc, "Ada Example")], shared)
     r = nikos.get(f"/munin/api/documents/{doc}/file")
     check("and can open it", r.status_code == 200 and r.text == text, r.text)
+    check("as a file that cannot act as a page of the host", LOCKED in r.headers.get_list("content-security-policy")
+          and r.headers["x-content-type-options"] == "nosniff" and "drawers.txt" in r.headers["content-disposition"], r.headers)
     check("somebody outside the group cannot",
           cleo.get(f"/munin/api/documents/{doc}/file").status_code == 404
           and cleo.get("/munin/api/documents/shared").json() == {"documents": []})
@@ -270,6 +365,40 @@ def refuse() -> None:
     check("retrieval refuses identity that did not come from the gateway", r.status_code == 401, r.text)
 
 
+# ── What the page hides ──────────────────────────────────────────────────────
+
+def hidden() -> None:
+    """The page does not show these. They have to be closed all the same, for a
+    Munin admin too, who is the one with the most rights."""
+    ada, nikos = browser("ada"), browser("nikos")
+    table = [(method, path, 403, "not_in_embedded_mode") for method, path in (
+        ("GET", "/api/keys"), ("POST", "/api/keys"), ("DELETE", "/api/keys/1"), ("POST", "/api/munin-code/connect"),
+        ("POST", "/munin-code/redeem"), ("GET", "/munin-code/settings.json"), ("GET", "/munin-code/latest.json"),
+        ("GET", "/munin-code/files/1/x"), ("GET", "/api/admin/api-access"), ("GET", f"/api/admin/api-access/{NIKOS}"),
+        ("PUT", f"/api/admin/api-access/{NIKOS}"), ("POST", f"/api/admin/api-access/{NIKOS}/grant"),
+        ("POST", f"/api/admin/api-access/{NIKOS}/reset"))]
+    for method, path, status, code in table:
+        refused(f"{method} {path}", ada.request(method, f"/munin{path}", json=None if method == "GET" else {}), status, code)
+
+    # Every address of munin-auth: login, account, e-mail addresses, users, groups, support form.
+    routes = re.findall(r'^@app\.(get|post|put|patch|delete)\("([^"]+)"', Path("/munin_auth.py").read_text(), re.M)
+    routes = [(m.upper(), re.sub(r"\{\w+\}", "1", p)) for m, p in routes]
+    check("munin-auth's addresses were found", len(routes) > 30 and ("GET", "/admin/users") in routes, routes)
+    shown = {("GET", "/auth/me"), ("GET", "/health")}       # the gateway answers these itself
+    for method, path in sorted({*routes, ("PUT", "/auth/me"), ("DELETE", "/auth/me"), ("GET", "/auth/x")} - shown):
+        r = ada.request(method, f"/munin{path}", headers=OPENED)
+        check(f"{method} {path} is not there", r.status_code == 404 and "munin-base" not in r.text, f"{r.status_code} {r.text[:200]}")
+
+    me = nikos.get("/munin/auth/me").json()
+    check("who am I, from the host", (me["user"], me["name"], me["email"]) == (NIKOS, NIKOS_NAME, "nikos@example.org"), me)
+    refused("the list of users, for nikos", nikos.get("/munin/api/admin/host-users"), 403, "forbidden")
+    refused("blocking somebody, for nikos", nikos.put(f"/munin/api/admin/user-blocks/{CLEO}", json={"blocked": True}), 403, "forbidden")
+    users = ada.get("/munin/api/admin/host-users").json()["users"]
+    check("an admin sees the host's people", [(u["key"], u["groups"], u["admin"], u["blocked"]) for u in users] == [
+        (ADA, ["Office", "Bicycle workshop"], True, False), (CLEO, ["Office"], False, False),
+        (NIKOS, ["Bicycle workshop"], False, False)], users)
+
+
 # ── A block ──────────────────────────────────────────────────────────────────
 
 def block() -> None:
@@ -341,7 +470,7 @@ def after_restart() -> None:
 
 
 if __name__ == "__main__":
-    {"use": use, "refuse": refuse, "block": block,
+    {"before-the-page": before_the_page, "page": page, "use": use, "refuse": refuse, "hidden": hidden, "block": block,
      "block-while-down": block_while_down, "after-restart": after_restart}[sys.argv[1]]()
     if problems:
         sys.exit(f"{len(problems)} failed")

@@ -52,8 +52,8 @@ OURS = b"x-munin-"
 OPEN_PATHS = ("/health", "/api/system")
 CHECK_ROLE = "/host/check-role"
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
-# API keys and what hands them out.
-REFUSED = ("/api/keys", "/api/munin-code", "/munin-code")
+# API keys, what hands them out, and their limits and pause.
+REFUSED = ("/api/keys", "/api/munin-code", "/munin-code", "/api/admin/api-access")
 
 ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 ID_RULE = ("An id has 1 to 64 characters: a-z, 0-9, '.', '_' and '-', the first one a letter or a digit. "
@@ -86,7 +86,11 @@ def _base(text: str, origins: frozenset[str]) -> str:
     m = re.fullmatch(r"([^/\s]+//[^/\s]+)((?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)/?", text)
     if not m:
         raise ValueError(f"MUNIN_PUBLIC_URL: {text!r} is not the host's address with the path for Munin, "
-                         "for example https://lab.example.edu/munin")
+                         "for example https://lab.example.edu/munin. The path may contain letters, digits and _ . ~ -, "
+                         "and no part of it may begin with a dot")
+    if m[2].split("/")[1] in host_page.OWN:
+        raise ValueError(f"MUNIN_PUBLIC_URL: the path must not begin with /{m[2].split('/')[1]}, which is an address of "
+                         "Munin's own. Choose another one, for example /munin")
     if _origin(m[1], "MUNIN_PUBLIC_URL") not in origins:
         raise ValueError(f"MUNIN_PUBLIC_URL: {m[1]} is not one of the addresses in MUNIN_HOST_ORIGIN")
     return m[2] + "/"

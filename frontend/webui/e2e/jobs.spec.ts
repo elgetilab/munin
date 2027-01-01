@@ -103,7 +103,7 @@ test.describe('jobs', () => {
   });
 
   for (const width of [390, 768, 1024, 1280]) {
-    test(`the Compute page header fits at ${width}px`, async ({ page }) => {
+    test(`the Compute page header fits at ${width}px`, async ({ page, appBase }) => {
       await page.setViewportSize({ width, height: 900 });
       await installMocks(page);
       await installJobsMocks(page);
@@ -115,7 +115,7 @@ test.describe('jobs', () => {
       const box = await header.boundingBox();
       expect(box?.height ?? 0).toBeLessThan(60);
       // On a phone the menu button opens the chat's drawer, whose account menu has Upload.
-      for (const name of width < 768 ? ['Chat'] : ['Chat', 'Upload']) {
+      for (const name of width < 768 || appBase !== '/' ? ['Chat'] : ['Chat', 'Upload']) {
         const link = header.getByRole('link', { name, exact: true });
         await expect(link).toBeInViewport();
       }

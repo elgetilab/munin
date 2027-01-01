@@ -30,7 +30,8 @@ test.describe('overlays and Back', () => {
     await expect(settings).toBeHidden();
   });
 
-  test('a /#api link opens Settings on API & tools; tabs follow in the hash; Back leaves a clean URL', async ({ page }) => {
+  test('a /#api link opens Settings on API & tools; tabs follow in the hash; Back leaves a clean URL', async ({ page, appBase }) => {
+    test.skip(appBase !== '/', 'no API keys in a host application, see embedded.spec.ts');
     await installMocks(page, { conversations: [conversationSummary('cA', 'Conversation A')] });
     await page.goto('/c/cA#api');
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();

@@ -28,6 +28,11 @@ it. Write app addresses (`/c/<id>`, `/api/...`) and hand them to that module:
 `src/addresses.test.ts` fails on code that goes around it, and the browser tests
 run at `/` and at `/munin/`.
 
+There, parts of the page are missing: the login, the accounts and the site around it
+are the host's. `src/lib/installation.ts` says what there is; a component asks `HAS`
+for the thing it shows. `e2e/host.spec.ts` opens every panel, and a request that the
+gateway refuses in this mode fails any browser test.
+
 The API itself is same-origin (`/api`, `/paper`) and needs no configuration.
 The backend contract it follows is
 [`shared/docs/BACKEND-API.md`](../../shared/docs/BACKEND-API.md).

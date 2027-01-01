@@ -30,9 +30,9 @@
     <div id="root"></div>
     <!-- ?v= misses the copies held by service workers older than munin-v3, which
          answer /shared from their cache on the first load after a deploy. Bump it
-         with the cache name in public/sw.js when these files change. -->
+         with the cache name in public/sw.js when the file changes. The support
+         widget is loaded by src/main.tsx, which knows whether there is one. -->
     <script src="/shared/feather-vortex.js?v=4"></script>
-    <script src="/shared/support-widget.js?v=4"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

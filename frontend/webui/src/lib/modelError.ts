@@ -18,6 +18,7 @@ const INTERRUPTED_MARKER = /_\(stream interrupted: ([\s\S]*?)\)_\s*$/;
 export function rewordInterruptedMarker(content: string): string {
   return content.replace(
     INTERRUPTED_MARKER,
-    (_, reason: string) => `_(This answer was cut off. ${friendlyError(reason)}.)_`,
+    // Some reasons are whole sentences.
+    (_, reason: string) => `_(This answer was cut off. ${friendlyError(reason).replace(/\.$/, '')}.)_`,
   );
 }

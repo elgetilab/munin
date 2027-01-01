@@ -129,6 +129,14 @@ if [ "$DRY" = 0 ]; then
     say "Building images"
     docker compose build
 fi
+# The new gateway does not start with a setting it refuses, for example a path for
+# Munin that an earlier configure.sh still took. Asked while the old one runs.
+if [ "$DRY" = 0 ] && [ "$EMBEDDED" = 1 ]; then
+    in_service api-gateway "python3 -c 'import os, host_login
+try: host_login.load(os.environ)
+except ValueError as e: raise SystemExit(e)'" || die "the new gateway would not start with the settings in .env, see above. Nothing was stopped.
+Correct them and run scripts/upgrade.sh again. See docs/EMBEDDING.md, step 1."
+fi
 
 # ---- who is who ----------------------------------------------------------------
 umask 077

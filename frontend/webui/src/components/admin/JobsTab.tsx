@@ -15,6 +15,7 @@ import type {
 } from '../../lib/jobsTypes';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ErrorNotice } from '../ui/ErrorNotice';
+import { describePerson, usePeople, type People } from './people';
 import { useNow, usePolling } from '../jobs/jobsHooks';
 import { CARD, DANGER, FIELD_ERROR, HINT, INPUT, INPUT_INVALID, LABEL, PRIMARY, SECONDARY, StateBadge } from '../jobs/jobsUi';
 
@@ -195,7 +196,26 @@ function AcceptingForm({ accepting, notice, onSaved }: { accepting: boolean; not
 
 // ── All jobs ─────────────────────────────────────────────────────────────────
 
+function usePersonOf() {
+  const people = usePeople();
+  return (key: string, email: string | null) => (people ? describePerson(people, key, email) : { name: email ?? key, detail: key });
+}
+
+/** Picks a user of a host application, whose keys nobody knows by heart. */
+function PersonSelect({ id, people, value, onChange, none }: {
+  id: string; people: People; value: string; onChange: (key: string) => void; none: string;
+}) {
+  return (
+    <select id={id} value={value} onChange={e => onChange(e.target.value)} className={`${INPUT} w-48 cursor-pointer`}>
+      <option value="">{none}</option>
+      {(people.users ?? []).map(u => <option key={u.key} value={u.key}>{u.email ? `${u.name} (${u.email})` : u.name}</option>)}
+    </select>
+  );
+}
+
 function JobsSection() {
+  const people = usePeople();
+  const personOf = usePersonOf();
   const id = useId();
   const [state, setState] = useState('active');
   const [userInput, setUserInput] = useState('');
@@ -261,8 +281,10 @@ function JobsSection() {
           className="flex items-end gap-2"
         >
           <div>
-            <label htmlFor={`${id}-user`} className="block text-xs text-text-secondary mb-1">User key</label>
-            <input id={`${id}-user`} value={userInput} onChange={e => setUserInput(e.target.value)} placeholder="u12" className={`${INPUT} w-28`} />
+            <label htmlFor={`${id}-user`} className="block text-xs text-text-secondary mb-1">{people ? 'User' : 'User key'}</label>
+            {people
+              ? <PersonSelect id={`${id}-user`} people={people} value={userInput} onChange={setUserInput} none="Everybody" />
+              : <input id={`${id}-user`} value={userInput} onChange={e => setUserInput(e.target.value)} placeholder="u12" className={`${INPUT} w-28`} />}
           </div>
           <button type="submit" className={`${SECONDARY} text-xs`}>Filter</button>
         </form>
@@ -290,8 +312,8 @@ function JobsSection() {
                   <div className="text-[11px] text-text-secondary font-mono">{j.id} · {j.image}</div>
                 </td>
                 <td className="px-3 py-2 max-w-[12rem]">
-                  <div className="text-text-primary truncate text-xs">{j.user_email}</div>
-                  <div className="text-[11px] text-text-secondary">{j.user_key}</div>
+                  <div className="text-text-primary truncate text-xs">{personOf(j.user_key, j.user_email).name}</div>
+                  <div className="text-[11px] text-text-secondary truncate">{personOf(j.user_key, j.user_email).detail}</div>
                 </td>
                 <td className="px-3 py-2">
                   <StateBadge state={j.state} />
@@ -334,7 +356,7 @@ function JobsSection() {
           onConfirm={cancel}
           onCancel={() => setPending(null)}
         >
-          The job of {pending.user_email} stops now.{pending.notify ? ' They get an email that an admin cancelled it.' : ''}
+          The job of {personOf(pending.user_key, pending.user_email).name} stops now.{pending.notify ? ' They get an email that an admin cancelled it.' : ''}
         </ConfirmDialog>
       )}
     </section>
@@ -348,6 +370,8 @@ function limitsSummary(l: JobLimits): string {
 }
 
 function UsersSection() {
+  const people = usePeople();
+  const personOf = usePersonOf();
   const id = useId();
   const [list, setList] = useState<JobUserList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -397,7 +421,9 @@ function UsersSection() {
         <form onSubmit={open} className="flex items-end gap-2">
           <div>
             <label htmlFor={`${id}-lookup`} className="block text-xs text-text-secondary mb-1">Another user</label>
-            <input id={`${id}-lookup`} value={lookup} onChange={e => setLookup(e.target.value)} placeholder="user key, e.g. u12" className={`${INPUT} w-40`} />
+            {people
+              ? <PersonSelect id={`${id}-lookup`} people={people} value={lookup} onChange={setLookup} none="Choose" />
+              : <input id={`${id}-lookup`} value={lookup} onChange={e => setLookup(e.target.value)} placeholder="user key, e.g. u12" className={`${INPUT} w-40`} />}
           </div>
           <button type="submit" className={`${SECONDARY} text-xs`}>Open</button>
         </form>
@@ -413,11 +439,11 @@ function UsersSection() {
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="text-sm text-text-primary truncate">
-                    {u.user_email ?? u.user_key}
+                    {personOf(u.user_key, u.user_email).name}
                     {u.paused && <span className="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-warning/15 text-warning">Paused</span>}
                   </div>
                   <div className="text-[11px] text-text-secondary">
-                    {u.user_key} · {u.active} active · {u.jobs_30d} in 30 days · {limitsSummary(u.effective)}
+                    {people ? '' : `${u.user_key} · `}{u.active} active · {u.jobs_30d} in 30 days · {limitsSummary(u.effective)}
                     {u.note ? ` · ${u.note}` : ''}
                   </div>
                 </div>
@@ -425,7 +451,7 @@ function UsersSection() {
                   type="button"
                   onClick={() => setEditing(editing === u.user_key ? null : u.user_key)}
                   aria-expanded={editing === u.user_key}
-                  aria-label={`Edit limits of ${u.user_email ?? u.user_key}`}
+                  aria-label={`Edit limits of ${personOf(u.user_key, u.user_email).name}`}
                   className={`${SECONDARY} text-xs`}
                 >{editing === u.user_key ? 'Close' : 'Edit'}</button>
               </div>
@@ -446,6 +472,7 @@ function UserEditor({ user, defaults, onSaved, onCancel }: {
   onSaved: (u: UserJobSettings) => void;
   onCancel: () => void;
 }) {
+  const people = usePeople();
   const id = useId();
   const [paused, setPaused] = useState(user.paused);
   const [values, setValues] = useState<Record<keyof LimitOverrides, string>>(() => {
@@ -516,7 +543,7 @@ function UserEditor({ user, defaults, onSaved, onCancel }: {
         <label htmlFor={`${id}-note`} className="block text-xs text-text-secondary mb-1">Note (admins only)</label>
         <input id={`${id}-note`} value={note} onChange={e => setNote(e.target.value)} className={INPUT} />
       </div>
-      {user.updated_by && <p className={HINT}>Last changed by {user.updated_by}, {formatTime(user.updated_at)}.</p>}
+      {user.updated_by && <p className={HINT}>Last changed by {people ? describePerson(people, user.updated_by, user.updated_by).name : user.updated_by}, {formatTime(user.updated_at)}.</p>}
       {error && <ErrorNotice message={error} />}
       <div className="flex gap-2">
         <button type="submit" disabled={saving || invalid} className={PRIMARY}>{saving ? 'Saving...' : 'Save'}</button>

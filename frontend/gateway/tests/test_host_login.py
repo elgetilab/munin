@@ -105,6 +105,9 @@ def code(r):
     ({"MUNIN_PUBLIC_URL": f"{ORIGIN} /munin"}, "the path for Munin"),
     ({"MUNIN_PUBLIC_URL": f"{ORIGIN}\n/munin"}, "the path for Munin"),
     ({"MUNIN_PUBLIC_URL": f"{ORIGIN}\u00a0/munin"}, "the path for Munin"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}/m%C3%BCnin"}, "letters, digits"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}/api"}, "must not begin with /api"),
+    ({"MUNIN_PUBLIC_URL": f"{ORIGIN}/shared/munin/"}, "must not begin with /shared"),
     ({"MUNIN_PUBLIC_URL": "https://other.example.edu/munin"}, "not one of the addresses"),
     ({"MUNIN_PUBLIC_URL": "http://lab.example.edu/munin"}, "not one of the addresses"),
     ({"MUNIN_PUBLIC_URL": "https://me:pw@lab.example.edu/munin"}, "MUNIN_PUBLIC_URL: .* is not an origin"),
@@ -322,10 +325,13 @@ def test_an_address_lifts_no_limit(client, gw_env, seen):
     put(client, "root", admin=True)
     assert client.get("/api/usage/me", headers=user()).json()["current_month"]["tokens_limit"] == 7
     assert client.get("/api/usage/me", headers=user("eve")).json()["current_month"]["unlimited"] is False
-    assert client.get("/api/admin/api-access/h-eve", headers=user("root")).json()["limit"] == 2_000_000
-    for key, limit in (("h-ada", 7), ("u12", 2_000_000)):
-        r = client.get(f"/api/admin/api-access/{key}", headers=user("root"))
-        assert (r.status_code, r.json()["limit"]) == (200, limit)
+
+
+def test_limits_and_pause_of_api_keys_are_closed_for_admins_too(client):
+    put(client, "root", admin=True)
+    for method, path in (("GET", ""), ("GET", "/h-ada"), ("PUT", "/h-ada"), ("POST", "/h-ada/grant"), ("POST", "/h-ada/reset")):
+        r = client.request(method, f"/api/admin/api-access{path}", headers=user("root"))
+        assert code(r) == (403, "not_in_embedded_mode"), (method, path)
 
 
 # ── Directory ────────────────────────────────────────────────────────────────

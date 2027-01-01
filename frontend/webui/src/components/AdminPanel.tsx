@@ -1,7 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
-import { fetchAdminActivity, fetchAdminUsage } from '../lib/api';
-import type { AdminActivity, AdminActivityUser, AdminUsage } from '../lib/api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchAdminActivity, fetchAdminUsage, fetchHostUsers } from '../lib/api';
+import { HAS } from '../lib/installation';
+import type { HostUser, AdminActivity, AdminActivityUser, AdminUsage } from '../lib/api';
 import { useUiStore } from '../stores/uiStore';
+import { HostUsersTab } from './admin/HostUsersTab';
+import { describePerson, PeopleContext, usePeople, type People } from './admin/people';
 import { UsersTab } from './admin/UsersTab';
 import { GroupsTab } from './admin/GroupsTab';
 import { MetricsTab } from './admin/MetricsTab';
@@ -45,6 +48,30 @@ function formatPeriod(period: string): string {
   return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
+// The users of a host application; null in Munin itself, which asks for nobody.
+function useHostPeople(): People | null {
+  const [users, setUsers] = useState<HostUser[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reload = useCallback(() => setReloadKey(k => k + 1), []);
+  useEffect(() => {
+    if (HAS.ownAccounts) return;
+    let cancelled = false;
+    fetchHostUsers()
+      .then(list => { if (!cancelled) { setUsers(list); setError(null); } })
+      .catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load users'); });
+    return () => { cancelled = true; };
+  }, [reloadKey]);
+  return useMemo(() => (HAS.ownAccounts ? null : { users, error, reload }), [users, error, reload]);
+}
+
+// Two lines for a person: what the address says, or the directory of a host application.
+function usePersonLines() {
+  const people = usePeople();
+  return (key: string | undefined, email: string) => (
+    people ? describePerson(people, key, email) : { name: shortEmail(email), detail: email });
+}
+
 // P2 #26 commit 2: onClose used to be a prop; App.tsx passed
 // `() => setShowAdmin(false)` purely to invert its own flag. With
 // uiStore the panel can close itself, so the prop is gone and
@@ -58,6 +85,7 @@ export function AdminPanel() {
     if (l) useUiStore.getState().setAdminLink(null);
     return l;
   });
+  const people = useHostPeople();
   const [tab, setTab] = useState<AdminTab>(() => (isAdminTab(link?.tab) ? link.tab : 'activity'));
   // The group the Users tab opens filtered to, set by following a group's
   // member count on the Groups tab. Choosing the Users tab itself clears it.
@@ -155,13 +183,16 @@ export function AdminPanel() {
             <TabButton current={tab} value="review" onClick={selectTab}>Review</TabButton>
             <TabButton current={tab} value="jobs" onClick={selectTab}>Compute</TabButton>
             <TabButton current={tab} value="users" onClick={selectTab}>Users</TabButton>
-            <TabButton current={tab} value="groups" onClick={selectTab}>Groups</TabButton>
+            {HAS.ownAccounts && <TabButton current={tab} value="groups" onClick={selectTab}>Groups</TabButton>}
             <TabButton current={tab} value="announcement" onClick={selectTab}>Announcement</TabButton>
           </div>
         </div>
 
         {/* Content */}
-        {tab === 'users' ? (
+        <PeopleContext value={people}>
+        {tab === 'users' && people ? (
+          <HostUsersTab people={people} />
+        ) : tab === 'users' ? (
           // Keyed so a new click-through starts from that group's filter.
           <UsersTab key={usersGroup} initialGroup={usersGroup} />
         ) : tab === 'announcement' ? (
@@ -190,13 +221,15 @@ export function AdminPanel() {
             {tab === 'activity' ? <ActivityTab activity={activity!} /> : <UsageTab usage={usage!} />}
           </>
         )}
+        </PeopleContext>
       </div>
     </div>
   );
 }
 
 type AdminTab = 'activity' | 'usage' | 'metrics' | 'review' | 'jobs' | 'users' | 'groups' | 'announcement';
-const ADMIN_TABS: AdminTab[] = ['activity', 'usage', 'metrics', 'review', 'jobs', 'users', 'groups', 'announcement'];
+const ADMIN_TABS = (['activity', 'usage', 'metrics', 'review', 'jobs', 'users', 'groups', 'announcement'] as AdminTab[])
+  .filter(t => t !== 'groups' || HAS.ownAccounts);
 function isAdminTab(t: string | undefined): t is AdminTab {
   return !!t && (ADMIN_TABS as string[]).includes(t);
 }
@@ -294,14 +327,15 @@ function ActivityTab({ activity }: { activity: AdminActivity }) {
   );
 }
 
-function UserRow({ user, status }: { user: { email: string; last_seen_at: string; source: string }; status: ActivityStatus }) {
+function UserRow({ user, status }: { user: { user?: string; email: string; last_seen_at: string; source: string }; status: ActivityStatus }) {
+  const person = usePersonLines()(user.user, user.email);
   const dotColor = status === 'online' ? 'bg-success' : status === 'recent' ? 'bg-text-secondary' : 'bg-text-secondary/30';
   return (
     <div className="flex items-center gap-3 px-4 py-2.5">
       <span role="img" aria-label={STATUS_LABELS[status]} title={STATUS_LABELS[status]} className={`w-2 h-2 rounded-full ${dotColor} flex-shrink-0`} />
       <div className="flex-1 min-w-0">
-        <div className="text-sm text-text-primary truncate">{shortEmail(user.email)}</div>
-        <div className="text-[11px] text-text-secondary truncate">{user.email}</div>
+        <div className="text-sm text-text-primary truncate">{person.name}</div>
+        <div className="text-[11px] text-text-secondary truncate">{person.detail}</div>
       </div>
       <div className="text-right flex-shrink-0">
         <div className="text-xs text-text-secondary">{timeAgo(user.last_seen_at)}</div>
@@ -312,6 +346,7 @@ function UserRow({ user, status }: { user: { email: string; last_seen_at: string
 }
 
 function UsageTab({ usage }: { usage: AdminUsage }) {
+  const linesOf = usePersonLines();
   return (
     <div className="space-y-6">
       {/* Period */}
@@ -333,12 +368,13 @@ function UsageTab({ usage }: { usage: AdminUsage }) {
                 <th className="px-4 py-2 font-medium">User</th>
                 <th className="px-4 py-2 font-medium text-right">Tokens</th>
                 <th className="px-4 py-2 font-medium text-right">Requests</th>
-                <th className="px-4 py-2 font-medium text-right hidden md:table-cell">Browser</th>
-                <th className="px-4 py-2 font-medium text-right hidden md:table-cell">API</th>
+                {HAS.apiKeys && <th className="px-4 py-2 font-medium text-right hidden md:table-cell">Browser</th>}
+                {HAS.apiKeys && <th className="px-4 py-2 font-medium text-right hidden md:table-cell">API</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {usage.top_users.map(u => {
+                const person = linesOf(u.user, u.email);
                 const browserTokens = u.by_source?.browser?.tokens || 0;
                 const apiTokens = u.by_source?.api_key?.tokens || 0;
                 // Bar width relative to top user
@@ -353,8 +389,8 @@ function UsageTab({ usage }: { usage: AdminUsage }) {
                         style={{ width: `${pct}%` }}
                       />
                       <div className="relative">
-                        <div className="text-text-primary truncate max-w-[200px]">{shortEmail(u.email)}</div>
-                        <div className="text-[10px] text-text-secondary truncate md:hidden">{u.email}</div>
+                        <div className="text-text-primary truncate max-w-[200px]">{person.name}</div>
+                        <div className="text-[10px] text-text-secondary truncate md:hidden">{person.detail}</div>
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-right text-text-primary font-mono text-xs">
@@ -363,12 +399,12 @@ function UsageTab({ usage }: { usage: AdminUsage }) {
                     <td className="px-4 py-2.5 text-right text-text-secondary text-xs">
                       {u.requests.toLocaleString()}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-text-secondary text-xs hidden md:table-cell">
+                    {HAS.apiKeys && <td className="px-4 py-2.5 text-right text-text-secondary text-xs hidden md:table-cell">
                       {browserTokens > 0 ? formatTokens(browserTokens) : '-'}
-                    </td>
-                    <td className="px-4 py-2.5 text-right text-text-secondary text-xs hidden md:table-cell">
+                    </td>}
+                    {HAS.apiKeys && <td className="px-4 py-2.5 text-right text-text-secondary text-xs hidden md:table-cell">
                       {apiTokens > 0 ? formatTokens(apiTokens) : '-'}
-                    </td>
+                    </td>}
                   </tr>
                 );
               })}

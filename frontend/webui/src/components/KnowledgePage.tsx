@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import type { EmbeddingMap, TagCatalog, TagChip, TagPaper, TopicTag, GroupTag } from '../lib/types';
 import { fetchTags, fetchTagPapers, fetchEmbeddingMap } from '../lib/api';
+import { HAS } from '../lib/installation';
 import { UPLOAD_URL } from '../lib/urls';
 import { pushUrl, storedUrl } from '../lib/base';
 import { useUiStore } from '../stores/uiStore';
@@ -167,7 +168,7 @@ export function KnowledgePage({ initialRoute, tagCatalog, onChatWithTag }: Knowl
         {catalogEmpty && view.type === 'overview' ? (
           <div className="px-6 py-16 text-center text-sm text-text-secondary">
             <p>No papers yet.</p>
-            <a href={UPLOAD_URL} className="inline-block mt-2 text-accent hover:underline">Upload papers</a>
+            {HAS.siteLinks && <a href={UPLOAD_URL} className="inline-block mt-2 text-accent hover:underline">Upload papers</a>}
           </div>
         ) : overviewVisited && (
           <div hidden={view.type !== 'overview'}>
@@ -508,7 +509,7 @@ function BrowseView({ kind, slug, catalog: _catalog, onChatWithTag }: {
       {isEmpty && (
         <div className="text-center py-12 text-sm text-text-secondary">
           <p>No papers here yet.</p>
-          <a href={UPLOAD_URL} className="inline-block mt-2 text-accent hover:underline">Upload papers</a>
+          {HAS.siteLinks && <a href={UPLOAD_URL} className="inline-block mt-2 text-accent hover:underline">Upload papers</a>}
         </div>
       )}
 

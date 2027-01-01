@@ -19,35 +19,42 @@
  * since the in-memory accumulators start empty.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { readActiveStream } from '../lib/api';
 import { appLocation } from '../lib/base';
 import { useChatStore } from '../stores/chatStore';
 
 
-export function useChatLifecycle(ready: boolean): void {
+/** Returns true once it is known that no chat will be opened here, or that one is there. */
+export function useChatLifecycle(ready: boolean): boolean {
+  const [settled, setSettled] = useState(false);
   useEffect(() => {
     // The pointer may be another person's until /auth/me has said who this is.
     if (!ready) return;
-    const active = readActiveStream();
-    if (!active) return;
-    // The URL wins over the pointer: App.tsx's routing effect loads
-    // /c/{id} (and /knowledge routes render no chat), and since the
-    // pointer now survives in localStorage it may reference a
-    // conversation other than the one the user deliberately opened.
-    // Only navigate to the pending conversation from the root path;
-    // everywhere else the sidebar's "generating" dot is the signal,
-    // and opening that conversation re-attaches via loadConversation.
-    if (appLocation().pathname !== '/') return;
-    // Nor over a question asked while that answer was on its way.
-    const chat = useChatStore.getState();
-    if (chat.conversationId || chat.messages.length > 0) return;
-    // loadConversation handles the rest: re-attach when the server
-    // reports a live stream, plain transcript render otherwise. A
-    // 404 (conversation deleted since) just surfaces the normal
-    // load error; the pointer is cleared when the stream ends or
-    // the next turn starts, so we don't clear it here.
-    void chat.loadConversation(active.conversation_id);
+    void openPendingChat().finally(() => setSettled(true));
   }, [ready]);
+  return settled;
+}
+
+async function openPendingChat(): Promise<void> {
+  const active = readActiveStream();
+  if (!active) return;
+  // The URL wins over the pointer: App.tsx's routing effect loads
+  // /c/{id} (and /knowledge routes render no chat), and since the
+  // pointer now survives in localStorage it may reference a
+  // conversation other than the one the user deliberately opened.
+  // Only navigate to the pending conversation from the root path;
+  // everywhere else the sidebar's "generating" dot is the signal,
+  // and opening that conversation re-attaches via loadConversation.
+  if (appLocation().pathname !== '/') return;
+  // Nor over a question asked while that answer was on its way.
+  const chat = useChatStore.getState();
+  if (chat.conversationId || chat.messages.length > 0) return;
+  // loadConversation handles the rest: re-attach when the server
+  // reports a live stream, plain transcript render otherwise. A
+  // 404 (conversation deleted since) just surfaces the normal
+  // load error; the pointer is cleared when the stream ends or
+  // the next turn starts, so we don't clear it here.
+  await chat.loadConversation(active.conversation_id);
 }
