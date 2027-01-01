@@ -29,7 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # generally NOT on a developer host. The docstring above already says this file
 # runs in the container; say so on the way out instead of failing there.
 try:
-    import main
+    import corpus_routes
+    import main  # noqa: F401
 except ModuleNotFoundError as exc:
     print(
         f"[SKIP] test_tag_catalog - `import main` needs the service deps "
@@ -42,7 +43,7 @@ except ModuleNotFoundError as exc:
 def test_dedup_collapses_multi_email_person() -> bool:
     entry = {"display_name": "Bob", "username": "bob", "research_group": "lab"}
     known = {"bob@x.org": entry, "bob@y.de": entry}  # one person, two emails
-    people = main._dedup_contributor_people(known)
+    people = corpus_routes._dedup_contributor_people(known)
     ok = len(people) == 1 and people[0]["emails"] == {"bob@x.org", "bob@y.de"}
     print(("[PASS]" if ok else "[FAIL]") + " multi-email person collapses to one record")
     return ok
@@ -56,8 +57,8 @@ def test_contributors_sharing_a_group_both_listed() -> bool:
     b = {"display_name": "Bob", "username": "bob", "research_group": "lab",
          "research_group_display_name": "The Lab"}
     known = {"alice@x": a, "bob@x": b}
-    people = main._dedup_contributor_people(known)
-    groups, contributors = main._build_group_contributor_lists(
+    people = corpus_routes._dedup_contributor_people(known)
+    groups, contributors = corpus_routes._build_group_contributor_lists(
         people, {"lab": 5}, {"alice": 3, "bob": 2})
     usernames = {c["username"] for c in contributors}
     ok = usernames == {"alice", "bob"} and len(groups) == 1 and groups[0]["paper_count"] == 5
@@ -68,8 +69,8 @@ def test_contributors_sharing_a_group_both_listed() -> bool:
 def test_username_less_contributor_excluded_from_mention_list() -> bool:
     a = {"display_name": "Carol", "research_group": "lab2"}  # no username
     known = {"carol@x": a}
-    people = main._dedup_contributor_people(known)
-    groups, contributors = main._build_group_contributor_lists(people, {}, {})
+    people = corpus_routes._dedup_contributor_people(known)
+    groups, contributors = corpus_routes._build_group_contributor_lists(people, {}, {})
     ok = contributors == [] and len(groups) == 1
     print(("[PASS]" if ok else "[FAIL]") + " username-less contributor excluded from mention list, group kept")
     return ok
@@ -79,8 +80,8 @@ def test_lists_sorted_by_paper_count_desc() -> bool:
     a = {"display_name": "A", "username": "a", "research_group": "g1"}
     b = {"display_name": "B", "username": "b", "research_group": "g2"}
     known = {"a@x": a, "b@x": b}
-    people = main._dedup_contributor_people(known)
-    groups, contributors = main._build_group_contributor_lists(
+    people = corpus_routes._dedup_contributor_people(known)
+    groups, contributors = corpus_routes._build_group_contributor_lists(
         people, {"g1": 1, "g2": 9}, {"a": 1, "b": 9})
     ok = ([g["slug"] for g in groups] == ["g2", "g1"]
           and [c["username"] for c in contributors] == ["b", "a"])

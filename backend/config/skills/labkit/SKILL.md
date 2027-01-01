@@ -3,6 +3,7 @@ name: labkit
 description: Lab data in the sandbox with labkit (curve fits, standard curves, instrument files, NMR, CD, stats).
 # Source: shared/personas/code.json (=== LAB DATA ===), backend/sandbox/labkit/labkit/guide.py,
 # backend/retrieval/labkit_hints.py (upload_hint formats, fit_hint models).
+pack: science
 triggers:
   extensions: [.csv, .tsv, .xlsx, .xlsm, .dat, .asc, .list]
   keywords:

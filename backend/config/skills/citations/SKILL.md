@@ -3,6 +3,7 @@ name: citations
 description: Exporting formatted citations (BibTeX, RIS, CSL-JSON, APA and other styles) for DOIs with export_citations.
 # Source: backend/retrieval/mcp/schemas.py (export_citations description), backend/retrieval/mcp/tools/citations.py,
 # shared/personas/chat.json (routing reminder), backend/retrieval/bibref.py (why author names come from tools).
+pack: science
 triggers:
   extensions: [.bib, .ris]
   mime: [application/x-bibtex, application/x-research-info-systems]

@@ -21,6 +21,8 @@ from urllib.parse import quote
 import httpx
 
 import database
+import packs
+import scihub
 import site_config
 from database import (
     get_qdrant, get_neo4j, get_paper_encoder,
@@ -858,9 +860,13 @@ async def paper_lookup(doi: str) -> dict:
     if not doi:
         return {"error": "paper_lookup requires a non-empty DOI"}
 
-    local = await asyncio.to_thread(_paper_lookup_local, doi)
-    if local and local.get("title"):
-        return local
+    if packs.on("corpus"):
+        local = await asyncio.to_thread(_paper_lookup_local, doi)
+        if local and local.get("title"):
+            return local
+    if not packs.on("science"):     # `source` asks here with the corpus alone
+        return {"error": f"Paper not found in the local corpus, and this installation does not "
+                         f"look papers up elsewhere: {doi}", "doi": doi}
 
     s2 = await _paper_lookup_semantic_scholar(doi)
     if s2 and s2.get("title"):
@@ -1005,7 +1011,7 @@ async def get_paper_pdf(doi: str) -> dict:
         "pdf_available": False,
         "message": "PDF not available in local knowledge base",
         "suggestions": {
-            **({"sci_hub": f"https://sci-hub.st/{doi}"} if site_config.SCIHUB_ENABLED else {}),
+            **scihub.link(doi),
             "google_scholar": f"https://scholar.google.com/scholar?q={encoded_doi}"
         }
     }
@@ -1046,7 +1052,7 @@ async def check_papers_availability(dois: list[str]) -> dict:
         else:
             not_available.append({
                 "doi": doi,
-                **({"sci_hub": f"https://sci-hub.st/{doi}"} if site_config.SCIHUB_ENABLED else {}),
+                **scihub.link(doi),
             })
 
     return {

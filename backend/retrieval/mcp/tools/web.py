@@ -16,6 +16,7 @@ from typing import Optional
 
 import httpx
 
+import packs
 import site_config
 from database import SEARXNG_URL
 from url_guard import BlockedURL, guarded_client, read_text_capped
@@ -453,7 +454,7 @@ async def web_search(
             f"{reason} Treat this zero-result response as TOOL FAILURE, "
             "not 'no information found'. Tell the user the search "
             "backend is degraded and ask them to provide a direct URL "
-            "or DOI if they have one. Do not infer that the topic is "
+            f"{'or DOI ' if packs.active() else ''}if they have one. Do not infer that the topic is "
             "obscure or non-existent from this result."
         )
 
@@ -753,6 +754,9 @@ _HARD_BLOCKED_HINT = (
     "This publisher blocks automated access. Do not retry this URL. "
     "Try the open-access route instead: look the paper up by DOI with the "
     "`source` tool, which checks Unpaywall and PMC for a readable copy."
+) if packs.on("science") else (
+    "This site blocks automated access. Do not retry this URL. "
+    "Look for another copy with `search`, or ask the user for the file."
 )
 
 async def web_fetch_content(

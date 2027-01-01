@@ -37,6 +37,7 @@ import uuid
 from typing import Any, Awaitable, Callable, Optional
 
 
+import packs
 from agent_trace import AgentTrace
 from llm_roles import llm_for, post_chat
 from usage_tracker import record_usage
@@ -245,6 +246,8 @@ async def _read_candidates(node: dict, candidates: list[dict], cap: int,
         seen.add(key)
         reads += 1
         ref = {"doi": doi} if doi else {"url": url}
+        if doi and url and not packs.on("science"):
+            ref["url"] = url    # nobody outside is asked about the DOI: source reads the page
         title = (c.get("title") or doi or url or "source")[:90]
         rc = "tc-" + uuid.uuid4().hex[:8]
         await _emit(progress, "tool_call", id=rc, name="source",
@@ -328,7 +331,7 @@ async def _snowball(node: dict, source_notes: list[dict], extra_reads: int,
     """Expansion (R2): pull the references of the given papers, screen them for
     relevance, and read a few more. Called once per depth level. Returns the
     number of NEW notes added (so the caller can drive depth-2 from them)."""
-    if not source_notes:
+    if not source_notes or not packs.on("science"):
         return 0
     from mcp.tools.s2_citations import s2_get_references
     sq = node["sub_question"]

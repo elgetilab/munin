@@ -38,7 +38,7 @@ async function check(what, run) {
 const outside = new Set();      // requests to anything but the host's address, also those the policy stopped
 const broken = new Set();       // scripts that failed
 // Answers of a Munin without compute jobs and without papers, not of embedded mode.
-const NOT_HERE = ['GET /munin/api/jobs/options 403', 'GET /munin/api/embedding_map 404'];
+const NOT_HERE = ['GET /munin/api/jobs/options 403', 'GET /munin/api/embedding_map 404', 'GET /munin/api/tags 404'];
 const refused = new Set();      // requests of Munin's page that its server does not know or allow
 let allowRefusals = false;      // while somebody is blocked or signed out
 
@@ -216,7 +216,8 @@ try {
       await hers.getByRole('button', { name, exact: true }).last().click();
       await look(`Admin, ${name}`, own);
     }
-    const pages = { knowledge: ada.getByRole('heading', { name: 'Knowledge Base' }), compute: ada.getByRole('heading', { name: 'Compute' }), demo: ada.getByTestId('demo-deck') };
+    // No corpus here (MUNIN_PACKS), and the page does not hide what belongs to it yet (slice E6).
+    const pages = { knowledge: ada.getByText('Could not load the knowledge base.'), compute: ada.getByRole('heading', { name: 'Compute' }), demo: ada.getByTestId('demo-deck') };
     for (const [path, own] of Object.entries(pages)) {
       await ada.goto(MUNIN + path);
       await expect(own, path).toBeVisible();

@@ -10,6 +10,9 @@ Each tool has:
 import os
 
 import doc_index
+import pack_texts
+import packs
+import scihub
 import search_gather
 import site_config
 import skills
@@ -483,13 +486,8 @@ MCP_TOOLS = {
     },
     "get_paper_pdf": {
         "name": "get_paper_pdf",
-        # Sci-Hub is named only where the operator enabled it (SCIHUB_ENABLED);
-        # with it on, this is the text every published number used.
         "description": ("Check if a PDF is available for a paper and get the download URL. "
-                        "If not available, provides alternative sources like Sci-Hub."
-                        if site_config.SCIHUB_ENABLED else
-                        "Check if a PDF is available for a paper and get the download URL. "
-                        "If not available, suggests where to look for it."),
+                        + scihub.no_pdf_text()),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1477,11 +1475,20 @@ if doc_index.chosen()[0].keywords:
     MCP_TOOLS["search_user_docs"]["description"] = MCP_TOOLS["search_user_docs"]["description"].replace(
         "semantic search over BGE-base embeddings", "search by meaning and by exact words")
 
-# MUNIN_DISABLED_TOOLS removes tools a deployment cannot serve (no corpus, no
-# LaTeX), so the model is not offered them and tool_search cannot find them.
+# MUNIN_DISABLED_TOOLS removes single tools a deployment cannot serve (no LaTeX), a pack
+# that is off all of its own, so the model is not offered them and tool_search cannot
+# find them.
 DISABLED_TOOLS = frozenset(
     name.strip() for name in os.getenv("MUNIN_DISABLED_TOOLS", "").split(",") if name.strip()
-)
+) | packs.tools_off()
 CORE_TOOLS = CORE_TOOLS - DISABLED_TOOLS
 for _name in DISABLED_TOOLS:
     MCP_TOOLS.pop(_name, None)
+
+# What is left must not point to what is not there. Nothing changes with both packs on.
+# In place, because other modules hold these dicts.
+MCP_TOOLS.update(pack_texts.fit_all(MCP_TOOLS))
+MODEL_NOTES.update(pack_texts.fit_all(MODEL_NOTES))
+if not packs.active() and "source" in MCP_TOOLS:    # compare takes DOIs only
+    MCP_TOOLS["source"]["inputSchema"]["properties"]["mode"]["enum"].remove("compare")
+GUIDE_TOOL = MCP_TOOLS.get("guide", GUIDE_TOOL)

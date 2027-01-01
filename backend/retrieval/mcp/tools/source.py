@@ -45,6 +45,7 @@ from typing import Any, Optional
 
 import httpx
 
+import packs
 import provenance as P
 from agent_trace import AgentTrace
 from url_guard import BlockedURL, guarded_client, read_text_capped
@@ -206,6 +207,17 @@ def _ref_was_seen(doi: str) -> Optional[bool]:
     return _normalize_doi(doi) in {_normalize_doi(d) for d in seen}
 
 
+def _unreachable(ref: dict) -> Optional[str]:
+    """Why this installation cannot look up a paper named like this, None when it can."""
+    if not packs.active():
+        return ("This installation cannot look up papers by DOI, arXiv id or title. Read a web "
+                "page by its url, or an uploaded document by its document_id.")
+    if ref.get("title") and _doi_from_ref(ref) is None and not packs.on("corpus"):
+        return ("This installation has no paper corpus to match a title in. Find the paper with "
+                "search first, then pass its DOI or url.")
+    return None
+
+
 async def _resolve_title(title: str, tr: AgentTrace) -> dict:
     """Fuzzy title -> {resolved_doi} or {ambiguous: [candidates]}."""
     from mcp.tools.papers import paper_search
@@ -265,7 +277,7 @@ async def _fetch_and_extract(doi: str, tr: AgentTrace) -> dict:
         cached = await asyncio.to_thread(_read_cache, doi)
         if cached:
             origin, pdf_bytes = P.ORIGIN_OA_CACHE, cached
-        elif P.may_fetch(P.NET_OA_DOWNLOAD):
+        elif packs.on("science") and P.may_fetch(P.NET_OA_DOWNLOAD):
             # Try OA PDF URLs until one yields a VALID pdf: the S2 lookup's URL,
             # then Unpaywall's (repository copies first). Each download is
             # magic-byte checked, so a publisher HTML interstitial is skipped
@@ -959,6 +971,9 @@ async def source(refs: list, mode: str = "summary", question: Optional[str] = No
         return {"error": "refs must be a non-empty list"}
 
     if mode == "evidence":
+        if not packs.on("corpus"):
+            return {"error": "mode='evidence' searches the paper corpus, which this installation does "
+                             "not have. Find sources with search, then read them with mode='qa'."}
         tr = AgentTrace("source", mode="evidence", question=question)
         body = await _mode_evidence(question, refs if isinstance(refs, list) else [],
                                     None, tr)
@@ -990,7 +1005,13 @@ async def source(refs: list, mode: str = "summary", question: Optional[str] = No
 
     # Resolve the ref to a DOI (with the confabulated-DOI audit) or a web URL.
     doi = _doi_from_ref(ref)
+    if doi and ref.get("url") and not packs.active():
+        doi = None      # a page with a DOI in its address is still a page
     web_url = ref.get("url") if doi is None else None
+    if not web_url and (why := _unreachable(ref)):
+        env = {"outcome": "unresolved", "reason": why, "ref_resolved": ref}
+        env["trace"] = tr.finish(outcome="unresolved", reason="pack off")
+        return env
     candidates = None
     if doi is None and not web_url and ref.get("title"):
         r = await _resolve_title(ref["title"], tr)
@@ -1014,6 +1035,9 @@ async def source(refs: list, mode: str = "summary", question: Optional[str] = No
 
     # Paper (DOI) or web page (URL) - both yield the same ext shape.
     ext = await (_fetch_and_extract(doi, tr) if doi else _fetch_and_extract_web(web_url, tr))
+    if doi and ref.get("url") and ext["outcome"] == "unresolved" and not packs.on("science"):
+        # Not in the corpus, and nobody outside may be asked about the DOI: read the page.
+        ext = await _fetch_and_extract_web(ref["url"], tr)
     return await _run_mode(ext, mode, question, focus, schema, tr, ref_generated, candidates)
 
 
@@ -1059,6 +1083,9 @@ async def _compare(refs: list, focus: Optional[str]) -> dict:
     from mcp.tools.compare_papers import _build_comparison_prompt, HARD_MAX_PAPERS
     from mcp.tools.llm import llm_summarize
 
+    if not packs.active():
+        return {"error": "mode='compare' compares papers by DOI, which this installation cannot look "
+                         "up. Read each page or document with mode='summary' and compare them yourself."}
     tr = AgentTrace("source", mode="compare", focus=focus)
     dois = [d for d in (_doi_from_ref(_coerce_ref(r)) for r in refs[:HARD_MAX_PAPERS]) if d]
     if not dois:

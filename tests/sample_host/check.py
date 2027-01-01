@@ -273,8 +273,9 @@ def use() -> None:
     link = os.environ["PAPER_LINK"]     # as retrieval makes it, from MUNIN_PUBLIC_URL
     check("a paper link in an answer leads to the host", link.startswith(ORIGIN + "/munin/paper/"), link)
     r = nikos.get(link.removeprefix(ORIGIN))
-    check("and opens through host and gateway, with a slash in the DOI",
-          r.status_code == 200 and r.json() == {"doi": "10.1000/sample(1)", "pdf_available": False}, r.text)
+    # Without a corpus the route refuses. Any other address would be a 404 without this code.
+    check("and reaches its route through host and gateway, with a slash in the DOI",
+          r.status_code == 404 and r.json()["detail"]["error"]["code"] == "pack_off", r.text)
 
 
 def resume(c: httpx.Client) -> None:

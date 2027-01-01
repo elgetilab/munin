@@ -25,6 +25,7 @@ compose file and redeploying.
 | `QDRANT_HOST` / `QDRANT_PORT` | `qdrant` / `6333` | `database.py` |
 | `NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD` | service name / `neo4j` / from env | `database.py` |
 | `SEARXNG_URL` | `http://searxng:8080` | `database.py` |
+| `MUNIN_PACKS` | `corpus,science`; set but empty switches both off | `packs.py` |
 | `SPECTER_MODEL_PATH` / `BGE_MODEL_PATH` / `BGE_LARGE_MODEL_PATH` | `/models/*` | `database.py` |
 | `PAPER_ENCODER` | `bge-large` | `database.py` (paired, see below) |
 | `PAPERS_COLLECTION` | `papers_bge` | `database.py` (paired, see below) |

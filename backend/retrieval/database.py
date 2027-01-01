@@ -7,6 +7,7 @@ import os
 import threading
 
 import doc_index
+import packs
 
 logger = logging.getLogger(__name__)
 
@@ -39,10 +40,9 @@ BGE_LARGE_MODEL_PATH = os.getenv("BGE_LARGE_MODEL_PATH", "/models/bge-large")
 _BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 PAPER_QUERY_PREFIX = _BGE_QUERY_INSTRUCTION if PAPER_ENCODER == "bge-large" else ""
 
-# MUNIN_CORPUS=0 runs with no shared paper corpus, on a host too small for one
-# (backend/docker/lite.yml). Only BGE-base loads, and it also ranks web and
+# Without the corpus pack (packs.py) only BGE-base loads, and it also ranks web and
 # Semantic Scholar hits, which have no corpus scores to stay comparable with.
-CORPUS_ENABLED = os.getenv("MUNIN_CORPUS", "1") != "0"
+CORPUS_ENABLED = packs.on("corpus")
 
 # Retired research queue: nothing submits to it, and the read endpoints
 # (status/output/jobs/queue) stay up so past reports remain downloadable.
@@ -584,6 +584,8 @@ def get_qdrant():
 def get_neo4j():
     """Get or initialize Neo4j driver."""
     global _neo4j
+    if not packs.has("neo4j"):
+        return None
     if _neo4j is None:
         if not NEO4J_PASSWORD:
             logger.warning("NEO4J_PASSWORD not set, Neo4j features disabled")

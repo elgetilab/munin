@@ -25,6 +25,8 @@ from typing import Any, Iterable, Optional
 
 import yaml
 
+import packs
+
 logger = logging.getLogger(__name__)
 
 SKILL_FILE = "SKILL.md"
@@ -65,6 +67,7 @@ class Skill:
     keywords: tuple = ()          # compiled, case-insensitive
     tools: tuple = ()
     files: tuple = ()             # detail files in the folder
+    pack: str = ""                # only with this pack on (packs.py)
 
 
 @dataclass
@@ -123,6 +126,7 @@ def parse_skill(text: str, folder: str = "") -> Skill:
         keywords=keywords,
         tools=tuple(_list(trig.get("tools"))),
         files=files,
+        pack=str(meta.get("pack") or ""),
     )
 
 
@@ -149,6 +153,8 @@ def load_skills(path: Optional[str] = None) -> dict[str, Skill]:
         try:
             with open(fn, encoding="utf-8") as f:
                 skill = parse_skill(f.read(), folder)
+            if skill.pack and not packs.on(skill.pack):
+                continue
         except Exception as e:  # one bad file must not take the others down
             logger.warning("skill %s skipped: %s", entry, e)
             continue

@@ -4,6 +4,7 @@ description: CW-EPR and DEER data with labkit.epr (Bruker files, g, linewidths, 
 # Source: backend/sandbox/labkit/labkit/guide.py (epr, epr-sim, deer), backend/retrieval/labkit_hints.py
 # (upload_hint, EPR hints), shared/personas/code.json (=== LAB DATA ===), docs/agent-track/EPR-PLAN.md,
 # docs/agent-track/EASYSPIN-PORT-PLAN.md.
+pack: science
 triggers:
   extensions: [.dsc, .dta, .spc, .par]
   keywords:

@@ -23,7 +23,8 @@ Source cascade, cheapest and most trustworthy first:
 
 Legs 2-4 are network calls, so every one of them is gated on
 ``provenance.may_fetch(NET_SCHOLARLY_API)``: an ``egress=off`` run resolves
-from the corpus only, and a benchmark can never quietly spend quota here.
+from the corpus only, and a benchmark can never quietly spend quota here. The
+same holds without the science pack, and without the corpus pack leg 1 is skipped.
 
 NCBI asks for <= 3 requests/second without an API key, which is what we do
 (see ``_ncbi_throttle``). No key is configured deliberately: our volume is a
@@ -43,6 +44,7 @@ import site_config
 
 import httpx
 
+import packs
 import provenance
 
 logger = logging.getLogger(__name__)
@@ -253,16 +255,20 @@ def _normalise(meta: dict, *, doi: Optional[str] = None,
     }
 
 
+def _may_ask_outside() -> bool:
+    return packs.has("bibref") and provenance.may_fetch(provenance.NET_SCHOLARLY_API)
+
+
 async def _resolve_doi(doi: str) -> Optional[dict]:
     """Local corpus, then S2, then Crossref. Reuses the existing cascade in
     papers.py rather than duplicating three HTTP clients."""
     from mcp.tools import papers
 
-    local = papers._paper_lookup_local(doi)
+    local = papers._paper_lookup_local(doi) if packs.on("corpus") else None
     if local and local.get("title"):
         return _normalise(local, doi=doi)
 
-    if not provenance.may_fetch(provenance.NET_SCHOLARLY_API):
+    if not _may_ask_outside():
         return None
 
     s2 = await papers._paper_lookup_semantic_scholar(doi)
@@ -293,7 +299,7 @@ async def resolve(kind: str, value: str) -> Optional[dict]:
         if kind == "doi":
             result = await _resolve_doi(value)
         elif kind == "pmid":
-            if provenance.may_fetch(provenance.NET_SCHOLARLY_API):
+            if _may_ask_outside():
                 result = await _lookup_pubmed(value)
                 # PubMed often carries the DOI; a corpus hit on it is richer
                 # (citation counts, local PDF) than the esummary record.
@@ -303,7 +309,7 @@ async def resolve(kind: str, value: str) -> Optional[dict]:
                         richer.setdefault("pmid", value)
                         result = richer
         elif kind == "pmcid":
-            if provenance.may_fetch(provenance.NET_SCHOLARLY_API):
+            if _may_ask_outside():
                 pmid = await _pmcid_to_pmid(value)
                 if pmid:
                     result = await resolve("pmid", pmid)

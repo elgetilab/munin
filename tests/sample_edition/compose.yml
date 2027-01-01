@@ -10,7 +10,6 @@ services:
     depends_on: !override    # not Neo4j; web search and sandbox may come later
       - qdrant
     environment:
-      MUNIN_CORPUS: "0"
       NEO4J_PASSWORD: ""
   # No paper corpus, so neither of these starts.
   neo4j:

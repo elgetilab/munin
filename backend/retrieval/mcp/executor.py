@@ -28,6 +28,7 @@ import warnings
 
 from jsonschema import Draft202012Validator, ValidationError
 
+import packs
 import tool_traits
 from metrics import observe_tool
 from tool_result import cap_stored_result
@@ -536,7 +537,7 @@ async def _dispatch_mcp_tool(tool_name: str, arguments: dict) -> dict:
             return {"error": _format_validation_error(tool_name, errs)}
     fn = get_dispatcher(tool_name) if tool_name not in DISABLED_TOOLS else None
     if fn is None:
-        if str(tool_name).split(".")[0].lower() == "labkit":
+        if str(tool_name).split(".")[0].lower() == "labkit" and packs.has("labkit_hints"):
             # 56 lab runs called labkit (a Python library) as a tool
             # (LABKIT-016-PLAN.md): say where it goes.
             return {"error": (

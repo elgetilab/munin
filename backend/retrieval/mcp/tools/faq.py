@@ -41,6 +41,9 @@ from typing import Any, Optional
 
 import yaml
 
+import pack_texts
+import packs
+
 logger = logging.getLogger(__name__)
 
 FAQ_PATH = os.environ.get("FAQ_PATH", "/app/config/faq.yml")
@@ -66,8 +69,10 @@ def _load_topics() -> dict[str, dict]:
             for key, entry in raw.items():
                 if not isinstance(entry, dict):
                     continue
+                if entry.get("pack") and not packs.on(entry["pack"]):
+                    continue
                 question = (entry.get("question") or "").strip()
-                answer = (entry.get("answer") or "").strip()
+                answer = pack_texts.fit((entry.get("answer") or "").strip())
                 if not question and not answer:
                     continue
                 topics[str(key)] = {

@@ -74,6 +74,7 @@ import turn_results
 import citecheck
 import claim_audit
 import source_ledger
+import packs
 import skills
 import handoff_hints
 from mcp import action_gate
@@ -3356,6 +3357,8 @@ async def stream_chat_completion(
         effective_tags = _resolve_effective_tags(
             normalized_tags, conversation.get("default_tags")
         )
+    if not packs.has("scope_tags"):
+        effective_tags = None       # kept in the chat, without a corpus to scope
     current_query_tags.set(effective_tags)
 
     # §28: active-tags block. Injected on every turn that has tags so

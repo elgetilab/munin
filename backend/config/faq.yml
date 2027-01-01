@@ -35,7 +35,9 @@ topics:
       (`list_documents`).
       Uploads are scoped by account and project, never by #tag.
 
+  # pack: the topic is there only while that pack is on (retrieval/packs.py).
   knowledge_scope:
+    pack: corpus
     question: "What is Attach knowledge, and what do the #tags scope?"
     answer: |
       Type `#` in the chat box, or pick "Attach knowledge" from the +

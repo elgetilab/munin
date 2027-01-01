@@ -14,6 +14,11 @@ key. It is `backend/docker/lite.yml` layered over the normal compose file.
 | Document upload and search | Paper ingest; uploads wait in `complete/` |
 | `run_python`, in a small sandbox | LaTeX compilation |
 
+Lite is Munin with the `science` pack and without `corpus` (`MUNIN_PACKS`, see
+[EXTENSIONS.md](../EXTENSIONS.md#leave-out-the-science-parts)). `MUNIN_PACKS=none` in `.env` also
+leaves out the literature and lab tools. An older `MUNIN_DISABLED_TOOLS` line with the seven
+corpus tools keeps working but is not needed.
+
 Answers come from a model the published benchmarks did not measure, and chats and
 uploads go to Anthropic under your account, so tell your users.
 

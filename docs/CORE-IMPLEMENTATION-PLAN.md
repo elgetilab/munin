@@ -561,6 +561,12 @@ moves into one file per side and stays off by default, as RELEASE-PLAN.md decide
 crawler reaches the container through the pipeline mount, not the image, so the mount
 goes too.
 
+- **E1 and E2**: built on 2027-01-02 on the branch `varghele/core-e12`, not merged and not
+  live. ADR 0015 ("As built") says what was decided on the way. With default settings prompts,
+  tools and routes are the same byte for byte. CI starts the sample edition and the sample host
+  without both packs. E1 already covers what E3 was meant to switch off; of E3 the Sci-Hub code
+  of the crawler, the build and the mount are left.
+
 ### Phase F: more formats, and files out
 
 | Slice | CP | Size | Needs |

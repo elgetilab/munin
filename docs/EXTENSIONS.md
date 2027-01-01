@@ -133,12 +133,32 @@ Then set in the environment file and restart retrieval:
 
 ```bash
 MUNIN_EXTENSIONS=my_extension          # several: comma-separated, loaded in this order
-MUNIN_DISABLED_TOOLS=calculate         # optional: tools this install does not offer
+MUNIN_PACKS=corpus,science             # optional: parts of Munin to keep, see below
+MUNIN_DISABLED_TOOLS=calculate         # optional: single tools this install does not offer
 ```
 
 The log says `Loaded extension my_extension`. If something is wrong with an extension,
 retrieval does not start, and the log names the extension and the reason.
 Removing it from `MUNIN_EXTENSIONS` starts Munin without it.
+
+### Leave out the science parts
+
+`MUNIN_PACKS` lists what this install has besides the general assistant. Not set means both.
+
+| Pack | What it is |
+|---|---|
+| `corpus` | Our own collection of papers: search, citation graph, `#tags`, knowledge map, ingest |
+| `science` | Semantic Scholar, DOI lookup and check, citation export, protein view, primers, hints for `labkit` |
+
+An empty value or `none` switches both off. The log line `Packs: ...` and `packs` in
+`/api/system` say what is on. Without a pack its tools are not offered, prompts do not mention
+them, and its routes answer 404 with the code `pack_off`. `search`, `source` and Deep Research
+stay and work with the web and uploaded documents. Without `science` no literature service is
+asked about the authors of a web hit either. Without the corpus, Neo4j and GROBID are not
+needed. The web page does not hide the matching parts yet.
+
+Persona files of your own are not rewritten beyond the passages they share with Munin's, so do
+not name tools there that you switched off.
 
 [tests/sample_edition](../tests/sample_edition/README.md) is a whole small repo that builds on
 Munin this way: settings, compose file, image, one extension and one test case.

@@ -21,6 +21,7 @@ from typing import Any, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+import pack_texts
 import site_config
 
 logger = logging.getLogger(__name__)
@@ -253,6 +254,11 @@ def join_core_prompt(data: dict, core: str) -> dict:
     return data
 
 
+def _fit_to_packs(data: dict) -> None:
+    """Leave out what belongs to a pack this installation does not have."""
+    data.update(pack_texts.fit_all(data))
+
+
 def load_personas() -> dict[str, dict]:
     """(Re)load all persona JSON files from disk. Returns the internal map.
     Raises CorePromptError when the core prompt is missing or damaged."""
@@ -291,6 +297,7 @@ def load_personas() -> dict[str, dict]:
             logger.error("Persona %s failed validation, skipping: %s", entry, e)
             continue
         join_core_prompt(data, core)
+        _fit_to_packs(data)
         # P2 #24 Phase 2: cross-check plan_approval entries against
         # the live MCP tool registry so a typo
         # ('delegate_to_persoona') surfaces at boot rather than at

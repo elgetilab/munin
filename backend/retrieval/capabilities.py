@@ -21,8 +21,9 @@ that matches the YAML.
 
 from __future__ import annotations
 
-import os
 from typing import Optional
+
+import packs
 
 
 # Static user-facing feature list. Kept in code rather than the FAQ
@@ -46,11 +47,16 @@ _NO_CORPUS_FEATURES = (
     "The shared paper corpus, #tags and the Knowledge page are offline on this "
     "instance. Papers are found through web search and Semantic Scholar instead",
 )
+_WEB_ONLY_FEATURES = (
+    "There is no shared paper corpus, no #tags and no Knowledge page on this "
+    "instance. Sources are found through web search",
+)
 _STATIC_FEATURES = (
     "Upload documents (PDF, TXT, MD, DOCX, EML, XLSX, XLS, CSV, PNG, JPG, WEBP) via the + button",
-    "Show proteins in an interactive 3D viewer in the chat, from a PDB id or an "
-    "AlphaFold model",
-    *(_CORPUS_FEATURES if os.getenv("MUNIN_CORPUS", "1") != "0" else _NO_CORPUS_FEATURES),
+    *(("Show proteins in an interactive 3D viewer in the chat, from a PDB id or an "
+       "AlphaFold model",) if packs.on("science") else ()),
+    *(_CORPUS_FEATURES if packs.on("corpus") else
+      _NO_CORPUS_FEATURES if packs.on("science") else _WEB_ONLY_FEATURES),
     "Munin picks the way of working (chat, code or research) for each message; "
     "starting a message with /chat, /code or /research sets it for that message",
     "Organize chats into Projects with per-project instructions and docs",
