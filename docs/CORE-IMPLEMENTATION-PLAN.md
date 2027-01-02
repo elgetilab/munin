@@ -577,6 +577,8 @@ goes too.
 - **E6**: built on 2027-01-02, not live. The web UI
   leaves out what belongs to a missing pack; ADR 0015 ("As built (E6)") has the details. The static
   site is not part of it.
+- **E7**: built on 2027-01-02. On every push CI starts a Munin without packs (the sample host), which
+  answers, finds text in an uploaded document and makes a file (ADR 0015, "As built (E7)").
 
 ### Phase F: more formats, and files out
 

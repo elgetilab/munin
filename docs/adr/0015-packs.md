@@ -123,6 +123,30 @@ but built on the paper modules.
 - Not done: the static site (landing page, documentation, and the pages for paper search and
   upload themselves) still describes a full Munin.
 
+## As built (E7)
+
+- On every push CI starts a Munin with `MUNIN_PACKS=none` and uses it over HTTP as somebody who is
+  signed in. This is the sample host, which ran without packs already, with one more step
+  (`check.py work`). It is not a third sample.
+- It asks two questions in one chat and opens the chat again; uploads two documents and asks for
+  what is in one of them (`search_user_docs`); has a file made by code (`run_python`), follows the
+  link in the answer and compares the content; and asks for a tool of the corpus, which is not there.
+- Then it looks at what the model was sent: only tools of the core, and no prompt or tool
+  description names one of a pack.
+- After that, and before the checks that provoke errors, the logs of retrieval, gateway and sandbox
+  must have no error. `tests/sample_host/watch.py` is loaded into the Python processes of these three
+  and writes down every name or address that is not a service of the project, private ones too, and
+  every import of a module that belongs to a pack. The network has no way out, so an attempt would
+  otherwise only be a failed call. At the end the watch has to notice attempts made on purpose. It
+  sees only what goes through Python's sockets, and not the code people run in the sandbox, which
+  has no network.
+- **Real**: gateway, retrieval, sandbox (without TeX), Qdrant, the page. **Not real**: the language
+  model (`stub_llm.py`, which calls the tool that a message names if it is offered, looks for it with
+  `tool_search` if not, and answers with the tool's result) and the encoder. `encoder.py` makes one
+  that is loaded like the real one and only compares spelling, so nothing is downloaded. How good
+  search is, is not tested here. The real encoders are loaded by the weekly smoke test.
+- The safeguard is set to `off` there. Without its service it logs an error for every question.
+
 ## Alternatives
 
 - **One `science` pack.** Cannot express Lite.

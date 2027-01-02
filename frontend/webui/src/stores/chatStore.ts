@@ -220,6 +220,12 @@ interface ChatState {
 }
 
 
+// Ids of messages the server has not named yet. lib/resend.ts knows them by their
+// beginning. With a number, because two can be made in the same millisecond, and
+// then the second answer took the place of the first.
+let _standIns = 0;
+const standInId = (kind: 'temp' | 'msg'): string => `${kind}-${Date.now()}-${++_standIns}`;
+
 // Module-level abort handle. Not part of reactive state (it's a
 // mutable resource, not data), but tied to the store's lifetime
 // (which equals the app's lifetime since the store is module-
@@ -548,7 +554,7 @@ export const useChatStore = create<ChatState>()(
           }
         }
         const userMessage: Message = {
-          id: `temp-${Date.now()}`,
+          id: standInId('temp'),
           role: 'user',
           content,
           // Persona this turn is addressed to ("munin"). The per-turn
@@ -701,7 +707,7 @@ export const useChatStore = create<ChatState>()(
           if (step && contentText.startsWith(step.step_text!.trim())) delete step.step_text;
         }
         const assistantMessage: Message = {
-          id: savedIds.assistant ?? `msg-${Date.now()}`,
+          id: savedIds.assistant ?? standInId('msg'),
           role: 'assistant',
           content: revisedContent ?? finalContent,
           thinking: thinkingText || null,
@@ -1112,7 +1118,7 @@ export const useChatStore = create<ChatState>()(
               ? `${sofar.replace(/\s+$/, '')}\n\n${marker}`
               : marker;
             const interruptedMessage: Message = {
-              id: `msg-${Date.now()}`,
+              id: standInId('msg'),
               role: 'assistant',
               content: interruptedContent,
               thinking: thinkingText || null,
@@ -1243,7 +1249,7 @@ export const useChatStore = create<ChatState>()(
             ? `${sofar.replace(/\s+$/, '')}\n\n${marker}`
             : marker;
           const interruptedMessage: Message = {
-            id: `msg-${Date.now()}`,
+            id: standInId('msg'),
             role: 'assistant',
             content: interruptedContent,
             thinking: thinkingText || null,

@@ -1,7 +1,7 @@
 """Uses Munin through the sample host, as its people and as somebody who tries
 to get around it. run_sample_host.sh runs it inside the project's network:
 
-    check.py before-the-page | page | use | refuse | hidden | block | block-while-down | after-restart
+    check.py before-the-page | page | work | use | refuse | hidden | block | block-while-down | after-restart
 
 Only HTTP; browser.mjs is the real browser. Mostly the sample host is asked, as a browser would. GATEWAY and
 RETRIEVAL are asked directly where the question is what they do on their own.
@@ -19,9 +19,12 @@ from pathlib import Path
 
 import httpx
 
+import packs
+
 HOST = "http://sample-host:8000"
 GATEWAY = "http://api-gateway:8070"
 RETRIEVAL = "http://retrieval:8080"
+MODEL = "http://stub-llm:8000"
 ORIGIN = os.environ["HOST_ORIGIN"]
 SECRET = os.environ["MUNIN_HOST_TOKEN"]
 ADA, NIKOS, CLEO = "h-p-1001", "h-p-1002", "h-p-1003"
@@ -78,16 +81,17 @@ def ask(c: httpx.Client, text: str, chat: str | None = None):
 class Answer:
     """One streamed answer, read in the background."""
 
-    def __init__(self, c: httpx.Client, text: str) -> None:
+    def __init__(self, c: httpx.Client, text: str, chat: str | None = None) -> None:
         self.text, self.chat, self.whole, self.broken = "", None, False, None
+        self.parts, self.tools = 0, []
         self.growing, self.ended_at = threading.Event(), None
-        self.thread = threading.Thread(target=self._read, args=(c, text), daemon=True)
+        self.thread = threading.Thread(target=self._read, args=(c, text, chat), daemon=True)
         self.thread.start()
 
-    def _read(self, c: httpx.Client, text: str) -> None:
+    def _read(self, c: httpx.Client, text: str, chat: str | None) -> None:
         event = ""
         try:
-            with ask(c, text) as r:
+            with ask(c, text, chat) as r:
                 self.status = r.status_code
                 for line in r.iter_lines():
                     if line.startswith("event: "):
@@ -98,7 +102,12 @@ class Answer:
                             self.chat = data["id"]
                         elif event == "token":
                             self.text += data["content"]
+                            self.parts += 1
                             self.growing.set()
+                        elif event == "answer_revised":     # with links in place of the model's short marks
+                            self.text = data["content"]
+                        elif event == "tool_call":
+                            self.tools.append(data["name"])
                         elif event == "done":
                             self.whole = True
         except httpx.HTTPError as e:
@@ -209,6 +218,71 @@ def only_what_munin_needs() -> None:
     finally:
         host.terminate()
         listener.shutdown()
+
+
+# ── Work without the packs ───────────────────────────────────────────────────
+
+def work() -> None:
+    """What is left without corpus and science does its work (ADR 0015). The stub calls the
+    tool a message names, if it is offered, and answers with what the tool gave back."""
+    wait_for("the sample host registered its people", lambda: httpx.get(HOST).status_code == 200)
+    ada = browser("ada")       # browser.mjs needs a Cleo who has nothing
+
+    def answered(what: str, text: str, chat: str | None = None) -> Answer:
+        """Ask, and compare what was streamed with what the chat has when it is opened again."""
+        a = Answer(ada, text, chat)
+        a.thread.join(120)
+        check(f"{what}: the answer comes piece by piece and to its end", a.whole and a.parts > 1, vars(a))
+        saved = ada.get(f"/munin/api/chats/{a.chat}").json().get("messages") or []
+        check(f"{what}: it is saved as it was shown", [(m["role"], m["content"]) for m in saved[-2:]]
+              == [("user", text), ("assistant", a.text)], saved[-2:])
+        return a
+
+    a = answered("a chat", "How do I true a wheel?")
+    check("a chat: the model's words", a.text == "The stub answers.", a.text)
+    b = answered("its next question", "And the other one?", a.chat)
+    saved = ada.get(f"/munin/api/chats/{a.chat}").json()["messages"]
+    check("its next question: in the same chat", b.chat == a.chat and len(saved) == 4, saved)
+
+    # The one that is asked for is the smaller one and came first.
+    wanted = "The rear axle nut of the Kestrel is tightened to 37 newton metres."
+    other = "Opening hours: the shop is closed on Mondays and during the village fair. " * 20
+    docs = {}
+    for name, text in (("kestrel.txt", wanted), ("hours.txt", other)):
+        r = ada.post("/munin/api/documents/upload", files={"file": (name, text, "text/plain")})
+        check(f"{name} is uploaded and in the index", r.status_code == 200 and r.json().get("status") == "embedded", r.text)
+        docs[name] = r.json().get("document_id")
+    call = json.dumps({"query": "rear axle nut of the Kestrel", "top_k": 1})
+    a = answered("a question about a document", f"How tight is the rear axle nut? [[search_user_docs {call}]]")
+    check("a question about a document: it was searched", a.tools[-1:] == ["search_user_docs"], a.tools)
+    check("a question about a document: the answer has its text, and not the other one's",
+          wanted in a.text and "kestrel.txt" in a.text and "Opening hours" not in a.text, a.text)
+
+    call = json.dumps({"code": "import csv\nwith open('spokes.csv', 'w', newline='') as f:\n"
+                               "    csv.writer(f).writerows([['wheels', 'spokes'], *([n, n * 36] for n in (1, 2, 3))])"})
+    a = answered("a file", f"Make a table of spokes. [[run_python {call}]]")
+    check("a file: code ran", a.tools == ["run_python"], a.tools)
+    links = re.findall(rf"\[spokes\.csv\]\((/api/artifacts/{a.chat}/\w+)\)", a.text)
+    check("a file: the answer links to it", len(links) == 1, a.text)
+    r = ada.get(f"/munin{links[0]}") if links else None
+    check("a file: it can be downloaded and has the numbers",
+          r is not None and r.status_code == 200 and r.content == b"wheels,spokes\r\n1,36\r\n2,72\r\n3,108\r\n"
+          and "spokes.csv" in r.headers["content-disposition"], r and (r.status_code, r.headers, r.content))
+
+    a = answered("a tool of the corpus", "What did others find? [[paper_search {}]]")
+    check("a tool of the corpus: it is not there", a.tools == ["tool_search"]
+          and a.text == "There is no tool paper_search.", (a.tools, a.text))
+
+    asked = httpx.get(f"{MODEL}/requests").json()["requests"]
+    offers = [{t["function"]["name"] for t in r["tools"]} for r in asked if r.get("tools")]
+    offered = set().union(*offers)
+    # A name that is in no list is a mistake too: nobody decided where that tool belongs.
+    check("the model was offered tools of the core and no others", len(offers) >= 8 and offered <= packs.CORE_TOOLS
+          and {"search_user_docs", "run_python"} <= offered, offered - packs.CORE_TOOLS or offers)
+    # The descriptions of the tools are read by the model as well.
+    prompts = json.dumps([[[m for m in r["messages"] if m["role"] == "system"], r.get("tools")] for r in asked])
+    named = [t for p in packs.PACKS.values() for t in p.tools if re.search(rf"\b{t}\b", prompts)]
+    check("and no prompt or tool description names one of theirs", "system" in prompts and not named, named)
 
 
 # ── What people do ───────────────────────────────────────────────────────────
@@ -475,7 +549,7 @@ def after_restart() -> None:
 
 
 if __name__ == "__main__":
-    {"before-the-page": before_the_page, "page": page, "use": use, "refuse": refuse, "hidden": hidden, "block": block,
+    {"before-the-page": before_the_page, "page": page, "work": work, "use": use, "refuse": refuse, "hidden": hidden, "block": block,
      "block-while-down": block_while_down, "after-restart": after_restart}[sys.argv[1]]()
     if problems:
         sys.exit(f"{len(problems)} failed")
