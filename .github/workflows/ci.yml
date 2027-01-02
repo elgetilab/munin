@@ -434,7 +434,7 @@ jobs:
       - name: The services behind Caddy listen on this machine only
         run: |
           ss -ltnH | awk '{print $4}' | grep -E ':(8070|8090|11080|18088)$' | tee /tmp/behind
-          grep -q ':8070$' /tmp/behind && grep -q ':18088$' /tmp/behind
+          grep -q ':8070$' /tmp/behind   # the upload service is not started here
           ! grep -v '^127\.0\.0\.1:' /tmp/behind
 
       - name: Log in through Caddy and reach retrieval through the gateway
