@@ -36,6 +36,8 @@ addresses to account numbers. Without it people see an empty account.
   ([docs/EXTENSIONS.md](docs/EXTENSIONS.md#leave-out-the-science-parts)). `MUNIN_CORPUS=0` still works and
   now also takes the corpus tools and routes away: `/paper/...`, `/api/tags` and the like answer 404.
   Without the literature tools, answers are no longer checked for DOIs, authors and paper links.
+  Without both, `search` returns as many web pages as asked for. Without `science`, `source` also
+  compares web pages and uploaded documents with each other.
   The web UI leaves out what belongs to a missing pack: the Knowledge page, sources and `#` scopes,
   links to paper search and upload, and texts that promise papers. Deploy the gateway before or
   together with the web UI.

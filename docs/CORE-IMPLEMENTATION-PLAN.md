@@ -577,6 +577,13 @@ goes too.
 - **E6**: built on 2027-01-02, not live. The web UI
   leaves out what belongs to a missing pack; ADR 0015 ("As built (E6)") has the details. The static
   site is not part of it.
+- **E4**: built on 2027-01-02, not live. `search`
+  and `source` are put together from parts the packs register (ADR 0015, "As built (E4)"). With
+  both packs on, 156 calls with made-up backends are answered byte for byte as at 214e7aa2, apart
+  from the last digits of similarities. Measured with the real
+  model on 2027-01-02 against the live version, network access off: LitQA2, 80 questions twice, 129 of
+  160 right on both; 24 user-failure cases with mechanical checks, three times, 40 of 72 against 41.
+  Without network access this says little about the tiers outside the corpus.
 - **E7**: built on 2027-01-02. On every push CI starts a Munin without packs (the sample host), which
   answers, finds text in an uploaded document and makes a file (ADR 0015, "As built (E7)").
 

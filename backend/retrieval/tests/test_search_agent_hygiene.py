@@ -31,7 +31,7 @@ import traceback
 sys.path.insert(0, "/app")
 sys.path.insert(0, ".")
 
-from mcp.tools import search_agent as sa  # noqa: E402
+from mcp.tools import corpus_parts, search_agent as sa  # noqa: E402
 
 
 def _check(name: str, ok: bool, detail: str = "") -> bool:
@@ -45,7 +45,7 @@ def test_corpus_snippet_reads_excerpt() -> bool:
     """THE regression: paper_search's real output shape."""
     rows = [{"title": "T", "doi": "10.1/x", "excerpt": "abstract text here",
              "score": 0.7, "year": 2020, "authors": ["A"]}]
-    out = sa._norm_corpus(rows)
+    out = corpus_parts._norm_corpus(rows)
     return _check("corpus snippet reads `excerpt`",
                   out[0]["snippet"] == "abstract text here", f"got {out[0]['snippet']!r}")
 
@@ -54,25 +54,25 @@ def test_corpus_snippet_abstract_fallback() -> bool:
     """Any other caller shape must keep working."""
     rows = [{"title": "T", "abstract": "fallback text", "score": 0.7}]
     return _check("corpus snippet falls back to `abstract`",
-                  sa._norm_corpus(rows)[0]["snippet"] == "fallback text")
+                  corpus_parts._norm_corpus(rows)[0]["snippet"] == "fallback text")
 
 
 def test_corpus_snippet_prefers_excerpt_over_abstract() -> bool:
     rows = [{"title": "T", "excerpt": "E", "abstract": "A", "score": 0.7}]
     return _check("`excerpt` wins when both present",
-                  sa._norm_corpus(rows)[0]["snippet"] == "E")
+                  corpus_parts._norm_corpus(rows)[0]["snippet"] == "E")
 
 
 def test_corpus_snippet_missing_both_is_empty_not_crash() -> bool:
     rows = [{"title": "T", "score": 0.7}]
     return _check("no excerpt/abstract -> empty string, no raise",
-                  sa._norm_corpus(rows)[0]["snippet"] == "")
+                  corpus_parts._norm_corpus(rows)[0]["snippet"] == "")
 
 
 def test_corpus_snippet_capped() -> bool:
     rows = [{"title": "T", "excerpt": "x" * 900, "score": 0.7}]
     return _check("snippet capped at 300",
-                  len(sa._norm_corpus(rows)[0]["snippet"]) == 300)
+                  len(corpus_parts._norm_corpus(rows)[0]["snippet"]) == 300)
 
 
 # --- 3. the stray `queries` argument ---------------------------------------

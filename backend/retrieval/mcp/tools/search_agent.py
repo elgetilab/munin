@@ -20,6 +20,9 @@ Design contract (AGENT-IMPLEMENTATION-PLAN.md, D18/D19 + design-v2 §6):
   - egress-aware: which tiers fan out is driven by the egress control, not the
     model. egress=off -> local corpus only; oa_only -> +scholarly; full -> +web.
   - emits a trace.
+
+Which tiers there are is registered (evidence_parts.py): the web here, the corpus and
+Semantic Scholar by their packs. This module knows no paper module.
 """
 
 from __future__ import annotations
@@ -34,16 +37,12 @@ import packs
 import provenance as P
 from agent_trace import AgentTrace
 
+from . import evidence_parts as parts
+from .evidence_parts import TIER_CORPUS, TIER_OA, TIER_WEB  # noqa: F401
+
 logger = logging.getLogger(__name__)
 
-# source_type tiers, in trust order (drives the quota-based ranking).
-TIER_CORPUS = "corpus_paper"
-TIER_OA = "oa_paper"
-TIER_WEB = "web"
-_TIER_RANK = {TIER_CORPUS: 0, TIER_OA: 1, TIER_WEB: 2}
-
 WEB_QUOTA = 3            # web caps at N regardless of volume (it wins on volume)
-OA_QUOTA = 4             # OA slots reserved within top_k (see _dedup_and_rank)
 THIN_EVIDENCE_MIN = 3    # fewer than N scholarly hits => thin_evidence
 
 # Escalation thresholds for the staged fan-out. `..._TAGGED` is deliberately
@@ -80,7 +79,10 @@ def _norm_title(t: str) -> str:
 
 
 def _alias_key(hit: dict) -> str:
-    """Dedup key from the alias set: doi, else arxiv, else title, else url."""
+    """Dedup key from the alias set: doi, else arxiv, else title, else url.
+    An upload is only itself: two files may have the same name."""
+    if hit.get("document_id"):
+        return f"document:{hit['document_id']}"
     doi = (hit.get("doi") or "").strip().lower()
     if doi:
         return f"doi:{doi}"
@@ -98,41 +100,6 @@ def _ref_of(hit: dict) -> dict:
     if hit.get("url"):
         return {"url": hit["url"], "title": hit.get("title")}
     return {"title": hit.get("title")}
-
-
-def _norm_corpus(rows: list[dict]) -> list[dict]:
-    out = []
-    for r in rows:
-        # `paper_search` emits the abstract excerpt as `excerpt`, NOT `abstract`
-        # (see papers.py::_qdrant_search_one, "Surface a short abstract excerpt").
-        # Reading only `abstract` here meant EVERY corpus hit in `search` came
-        # back with an empty snippet, so the model had a bare title and could
-        # neither judge relevance nor extract a value without a follow-up
-        # `source` read. That manufactured tool calls on every research turn.
-        # Found 2026-08-27 on the iLOV reproducer. `abstract` stays as a
-        # fallback so any other caller shape still works.
-        snippet = (r.get("excerpt") or r.get("abstract") or "")[:300]
-        out.append({"source_type": TIER_CORPUS, "title": r.get("title"),
-                    "doi": r.get("doi"), "snippet": snippet,
-                    "score": r.get("score"), "year": r.get("year"),
-                    "authors": (r.get("authors") or [])[:6]})
-    return out
-
-
-def _norm_oa(rows: list[dict], spans: bool = False) -> list[dict]:
-    out = []
-    for r in rows:
-        snippet = (r.get("tldr") or r.get("abstract") or "")[:300]
-        out.append({"source_type": TIER_OA, "title": r.get("title"),
-                    "doi": r.get("doi"), "snippet": snippet,
-                    "score": r.get("citation_count"), "year": r.get("year"),
-                    "authors": (r.get("authors") or [])[:6],
-                    "open_access_pdf": r.get("open_access_pdf"),
-                    "local_pdf_available": r.get("local_pdf_available", False)})
-        if spans:
-            # S2's tldr is model-written: a verbatim span comes from the abstract only.
-            out[-1]["span"] = (r.get("abstract") or "")[:600]
-    return out
 
 
 def _norm_web(rows: list[dict]) -> list[dict]:
@@ -159,61 +126,6 @@ def _norm_web(rows: list[dict]) -> list[dict]:
         if r.get("bibliographic"):
             entry["bibliographic"] = r["bibliographic"]
         out.append(entry)
-    return out
-
-
-# Semantic Scholar's /paper/search is a KEYWORD endpoint, not a semantic one.
-# Measured 2026-07-24: a long natural-language sub-question returns ZERO results
-# from S2, while the same question reduced to its content words returns hits. The
-# corpus (BGE dense) and Brave both handle natural language fine, so only the OA
-# tier gets this treatment.
-_KEYWORD_STOP = frozenset("""
-a an the of for to in on by and or with without into from as at is are was were
-be been being do does did how what which why when where that this these those it
-its their there can could may might must should would will shall we you they he
-she not no than then so such very more most other another each any all some
-between among during through including within under over upon eg ie
-""".split())
-# Deliberately generous: truncating drops the trailing entity ("... kinase
-# inhibitors"), and an entity-less keyword query is exactly what returns the
-# broad off-topic papers this whole change exists to stop. Measured: dropping to
-# 10 words returned 18 BROAD hits with the entity gone; keeping all 16 returned 4
-# SPECIFIC hits with it intact. Four on-topic beats eighteen off-topic when the
-# tier only has OA_QUOTA slots.
-_KEYWORD_MAX_WORDS = 16
-
-
-def _keywordize(q: str, max_words: int = _KEYWORD_MAX_WORDS) -> str:
-    """Reduce a natural-language query to content words for a keyword backend.
-
-    Preserves word order and de-duplicates. Returns "" when nothing meaningful
-    survives, so the caller can fall back to the original string.
-    """
-    words = re.findall(r"[A-Za-z][A-Za-z0-9\-]+", q or "")
-    seen: set[str] = set()
-    out: list[str] = []
-    for w in words:
-        k = w.lower()
-        if k in _KEYWORD_STOP or len(w) <= 2 or k in seen:
-            continue
-        seen.add(k)
-        out.append(w)
-        if len(out) >= max_words:
-            break
-    return " ".join(out)
-
-
-def _oa_queries(variants: list[str]) -> list[str]:
-    """Keyword-shaped queries for the OA tier, de-duplicated, order preserved.
-    Falls back to the original variant when keywordization strips too much."""
-    out: list[str] = []
-    seen: set[str] = set()
-    for v in variants:
-        kw = _keywordize(v)
-        q = kw if len(kw.split()) >= 2 else v
-        if q and q.lower() not in seen:
-            seen.add(q.lower())
-            out.append(q)
     return out
 
 
@@ -254,9 +166,9 @@ async def _attach_relevance(variants: list[str], hits: list[dict]) -> bool:
     are left without `relevance` and the caller falls back to the legacy sort -
     search must never break because the encoder is unavailable.
     """
-    external = [h for h in hits if h["source_type"] != TIER_CORPUS]
+    external = [h for h in hits if not parts.tier(h["source_type"]).rated]
     for h in hits:
-        if h["source_type"] == TIER_CORPUS:
+        if parts.tier(h["source_type"]).rated:
             h["relevance"] = h.get("score")
     if not external or not variants:
         return True
@@ -325,7 +237,7 @@ def _dedup_and_rank(hits: list[dict], top_k: int,
             merged[k] = h
         else:
             # Keep the higher-trust tier; union OA's open-access link onto it.
-            keep, drop = (cur, h) if _TIER_RANK[cur["source_type"]] <= _TIER_RANK[h["source_type"]] else (h, cur)
+            keep, drop = (cur, h) if parts.tier(cur["source_type"]).trust <= parts.tier(h["source_type"]).trust else (h, cur)
             if not keep.get("open_access_pdf") and drop.get("open_access_pdf"):
                 keep["open_access_pdf"] = drop["open_access_pdf"]
             merged[k] = keep
@@ -342,19 +254,27 @@ def _dedup_and_rank(hits: list[dict], top_k: int,
             gate_stats[tier] = len(rows) - len(kept)
         return kept
 
-    corpus = sorted([h for h in items if h["source_type"] == TIER_CORPUS],
-                    key=_tier_sort_key)
-    oa = _gate(sorted([h for h in items if h["source_type"] == TIER_OA],
-                      key=_tier_sort_key), OA_RELEVANCE_FLOOR, TIER_OA)[:OA_QUOTA]
-    web = _gate(sorted([h for h in items if h["source_type"] == TIER_WEB],
-                       key=_tier_sort_key), WEB_RELEVANCE_FLOOR, TIER_WEB)[:WEB_QUOTA]
     # Reserve the external tiers within top_k: a plentiful corpus must NOT crowd
     # OA/web out of the read pool (that silently caps breadth to the corpus). We
     # keep corpus first for trust, but only up to (top_k - reserved) so the
     # reserved OA + web slots always survive into screening.
-    reserved = oa + web
-    corpus_budget = max(0, top_k - len(reserved))
-    return (corpus[:corpus_budget] + reserved)[:top_k]
+    tiers = parts.tiers()
+    # Where no tier of papers is there, nothing needs protection from the web's volume.
+    papers = any(t.scholarly for t in tiers)
+    unlimited: list[dict] = []
+    reserved: list[dict] = []
+    for t in tiers:
+        rows = sorted([h for h in items if h["source_type"] == t.source_type],
+                      key=_tier_sort_key)
+        if t.floor is not None:
+            rows = _gate(rows, t.floor, t.source_type)
+        if t.quota is None or (not papers and t is tiers[-1]):
+            unlimited += rows
+        else:
+            reserved += rows[:t.quota]
+    budget = max(0, top_k - len(reserved))
+    return sorted((unlimited[:budget] + reserved)[:top_k],
+                  key=lambda h: parts.tier(h["source_type"]).trust)
 
 
 # A query that wants a FACT out of the literature, as opposed to a set of
@@ -424,9 +344,7 @@ async def search(query: str, filters: Optional[dict] = None,
     default, 'de'; web.WEB_LANGUAGES); the scholarly tiers ignore it. See module docstring for the full contract.
     spans: OA hits also carry `span`, their abstract (search_gather quotes it).
     """
-    from mcp.tools.papers import paper_search, semantic_scholar_search
     from mcp.tools.query_expansion import expand_queries
-    from mcp.tools.web import web_search
     import asyncio
 
     # `queries` is NOT part of this tool's schema, but models send it anyway
@@ -452,16 +370,19 @@ async def search(query: str, filters: Optional[dict] = None,
     filters = filters or {}
     year = filters.get("year", "")
     tags = filters.get("tags")  # None -> inherits current_query_tags ContextVar
-    has_corpus = packs.on("corpus")
-    if not has_corpus:
+    tiers = parts.tiers()
+    if not any(t.takes_tags for t in tiers):
         tags = None     # a scope of nothing must not keep the search off the web
 
     tr = AgentTrace("search", query=query, depth=depth)
 
     # Which tiers fan out is an egress decision, not the model's.
-    do_oa = packs.on("science") and P.may_fetch(P.NET_SCHOLARLY_API)
-    do_web = depth == "deep" and P.may_fetch(P.NET_WEB)
-    tr.decide("tier fan-out", corpus=has_corpus, oa=do_oa, web=do_web,
+    def may_ask(t: parts.Tier) -> bool:
+        return t.network is None or P.may_fetch(t.network)
+
+    asked = {t.source_type: may_ask(t) and (depth == "deep" or not t.only_deep) for t in tiers}
+    tr.decide("tier fan-out", **{**dict.fromkeys(parts.KNOWN_TIERS.values(), False),
+                                 **{t.name: asked[t.source_type] for t in tiers}},
               egress=P.get_egress())
 
     # Expand ONCE here and hand the same variant list to every tier. Passing
@@ -475,12 +396,16 @@ async def search(query: str, filters: Optional[dict] = None,
         variants = [query]
     tr.decide("query expansion", n_variants=len(variants))
 
-    # Each tier gets the query SHAPE its backend can actually match. Corpus is a
-    # dense BGE index and Brave handles prose, so both take the natural-language
-    # variants. S2 is keyword-based and returns nothing for a full question, so
-    # it gets the content words. Relevance scoring below still uses the
-    # natural-language variants, independent of what each tier was sent.
-    oa_variants = _oa_queries(variants)
+    # Each tier turns them into the query SHAPE its backend can match (its `ask`).
+    # Relevance scoring below uses these wordings, whatever a tier was sent.
+    ask = parts.Ask(variants=variants, top_k=top_k, trace=tr, year=year, tags=tags,
+                    language=language, spans=spans)
+    answer: dict[str, dict] = {}        # source_type -> what the tier said
+    found: dict[str, list[dict]] = {t.source_type: [] for t in tiers}
+
+    def take(t: parts.Tier, said: Any) -> None:
+        answer[t.source_type] = said if not isinstance(said, Exception) else {}
+        found[t.source_type] = t.normalise((answer[t.source_type] or {}).get("results", []), ask)
 
     # ESCALATING LADDER (2026-08-27). Was: one parallel gather over every
     # permitted tier, every time, regardless of whether the corpus already
@@ -489,68 +414,59 @@ async def search(query: str, filters: Optional[dict] = None,
     # `/group` tag is a statement about WHERE the answer should be, so quietly
     # substituting open-web results when the corpus misses hides the finding
     # that the data is not in the corpus (operator decision, 2026-08-27).
-    corpus_res_raw = (await paper_search(queries=variants, top_k=top_k, tags=tags)
-                      if has_corpus else {})
-    corpus_res = corpus_res_raw if not isinstance(corpus_res_raw, Exception) else {}
-    corpus_hits = _norm_corpus((corpus_res or {}).get("results", []))
+    first = [t for t in tiers if t.first]
+    others = [t for t in tiers if not t.first]
+    for t in first:
+        if asked[t.source_type]:
+            try:
+                take(t, await t.ask(ask))
+            except Exception as e:
+                if t.must_answer:
+                    raise
+                logger.warning("search tier %s failed: %s", t.name, e)
+    first_hits = [h for t in first for h in found[t.source_type]]
 
     # Score the corpus alone so sufficiency is judged on the same relevance axis
     # the final ranking uses, not on a raw count.
-    await _attach_relevance(variants, corpus_hits)
-    corpus_strong = [h for h in corpus_hits
-                     if isinstance(h.get("relevance"), (int, float))
-                     and h["relevance"] >= OA_RELEVANCE_FLOOR]
+    await _attach_relevance(variants, first_hits)
+    first_strong = [h for h in first_hits
+                    if isinstance(h.get("relevance"), (int, float))
+                    and h["relevance"] >= OA_RELEVANCE_FLOOR]
     explicit_tags = bool(tags)          # caller passed them, not inherited
     need = (CORPUS_SUFFICIENT_MIN_TAGGED if explicit_tags
             else CORPUS_SUFFICIENT_MIN)
-    corpus_sufficient = len(corpus_strong) >= need
-    tr.decide("stage 1 corpus", n=len(corpus_hits), n_strong=len(corpus_strong),
+    corpus_sufficient = len(first_strong) >= need
+    tr.decide("stage 1 corpus", n=len(first_hits), n_strong=len(first_strong),
               need=need, explicit_tags=explicit_tags,
               sufficient=corpus_sufficient)
 
-    oa_res = web_res = {}
     escalated = False
     if not corpus_sufficient:
         # Stage 2: widen. Web joins at depth="deep", OR when the corpus AND OA
         # both came up short and egress permits it: "don't go deep from the
         # get-go, escalate if you can't find it".
         escalated = True
-        tasks = []
-        if do_oa:
-            tr.decide("oa keyword queries", n=len(oa_variants), sample=oa_variants[:1])
-            tasks.append(semantic_scholar_search(queries=oa_variants,
-                                                 top_k=top_k, year=year))
-        if do_web:
-            tasks.append(web_search(queries=variants, top_k=top_k, language=language))
-        if tasks:
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-            idx = 0
-            if do_oa:
-                oa_res = results[idx] if not isinstance(results[idx], Exception) else {}
-                idx += 1
-            if do_web:
-                web_res = results[idx] if not isinstance(results[idx], Exception) else {}
-
-    oa_hits = _norm_oa((oa_res or {}).get("results", []), spans=spans)
-    web_hits = _norm_web((web_res or {}).get("results", []))
+        now = [t for t in others if asked[t.source_type]]
+        if now:
+            results = await asyncio.gather(*(t.ask(ask) for t in now), return_exceptions=True)
+            for t, said in zip(now, results):
+                take(t, said)
 
     # Stage 2b: the corpus AND OA both missed and the web was not permitted by
     # `depth`. Escalate to it anyway rather than returning nothing, unless the
     # caller pinned an explicit corpus (where the miss is the answer).
-    if (not corpus_strong and not oa_hits and not web_hits
-            and not explicit_tags and P.may_fetch(P.NET_WEB)):
-        tr.decide("stage 2b escalate to web", reason="corpus and OA both empty")
-        w = await web_search(queries=variants, top_k=top_k, language=language)
-        if not isinstance(w, Exception):
-            web_res = w
-            web_hits = _norm_web((web_res or {}).get("results", []))
-            escalated = True
+    if not first_strong and not any(found[t.source_type] for t in others) and not explicit_tags:
+        for t in others:
+            if t.only_deep and may_ask(t):
+                tr.decide("stage 2b escalate to web", reason="corpus and OA both empty")
+                take(t, await t.ask(ask))
+                escalated = True
     tr.llm(0)
 
     # Put every tier on ONE relevance axis before ranking. Without this, OA is
     # ordered by citation count and web by query-overlap count, so a famous
     # off-topic paper outranks an on-topic one and then burns a read slot.
-    all_hits = corpus_hits + oa_hits + web_hits
+    all_hits = [h for t in tiers for h in found[t.source_type]]
     scored = await _attach_relevance(variants, all_hits)
     tr.decide("relevance scoring", ok=scored, n_scored=len(all_hits))
 
@@ -561,28 +477,15 @@ async def search(query: str, filters: Optional[dict] = None,
         logger.info("search relevance gate dropped %s (floors oa=%.2f web=%.2f)",
                     gate_stats, OA_RELEVANCE_FLOOR, WEB_RELEVANCE_FLOOR)
 
-    # Coverage note (D18): if a sub-corpus scope is active, compare scoped vs
-    # unscoped corpus hits so a scoping artifact is never read as a corpus gap.
-    applied_tags = (corpus_res or {}).get("applied_tags")
-    coverage_note = None
-    if applied_tags:
-        # Same variants as the scoped call, or the comparison would be against a
-        # different expansion (and would burn a fourth expansion call).
-        unscoped = await paper_search(queries=variants, top_k=top_k, tags=[])
-        scoped_n = len(corpus_hits)
-        unscoped_n = len((unscoped or {}).get("results", []))
-        coverage_note = (f"{scoped_n} in the active scope; "
-                         f"{unscoped_n} consortium-wide.")
-        tr.decide("scoped coverage", scoped=scoped_n, unscoped=unscoped_n)
-        if scoped_n == 0 and unscoped_n > 0:
-            coverage_note += (" The answer may be outside your current scope - "
-                              "widen it to search the whole consortium corpus.")
+    notes = [await t.coverage(ask, answer.get(t.source_type) or {}, len(found[t.source_type]))
+             for t in tiers if t.coverage]
+    coverage_note = " ".join(n for n in notes if n) or None
 
     if missing := _not_searched():
         coverage_note = f"{coverage_note} {missing}" if coverage_note else missing
 
-    scholarly = [h for h in ranked if h["source_type"] in (TIER_CORPUS, TIER_OA)]
-    if not packs.active():
+    scholarly = [h for h in ranked if parts.tier(h["source_type"]).scholarly]
+    if not any(t.scholarly for t in tiers):
         scholarly = ranked      # the web is all there is, so it is what can be thin
     # thin_evidence used to be a bare COUNT (`len(scholarly) < 3`), which made it
     # assert "evidence is fine" whenever enough rows came back, regardless of
@@ -621,7 +524,7 @@ async def search(query: str, filters: Optional[dict] = None,
     # the model was hand-rolling with 11-14 web_fetch/source calls per turn.
     # One extra LLM call (the batched passage judge), not one per document.
     evidence: list[dict] = []
-    if has_corpus and _wants_answer(query):     # the passages are the corpus's
+    if parts.passages() and _wants_answer(query):
         try:
             from mcp.tools.source import source as _src
             ev = await _src(refs=[], mode="evidence", question=query)
@@ -642,13 +545,9 @@ async def search(query: str, filters: Optional[dict] = None,
         from mcp.tools.source import source as _source
         # Corpus first: those are local full-text PDFs. Then OA hits that
         # actually have something fetchable.
-        candidates = [h for h in ranked if h["source_type"] == TIER_CORPUS]
-        candidates += [h for h in ranked
-                       if h["source_type"] == TIER_OA and h.get("open_access_pdf")]
-        candidates += [h for h in ranked if h["source_type"] == TIER_WEB and h.get("url")]
-        for h in candidates[:n_read]:
-            ref = {k: v for k, v in (("doi", h.get("doi")), ("url", h.get("url")),
-                                     ("title", h.get("title"))) if v}
+        candidates = [(h, ref) for t in tiers for h in ranked
+                      if h["source_type"] == t.source_type and (ref := t.ref(h)) is not None]
+        for h, ref in candidates[:n_read]:
             if not ref:
                 continue
             try:
@@ -687,10 +586,21 @@ async def search(query: str, filters: Optional[dict] = None,
            **({"answers": answers} if answers else {}),
            **({"evidence": evidence} if evidence else {}),
            "escalated": escalated,
-           "counts": {TIER_CORPUS: len(corpus_hits), TIER_OA: len(oa_hits),
-                      TIER_WEB: len(web_hits)}}
+           "counts": {s: len(found.get(s, ())) for s in dict.fromkeys([*parts.KNOWN_TIERS, *found])}}
     if queries_note:
         env["note"] = queries_note
     env["trace"] = tr.finish(outcome="resolved", n_ranked=len(ranked),
                              thin_evidence=thin_evidence)
     return env
+
+
+async def _ask_web(ask: parts.Ask) -> dict:
+    from mcp.tools.web import web_search
+    return await web_search(queries=ask.variants, top_k=ask.top_k, language=ask.language)
+
+
+parts.add_tier(parts.Tier(
+    source_type=TIER_WEB, name="web", trust=2, only_deep=True, network=P.NET_WEB,
+    quota=WEB_QUOTA, floor=WEB_RELEVANCE_FLOOR, scholarly=False,
+    ask=_ask_web, normalise=lambda rows, ask: _norm_web(rows),
+    ref=lambda hit: parts.hit_ref(hit) if hit.get("url") else None))

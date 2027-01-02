@@ -1494,6 +1494,4 @@ for _name in DISABLED_TOOLS:
 # In place, because other modules hold these dicts.
 MCP_TOOLS.update(pack_texts.fit_all(MCP_TOOLS))
 MODEL_NOTES.update(pack_texts.fit_all(MODEL_NOTES))
-if not packs.active() and "source" in MCP_TOOLS:    # compare takes DOIs only
-    MCP_TOOLS["source"]["inputSchema"]["properties"]["mode"]["enum"].remove("compare")
 GUIDE_TOOL = MCP_TOOLS.get("guide", GUIDE_TOOL)

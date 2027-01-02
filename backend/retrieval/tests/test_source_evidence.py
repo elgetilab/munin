@@ -45,6 +45,7 @@ import importlib                             # noqa: E402
 # `from mcp.tools import source` binds the FUNCTION, not the module, because the
 # package re-exports it under the same name. Import the module explicitly.
 S = importlib.import_module("mcp.tools.source")
+C = importlib.import_module("mcp.tools.corpus_parts")
 SA = importlib.import_module("mcp.tools.search_agent")
 
 
@@ -80,19 +81,19 @@ def test_empty_query_is_not_answer_shaped():
 # --- judge parsing ----------------------------------------------------------
 
 def test_scores_parse():
-    got = S._parse_scores("1: 9 states the value\n2: 3 on topic only\n3: 0 irrelevant", 3)
+    got = C._parse_scores("1: 9 states the value\n2: 3 on topic only\n3: 0 irrelevant", 3)
     return _check("scores parse", got == [9.0, 3.0, 0.0], f"got {got}")
 
 
 def test_scores_degrade_on_garbage():
     """A scorer failure must reorder nothing, not raise. -1 means unscored and
     the caller falls back to cosine order."""
-    got = S._parse_scores("the model wrote prose instead", 3)
+    got = C._parse_scores("the model wrote prose instead", 3)
     return _check("garbage judge output -> all unscored", got == [-1.0, -1.0, -1.0], f"got {got}")
 
 
 def test_scores_partial_and_clamped():
-    got = S._parse_scores("2: 7\n1: 99\n9: 5", 3)
+    got = C._parse_scores("2: 7\n1: 99\n9: 5", 3)
     ok = got[0] == 10.0 and got[1] == 7.0 and got[2] == -1.0
     return _check("partial/out-of-range/out-of-bounds handled", ok, f"got {got}")
 
@@ -105,21 +106,21 @@ def test_scores_parse_bracketed_numbering():
     the result silently degraded to cosine order with score=null. Nothing
     raised and the passages were still correct, which is why it survived the
     first 11 tests: they only ever fed the unbracketed form."""
-    got = S._parse_scores("[1]: 9 states the value\n[2]: 3 on topic\n[3]: 0 irrelevant", 3)
+    got = C._parse_scores("[1]: 9 states the value\n[2]: 3 on topic\n[3]: 0 irrelevant", 3)
     return _check("bracketed judge numbering parses", got == [9.0, 3.0, 0.0], f"got {got}")
 
 
 def test_scores_parse_mixed_numbering():
     """Both shapes in one reply must parse; the judge is not consistent within
     a single response either."""
-    got = S._parse_scores("[1]: 8 bracketed\n2: 4 bare\n[3]. 1 bracketed dot", 3)
+    got = C._parse_scores("[1]: 8 bracketed\n2: 4 bare\n[3]. 1 bracketed dot", 3)
     return _check("mixed bracketed/bare numbering parses", got == [8.0, 4.0, 1.0], f"got {got}")
 
 
 def test_bracket_tolerance_does_not_swallow_prose():
     """The optional bracket must not turn prose into scores. `[note] 5` has no
     delimiter after a number, and a bare sentence must still be unscored."""
-    got = S._parse_scores("the model wrote prose\n[note] 5 not a score", 2)
+    got = C._parse_scores("the model wrote prose\n[note] 5 not a score", 2)
     return _check("bracket tolerance still rejects prose", got == [-1.0, -1.0], f"got {got}")
 
 
@@ -127,12 +128,12 @@ def test_scores_parse_angle_brackets():
     """Sage-A1.5 copied the `<n>: <0-10>` template of the old prompt: `<1>: 5`
     and `<1: 5>`. Every line missed, so the evidence judge fell back to cosine
     order about 100 times in the 2026-12-06 Deep Research A/B."""
-    got = S._parse_scores("<1>: 5 on-topic but does not state it\n<2: 9> states it\n<3>: 0 irrelevant", 3)
+    got = C._parse_scores("<1>: 5 on-topic but does not state it\n<2: 9> states it\n<3>: 0 irrelevant", 3)
     return _check("angle-bracket judge numbering parses", got == [5.0, 9.0, 0.0], f"got {got}")
 
 
 def test_scores_need_a_delimiter_after_the_number():
-    got = S._parse_scores("1 5 no delimiter\n<note> 5", 2)
+    got = C._parse_scores("1 5 no delimiter\n<note> 5", 2)
     return _check("a number without a delimiter is not a score", got == [-1.0, -1.0], f"got {got}")
 
 
@@ -259,13 +260,13 @@ def test_missing_collection_degrades_gracefully():
     """Until the chunk index is built, evidence must return a clear reason
     rather than raising into the caller's turn."""
     import asyncio
-    old = S.CHUNKS_COLLECTION
-    S.CHUNKS_COLLECTION = "definitely_not_a_collection_xyz"
+    old = C.CHUNKS_COLLECTION
+    C.CHUNKS_COLLECTION = "definitely_not_a_collection_xyz"
     try:
         r = asyncio.run(S.source(refs=[], mode="evidence", question="q"))
         ok = r.get("evidence") == [] and "not built yet" in str(r.get("reason", ""))
     finally:
-        S.CHUNKS_COLLECTION = old
+        C.CHUNKS_COLLECTION = old
     return _check("absent chunk collection degrades with a reason", ok)
 
 

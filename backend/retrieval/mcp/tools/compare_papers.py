@@ -1,6 +1,6 @@
 """
 Comparison-prompt building blocks (formerly the compare_papers MCP
-tool, §8).
+tool, §8). Core: web pages and uploads are compared with it too.
 
 The compare_papers tool was retired once the `source` agent's
 mode='compare' superseded it; this module is kept because `source`
@@ -108,6 +108,10 @@ def _build_comparison_prompt(
             "in methods, results, and conclusions as the natural axes."
         )
 
+    if any(not p.get("doi") for p in successful_papers):
+        base += ("\n\nSome of these are web pages or uploaded documents, not papers. Compare them "
+                 "the same way and call them by their title.")
+
     sections: list[str] = []
     for i, paper in enumerate(successful_papers, start=1):
         title = (paper.get("title") or "").strip() or "Untitled"
@@ -120,7 +124,9 @@ def _build_comparison_prompt(
                 authors_str += ", et al."
         else:
             authors_str = str(authors)
-        doi = paper.get("doi") or "?"
+        # Pages and uploads have no DOI, and the packs decide whether they get here.
+        where = next((f"{label}: {paper[k]}" for k, label in (("url", "URL"), ("document_id", "Uploaded document"))
+                      if paper.get(k)), f"DOI: {paper.get('doi') or '?'}")
         summary = (paper.get("summary") or "").strip()
         key_findings = paper.get("key_findings") or []
         findings_block = ""
@@ -130,7 +136,7 @@ def _build_comparison_prompt(
             )
         section = (
             f"=== Paper {i}: {title} ===\n"
-            f"DOI: {doi}\n"
+            f"{where}\n"
             f"Authors: {authors_str or '(unknown)'}\n"
             f"\nSummary:\n{summary or '(no summary available)'}"
             f"{findings_block}"

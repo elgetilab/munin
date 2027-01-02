@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 importlib.import_module("mcp.tools.search_agent")
 SA = sys.modules["mcp.tools.search_agent"]
+SCI = sys.modules["mcp.tools.science_parts"]
 
 
 def _hit(tier, i, relevance=None, score=None):
@@ -121,7 +122,7 @@ def test_floor_keeps_relevant_oa():
     good_oa = [_hit(SA.TIER_OA, i, relevance=0.75) for i in range(10)]
     ranked = SA._dedup_and_rank(corpus + good_oa, top_k=10)
     tiers = [h["source_type"] for h in ranked]
-    assert tiers.count(SA.TIER_OA) == SA.OA_QUOTA
+    assert tiers.count(SA.TIER_OA) == SCI.OA_QUOTA
 
 
 def test_gate_stats_report_drops():
@@ -139,7 +140,7 @@ def test_missing_relevance_passes_the_gate():
     oa = [_hit(SA.TIER_OA, i) for i in range(10)]
     ranked = SA._dedup_and_rank(corpus + oa, top_k=10)
     tiers = [h["source_type"] for h in ranked]
-    assert tiers.count(SA.TIER_OA) == SA.OA_QUOTA
+    assert tiers.count(SA.TIER_OA) == SCI.OA_QUOTA
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +153,7 @@ LONG_Q = ("What are the molecular mechanisms by which specific membrane lipid "
 
 
 def test_keywordize_strips_question_scaffolding():
-    kw = SA._keywordize(LONG_Q)
+    kw = SCI._keywordize(LONG_Q)
     low = kw.lower()
     for stop in ("what", "are", "the", "by which", "of the"):
         assert stop not in low.split() if " " not in stop else True
@@ -162,28 +163,28 @@ def test_keywordize_strips_question_scaffolding():
 def test_keywordize_preserves_the_salient_entity():
     """The whole point: truncating the tail drops 'kinase inhibitors', and an
     entity-less keyword query is what returns broad off-topic papers."""
-    kw = SA._keywordize(LONG_Q).lower()
+    kw = SCI._keywordize(LONG_Q).lower()
     assert "kinase" in kw and "inhibitor" in kw, kw
 
 
 def test_keywordize_dedupes_and_preserves_order():
-    kw = SA._keywordize("kinase kinase inhibitor membrane inhibitor")
+    kw = SCI._keywordize("kinase kinase inhibitor membrane inhibitor")
     assert kw.split() == ["kinase", "inhibitor", "membrane"]
 
 
 def test_keywordize_empty_for_pure_stopwords():
-    assert SA._keywordize("what are the of and to") == ""
+    assert SCI._keywordize("what are the of and to") == ""
 
 
 def test_oa_queries_falls_back_when_stripped_too_far():
     """A query that keywordizes to nothing must still be searchable."""
-    out = SA._oa_queries(["what are the of and to", LONG_Q])
+    out = SCI._oa_queries(["what are the of and to", LONG_Q])
     assert out[0] == "what are the of and to"      # fell back to the original
     assert "kinase" in out[1].lower()
 
 
 def test_oa_queries_dedupes():
-    out = SA._oa_queries(["kinase inhibitor membrane", "the kinase inhibitor membrane"])
+    out = SCI._oa_queries(["kinase inhibitor membrane", "the kinase inhibitor membrane"])
     assert len(out) == 1
 
 

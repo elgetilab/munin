@@ -3,10 +3,10 @@ Paper fetch/parse/summarise building blocks (formerly the read_paper
 MCP tool, §7).
 
 The read_paper tool was retired once the `source` agent superseded it;
-this module is kept because `source` (mcp/tools/source.py) reuses its
+this module is kept because `source` (mcp/tools/paper_reading.py) reuses its
 helpers: PDF resolution/cache (`_download_pdf`, `_read_cache`,
-`_write_cache`, `_warn_if_cache_bloated`) and the two summarisers
-(`_summarise_narrative`, `_summarise_key_findings`). The top-level
+`_write_cache`, `_warn_if_cache_bloated`). The two summarisers moved to
+source.py, which also uses them for pages and uploads. The top-level
 `read_paper()` entry point is gone; the helpers below are the surface.
 
 Chains infrastructure we already have:
@@ -160,69 +160,3 @@ async def _download_pdf(url: str) -> Optional[bytes]:
         return None
     except Exception:
         return None
-
-
-# ---------------------------------------------------------------------------
-# Summarisation (two separate LLM calls)
-# ---------------------------------------------------------------------------
-
-_NARRATIVE_FOCUS_SUFFIX = (
-    " The user is particularly interested in: {focus}. Emphasise any "
-    "material the paper has on this topic; if the paper does not cover "
-    "it, say so explicitly in the first sentence."
-)
-
-
-async def _summarise_narrative(
-    text: str, focus: Optional[str], title: str
-) -> str:
-    """One LLM call that produces a 3-5 sentence narrative summary."""
-    from .llm import llm_summarize
-
-    instruction = (
-        f"Summarise this paper in 3-5 sentences. Cover what the paper is "
-        f"about, the main method or approach, and the headline result. "
-        f"Write for a technically literate reader. Do not add caveats "
-        f"about being an AI. Do not repeat the title {title!r}."
-    )
-    if focus:
-        instruction += _NARRATIVE_FOCUS_SUFFIX.format(focus=focus)
-    result = await llm_summarize(text, instruction, max_tokens=600)
-    if isinstance(result, dict) and result.get("summary"):
-        return str(result["summary"]).strip()
-    return ""
-
-
-async def _summarise_key_findings(
-    text: str, focus: Optional[str]
-) -> list[str]:
-    """Second LLM call that produces a bulleted list of key findings."""
-    from .llm import llm_summarize
-
-    instruction = (
-        "Extract the 3-6 most important findings or claims from this "
-        "paper. Format as a plain bullet list, one finding per line, "
-        "each starting with '- '. Be specific - prefer quantitative "
-        "results ('a 37% improvement in X') over vague statements "
-        "('the method works well'). Do not include any other text, "
-        "preamble, or closing line."
-    )
-    if focus:
-        instruction += (
-            f" Prioritise findings relevant to: {focus}. Omit findings "
-            "that are unrelated."
-        )
-    result = await llm_summarize(text, instruction, max_tokens=700)
-    if not isinstance(result, dict) or not result.get("summary"):
-        return []
-    raw = str(result["summary"])
-    findings: list[str] = []
-    for line in raw.splitlines():
-        stripped = line.strip()
-        if stripped.startswith(("- ", "* ", "• ")):
-            findings.append(stripped[2:].strip())
-        elif stripped and stripped[0].isdigit() and "." in stripped[:3]:
-            # "1. finding text" style
-            findings.append(stripped.split(".", 1)[1].strip())
-    return [f for f in findings if f]
-

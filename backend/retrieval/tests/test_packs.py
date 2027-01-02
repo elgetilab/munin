@@ -221,8 +221,8 @@ def test_search_asks_only_what_there_is():
     assert asked["science"]["asked"] == ["s2", "web"]
     assert asked[""]["asked"] == ["web"]
     assert "s2" not in asked["corpus"]["asked"]
-    for mode in ("science", ""):
-        assert len(asked[mode]["result"]["ranked"]) == 3
+    assert len(asked["science"]["result"]["ranked"]) == 3
+    assert len(asked[""]["result"]["ranked"]) == 5      # nothing else to keep places for
     assert asked["science"]["result"]["coverage_note"] == (
         "This installation has no paper corpus; that is not a gap in the evidence.")
     assert "no Semantic Scholar search" in asked["corpus"]["result"]["coverage_note"]
@@ -238,7 +238,11 @@ def test_source_reads_what_it_can_and_says_what_it_cannot():
         assert "cannot look up papers" in none[what]["result"]["reason"]
     assert none["source doi url"]["asked"] == ["page"]
     assert "pages" not in none and none["source url"]["asked"] == ["page"]
-    assert "cannot look" in none["source compare"]["result"]["error"]
+    assert none["source compare"]["asked"] == []
+    assert "cannot look" in none["source compare"]["result"]["failed"][0]["error"]
+    # With the science pack compare takes papers only, as it always did.
+    assert none["source compare pages"]["asked"] == corpus["source compare pages"]["asked"] == ["page", "page"]
+    assert science["source compare pages"]["asked"] == []
 
     assert science["source doi"]["asked"] == ["s2", "crossref"]
     assert "no paper corpus" in science["source title"]["result"]["reason"]
@@ -284,16 +288,14 @@ def test_what_the_web_tools_answer_leads_to_something():
         assert "direct URL" in down
 
 
-def test_compare_is_offered_only_where_papers_can_be_looked_up():
+def test_compare_is_offered_everywhere():
     for mode in MODES:
         d = probe(mode)
         offer = json.loads(d["texts"]["tool source"])["inputSchema"]["properties"]["mode"]["enum"]
-        assert ("compare" in offer) is bool(MODES[mode])
-        assert "summary" in offer
-    said = {w: t for w, t in probe("")["texts"].items() if w == "tool source" or w.startswith(("persona", "faq agents"))}
-    assert "faq agents" in said and "persona research" in said
-    for where, text in said.items():
-        assert not re.search(r"""mode=.{0,2}compare|compare_papers|compare =|summary/compare|\(or\s+compares""", text), where
+        assert {"compare", "summary"} <= set(offer)
+    said = probe("")["texts"]
+    assert "mode='compare'" in said["tool source"] and "compare_papers" not in said["tool source"]
+    assert "compares several" in said["faq agents"] and 'mode="compare"' in said["persona research"]
 
 
 # -- what stays

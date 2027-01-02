@@ -331,9 +331,10 @@ async def _snowball(node: dict, source_notes: list[dict], extra_reads: int,
     """Expansion (R2): pull the references of the given papers, screen them for
     relevance, and read a few more. Called once per depth level. Returns the
     number of NEW notes added (so the caller can drive depth-2 from them)."""
-    if not source_notes or not packs.on("science"):
+    from mcp.tools import evidence_parts as parts
+    references = parts.references()
+    if not source_notes or references is None:
         return 0
-    from mcp.tools.s2_citations import s2_get_references
     sq = node["sub_question"]
     seen = _seen_keys(node)
     refs: list[dict] = []
@@ -342,7 +343,7 @@ async def _snowball(node: dict, source_notes: list[dict], extra_reads: int,
         if not doi:
             continue
         try:
-            r = await s2_get_references(doi, limit=40)
+            r = await references(doi, limit=40)
         except Exception:  # noqa: BLE001
             continue
         for p in (r.get("references") or []):

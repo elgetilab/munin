@@ -15,6 +15,7 @@ any of the three are missing.
 
 from __future__ import annotations
 
+import packs
 import search_gather
 import skills
 
@@ -22,38 +23,26 @@ from ._dispatch import register_tool
 from .tools import (
     ask_clarification,
     calculate,
-    check_papers_availability,
     compile_latex,
     compute,
     create_artifact,
     design_primers,
-    export_citations,
     faq,
-    get_author_papers,
-    get_citations,
     get_current_project,
-    get_paper_pdf,
-    get_references,
     list_artifacts,
     show_protein,
     list_projects,
     llm_summarize,
-    paper_lookup,
-    paper_search,
     read_artifact,
     edit_python,
     recall,
     run_python,
-    s2_get_citations,
-    s2_get_references,
     sandbox_reset,
     save_artifact_to_documents,
     search_past_conversations,
     search_user_docs,
     search,
     list_documents,
-    browse_tag_papers,
-    semantic_scholar_search,
     source,
     tool_search,
     transcribe_equation,
@@ -62,6 +51,23 @@ from .tools import (
     web_fetch_content,
     web_search,
 )
+
+# Without its pack a tool keeps its dispatcher, which the executor never calls then.
+if packs.active():
+    from .tools import (
+        check_papers_availability,
+        get_author_papers,
+        get_citations,
+        get_paper_pdf,
+        get_references,
+        paper_lookup,
+        paper_search,
+        semantic_scholar_search,
+    )
+if packs.on("corpus"):
+    from .tools import browse_tag_papers
+if packs.on("science"):
+    from .tools import export_citations, s2_get_citations, s2_get_references
 
 
 # ---------------------------------------------------------------------------

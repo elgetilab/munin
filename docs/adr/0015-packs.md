@@ -61,9 +61,7 @@ but built on the paper modules.
   NCBI's interface, because that is how the page itself is read.
 - `search` skips the tiers that are not there and says so in `coverage_note`. `source` answers
   a DOI or title it cannot look up with the reason, and reads a page whose address contains a
-  DOI as a page; Deep Research passes the address along for that. `source` offers
-  `mode='compare'` only with a pack, because it takes DOIs (E4). Both still import the paper modules (E4), and `search` still returns at most
-  three web hits when the web is all there is.
+  DOI as a page; Deep Research passes the address along for that.
 
 ## As built (E3, E5)
 
@@ -122,6 +120,41 @@ but built on the paper modules.
 - The browser tests fail when the page asks for, or links to, an address that answers `pack_off`.
 - Not done: the static site (landing page, documentation, and the pages for paper search and
   upload themselves) still describes a full Munin.
+
+## As built (E4)
+
+- `search`, `source`, Deep Research and the query expansion import no paper module. They go
+  through `mcp/tools/evidence_parts.py`: a **tier** is one place `search` looks in (when it is
+  asked, network permission, places kept, least relevance, its rows as hits, what `source` reads
+  for a hit), a **resolver** is one kind of reference `source` reads (what it takes, in which order,
+  how it gets the text), and there is one place each for the passage search and for the references
+  Deep Research follows. Internal, not part of the extension contract.
+- Core registers the web tier, web addresses and uploads. `corpus_parts.py` adds the corpus tier,
+  passages and papers by title; `science_parts.py` Semantic Scholar, Unpaywall and the references.
+  Papers by DOI or arXiv id are in `paper_reading.py`, which comes with either pack: looking up
+  metadata and finding the file go through both, so it still asks which pack is on.
+- "At start" is the import of `mcp/tools/__init__.py`, which imports the modules of a pack only
+  when it is on. `packs.py` lists them. `bibref.py` is not among them: with a pack the web
+  tools and the answer checks of science load it themselves, without one nobody does. The routers are not either, because their
+  routes answer 404.
+- What core still says itself: the names of the three tiers, which every answer counts also where
+  one is missing, and the sentences about what a missing pack would have done, because what is
+  not there cannot say so (`_unreachable` in `source.py`, `_not_searched` in `search_agent.py`:
+  the only places where the two ask which pack is on). The least relevance of Semantic Scholar's
+  hits stays in `search_agent.py`, because the same number decides whether the corpus was enough.
+- With both packs, and with science alone, 156 calls are compared with the code before: requests,
+  order, times, answers, traces (`tests/test_evidence_unchanged.py`). It includes today's oddities.
+- Different on purpose: where the web is the only tier it fills as many places as asked for
+  (the least relevance still holds). `mode='compare'` is offered everywhere. **Without science**
+  it also compares pages and uploads and names what it could not read. **With science** it takes papers
+  only and passes over other references without a word, as before, because Lite and the full Munin
+  were to stay unchanged.
+- For `search`, uploads as a tier (F5) are one more registration. Tests add such a tier with and
+  without packs: files of the same name stay apart, a tier that fails has found nothing (only an
+  error of the corpus still ends the search, as before), and without a tier of papers the web fills
+  what the other leaves. Deep Research needs more than the registration: it keeps only hits
+  with a DOI or an address, and builds the reference itself. Whether it may read uploads is for
+  F5 to decide.
 
 ## As built (E7)
 
