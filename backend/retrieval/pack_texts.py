@@ -64,7 +64,6 @@ SWAPS = (
      "across open-access papers (Semantic Scholar) and the web, deduplicates across those tiers,",
      "across the local paper corpus and the web, deduplicates across those tiers,",
      "across several wordings of the question on the web, deduplicates the hits,"),
-    (', `mode="compare"` to contrast several)', KEEP, KEEP, ")"),
     (line("- Did a particular paper look foundational?"), KEEP, KEEP, ""),
     ("`paper_lookup` and `get_citations` / `get_references`",
      "`paper_lookup` and `s2_get_citations` / `s2_get_references`",
@@ -147,11 +146,9 @@ SWAPS = (
      """e.g. [{"doi": "10.1038/nature12373"}], or a document""", KEEP,
      """e.g. [{"url": "https://example.org/page"}], or a document"""),
     ("it supersedes read_paper (use mode='summary') and compare_papers (use mode='compare'), and adds two modes those "
-     "lacked. mode='qa' answers", KEEP, KEEP, "mode='summary' gives an overview. mode='qa' answers"),
+     "lacked. mode='qa' answers", KEEP, KEEP, "mode='summary' gives an overview and mode='compare' sets several side by side. mode='qa' answers"),
     (" Prefer this over read_paper/compare_papers.", KEEP, KEEP, ""),
     (" (like read_paper); qa =", KEEP, KEEP, "; qa ="),
-    (" compare = side-by-side markdown over 2-5 refs;", KEEP, KEEP, ""),
-    ("bias for summary/compare", KEEP, KEEP, "bias for summary"),
     (" Bare DOI strings are accepted too.", KEEP, KEEP, ""),
     ("Find and rank the evidence relevant to a topic across three tiers in one call: the local curated corpus "
      "(corpus_paper), external open-access papers via Semantic Scholar (oa_paper), and the web (web).",
@@ -161,7 +158,7 @@ SWAPS = (
      "(corpus_paper) and the web (web).",
      "Find and rank the web pages relevant to a topic in one call."),
     ("the ranker prefers the corpus, then OA, and caps web", "the ranker prefers OA and caps web",
-     "the ranker prefers the corpus and caps web", "only the few best pages come back"),
+     "the ranker prefers the corpus and caps web", "as many pages come back as asked for, the best first"),
     ("If a sub-corpus scope is active (e.g. a #group tag), `coverage_note` reports 'X in scope, Y consortium-wide' so "
      "a scoping gap is not misread as a missing paper.",
      "`coverage_note` names what this installation cannot search.",
@@ -225,7 +222,7 @@ SWAPS = (
 
     # -- config/faq.yml
     ("`source` reads a paper or page and answers grounded questions about it (or compares several)", KEEP, KEEP,
-     "`source` reads a page or an uploaded document and answers grounded questions about it"),
+     "`source` reads a page or an uploaded document and answers grounded questions about it (or compares several)"),
     (", never by #tag", "", KEEP, ""),
     ("finds papers and web sources across the local corpus, Semantic Scholar and the web",
      "finds papers and web sources across Semantic Scholar and the web",

@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 importlib.import_module("mcp.tools.search_agent")
 SA = sys.modules["mcp.tools.search_agent"]
+SCI = sys.modules["mcp.tools.science_parts"]
 
 
 def _hit(tier, i):
@@ -32,9 +33,9 @@ def test_rich_corpus_does_not_crowd_out_external_tiers():
     tiers = [h["source_type"] for h in ranked]
     assert len(ranked) == 26
     # Reserved external slots survive even though corpus alone could fill top_k.
-    assert tiers.count(SA.TIER_OA) == SA.OA_QUOTA
+    assert tiers.count(SA.TIER_OA) == SCI.OA_QUOTA
     assert tiers.count(SA.TIER_WEB) == SA.WEB_QUOTA
-    assert tiers.count(SA.TIER_CORPUS) == 26 - SA.OA_QUOTA - SA.WEB_QUOTA
+    assert tiers.count(SA.TIER_CORPUS) == 26 - SCI.OA_QUOTA - SA.WEB_QUOTA
     # Corpus still leads (trust order preserved).
     assert tiers[0] == SA.TIER_CORPUS
 

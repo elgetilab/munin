@@ -8,8 +8,8 @@ switches both off. MUNIN_CORPUS=0 stays and means "without corpus".
               export; and the tools for structures, primers and labkit
 
 Everything else is core and always there. `source`, `search` and Deep Research are core
-too: without a pack they work on what is left, web pages and uploads, and say what they
-cannot do. MUNIN_DISABLED_TOOLS switches off single tools on top of this.
+too: a pack registers its parts with them (mcp/tools/evidence_parts.py), and without it they
+work on what is left, web pages and uploads, and say what they cannot do. MUNIN_DISABLED_TOOLS switches off single tools on top of this.
 
 This table is the only place that says what belongs to a pack. Code asks with ``on`` or
 ``has``. What prompts and tool descriptions say without a pack is in pack_texts.py. An
@@ -37,9 +37,13 @@ class Pack:
     startup: frozenset = frozenset()
     # What runs around a tool call or an answer.
     hooks: frozenset = frozenset()
+    # Modules that are imported only with the pack. Those of both packs come with either.
+    modules: frozenset = frozenset()
     # Parts of the page. The page reads the active packs from /api/system (slice E6).
     interface: frozenset = frozenset()
 
+
+_PAPER_MODULES = frozenset({"mcp.tools.papers", "mcp.tools.paper_reading", "mcp.tools.read_paper"})
 
 PACKS = {
     "corpus": Pack(
@@ -51,6 +55,7 @@ PACKS = {
         routes=frozenset({"corpus_routes", "paper_routes"}),
         startup=frozenset({"neo4j", "paper_encoders", "paper_indexes", "contributors_sync"}),
         hooks=frozenset({"scope_tags"}),
+        modules=_PAPER_MODULES | {"mcp.tools.corpus_parts", "mcp.tools.knowledge"},
         interface=frozenset({"knowledge_page", "attach_knowledge", "paper_search_page", "paper_upload_page"}),
     ),
     "science": Pack(
@@ -60,6 +65,7 @@ PACKS = {
             "export_citations", "show_protein", "design_primers",
         }),
         hooks=frozenset({"bibref", "citecheck", "science_checks", "labkit_hints"}),
+        modules=_PAPER_MODULES | {"mcp.tools.science_parts", "mcp.tools.s2_citations", "mcp.tools.citations"},
     ),
 }
 

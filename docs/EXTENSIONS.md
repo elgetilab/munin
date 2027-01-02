@@ -155,7 +155,8 @@ Removing it from `MUNIN_EXTENSIONS` starts Munin without it.
 An empty value or `none` switches both off. The log line `Packs: ...` and `packs` in
 `/api/system` say what is on. Without a pack its tools are not offered, prompts do not mention
 them, and its routes answer 404 with the code `pack_off`. `search`, `source` and Deep Research
-stay and work with the web and uploaded documents. Without `science` no literature service is
+stay and work with the web and uploaded documents: `source` also compares them (with `science` on,
+`mode='compare'` takes papers only). Without `science` no literature service is
 asked about the authors of a web hit either, and answers are not checked for wrong DOIs, authors
 and paper links. Invented links to files and actions that did not happen are always checked.
 Without the corpus, Neo4j and GROBID are not needed: put `backend/docker/no-corpus.yml` into

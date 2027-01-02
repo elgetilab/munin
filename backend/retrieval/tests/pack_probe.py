@@ -103,7 +103,8 @@ papers._paper_lookup_local = lambda doi: asked.append("local") or None
 papers._paper_lookup_semantic_scholar = answering("s2", None)
 papers._paper_lookup_crossref = answering("crossref", None)
 source._fetch_and_extract_web = answering("page", {"outcome": "unresolved", "reason": "test"})
-source._mode_evidence = answering("evidence", {"evidence": []})
+if "corpus" in out["active"]:
+    sys.modules["mcp.tools.corpus_parts"]._mode_evidence = answering("evidence", {"evidence": []})
 
 
 async def no_expand(q, n=5):
@@ -134,6 +135,7 @@ record("source title", source.source([{"title": "Some paper"}]))
 record("source url", source.source([{"url": "https://example.org/a"}]))
 record("source evidence", source.source([], mode="evidence", question="q"))
 record("source compare", source.source([{"doi": "10.1/x"}], mode="compare"))
+record("source compare pages", source.source([{"url": "https://example.org/a"}, {"url": "https://example.org/b"}], mode="compare"))
 record("snowball", deep_research_agent._snowball(
     {"sub_question": "q", "notes": [], "status": "open", "id": "1", "evidence_refs": []}, [{"ref": {"doi": "10.1/x"}}], 1, 1,
     AgentTrace("dr"), None))

@@ -17,7 +17,7 @@ sys.path.insert(0, str(RETRIEVAL))
 
 import search_gather  # noqa: E402
 import vllm_client  # noqa: E402
-from mcp.tools import search_agent  # noqa: E402
+from mcp.tools import science_parts, search_agent  # noqa: E402
 from source_ledger import Ledger  # noqa: E402
 
 source_mod = importlib.import_module("mcp.tools.source")    # the package re-exports source()
@@ -282,8 +282,8 @@ def test_seed_queries_run_before_the_loop(env):
 
 def test_spans_only_with_the_option():
     rows = [{"title": "T", "doi": "10.1/x", "tldr": "model text", "abstract": "real text"}]
-    assert "span" not in search_agent._norm_oa(rows)[0]
-    assert search_agent._norm_oa(rows, spans=True)[0]["span"] == "real text"
+    assert "span" not in science_parts._norm_oa(rows)[0]
+    assert science_parts._norm_oa(rows, spans=True)[0]["span"] == "real text"
 
 
 def test_dispatcher_flag_off_ignores_mode(monkeypatch):

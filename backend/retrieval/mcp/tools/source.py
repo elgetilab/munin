@@ -28,8 +28,9 @@ Design contract (AGENT-IMPLEMENTATION-PLAN.md, D14-D18):
     chunking only as an overflow fallback.
   - Honours the egress / corpus_scope provenance controls; emits a trace.
 
-Reuses read_paper's building blocks (resolution, PDF fetch/cache, GROBID
-extraction, summarisers) rather than duplicating them.
+Which references can be read is registered (evidence_parts.py): uploads and web
+pages here, papers by their packs (paper_reading.py, corpus_parts.py). This module
+knows no paper module.
 """
 
 from __future__ import annotations
@@ -40,7 +41,6 @@ import logging
 import os
 import re
 import uuid
-from pathlib import Path
 from typing import Any, Optional
 
 import httpx
@@ -50,16 +50,10 @@ import provenance as P
 from agent_trace import AgentTrace
 from url_guard import BlockedURL, guarded_client, read_text_capped
 from llm_roles import llm_for, post_chat
-import site_config
+
+from . import evidence_parts as parts
 
 logger = logging.getLogger(__name__)
-
-# Unpaywall is the canonical open-access PDF resolver (far broader coverage than
-# Semantic Scholar's openAccessPdf field, and it returns direct PDF links). It is
-# the OA full-text lever: without it, OA papers not in the local corpus fall back
-# to abstract-only, which qa mode then abstains on. Requires a contact email per
-# their API policy.
-UNPAYWALL_EMAIL = os.getenv("UNPAYWALL_EMAIL") or site_config.CONTACT_EMAIL
 
 
 _PDF_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -97,50 +91,6 @@ def _web_backoff(attempt: int, retry_after: Optional[str]) -> float:
     return min(0.5 * (2 ** attempt), 4.0)
 
 
-async def _unpaywall_pdf_urls(doi: str) -> list[str]:
-    """Candidate OA PDF URLs for a DOI via Unpaywall, best first. Repository
-    copies (PMC, institutional) are ordered ahead of publisher copies, which
-    frequently block scripted downloads with an HTML interstitial or 403."""
-    try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            r = await client.get(f"https://api.unpaywall.org/v2/{doi}",
-                                 params={"email": UNPAYWALL_EMAIL})
-        if r.status_code != 200:
-            return []
-        locs = [l for l in (r.json().get("oa_locations") or []) if l.get("url_for_pdf")]
-        # repository before publisher; PMC first within repositories.
-        def rank(l: dict) -> tuple:
-            host = l.get("host_type") or ""
-            url = l.get("url_for_pdf") or ""
-            return (0 if host == "repository" else 1, 0 if "ncbi.nlm.nih.gov" in url else 1)
-        locs.sort(key=rank)
-        return [l["url_for_pdf"] for l in locs]
-    except Exception as exc:  # noqa: BLE001 - resolver failure is non-fatal
-        logger.info("unpaywall lookup failed for %s: %s", doi, exc)
-        return []
-
-
-async def _download_valid_pdf(url: str) -> Optional[bytes]:
-    """Download a URL with a browser UA and return the bytes only if they are an
-    actual PDF (magic `%PDF-`). Publishers often return an HTML anti-bot page
-    with a 200, which would otherwise be 'extracted' into garbage and abstained
-    on; validating the magic bytes lets the caller skip to the next candidate."""
-    try:
-        async with guarded_client(timeout=60.0, follow_redirects=True,
-                                  headers={"User-Agent": _PDF_UA}) as client:
-            async with client.stream("GET", url) as resp:
-                if resp.status_code != 200:
-                    return None
-                buf = bytearray()
-                async for chunk in resp.aiter_bytes():
-                    buf.extend(chunk)
-                    if len(buf) > 50 * 1024 * 1024:
-                        break
-        data = bytes(buf)
-        return data if data[:5] == b"%PDF-" else None
-    except Exception:  # noqa: BLE001
-        return None
-
 # qa/extract send the FULL paper text (not llm_summarize's 30k cap). 140k chars
 # ~= 35k tokens, comfortably inside the 65k context with room for the question
 # and answer. Above this we fall back to chunk-ranking (overflow only, D15).
@@ -156,10 +106,6 @@ _DOI_RE = re.compile(r"10\.\d{4,9}/\S+", re.IGNORECASE)
 # ---------------------------------------------------------------------------
 # Ref resolution (tagged, fuzzy allowed)
 # ---------------------------------------------------------------------------
-
-def _normalize_doi(doi: str) -> str:
-    return (doi or "").strip().lower()
-
 
 def _coerce_ref(ref: Any) -> dict:
     """Accept a tagged dict or a bare string; return a {kind: value} dict.
@@ -179,169 +125,15 @@ def _coerce_ref(ref: Any) -> dict:
     return {}
 
 
-def _doi_from_ref(ref: dict) -> Optional[str]:
-    """Best-effort DOI for the non-fuzzy tags."""
-    if ref.get("doi"):
-        return str(ref["doi"]).strip()
-    if ref.get("arxiv"):
-        return f"10.48550/arXiv.{str(ref['arxiv']).strip()}"
-    if ref.get("url"):
-        m = _DOI_RE.search(str(ref["url"]))
-        if m:
-            return m.group(0)
-    if ref.get("id") and _DOI_RE.search(str(ref["id"])):
-        return str(ref["id"]).strip()
-    return None
-
-
-def _ref_was_seen(doi: str) -> Optional[bool]:
-    """Was this DOI in a prior tool result this conversation? None = audit not
-    wired (can't tell); True/False otherwise (confabulated-DOI audit, D16)."""
-    try:
-        from mcp.context import current_seen_dois
-        seen = current_seen_dois.get()
-    except Exception:
-        seen = None
-    if seen is None:
-        return None
-    return _normalize_doi(doi) in {_normalize_doi(d) for d in seen}
-
-
 def _unreachable(ref: dict) -> Optional[str]:
     """Why this installation cannot look up a paper named like this, None when it can."""
     if not packs.active():
         return ("This installation cannot look up papers by DOI, arXiv id or title. Read a web "
                 "page by its url, or an uploaded document by its document_id.")
-    if ref.get("title") and _doi_from_ref(ref) is None and not packs.on("corpus"):
+    if ref.get("title") and not packs.on("corpus"):
         return ("This installation has no paper corpus to match a title in. Find the paper with "
                 "search first, then pass its DOI or url.")
     return None
-
-
-async def _resolve_title(title: str, tr: AgentTrace) -> dict:
-    """Fuzzy title -> {resolved_doi} or {ambiguous: [candidates]}."""
-    from mcp.tools.papers import paper_search
-    res = await paper_search(query=title, top_k=5)
-    hits = (res or {}).get("results") or (res or {}).get("papers") or []
-    cands = [{"doi": h.get("doi"), "title": h.get("title"),
-              "score": h.get("score")} for h in hits if h.get("doi")]
-    tr.decide("fuzzy title resolve", title=title, n_candidates=len(cands))
-    if not cands:
-        return {"ambiguous": []}
-    # Clear winner only if the top score meaningfully beats the runner-up.
-    top = cands[0]
-    if len(cands) == 1:
-        return {"resolved_doi": top["doi"]}
-    s0, s1 = top.get("score") or 0, cands[1].get("score") or 0
-    if isinstance(s0, (int, float)) and isinstance(s1, (int, float)) and s0 - s1 >= 0.05:
-        return {"resolved_doi": top["doi"], "candidates": cands}
-    return {"ambiguous": cands}
-
-
-# ---------------------------------------------------------------------------
-# Fetch + extract (reuses read_paper's building blocks; returns FULL text)
-# ---------------------------------------------------------------------------
-
-async def _fetch_and_extract(doi: str, tr: AgentTrace) -> dict:
-    """Resolve a DOI to metadata + full extracted text, tagging the origin and
-    honouring egress/corpus_scope. Never summarises.
-
-    Returns {outcome, ref_resolved, source, full_text, abstract, ...}.
-    """
-    from mcp.tools.papers import paper_lookup, get_pdf_path
-    from mcp.tools.read_paper import (
-        _download_pdf, _read_cache, _write_cache, _warn_if_cache_bloated,
-    )
-    import document_store
-
-    lookup = await paper_lookup(doi)
-    if not isinstance(lookup, dict) or lookup.get("error"):
-        return {"outcome": "unresolved",
-                "reason": (lookup or {}).get("error", "paper_lookup failed"),
-                "ref_resolved": {"doi": doi}}
-
-    title = lookup.get("title") or ""
-    authors = lookup.get("authors") or []
-    abstract = lookup.get("abstract") or lookup.get("tldr") or ""
-    ref_resolved = {"doi": doi, "title": title, "authors": authors[:10],
-                    "internal_id": lookup.get("id")}
-
-    # Locate the PDF, tagging where it came from (origin drives provenance).
-    origin = url = None
-    pdf_bytes = None
-    local_path = await asyncio.to_thread(get_pdf_path, doi)
-    if local_path and os.path.isfile(local_path):
-        origin, url = P.ORIGIN_LOCAL_KB, local_path
-        pdf_bytes = await asyncio.to_thread(Path(local_path).read_bytes)
-    else:
-        cached = await asyncio.to_thread(_read_cache, doi)
-        if cached:
-            origin, pdf_bytes = P.ORIGIN_OA_CACHE, cached
-        elif packs.on("science") and P.may_fetch(P.NET_OA_DOWNLOAD):
-            # Try OA PDF URLs until one yields a VALID pdf: the S2 lookup's URL,
-            # then Unpaywall's (repository copies first). Each download is
-            # magic-byte checked, so a publisher HTML interstitial is skipped
-            # rather than mis-extracted - this is what turns OA papers from
-            # abstract-only (abstain) into full-text reads.
-            oa_urls: list[str] = []
-            if lookup.get("open_access_pdf"):
-                oa_urls.append(lookup["open_access_pdf"])
-            for u in await _unpaywall_pdf_urls(doi):
-                if u not in oa_urls:
-                    oa_urls.append(u)
-            for oa_url in oa_urls[:5]:
-                fetched = await _download_valid_pdf(oa_url)
-                if fetched:
-                    origin, url, pdf_bytes = P.ORIGIN_OA_DOWNLOAD, oa_url, fetched
-                    await asyncio.to_thread(_write_cache, doi, fetched)
-                    await asyncio.to_thread(_warn_if_cache_bloated)
-                    tr.decide("OA full-text fetched", url=oa_url)
-                    break
-
-    # Provenance gate: a source may exist but be out of the active corpus_scope
-    # (e.g. an OA download under corpus_scope=curated_only). That is a distinct
-    # outcome from "no source at all".
-    if origin and not P.may_use(origin):
-        tr.decide("blocked by corpus_scope", origin=origin,
-                  scope=P.get_corpus_scope())
-        return {"outcome": "out_of_scope", "reason": f"origin={origin} not in scope",
-                "ref_resolved": ref_resolved, "abstract": abstract,
-                "source": {"origin": origin, "url": url}}
-
-    if pdf_bytes is None:
-        # No in-scope full text. Abstract-only is a shallow read, not a full one.
-        if abstract:
-            return {"outcome": "resolved", "read_depth": "abstract",
-                    "ref_resolved": ref_resolved, "abstract": abstract,
-                    "full_text": abstract,
-                    "source": {"origin": P.ORIGIN_LOCAL_KB if local_path else "s2_abstract",
-                               "url": url, "extraction_method": "abstract"}}
-        return {"outcome": "unresolved",
-                "reason": "no in-scope PDF and no abstract",
-                "ref_resolved": ref_resolved}
-
-    try:
-        text = await document_store._extract_pdf(pdf_bytes)
-    except Exception as exc:
-        logger.warning("source extraction failed for %s: %s", doi, exc)
-        text = ""
-    if not text or len(text) < 200:
-        if abstract:
-            return {"outcome": "resolved", "read_depth": "abstract",
-                    "ref_resolved": ref_resolved, "abstract": abstract,
-                    "full_text": abstract,
-                    "source": {"origin": origin, "url": url,
-                               "extraction_method": "abstract_fallback"}}
-        return {"outcome": "extraction_failed",
-                "reason": "PDF extraction empty (scanned image or GROBID failure)",
-                "ref_resolved": ref_resolved,
-                "source": {"origin": origin, "url": url}}
-
-    tr.source(ref_resolved)
-    return {"outcome": "resolved", "read_depth": "full_text",
-            "ref_resolved": ref_resolved, "abstract": abstract,
-            "full_text": text,
-            "source": {"origin": origin, "url": url, "extraction_method": "pdf_text"}}
 
 
 # ---------------------------------------------------------------------------
@@ -421,11 +213,75 @@ def _parse_qa(content: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Summarisation (two separate LLM calls)
+# ---------------------------------------------------------------------------
+
+_NARRATIVE_FOCUS_SUFFIX = (
+    " The user is particularly interested in: {focus}. Emphasise any "
+    "material the paper has on this topic; if the paper does not cover "
+    "it, say so explicitly in the first sentence."
+)
+
+
+async def _summarise_narrative(
+    text: str, focus: Optional[str], title: str
+) -> str:
+    """One LLM call that produces a 3-5 sentence narrative summary."""
+    from .llm import llm_summarize
+
+    instruction = (
+        f"Summarise this paper in 3-5 sentences. Cover what the paper is "
+        f"about, the main method or approach, and the headline result. "
+        f"Write for a technically literate reader. Do not add caveats "
+        f"about being an AI. Do not repeat the title {title!r}."
+    )
+    if focus:
+        instruction += _NARRATIVE_FOCUS_SUFFIX.format(focus=focus)
+    result = await llm_summarize(text, instruction, max_tokens=600)
+    if isinstance(result, dict) and result.get("summary"):
+        return str(result["summary"]).strip()
+    return ""
+
+
+async def _summarise_key_findings(
+    text: str, focus: Optional[str]
+) -> list[str]:
+    """Second LLM call that produces a bulleted list of key findings."""
+    from .llm import llm_summarize
+
+    instruction = (
+        "Extract the 3-6 most important findings or claims from this "
+        "paper. Format as a plain bullet list, one finding per line, "
+        "each starting with '- '. Be specific - prefer quantitative "
+        "results ('a 37% improvement in X') over vague statements "
+        "('the method works well'). Do not include any other text, "
+        "preamble, or closing line."
+    )
+    if focus:
+        instruction += (
+            f" Prioritise findings relevant to: {focus}. Omit findings "
+            "that are unrelated."
+        )
+    result = await llm_summarize(text, instruction, max_tokens=700)
+    if not isinstance(result, dict) or not result.get("summary"):
+        return []
+    raw = str(result["summary"])
+    findings: list[str] = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("- ", "* ", "• ")):
+            findings.append(stripped[2:].strip())
+        elif stripped and stripped[0].isdigit() and "." in stripped[:3]:
+            # "1. finding text" style
+            findings.append(stripped.split(".", 1)[1].strip())
+    return [f for f in findings if f]
+
+
+# ---------------------------------------------------------------------------
 # Modes
 # ---------------------------------------------------------------------------
 
 async def _mode_summary(ext: dict, focus: Optional[str], tr: AgentTrace) -> dict:
-    from mcp.tools.read_paper import _summarise_narrative, _summarise_key_findings
     text = ext["full_text"]
     title = ext["ref_resolved"].get("title") or ""
     import asyncio
@@ -674,184 +530,6 @@ async def _fetch_and_extract_web(url: str, tr: AgentTrace) -> dict:
             "source": {"origin": P.ORIGIN_WEB, "url": url, "extraction_method": "web_text"}}
 
 
-
-# ---------------------------------------------------------------------------
-# mode="evidence": chunk-level retrieval with citable provenance
-# ---------------------------------------------------------------------------
-# Why this exists. `papers_bge` holds ONE vector per paper, built from title +
-# abstract, so a measured value that lives in a methods section or a table is
-# unreachable by paper-level retrieval. Measured 2026-08-27 on the iLOV
-# reproducer: the model compensated by hand-fetching 11-14 documents per turn,
-# ~60% of all its tool calls. This mode retrieves CHUNKS from `papers_chunks`
-# instead, which is the missing depth axis (paper -> chunk -> scored evidence).
-#
-# It returns EVIDENCE, not prose: ranked passages, each carrying the identity
-# and locator needed to cite it. Composing an answer is the caller's job.
-
-CHUNKS_COLLECTION = os.getenv("CHUNKS_COLLECTION", "papers_chunks")
-EVIDENCE_TOP_K = int(os.getenv("EVIDENCE_TOP_K", "8") or 8)
-EVIDENCE_FETCH = int(os.getenv("EVIDENCE_FETCH", "40") or 40)
-# At most N chunks from any one paper, so a single verbose document cannot
-# occupy the whole evidence set and crowd out corroboration.
-EVIDENCE_PER_PAPER = int(os.getenv("EVIDENCE_PER_PAPER", "2") or 2)
-
-_EVIDENCE_SYSTEM = (
-    "You score passages for whether they ANSWER a question. For each numbered "
-    "passage return one line: the passage number, a colon, a score from 0 "
-    "to 10 and a reason of at most 15 words, for example `3: 7 gives the "
-    "value but for a different mutant`. 10 means the "
-    "passage states the answer explicitly; 5 means it is on-topic but does not "
-    "state it; 0 means irrelevant. Judge only what the passage SAYS. Never use "
-    "outside knowledge. Return nothing but the numbered lines."
-)
-
-
-# `n: s`, `[n]: s`, `[n]. s`, and the angle-bracket shapes Sage-A1.5 copies
-# from the old `<n>: <0-10>` prompt template: `<n>: s` and `<n: s>`. Measured
-# 2026-12-06 in the Phase 3.3 Deep Research A/B: about 100 replies per 48 jobs
-# came back that way and every one fell back to cosine order. A bracket or a
-# delimiter must follow the number, so prose and `n s` stay unscored.
-_SCORE_LINE = re.compile(
-    r"\s*[\[<(]?\s*(\d+)\s*(?:[\]>)]\s*[:.)=-]?|[:.)=-])\s*(\d+(?:\.\d+)?)")
-
-
-def _parse_scores(content: str, n: int) -> list[float]:
-    """Scores from the judge, defaulting to -1 (unscored) on any malformed line.
-
-    Degrades to the cosine order rather than raising: a scorer failure must
-    never take out the retrieval it was only meant to reorder.
-
-    The leading bracket is OPTIONAL because the judge intermittently echoes the
-    `[n]` numbering it is shown in the passage block instead of the bare `n:`
-    the system prompt asks for. Measured 2026-08-31 against the live index: 2 of
-    4 identical calls came back as `[1]: 5 ...`, and because every line then
-    failed to match, the whole result silently fell back to cosine order with
-    score=null. That is the degrade path doing its job on a parser bug rather
-    than a scorer failure, which is exactly why it went unnoticed: the result
-    still looks well-formed, just unranked.
-    """
-    out = [-1.0] * n
-    for line in (content or "").splitlines():
-        m = _SCORE_LINE.match(line)
-        if not m:
-            continue
-        i, sc = int(m.group(1)) - 1, float(m.group(2))
-        if 0 <= i < n:
-            out[i] = max(0.0, min(10.0, sc))
-    return out
-
-
-async def _mode_evidence(question: str, refs: list, tags, tr) -> dict:
-    """Retrieve and score chunks.
-
-    Returns {evidence, n_candidates, scored, n_scored, judge}. `scored` is True
-    only when the judge's reply actually parsed, so a caller can tell a ranked
-    result from a cosine-ordered fallback; `judge` says which of the two failure
-    modes occurred. See the block above the return for why they are separate.
-    """
-    from qdrant_client import http as _qh  # noqa: F401  (import guard only)
-    import database as _db
-    from mcp.tools.papers import _build_tag_filter
-    from ..context import current_query_tags
-
-    eff_tags = tags if tags is not None else current_query_tags.get()
-    qfilter = _build_tag_filter(eff_tags)
-
-    # Scope to specific papers when the caller named them.
-    dois = [d for d in ((_coerce_ref(r) or {}).get("doi") for r in (refs or [])) if d]
-    if dois:
-        from qdrant_client import models as _m
-        cond = _m.FieldCondition(key="doi", match=_m.MatchAny(any=dois))
-        qfilter = (_m.Filter(must=[cond]) if qfilter is None
-                   else _m.Filter(must=list(getattr(qfilter, "must", []) or []) + [cond]))
-
-    def _retrieve():
-        """The encoder and Qdrant both block, so this runs in a thread. None
-        when the chunk index does not exist."""
-        qc = _db.get_qdrant()
-        try:
-            qc.get_collection(CHUNKS_COLLECTION)
-        except Exception:
-            return None
-        vec = _db.get_paper_encoder().encode(_db.PAPER_QUERY_PREFIX + question).tolist()
-        return qc.query_points(collection_name=CHUNKS_COLLECTION, query=vec,
-                               limit=EVIDENCE_FETCH, query_filter=qfilter).points
-
-    hits = await asyncio.to_thread(_retrieve)
-    if hits is None:
-        return {"evidence": [], "n_candidates": 0,
-                "reason": (f"{CHUNKS_COLLECTION} is not built yet; "
-                           "chunk-level evidence is unavailable")}
-    tr.decide("chunk retrieval", n=len(hits), scoped=bool(dois), tagged=bool(eff_tags))
-    if not hits:
-        return {"evidence": [], "n_candidates": 0}
-
-    # Cap per paper BEFORE scoring so the judge's budget is spent on breadth.
-    per: dict = {}
-    cands = []
-    for h in hits:
-        pl = h.payload or {}
-        key = pl.get("paper_id") or pl.get("doi") or ""
-        if per.get(key, 0) >= EVIDENCE_PER_PAPER:
-            continue
-        per[key] = per.get(key, 0) + 1
-        cands.append((h, pl))
-    cands = cands[:EVIDENCE_FETCH]
-
-    # ONE batched judge call, not one per candidate.
-    numbered = "\n\n".join(
-        f"[{i+1}] {(pl.get('chunk_text') or '')[:900]}" for i, (_h, pl) in enumerate(cands))
-    res = await _vllm_answer(_EVIDENCE_SYSTEM,
-                             f"Question: {question}\n\nPassages:\n{numbered}",
-                             max_tokens=1200, enable_thinking=False)
-    call_ok = not res.get("error")
-    scores = _parse_scores(res.get("content", ""), len(cands)) if call_ok else [-1.0] * len(cands)
-    # Cost accounting keys on the CALL, never on the parse: an unreadable reply
-    # still cost a round trip and it must show up as one.
-    tr.llm(1 if call_ok else 0)
-
-    # `scored` reports whether the result is actually JUDGE-ranked, not whether
-    # the judge was reachable. Until 2026-08-31 it keyed on the call, so the
-    # bracketed-numbering parser bug shipped a cosine-ordered result that
-    # announced itself as scored, with every passage carrying score=null. Three
-    # outcomes, three different remedies, so keep them distinguishable:
-    #   ok       judged and ranked
-    #   unparsed judge answered but the reply could not be read -> PARSER bug
-    #   error    judge never answered                           -> vLLM problem
-    n_scored = sum(1 for s in scores if s >= 0)
-    judge = "ok" if n_scored else ("error" if not call_ok else "unparsed")
-    if call_ok and not n_scored:
-        logger.warning(
-            "evidence judge: 0/%d candidates parsed from %d reply lines; "
-            "falling back to cosine order. First line: %r",
-            len(cands), len((res.get("content") or "").splitlines()),
-            ((res.get("content") or "").splitlines() or [""])[0][:120])
-
-    out = []
-    for (h, pl), sc in zip(cands, scores):
-        quote = (pl.get("chunk_text") or "").strip()
-        doi, pid = pl.get("doi"), pl.get("paper_id")
-        # Evidence with no locator is not evidence: drop rather than return it
-        # unattributed. bibref.py exists because invented attributions shipped.
-        if not quote or not (doi or pid) or pl.get("chunk_index") is None:
-            continue
-        out.append({
-            "quote": quote,                      # verbatim; never model-generated
-            "relevance": round(float(h.score), 4),
-            "score": None if sc < 0 else sc,
-            "ref": {"doi": doi, "title": pl.get("title"), "authors": pl.get("authors"),
-                    "year": pl.get("year"), "journal": pl.get("journal")},
-            "locator": {"paper_id": pid, "chunk_index": pl.get("chunk_index"),
-                        "total_chunks": pl.get("total_chunks")},
-            "origin": P.ORIGIN_LOCAL_KB,
-            "extraction_method": "grobid_chunk",
-        })
-    # Judge score first when we have one, cosine as the tie-break and fallback.
-    out.sort(key=lambda e: (-(e["score"] if e["score"] is not None else -1),
-                            -e["relevance"]))
-    return {"evidence": out[:EVIDENCE_TOP_K], "n_candidates": len(cands),
-            "scored": bool(n_scored), "n_scored": n_scored, "judge": judge}
-
 SHEET = ("a spreadsheet is not read as a text here: read the file with run_python (pass its document_id in "
          "document_ids, then it is in inputs/), or find rows with words with search_user_docs")
 
@@ -971,12 +649,13 @@ async def source(refs: list, mode: str = "summary", question: Optional[str] = No
         return {"error": "refs must be a non-empty list"}
 
     if mode == "evidence":
-        if not packs.on("corpus"):
+        search_passages = parts.passages()
+        if search_passages is None:
             return {"error": "mode='evidence' searches the paper corpus, which this installation does "
                              "not have. Find sources with search, then read them with mode='qa'."}
         tr = AgentTrace("source", mode="evidence", question=question)
-        body = await _mode_evidence(question, refs if isinstance(refs, list) else [],
-                                    None, tr)
+        body = await search_passages(question, refs if isinstance(refs, list) else [],
+                                     None, tr)
         n = len(body.get("evidence") or [])
         env = {"outcome": "resolved" if n else "not_found", **body}
         env["trace"] = tr.finish(outcome=env["outcome"], n_evidence=n)
@@ -992,53 +671,28 @@ async def source(refs: list, mode: str = "summary", question: Optional[str] = No
     ref = _coerce_ref(refs[0])
     tr = AgentTrace("source", mode=mode, question=question, focus=focus)
 
-    # An upload of the user's (Phase 2.3): read directly, no DOI audit.
-    upload_id = ref.get("document_id")
     if mode == "text":
-        if not upload_id:
+        if not ref.get("document_id"):
             return {"error": "mode='text' reads documents the user uploaded: refs=[{\"document_id\": \"...\"}]. "
                              "For papers and web pages use mode='qa' or 'summary'."}
         return await _read_part(ref, tr)
-    if upload_id:
-        ext = await _fetch_user_document(str(upload_id).strip(), tr)
-        return await _run_mode(ext, mode, question, focus, schema, tr, False, None)
 
-    # Resolve the ref to a DOI (with the confabulated-DOI audit) or a web URL.
-    doi = _doi_from_ref(ref)
-    if doi and ref.get("url") and not packs.active():
-        doi = None      # a page with a DOI in its address is still a page
-    web_url = ref.get("url") if doi is None else None
-    if not web_url and (why := _unreachable(ref)):
-        env = {"outcome": "unresolved", "reason": why, "ref_resolved": ref}
-        env["trace"] = tr.finish(outcome="unresolved", reason="pack off")
-        return env
-    candidates = None
-    if doi is None and not web_url and ref.get("title"):
-        r = await _resolve_title(ref["title"], tr)
-        if "resolved_doi" in r:
-            doi, candidates = r["resolved_doi"], r.get("candidates")
-        else:
-            env = {"outcome": "ambiguous", "candidates": r.get("ambiguous", []),
-                   "ref_resolved": {"title": ref["title"]}}
-            env["trace"] = tr.finish(outcome="ambiguous")
-            return env
-    if doi is None and not web_url:
-        env = {"outcome": "unresolved", "reason": "ref carries no resolvable id",
+    # The first part that takes the reference reads it. All yield the same ext shape.
+    for resolver in parts.resolvers():
+        if (key := resolver.takes(ref)) is not None:
+            break
+    else:
+        why = _unreachable(ref)
+        env = {"outcome": "unresolved", "reason": why or "ref carries no resolvable id",
                "ref_resolved": ref}
-        env["trace"] = tr.finish(outcome="unresolved", reason="no id")
+        env["trace"] = tr.finish(outcome="unresolved", reason="pack off" if why else "no id")
         return env
-
-    ref_generated = bool(doi) and _ref_was_seen(doi) is False
-    if ref_generated:
-        tr.decide("DOI not seen in a prior tool result (possible confabulation)",
-                  doi=doi)
-
-    # Paper (DOI) or web page (URL) - both yield the same ext shape.
-    ext = await (_fetch_and_extract(doi, tr) if doi else _fetch_and_extract_web(web_url, tr))
-    if doi and ref.get("url") and ext["outcome"] == "unresolved" and not packs.on("science"):
-        # Not in the corpus, and nobody outside may be asked about the DOI: read the page.
-        ext = await _fetch_and_extract_web(ref["url"], tr)
-    return await _run_mode(ext, mode, question, focus, schema, tr, ref_generated, candidates)
+    settled = await resolver.settle(key, tr) if resolver.settle else parts.Settled(key)
+    if isinstance(settled, dict):
+        return {**settled, "trace": tr.finish(outcome=settled["outcome"])}
+    ext = await resolver.read(settled.key, ref, tr)
+    return await _run_mode(ext, mode, question, focus, schema, tr, settled.generated,
+                           settled.candidates)
 
 
 async def _run_mode(ext: dict, mode: str, question: Optional[str], focus: Optional[str],
@@ -1083,26 +737,34 @@ async def _compare(refs: list, focus: Optional[str]) -> dict:
     from mcp.tools.compare_papers import _build_comparison_prompt, HARD_MAX_PAPERS
     from mcp.tools.llm import llm_summarize
 
-    if not packs.active():
-        return {"error": "mode='compare' compares papers by DOI, which this installation cannot look "
-                         "up. Read each page or document with mode='summary' and compare them yourself."}
     tr = AgentTrace("source", mode="compare", focus=focus)
-    dois = [d for d in (_doi_from_ref(_coerce_ref(r)) for r in refs[:HARD_MAX_PAPERS]) if d]
-    if not dois:
-        env = {"outcome": "unresolved", "reason": "no resolvable refs", "papers": [], "failed": []}
+    # Where a pack asks for it only papers are compared and every other reference is passed
+    # over. Else pages and uploads are compared too, and what cannot be read is named.
+    papers_only = parts.papers_only()
+    jobs, failed = [], []
+    for ref in map(_coerce_ref, refs[:HARD_MAX_PAPERS]):
+        for resolver in parts.resolvers():
+            if (key := resolver.takes(ref)) and resolver.compares and (resolver.paper or not papers_only):
+                jobs.append((resolver, key, ref))
+                break
+        else:
+            if not papers_only:
+                failed.append({"ref": ref, "error": _unreachable(ref) or "cannot be compared: give a DOI, url or document_id"})
+    if not jobs:
+        env = {"outcome": "unresolved", "reason": "no resolvable refs", "papers": [], "failed": failed}
         env["trace"] = tr.finish(outcome="unresolved")
         return env
 
-    exts = await asyncio.gather(*(_fetch_and_extract(d, tr) for d in dois),
+    exts = await asyncio.gather(*(resolver.read(key, ref, tr) for resolver, key, ref in jobs),
                                 return_exceptions=True)
-    successful, failed = [], []
-    for d, e in zip(dois, exts):
+    successful = []
+    for (resolver, d, _ref), e in zip(jobs, exts):
         if isinstance(e, Exception) or not isinstance(e, dict) or e.get("outcome") != "resolved":
-            failed.append({"doi": d, "error": getattr(e, "args", [e])[0]
+            failed.append({resolver.kind: d, "error": getattr(e, "args", [e])[0]
                            if isinstance(e, Exception) else e.get("reason", e.get("outcome"))})
             continue
         s = await _mode_summary(e, focus, tr)
-        successful.append({"doi": d, "title": e["ref_resolved"].get("title"),
+        successful.append({resolver.kind: d, "title": e["ref_resolved"].get("title"),
                            "authors": e["ref_resolved"].get("authors", []),
                            **s})
     if not successful:
@@ -1112,7 +774,8 @@ async def _compare(refs: list, focus: Optional[str]) -> dict:
         return env
     if len(successful) == 1:
         env = {"outcome": "resolved", "papers": successful, "failed": failed,
-               "comparison": "Only one paper resolved; nothing to compare."}
+               "comparison": "Only one paper resolved; nothing to compare." if papers_only else
+                             "Only one document could be read; nothing to compare."}
         env["trace"] = tr.finish(outcome="resolved", n_compared=1)
         return env
     system, user = _build_comparison_prompt(successful, focus)
@@ -1123,3 +786,20 @@ async def _compare(refs: list, focus: Optional[str]) -> dict:
            "comparison": comparison}
     env["trace"] = tr.finish(outcome="resolved", n_compared=len(successful))
     return env
+
+
+async def _read_upload(doc_id: str, ref: dict, tr: AgentTrace) -> dict:
+    return await _fetch_user_document(doc_id, tr)
+
+
+async def _read_page(url: str, ref: dict, tr: AgentTrace) -> dict:
+    return await _fetch_and_extract_web(url, tr)
+
+
+# An upload of the user's (Phase 2.3) is read directly, with no DOI audit. An address
+# comes after the papers (10): one that carries a DOI is read as the paper.
+parts.add_resolver(parts.Resolver(
+    kind="document_id", order=0, read=_read_upload,
+    takes=lambda ref: str(ref["document_id"]).strip() if ref.get("document_id") else None))
+parts.add_resolver(parts.Resolver(
+    kind="url", order=20, takes=lambda ref: ref.get("url") or None, read=_read_page))

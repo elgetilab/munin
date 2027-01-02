@@ -24,6 +24,7 @@ import docparse  # noqa: E402
 from mcp.context import current_user_email  # noqa: E402
 
 source = importlib.import_module("mcp.tools.source")     # the package exports the function
+paper_reading = importlib.import_module("mcp.tools.paper_reading")
 documents = importlib.import_module("mcp.tools.documents")
 
 GOOD = pdf(text(72, 700, "The zebra enzyme was measured on Monday."))
@@ -430,8 +431,8 @@ def test_papers_are_read_as_before():
     assert {n: hashlib.sha256(inspect.getsource(getattr(DS, n)).encode()).hexdigest() for n in recorded} == recorded, (
         "the paper path changed: paper answers and the paper benchmarks depend on it")
     assert set(recorded) == {"_extract_pdf", "_extract_pdf_text_layer", "chunk_text"}
-    tree = inspect.getsource(source)
-    assert tree.count("document_store._extract_pdf(") == 1 and "docparse" not in tree
+    trees = [inspect.getsource(m) for m in (source, paper_reading)]     # the reader of papers is in the second
+    assert [t.count("document_store._extract_pdf(") for t in trees] == [0, 1] and "docparse" not in "".join(trees)
 
     async def body():
         calls = []

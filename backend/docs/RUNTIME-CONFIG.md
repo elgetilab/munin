@@ -88,7 +88,7 @@ override.
 | Variable | Default | Consumer | Note |
 |---|---|---|---|
 | `SOURCE_TRIAGE_ENABLED` | `1` | `mcp/tools/source.py` | kill switch for source-agent triage |
-| `UNPAYWALL_EMAIL` | `MUNIN_CONTACT_EMAIL` (empty when that is unset) | `mcp/tools/source.py` | polite-pool identity |
+| `UNPAYWALL_EMAIL` | `MUNIN_CONTACT_EMAIL` (empty when that is unset) | `mcp/tools/science_parts.py` | polite-pool identity |
 | `CHAT_MAX_TOOL_CALLS` | `30` | `chat_service.py` | per-message tool-call ceiling |
 | `SANDBOX_HTTP_TIMEOUT_S` | `180` | sandbox client | |
 | `DEFAULT_PERSONA` / `AUTO_PERSONA` | `chat` / `munin` | `personas.py` | |
@@ -115,8 +115,8 @@ block). Found with the drift check below on 2026-10-06.
 
 | Variable | Code default | Consumer |
 |---|---|---|
-| `CHUNKS_COLLECTION` | `papers_chunks` | `mcp/tools/source.py` (within-paper evidence retrieval) |
-| `EVIDENCE_TOP_K` / `EVIDENCE_FETCH` / `EVIDENCE_PER_PAPER` | `8` / `40` / `2` | `mcp/tools/source.py` |
+| `CHUNKS_COLLECTION` | `papers_chunks` | `mcp/tools/corpus_parts.py` (within-paper evidence retrieval) |
+| `EVIDENCE_TOP_K` / `EVIDENCE_FETCH` / `EVIDENCE_PER_PAPER` | `8` / `40` / `2` | `mcp/tools/corpus_parts.py` |
 | `CORPUS_SUFFICIENT_MIN` / `CORPUS_SUFFICIENT_MIN_TAGGED` | `3` / `1` | `mcp/tools/search_agent.py` |
 | `SEARCH_READ_MAX` | `3` | `mcp/tools/search_agent.py` |
 | `USER_DOCS_OCR_TIMEOUT_SEC` | `14400` | `doc_ocr.py`, for one file. What is read until then is kept |
