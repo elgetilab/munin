@@ -26,6 +26,10 @@ services:
       MUNIN_PRIVACY_URL: ""
 
   api-gateway:
+    # Retrieval's container and the host application reach it over the network, with
+    # a token. docs/EMBEDDING.md step 3 closes the port for everybody else.
+    environment:
+      MUNIN_GATEWAY_LISTEN: ${MUNIN_GATEWAY_LISTEN:-0.0.0.0}
     # The page, which Caddy serves otherwise: the build of webui-build, the files
     # beside it, and the policy from the one place that has it. Folders, because a
     # single mounted file stays the old one when it is replaced. The page may
@@ -38,7 +42,7 @@ services:
     # So that `docker compose up -d --wait api-gateway` fails when a setting is
     # wrong. Without it the container restarts for ever and `up` reports success.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8070/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import os, urllib.request as u; h = os.environ['MUNIN_GATEWAY_LISTEN']; u.urlopen(f\"http://{'127.0.0.1' if h == '0.0.0.0' else h}:8070/health\", timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 3
