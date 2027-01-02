@@ -59,6 +59,8 @@ describe('under a host application\'s path', () => {
       await vi.waitFor(() => expect(asked).toEqual(['/munin/api/artifacts/c1/cd34']));
       panel.unmount();
 
+      // Requests for papers wait for this answer, as long as the test waits for the link.
+      server.use(http.get('/munin/api/system', () => HttpResponse.json({ packs: ['corpus', 'science'] })));
       server.use(http.get('/munin/api/tags/:type/:slug/papers', () => HttpResponse.json({
         papers: [{ doi: '10.1/x', title: 'A paper', authors: [], topics: [], groups: [], contributors: [], download_url: '/paper/10.1%2Fx/pdf' }], total: 1 })));
       const { KnowledgePage } = await import('./KnowledgePage');
