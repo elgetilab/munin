@@ -245,6 +245,9 @@ def assert_gateway_moved(i):
         ("k0", "u1"), ("k1", "u1"), ("k2", "u2")]
     assert c.execute("SELECT user_email, COUNT(*) FROM usage_log GROUP BY 1").fetchall() == [("u1", 2), ("u2", 1)]
     assert c.execute("SELECT email, address FROM user_activity ORDER BY 1").fetchall() == [("u1", ANN_ALT), ("u2", BEN)]
+    # The new gateway starts on it: the keys are all there, without the switch "only our own model".
+    py(ROOT / "frontend/gateway", i.gateway, "import main; main.init_db()")
+    assert c.execute("SELECT id, own_model_only FROM api_keys ORDER BY id").fetchall() == [("k0", 0), ("k1", 0), ("k2", 0)]
 
 
 def test_one_machine(install):

@@ -90,8 +90,37 @@ deployment binds loopback and arrives over the SSH tunnel).
 | `X-Munin-Name` | display name, ASCII-only (see below) | No, not consumed by backend today |
 | `X-Munin-Role` / `X-Munin-Group` | role and research group, copied from forward-auth alongside the email | No |
 | `X-Munin-Ephemeral` | when `true`, forces ephemeral chat (no persistence); VPS gateway stamps this on every API-key request, `/v1/*` and `/api/*` alike | No |
+| `X-Munin-Own-Model-Only` | when `1`, only the installation's own model may answer, never a hosted one; see "Only the own model" below. Clients send it themselves | No |
 | `X-Munin-Auth-Source` | `browser` or `api_key`: how the gateway recognised the caller | Only to approve or reject an action (§4.11i) |
 | `X-Munin-Gateway-Token` | shared secret proving the identity headers came from the gateway/Caddy; see below | Only when `MUNIN_GATEWAY_TOKEN` is set |
+
+**Only the own model.** An installation can let a hosted model answer while its own is down
+([HAIKU-FALLBACK.md](../../docs/ops/HAIKU-FALLBACK.md)). A client refuses that for one request with
+`X-Munin-Own-Model-Only: 1` (also `true`, `yes`, `on`; `0`, `false`, `no`, `off` and an empty value
+change nothing; anything else is **400** `invalid_header`). An API key can have the same as a switch
+(`own_model_only`, off by default, `PATCH /api/keys/{key_id}`). The stricter of the two holds: the
+header cannot loosen the switch. It works on `/v1/*` and `/api/*`, for API keys and browser sessions.
+
+- It covers everything the request starts: the answer, tools, title, summary, memory proposals, Deep
+  Research with its later runs, and the turn after an approved action. It does not stay with the
+  chat: the next message has to ask again. Such chats stay out of the weekly review.
+- If the own model cannot answer, or there is none, the request is refused before anything is
+  stored: **503**, `x-should-retry: false`, and in the nightly window `Retry-After` and `next_start`:
+
+  ```json
+  {"error": {"message": "This request may only be answered by Munin's own model, which is not
+  available right now. It was not sent to a hosted model.", "type": "service_unavailable",
+  "param": null, "code": "own_model_unavailable"}}
+  ```
+
+  A persona stream that has begun ends with an `error` event, `reason: "own_model_unavailable"`.
+- With an `LLM_API_KEY` and no `LLM_HOSTED` nobody has said whose model it is, so these requests are
+  refused. The log names the setting ([RUNTIME-CONFIG.md](../../backend/docs/RUNTIME-CONFIG.md)).
+- Munin Code (`User-Agent: QwenCode/...`) gets **424** in place of 503 on `/v1`, with the same body:
+  it repeats every 503 for up to an hour and is silent for the whole of a `Retry-After`.
+- The gateway never uses the standby for such a request. It sends it on only to a retrieval whose
+  `GET /health` has `"own_model_only": true`; with an older one it refuses.
+- It is about language models only. Web and paper searches go to their services as always.
 
 **Optional gateway token.** When the retrieval service runs with
 `MUNIN_GATEWAY_TOKEN` set, any request that carries `X-Munin-User`,
@@ -2399,6 +2428,13 @@ Partial update, any of: `{"disabled": true, "limit_mode": "default|custom|unlimi
 `disable`/`enable` ledger entry, a change of limit a `limit` entry, with
 `reason`. Returns the GET object.
 
+#### `PATCH /api/admin/api-access/{user_key}/keys/{key_id}` (admin)
+Body `{"own_model_only": true}`: the switch "only the own model" (§2) of one active key. Returns the
+user's details as above, whose `keys` list the active keys with `own_model_only`. A change is a
+ledger entry `own_model`. Owners use `PATCH /api/keys/{key_id}` with the same body (browser session
+only), which returns `{"id", "own_model_only"}`; `GET` and `POST /api/keys` carry the field too. Both
+answer **404** for a key that is unknown, revoked or another user's, and work from the next request on.
+
 #### `POST /api/admin/api-access/{user_key}/grant` (admin)
 
 `{"tokens": 500000, "reason": "..."}`: free tokens on top of the limit
@@ -2409,7 +2445,7 @@ for the current month only. Returns the GET object.
 `{"reason": "..."}` (optional): sets `reset_at` to now, so `used` starts
 again from 0. Returns the GET object.
 
-Errors on all four: **403** `forbidden` for a non-admin (the role comes
+Errors on all of them: **403** `forbidden` for a non-admin (the role comes
 from forward-auth headers, which Caddy strips on the api host, so an API
 key never passes), **400** `invalid_request` for a bad body.
 
@@ -3085,7 +3121,7 @@ data: <minified json>
 | `plan_updated` | `{"conversation_id": "...", "items": [...], "requires_approval": bool, "approved_at": str\|null, "approval_mode": "each"\|"auto", "created_at": "...", "updated_at": "..."}` | **P2 #24 Phase 1**. Fires after every successful `set_plan` or `update_plan_item` MCP tool dispatch. Frontend renders an inline `PlanCard` checkbox list above the assistant bubble whose turn last touched the plan. State persists across reloads via `Message.plan_snapshot` (also returned in `GET /api/chats/{id}` under the `plan` key). |
 | `plan_approval_required` | `{"tool": "...", "arguments": {...}, "plan": {...}}` | **P2 #24 Phase 2**. Fires from the `preToolUse` gate hook when a gated tool dispatch short-circuits because the in-flight plan is unapproved. The dispatch returns a synthetic `{"status": "awaiting_user_approval", ...}` result; the model sees this, generates a "waiting for approval" message, and the turn ends with `done`. Frontend renders Approve / Approve-all / Edit / Reject buttons on the inline `PlanCard`; the user's choice posts to `/api/chats/{cid}/plan/{approve\|reject}` or `PATCH /api/chats/{cid}/plan`, then the frontend sends a synthetic `"I've approved the plan, please continue."` user message so the model resumes. |
 | `compact_boundary` | `{"summary_through_index": N, "dropped_messages": K, "summary": "...", "is_fresh": true \| false}` | **P2 #22**. Fires at most once per turn, immediately after the initial assembly step in `assemble_context` (before any `thinking`/`token` event), when the model's view of the conversation has been compressed to fit the context budget. `is_fresh: true` means the summary was generated this turn (blocking vLLM call ~1-3s); `is_fresh: false` means a prior turn's opportunistic prefetch had already populated it (no cost this turn). Frontend renders a thin "earlier N messages summarised" divider above the assistant bubble with the full summary text revealed on click. The backend schedules a fire-and-forget background task at end-of-turn that pre-summarises whenever history exceeds 70% of the budget, so subsequent turns generally land in the `is_fresh: false` path |
-| `error` | `{"message": "Human-readable error", "reason"?: "llm_unavailable" \| "llm_busy" \| "llm_error" \| "context_full" \| "own_model_only"}` | On failure. Stream terminates after this. A failed model call carries a plain message and a `reason`; the upstream body is only logged |
+| `error` | `{"message": "Human-readable error", "reason"?: "llm_unavailable" \| "llm_busy" \| "llm_error" \| "context_full" \| "own_model_only" \| "own_model_unavailable"}` | On failure. Stream terminates after this. A failed model call carries a plain message and a `reason`; the upstream body is only logged |
 
 Ordering for a normal chat with one tool call:
 

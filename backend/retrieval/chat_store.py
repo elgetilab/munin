@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Schema version of chats.db, kept in PRAGMA user_version (0: before 1.1.0).
 # Raise it with every schema change, together with the migration in init_db.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 CHATS_DB_PATH = os.getenv("CHATS_DB_PATH", "/data/chats.db")
 
 # How long a write waits for another process's lock (the eval instance or a
@@ -306,6 +306,7 @@ async def init_db() -> aiosqlite.Connection:
             finished_at       TEXT,
             deadline_at       TEXT,              -- running: after this the runner is gone
             result_message_id TEXT,              -- set once the model was told
+            own_model_only    INTEGER NOT NULL DEFAULT 0, -- schema 7: so is the turn after it
             FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
         );
 
@@ -343,7 +344,8 @@ async def init_db() -> aiosqlite.Connection:
 
         -- Schema 5: what contains text of a shared document (own_model.py). Only added to.
         CREATE TABLE IF NOT EXISTS shared_text (
-            kind            TEXT NOT NULL,      -- chat | document | user
+            kind            TEXT NOT NULL,      -- chat | document | user | own_only (a chat
+                                                -- with a request for our own model only)
             id              TEXT NOT NULL,
             user_email      TEXT NOT NULL,      -- who got it: the account key
             at              TEXT NOT NULL,
@@ -438,6 +440,10 @@ async def init_db() -> aiosqlite.Connection:
         "CREATE INDEX IF NOT EXISTS idx_documents_collection "
         "ON documents(collection_id) WHERE collection_id IS NOT NULL"
     )
+
+    cur = await _db.execute("PRAGMA table_info(pending_actions)")
+    if "own_model_only" not in {row["name"] for row in await cur.fetchall()}:
+        await _db.execute("ALTER TABLE pending_actions ADD COLUMN own_model_only INTEGER NOT NULL DEFAULT 0")
 
     # One-off cleanup of proposals orphaned before delete_conversation started
     # removing them. Idempotent, and a no-op on every restart after the first.
@@ -991,7 +997,8 @@ async def delete_conversation(conversation_id: str, user_email: str) -> bool:
         await db.execute("UPDATE shared_text SET kind = 'user', id = user_email WHERE kind = 'chat' AND id = ? "
                          "AND NOT EXISTS (SELECT 1 FROM shared_text s WHERE s.kind = 'user' "
                          "AND s.id = shared_text.user_email)", (conversation_id,))
-        await db.execute("DELETE FROM shared_text WHERE kind = 'chat' AND id = ?", (conversation_id,))
+        await db.execute("DELETE FROM shared_text WHERE kind IN ('chat', 'own_only') AND id = ?",
+                         (conversation_id,))
         # Memory proposals extracted from this conversation. `proposed_memories` has
         # a plain conversation_id with NO foreign key, so unlike `artifacts` and
         # `conversation_plans` nothing cleans it up implicitly. Left behind, the rows

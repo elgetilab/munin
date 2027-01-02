@@ -71,22 +71,24 @@ async def _ensure_tables() -> None:
         cur = await db.execute("PRAGMA table_info(research_jobs)")
         cols = {r["name"] for r in await cur.fetchall()}
         for col, typ in (("tokens_prompt", "INTEGER"), ("tokens_completion", "INTEGER"),
-                         ("tokens_total", "INTEGER"), ("model", "TEXT"), ("models", "TEXT")):
+                         ("tokens_total", "INTEGER"), ("model", "TEXT"), ("models", "TEXT"),
+                         # Asked for with "our own model only": so is every later run.
+                         ("own_model_only", "INTEGER")):
             if col not in cols:
                 await db.execute(f"ALTER TABLE research_jobs ADD COLUMN {col} {typ}")
     _tables_ready = True
 
 
 async def create_job(job_id: str, conversation_id: Optional[str],
-                     user_email: Optional[str], question: str) -> None:
+                     user_email: Optional[str], question: str, own_model_only: bool = False) -> None:
     await _ensure_tables()
     async with write_txn() as db:
         now = time.time()
         await db.execute(
             "INSERT OR REPLACE INTO research_jobs "
-            "(job_id, conversation_id, user_email, question, status, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, 'queued', ?, ?)",
-            (job_id, conversation_id, user_email, question, now, now))
+            "(job_id, conversation_id, user_email, question, status, created_at, updated_at, own_model_only) "
+            "VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)",
+            (job_id, conversation_id, user_email, question, now, now, int(own_model_only)))
 
 
 async def append_event(job_id: str, event: dict) -> None:

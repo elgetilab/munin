@@ -97,7 +97,9 @@ find, but whose text must not go to any language model.
   because the text stays in the chat.
 - Calls for a marked chat go to the own model's address, past the proxy, and never to a role
   model with an API key. If the own model is down, the person is told why and can try later.
-- What `LLM_BASE_URL` names counts as the own model, whoever runs it, except `llm-claude`.
+- What `LLM_BASE_URL` names counts as the own model, except `llm-claude`, or with `LLM_HOSTED=1`.
+  An `LLM_API_KEY` alone does not change that; the start logs a warning. A role model follows its
+  key and the `LLM_HOSTED` of its profile file.
   With that there is no own model, and shared documents are withheld.
 - The mark follows the text: to a chat that finds a marked one in the past-chat search, to
   Deep Research from a marked chat, and to a file saved from one. No memory is proposed from a
@@ -106,7 +108,8 @@ find, but whose text must not go to any language model.
   user with earlier answers in them use the own model only.
 - Marked chats stay out of the weekly review, which goes to Claude and to admins.
 - **Not covered:** what a person moves by hand, such as pasting an answer into another chat or
-  uploading a downloaded file, and what an API client sends to `/v1`.
+  uploading a downloaded file, and what an API client sends to `/v1`. For those a client can ask
+  for the same itself: `X-Munin-Own-Model-Only` (BACKEND-API.md, section 2).
 
 ### May be given to the model
 

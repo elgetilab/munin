@@ -180,7 +180,7 @@ def test_a_version_5_database_gets_the_table():
         await chat_store.close_db()
         await chat_store.init_db()
         await put()
-        assert len(await t.messages(cid)) == 1 and chat_store.SCHEMA_VERSION == 6
+        assert len(await t.messages(cid)) == 1 and chat_store.SCHEMA_VERSION == 7
     flow(body)
 
 

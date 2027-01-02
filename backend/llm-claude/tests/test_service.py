@@ -370,3 +370,13 @@ def test_upstream_health_other_errors_are_not_auth():
     client, _ = client_for(api_error(500, "api_error", "boom"))
     r = client.get("/health/upstream")
     assert r.status_code == 503 and r.json()["upstream"] == "error"
+
+
+def test_a_request_for_the_own_model_only_is_refused():
+    """Retrieval never sends one here on purpose. With a wrong address this is the last lock."""
+    client, upstream = client_for(ok_stream(text_events("hi")))
+    for stream in (False, True):
+        r = client.post("/v1/chat/completions", json={"messages": [USER], "stream": stream},
+                        headers={"X-Munin-Own-Model-Only": "1"})
+        assert r.status_code == 503 and r.json()["error"]["code"] == "own_model_unavailable"
+    assert not upstream.requests

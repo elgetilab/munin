@@ -41,6 +41,7 @@ ALLOWED = [
     (r"MuninAI: A Self-Hosted[^<]*", "the title of the paper"),
     (r"Based on Munin, an", "where the software comes from"),
     (r"window\.MuninSupport\b", "a name in a script"),
+    (r"X-Munin-[A-Za-z-]+", "the name of a header"),
 ]
 PAGE_ALLOWED = {
     "landing/index": [(r"Accuracy on LitQA2.*?</section>", "results measured with Munin")],

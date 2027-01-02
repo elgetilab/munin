@@ -284,3 +284,20 @@ def test_retry_after_points_to_the_end_of_the_night_window(monkeypatch, hour, ex
     monkeypatch.delenv("VLLM_START_HOUR", raising=False)
     now = datetime(2026, 12, 14, hour, 0, tzinfo=ZoneInfo("Europe/Berlin"))
     assert main.retry_after_s(now) == expected
+
+
+def test_a_request_for_the_primary_only_never_reaches_the_secondary(env):
+    """The second lock: retrieval sends these past the proxy (its own_model.py)."""
+    only = {"X-Munin-Own-Model-Only": "1"}
+    for mode in ("down", "404", "503"):
+        client, ups, state = build(env)
+        state.observe_primary(True)
+        ups.primary = mode
+        for _ in range(4):      # the route moves on the way
+            for stream in (False, True):
+                assert client.post("/v1/chat/completions", json={**CHAT, "stream": stream}, headers=only).status_code >= 400
+            client.get("/v1/models", headers=only)
+        assert ups.seen and {host for host, _, _ in ups.seen} == {"primary"}, mode
+        assert client.post("/v1/chat/completions", json=CHAT).status_code == 200    # others go on
+    client, ups, state = build(env)
+    assert client.post("/v1/chat/completions", json=CHAT, headers=only).status_code == 200

@@ -75,10 +75,13 @@ async def start_job(question: str, *, conversation_id: Optional[str] = None,
     user_blocks.check(user_email)
     if resume_job_id is not None:
         await check_resumable(resume_job_id, user_email)
+    own = own_model.wished() or (resume_job_id is not None and bool(
+        (await research_store.get_job(resume_job_id, user_email) or {}).get("own_model_only")))
+    await own_model.note_wish(conversation_id)
     job_id = resume_job_id or ("dr_" + uuid.uuid4().hex[:16])
-    await research_store.create_job(job_id, conversation_id, user_email, question)
+    await research_store.create_job(job_id, conversation_id, user_email, question, own)
     try:
-        task = user_blocks.start(user_email, _run(job_id, question, depth, conversation_id, user_email, kw))
+        task = user_blocks.start(user_email, _run(job_id, question, depth, conversation_id, user_email, kw, own))
     except user_blocks.AccessBlocked:       # while the row was written
         await research_store.set_status(job_id, "cancelled")
         raise
@@ -89,7 +92,9 @@ async def start_job(question: str, *, conversation_id: Optional[str] = None,
 
 
 async def _run(job_id: str, question: str, depth: str,
-               conv: Optional[str], user: Optional[str], kw: dict) -> None:
+               conv: Optional[str], user: Optional[str], kw: dict, own: bool = False) -> None:
+    if own:
+        own_model.wish()
     started = time.time()
     # This task's own usage aggregator: every LLM call of the job (its own
     # planning/synthesis and the source agent's reads) folds into it, and the

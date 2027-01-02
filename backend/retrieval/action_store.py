@@ -20,6 +20,7 @@ from typing import Any, Callable, Iterable, Optional
 
 import chat_store
 import outside_text
+import own_model
 from metrics import observe_action
 from site_config import PRODUCT_NAME
 from tool_result import truncate_tool_result
@@ -152,7 +153,8 @@ async def save_answer(held: Iterable, *, user_key: str, asked_by: Optional[str],
                    "status": "pending", "result": None, "error": None,
                    "created_at": _stamp(now), "updated_at": _stamp(now),
                    "expires_at": _stamp(now + EXPIRES_AFTER),
-                   "decided_at": None, "finished_at": None, "deadline_at": None, "result_message_id": None}
+                   "decided_at": None, "finished_at": None, "deadline_at": None, "result_message_id": None,
+                   "own_model_only": int(own_model.wished())}
             await db.execute(f"INSERT INTO pending_actions ({', '.join(row)}) "
                              f"VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
             rows.append(row)

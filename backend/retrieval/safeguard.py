@@ -180,9 +180,14 @@ async def _stage1(text: str) -> dict:
     """Qwen3Guard-Gen on the guard service. Raises on failure."""
     body = {"model": GUARD_MODEL, "max_tokens": 64, "temperature": 0.0,
             "messages": [{"role": "user", "content": text}]}
+    import own_model                       # local import: it needs the chat store
+    only = own_model.wished()
+    if only and own_model.known_hosted(GUARD_URL):
+        # Like a guard that is down: `check` records it and goes on as it does then.
+        raise own_model.Unavailable("GUARD_URL names a hosted model")
     async with httpx.AsyncClient(timeout=GUARD_TIMEOUT_S) as client:
         r = await client.post(GUARD_URL.rstrip("/") + "/v1/chat/completions",
-                              json=body)
+                              json=body, headers=own_model.MARK if only else None)
         r.raise_for_status()
         data = r.json()
     content = (data["choices"][0]["message"].get("content") or "")
@@ -215,7 +220,10 @@ async def _stage2(category: str, text: str, lang: str) -> bool:
     # that leaks what it is protecting, so behind that proxy stage 2 is pinned
     # to the primary and simply fails when the primary is unavailable. Without
     # the proxy it goes where the chat goes, with the same key.
-    if STAGE2_URL:
+    # A request for our own model only is asked there by vllm_client, which knows
+    # the rule: SAFEGUARD_STAGE2_URL can name any proxy.
+    import own_model                       # local import: it needs the chat store
+    if STAGE2_URL and not own_model.wished():
         url = STAGE2_URL.rstrip("/") + "/v1/chat/completions"
         async with httpx.AsyncClient(timeout=STAGE2_TIMEOUT_S) as client:
             r = await client.post(url, json=body)

@@ -33,7 +33,7 @@ def test_a_version_1_database_is_upgraded_and_keeps_its_data():
         await chat_store.close_db()
         await chat_store.init_db()
         db = await chat_store.get_db()
-        assert (await (await db.execute("PRAGMA user_version")).fetchone())[0] == 6 == chat_store.SCHEMA_VERSION
+        assert (await (await db.execute("PRAGMA user_version")).fetchone())[0] == 7 == chat_store.SCHEMA_VERSION
         assert len(await t.messages(cid)) == 1
         assert len(await t.propose(cid)) == 1
     t.run(body)

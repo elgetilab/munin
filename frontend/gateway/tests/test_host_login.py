@@ -258,7 +258,7 @@ def test_api_keys_and_munin_code_are_refused(client, gw_env, seen):
             for path in ("/api/chats", "/v1/models", "/paper/10.1/x/pdf"):
                 r = client.get(path, headers={**who, "Authorization": f"{scheme} {RAW}"})
                 assert code(r) == (403, "not_in_embedded_mode")
-    for method, path in (("GET", "/api/keys"), ("POST", "/api/keys"), ("DELETE", "/api/keys/k"),
+    for method, path in (("GET", "/api/keys"), ("POST", "/api/keys"), ("DELETE", "/api/keys/k"), ("PATCH", "/api/keys/k"),
                          ("POST", "/api/munin-code/connect"), ("POST", "/munin-code/redeem"),
                          ("GET", "/munin-code/settings.json")):
         assert code(client.request(method, path, headers=user())) == (403, "not_in_embedded_mode")
@@ -645,3 +645,15 @@ def test_no_token_in_the_log(client, seen, caplog):
     assert "h-ada" in ours
     for secret in (TOKEN, NEXT, AUTH_TOKEN, GATEWAY_TOKEN, "wrong-secret"):
         assert secret not in ours
+
+
+def test_the_wish_for_our_own_model_only_is_no_identity_header(client, gw_env, seen):
+    """Every other header of ours is taken off. This one would be lost without a word."""
+    put(client)
+    gw_env.http_client._transport = httpx.MockTransport(lambda r: seen.append(r) or httpx.Response(
+        200, json={"own_model_only": True}))
+    for value, want in (("1", "1"), ("0", None)):
+        seen.clear()
+        r = client.post("/api/chat/completions", headers=user(**{"X-Munin-Own-Model-Only": value, "X-Munin-Role": "admin"}), json={})
+        assert r.status_code == 200 and seen[-1].headers.get("x-munin-own-model-only") == want
+    assert client.post("/api/chat/completions", headers=user(**{"X-Munin-Own-Model-Only": "x"}), json={}).status_code == 400

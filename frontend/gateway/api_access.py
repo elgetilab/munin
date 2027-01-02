@@ -17,7 +17,7 @@ Two tables:
   api_access   one row per user with settings (disabled, limit_override,
                unlimited, reset_at, note, who changed it and when)
   api_grants   append-only ledger of every admin action (grant, reset,
-               disable, enable, limit), with the month it applies to
+               disable, enable, limit, own_model), with the month it applies to
 
 A reset never deletes or changes usage_log rows: Credit Munin and the
 publication summaries read them. It only moves the start of the window the
@@ -29,6 +29,9 @@ from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+import own_model
+from models import ChangeKeyRequest
 
 _gw = None
 
@@ -246,10 +249,10 @@ async def _detail(conn: sqlite3.Connection, user_key: str, hint: str | None) -> 
     rows = conn.execute(
         "SELECT kind, tokens, month, reason, by, at FROM api_grants WHERE user_key = ? "
         "ORDER BY id DESC LIMIT ?", (user_key, LEDGER_SHOWN)).fetchall()
-    keys = conn.execute(
-        "SELECT COUNT(*) AS n FROM api_keys WHERE user_email = ? AND revoked_at IS NULL",
-        (user_key,)).fetchone()["n"]
-    return {"user_key": user_key, **q, "active_keys": keys, "ledger": [dict(r) for r in rows]}
+    keys = [{**dict(r), "name": r["name"] or "", "own_model_only": bool(r["own_model_only"])} for r in conn.execute(
+        "SELECT id, key_prefix, name, created_at, last_used_at, own_model_only FROM api_keys "
+        "WHERE user_email = ? AND revoked_at IS NULL ORDER BY created_at DESC", (user_key,))]
+    return {"user_key": user_key, **q, "active_keys": len(keys), "keys": keys, "ledger": [dict(r) for r in rows]}
 
 
 async def _body(request: Request) -> dict | None:
@@ -356,6 +359,27 @@ def register(app: FastAPI, gw) -> None:
                     _ledger(conn, user_key, "limit", by,
                             tokens=now_row["limit_override"],
                             reason=f"{limit_mode(now_row)}" + (f": {reason}" if reason else ""))
+            conn.commit()
+            return await _detail(conn, user_key, request.query_params.get("email"))
+        finally:
+            conn.close()
+
+    @app.patch("/api/admin/api-access/{user_key}/keys/{key_id}")
+    async def change_key(request: Request, user_key: str, key_id: str, body: ChangeKeyRequest):
+        """The switch "only our own model" of one key, as its owner has it (PATCH /api/keys)."""
+        by = _admin(request)
+        if not by:
+            return _forbidden()
+        if not _valid_key(user_key):
+            return _err(400, "invalid_request", "Unknown user key.")
+        conn = _gw.get_db()
+        try:
+            key = conn.execute("SELECT key_prefix, own_model_only FROM api_keys WHERE id = ?", (key_id,)).fetchone()
+            if not own_model.set_switch(conn, key_id, user_key, body.own_model_only):
+                return _err(404, "not_found", "Key not found.")
+            if bool(key["own_model_only"]) != body.own_model_only:
+                _ledger(conn, user_key, "own_model", by,
+                        reason=f"{key['key_prefix']}: {'on' if body.own_model_only else 'off'}")
             conn.commit()
             return await _detail(conn, user_key, request.query_params.get("email"))
         finally:

@@ -212,11 +212,12 @@ def _reports(reported_dir: Path, week: Week) -> dict[str, dict]:
 
 def with_shared_text(con: sqlite3.Connection) -> set[str]:
     """Chats with text of a document that somebody shared (retrieval's own_model.py). They stay
-    out: the review goes to Claude, and to people it was not shared with. An older database has
-    no such table."""
+    out: the review goes to Claude, and to people it was not shared with. So do chats with a
+    request for the installation's own model only (kind own_only). An older database has no
+    such table."""
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shared_text'").fetchone():
         return set()
-    return {r[0] for r in con.execute("SELECT id FROM shared_text WHERE kind = 'chat'")}
+    return {r[0] for r in con.execute("SELECT id FROM shared_text WHERE kind IN ('chat', 'own_only')")}
 
 
 def collect(db_path: Path, week: Week, pseudonyms: Pseudonyms, admins: set[str],

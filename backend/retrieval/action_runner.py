@@ -15,6 +15,7 @@ from typing import Optional
 import action_store
 import chat_store
 import hooks
+import own_model
 import personas
 import project_store
 import stream_registry
@@ -132,6 +133,8 @@ async def _finish(row: dict, status: str, **outcome) -> None:
 async def _work(row: dict, key: tuple[str, str]) -> None:
     # Cancelled only when the process ends. Then nothing is written: the row says
     # "running" until its deadline and is reported as unknown after that.
+    if row["own_model_only"]:
+        own_model.wish()        # for the handler and the turn after it
     try:
         await _run(row)
         await settle(*key)

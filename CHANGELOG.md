@@ -105,6 +105,9 @@ addresses to account numbers. Without it people see an empty account.
   assistant, pages and mails then use that name. Without the settings nothing changes, except that
   Settings, Credit now always names Munin, its licence, source and paper, under every
   name. Update the retrieval image together with the persona files and `faq.yml`.
+- `X-Munin-Own-Model-Only: 1`, or a switch per API key, keeps requests from a hosted fallback: they get a 503 instead.
+  Until gateway and retrieval are both new such requests are refused, in either order. Update the weekly review (`backend/review`)
+  first: an older one sends such chats to its hosted judge.
 - OpenAlex answers paper searches when Semantic Scholar fails.
 - `/api/system` reports what is running, including `munin_version`.
 - The admin page shows how much of each prompt the model server had in its cache. The figures
@@ -165,6 +168,8 @@ addresses to account numbers. Without it people see an empty account.
 
 ### For downstream editions
 
+- With an `LLM_API_KEY` set the new `LLM_HOSTED`: `1` for a provider, `0` for your own server. `configure.sh` writes it. Without it
+  requests for the own model only are refused and the start logs a warning; shared documents are treated as before.
 - **Required step:** `scripts/upgrade.sh` instead of `docker compose up --build`.
 - **Contract:** the stable routes are listed in BACKEND-API.md section 1a. Everything
   else may change between minor versions.
@@ -177,8 +182,8 @@ addresses to account numbers. Without it people see an empty account.
   same policy.
 - **On by default now:** skills (`MUNIN_SKILLS=off` turns them off).
 - **Schema versions:** `chats.db` and `gateway.db` carry one in `PRAGMA user_version`,
-  now 6 for `chats.db` (new tables `pending_actions`, `documents`, `collections`, and one for
-  blocked users) and 3 for `gateway.db` (`user_blocks`, and three for the users of a host). The auth database gets a table
+  now 7 for `chats.db` (new tables `pending_actions`, `documents`, `collections`, and one for
+  blocked users) and 4 for `gateway.db` (`user_blocks`, a switch in `api_keys`, and three tables for the users of a host). The auth database gets a table
   `group_ids`, a permanent number per group, and its own copy of the blocked users.
 - **User keys** are `u<id>`, or `h-<id>` in embedded mode, and groups `g<id>` or `hg-<id>`. Code
   that reads the number out of a key has to accept both. `X-Munin-Email` holds the key for a user

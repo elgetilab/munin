@@ -9,12 +9,16 @@ import {
   fetchApiAccess,
   grantApiTokens,
   resetApiUsage,
+  setUserKeyOwnModelOnly,
   updateApiAccess,
 } from '../../lib/api';
 import type { ApiAccess, ApiAccessLedgerEntry, ApiLimitMode } from '../../lib/api';
+import { OwnModelSwitch } from '../OwnModelSwitch';
+import { useHostedModel } from '../../hooks/useHostedModel';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { formatTokens, parseTokens } from './tokenAmounts';
 import { splitLine, weightNote } from '../../lib/quota';
+import { PRODUCT } from '../../lib/product';
 
 const CONTROL = 'bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-text-secondary';
 const SMALL_BUTTON = 'text-xs px-2.5 py-1.5 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap';
@@ -32,6 +36,7 @@ function ledgerText(e: ApiAccessLedgerEntry): string {
     case 'disable': return 'Paused API access';
     case 'enable': return 'Turned API access back on';
     case 'limit': return e.tokens ? `Set the limit to ${formatTokens(e.tokens)}` : 'Changed the limit';
+    case 'own_model': return `Changed "Only ${PRODUCT}'s own model" of a key`;
   }
 }
 
@@ -56,6 +61,7 @@ export function ApiAccessSection({ userKey, onChanged }: { userKey: string; onCh
   const [mode, setMode] = useState<ApiLimitMode>('default');
   const [custom, setCustom] = useState('');
   const [note, setNote] = useState('');
+  const hostedModel = useHostedModel();
 
   useEffect(() => {
     let cancelled = false;
@@ -160,6 +166,26 @@ export function ApiAccessSection({ userKey, onChanged }: { userKey: string; onCh
           <span aria-hidden="true" className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform motion-reduce:transition-none ${enabled ? 'translate-x-5' : ''}`} />
         </button>
       </div>
+
+      {!!access.keys?.length && (
+        <ul aria-label="API keys" className="border border-border rounded-lg overflow-hidden">
+          {access.keys.map((k, i) => (
+            <li key={k.id} className={`px-3 py-2 ${i > 0 ? 'border-t border-border' : ''}`}>
+              <div className="flex flex-wrap gap-x-2 text-xs">
+                <span className="text-text-primary break-words min-w-0">{k.name || 'Untitled'}</span>
+                <code className="text-text-secondary">{k.key_prefix}…</code>
+              </div>
+              <OwnModelSwitch
+                on={!!k.own_model_only}
+                keyName={k.name || 'Untitled'}
+                hostedModel={hostedModel}
+                disabled={!!busy}
+                onChange={on => run(k.id, () => setUserKeyOwnModelOnly(userKey, k.id, on))}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div>
         <p className="text-xs text-text-secondary mb-1.5">

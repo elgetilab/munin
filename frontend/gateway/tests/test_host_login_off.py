@@ -80,7 +80,7 @@ def test_a_database_from_before_gets_the_tables(gw_env):
                        "INSERT INTO user_blocks (user_key, blocked, at) VALUES ('u12', 1, 'then');"
                        "PRAGMA user_version = 2")
     gw_env.init_db()
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == gw_env.SCHEMA_VERSION == 3
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == gw_env.SCHEMA_VERSION == 4
     assert conn.execute("SELECT COUNT(*) FROM host_users").fetchone()[0] == 0
     assert conn.execute("SELECT user_key FROM user_blocks").fetchall() == [("u12",)]
     conn.close()
