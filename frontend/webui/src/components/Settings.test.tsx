@@ -41,6 +41,53 @@ describe('Settings', () => {
     expect(screen.getByText('laptop')).toBeInTheDocument();
   });
 
+  describe('only the own model, per key', () => {
+    const NAME = "Only Munin's own model for laptop";
+
+    it('is off for a key, names the hosted model, and stores the change', async () => {
+      const user = userEvent.setup();
+      let sent: unknown;
+      server.use(
+        http.get('/api/system', () => HttpResponse.json({ fallback: { display: 'Claude Haiku 5.5' } })),
+        http.patch('/api/keys/:id', async ({ request, params }) => {
+          sent = [params.id, await request.json()];
+          return HttpResponse.json({ id: 'k1', own_model_only: true });
+        }));
+      renderSettings();
+      await openTab(user, 'API & tools');
+      const toggle = await screen.findByRole('switch', { name: NAME });
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      await waitFor(() => expect(toggle).toHaveAccessibleDescription(
+        "When Munin's own model is off, requests with this key are refused and not sent to Claude Haiku 5.5."));
+      await user.click(toggle);
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+      expect(sent).toEqual(['k1', { own_model_only: true }]);
+    });
+
+    it('stays as it was when the change is not stored', async () => {
+      const user = userEvent.setup();
+      server.use(http.patch('/api/keys/:id', () => new HttpResponse(null, { status: 500 })));
+      renderSettings();
+      await openTab(user, 'API & tools');
+      const toggle = await screen.findByRole('switch', { name: NAME });
+      expect(toggle).toHaveAccessibleDescription(/not sent to the hosted model\.$/);
+      await user.click(toggle);
+      expect(await screen.findByText(/Could not change the key, so it works as before/)).toBeInTheDocument();
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      expect(toggle).toBeEnabled();
+    });
+
+    it('is not shown for a gateway that does not know it', async () => {
+      const user = userEvent.setup();
+      server.use(http.get('/api/keys', () => HttpResponse.json({ keys: [
+        { id: 'k1', key_prefix: 'sk-munin-abc', name: 'laptop', created_at: '2026-12-01T00:00:00Z', last_used_at: null, revoked: false }] })));
+      renderSettings();
+      await openTab(user, 'API & tools');
+      expect(await screen.findByText('laptop')).toBeInTheDocument();
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    });
+  });
+
   it('still renders when the key list fails to load', async () => {
     const user = userEvent.setup();
     server.use(http.get('/api/keys', () => new HttpResponse(null, { status: 500 })));

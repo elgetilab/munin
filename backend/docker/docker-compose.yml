@@ -343,6 +343,8 @@ services:
       - VLLM_URL=${LLM_BASE_URL:-${VLLM_URL:-http://host.docker.internal:8000}}
       # Key for a hosted OpenAI-compatible endpoint (sent as a Bearer token).
       - LLM_API_KEY=${LLM_API_KEY:-}
+      # 1: LLM_BASE_URL names a model that somebody else runs (own_model.py).
+      - LLM_HOSTED=${LLM_HOSTED:-}
       # Backbone identity and behaviour. Sourced from the model profile
       # (/opt/munin/config/active-model.env, written by `deploy.sh model
       # activate <slug>` from config/models/<slug>.env) and exported by the

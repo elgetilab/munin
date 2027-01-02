@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useState } from 'react';
-import { fetchApiKeys, revokeApiKey, fetchUsageStats } from '../lib/api';
+import { fetchApiKeys, revokeApiKey, setKeyOwnModelOnly, fetchUsageStats } from '../lib/api';
 import type { ApiKeyInfo, UsageStats } from '../lib/api';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { ApiQuickAccess } from './ApiQuickAccess';
 import { MuninCodeSetup } from './MuninCodeSetup';
+import { OwnModelSwitch } from './OwnModelSwitch';
+import { useHostedModel } from '../hooks/useHostedModel';
 import { SECTION_DIVIDER, SECTION_HEADING } from './settingsUi';
 import { splitLine, weightNote } from '../lib/quota';
 
@@ -30,6 +32,8 @@ export function SettingsApi() {
   const [apiKeys, setApiKeys] = useState<ApiKeyInfo[]>([]);
   const [keysLoad, setKeysLoad] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [keyError, setKeyError] = useState('');
+  const [changing, setChanging] = useState<string | null>(null);
+  const hostedModel = useHostedModel();
   const [usage, setUsage] = useState<UsageStats | null>(null);
 
   // Two independent reads, each owning its own failure. They live in the
@@ -74,6 +78,19 @@ export function SettingsApi() {
     } catch {
       setKeyError('Could not revoke the key, so it still works. Please try again.');
     }
+  };
+
+  // The switch moves only once the server has stored it: until then the key works as before.
+  const handleOwnModel = async (keyId: string, on: boolean) => {
+    setKeyError('');
+    setChanging(keyId);
+    try {
+      await setKeyOwnModelOnly(keyId, on);
+      setApiKeys(keys => keys.map(k => (k.id === keyId ? { ...k, own_model_only: on } : k)));
+    } catch {
+      setKeyError('Could not change the key, so it works as before. Please try again.');
+    }
+    setChanging(null);
   };
 
   const activeKeys = apiKeys.filter(k => !k.revoked);
@@ -127,6 +144,15 @@ export function SettingsApi() {
                     <span>Created {formatDate(key.created_at)}</span>
                     {key.last_used_at && <span>Last used {formatDate(key.last_used_at)}</span>}
                   </div>
+                  {key.own_model_only !== undefined && (
+                    <OwnModelSwitch
+                      on={key.own_model_only}
+                      keyName={key.name || 'Untitled'}
+                      hostedModel={hostedModel}
+                      disabled={changing !== null}
+                      onChange={on => handleOwnModel(key.id, on)}
+                    />
+                  )}
                 </div>
                 <button
                   type="button"

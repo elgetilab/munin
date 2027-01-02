@@ -206,6 +206,15 @@
             </p>
             <pre class="code">Authorization: Bearer sk-munin-...</pre>
 
+            <h3>Only {{$name}}'s own model</h3>
+            <p>
+                When {{$name}}'s own model is off, a hosted model may answer instead. To rule that out for a request, send this header. To rule it out for every request of a key, turn on <strong>Only {{$name}}'s own model</strong> for the key in Settings.
+            </p>
+            <pre class="code">X-Munin-Own-Model-Only: 1</pre>
+            <p>
+                When the own model is off, such a request gets a <code>503</code> with the code <code>own_model_unavailable</code> and is not sent to a hosted model. If the time of its return is known, the answer has it in <code>Retry-After</code>.
+            </p>
+
             <h3>Available endpoints</h3>
             <dl class="defs wide">
                 <div><dt><code>POST /v1/chat/completions</code></dt><dd>Send a chat message. Accepts the same JSON body as the OpenAI API (model + messages array). Response format depends on the mode; see below.</dd></div>

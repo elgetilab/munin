@@ -171,6 +171,24 @@ def resolve_llm_headers(env=None) -> dict:
 LLM_HEADERS = resolve_llm_headers()
 
 
+# Whether somebody else runs the model at LLM_BASE_URL (own_model.py). A role
+# profile can say it for its own model (llm_roles.py).
+def resolve_llm_hosted(env=None):
+    """LLM_HOSTED: True, False, or None when nobody said. Any other value stops the start."""
+    raw = ((os.environ if env is None else env).get("LLM_HOSTED") or "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    if raw:
+        raise ValueError(f"LLM_HOSTED={raw!r}; set it to 1 when somebody else runs the model, "
+                         "to 0 when it is your own server, or leave it empty")
+    return None
+
+
+LLM_HOSTED = resolve_llm_hosted()
+
+
 def thinking_off_fields(enabled: bool = None, mode: str = None) -> dict:
     """Request fields that disable (or minimise) the endpoint's reasoning
     trace, or `{}`.

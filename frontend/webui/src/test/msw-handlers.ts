@@ -80,7 +80,7 @@ export const MOCK_PROFILE = {
 
 export const MOCK_API_KEYS = [
   { id: 'k1', key_prefix: 'sk-munin-abc', name: 'laptop', created_at: new Date().toISOString(),
-    last_used_at: null, revoked: false },
+    last_used_at: null, revoked: false, own_model_only: false },
 ];
 
 // ── Admin: users + groups (auth service, not the chat API) ──────────────────
@@ -196,6 +196,7 @@ export const handlers = [
     return HttpResponse.json({ key: 'sk-munin-secret-value', ...body });
   }),
   http.delete('/api/keys/:id', () => new HttpResponse(null, { status: 204 })),
+  http.patch('/api/keys/:id', async ({ request, params }) => HttpResponse.json({ id: params.id, ...await request.json() as object })),
   http.post('/api/munin-code/connect', () => HttpResponse.json({
     code: 'ABCD-EFGH',
     expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),

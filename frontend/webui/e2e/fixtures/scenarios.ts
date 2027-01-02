@@ -8,6 +8,7 @@ export const STATUS = { vllm: { status: 'running', model: 'test-model' }, servic
 export const TAGS = { topics: [], groups: [], contributors: [], contributor_count: 0 };
 export const ANNOUNCEMENT = { announcement: null };
 export const USAGE = { current_month: { tokens_used: 0, tokens_limit: 1000000, tokens_remaining: 1000000, tokens_input: 0, tokens_output: 0, input_weight: 0.1, requests: 0, tools_used: {} }, api_keys: [] };
+export const API_KEYS = [{ id: 'k1', key_prefix: 'sk-munin-abcdef0', name: 'laptop', created_at: new Date(0).toISOString(), last_used_at: null, revoked: false, own_model_only: false }];
 export const EMPTY_CHATS = { conversations: [], total: 0 };
 
 export function emptyConversation(id: string): { id: string; title: string; persona: string; created_at: string; updated_at: string; summary: null; messages: Array<{ id: string; role: string; content: string; created_at: string }> } {

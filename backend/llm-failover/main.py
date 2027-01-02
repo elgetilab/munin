@@ -15,6 +15,8 @@ What this adds over pointing retrieval at one endpoint:
   handles as a dropped stream and retries through here;
 - Claude-safe request bodies on the secondary (vLLM-only sampling and
   chat-template fields removed, the model name replaced);
+- a request marked `X-Munin-Own-Model-Only` is tried on the primary only.
+  Retrieval sends those straight to vLLM; this is the second lock;
 - a cost guard: a daily token budget for the secondary, and a cooldown after
   Anthropic's spend cap answers 402;
 - `/status` (JSON) and `/metrics` (Prometheus text) for admins, and a
@@ -355,12 +357,16 @@ def create_app(
     async def prom() -> PlainTextResponse:
         return PlainTextResponse(metrics.render(state), media_type="text/plain; version=0.0.4")
 
+    def own_only(request: Request) -> bool:
+        """Any value counts: only retrieval sends it, and only to say yes."""
+        return bool(request.headers.get("X-Munin-Own-Model-Only"))
+
     @app.get("/v1/models")
-    async def models() -> Response:
+    async def models(request: Request) -> Response:
         # The id is always the primary's name: retrieval's /api/models matches
         # on it, and API clients keep one stable model name across a failover.
         # `munin_llm` says who is really answering.
-        if state.route == PRIMARY or not state.secondary_usable():
+        if state.route == PRIMARY or own_only(request) or not state.secondary_usable():
             try:
                 r = await clients[PRIMARY].get("/v1/models", timeout=probe_timeout, headers=primary_headers())
                 if r.status_code == 200:
@@ -369,7 +375,7 @@ def create_app(
                     return JSONResponse(body)
             except (httpx.HTTPError, ValueError):
                 pass
-            if not state.secondary_usable():
+            if own_only(request) or not state.secondary_usable():
                 return JSONResponse({"error": {"message": "no LLM upstream available",
                                                "type": "upstream_unavailable"},
                                      "munin_llm": munin_llm()}, status_code=503,
@@ -504,7 +510,7 @@ def create_app(
             except ValueError:
                 parsed = None
         url = f"/v1/{path}" + (f"?{request.url.query}" if request.url.query else "")
-        plan = state.plan()
+        plan = [PRIMARY] if own_only(request) else state.plan()
         last: Optional[AttemptFailed] = None
         for i, upstream in enumerate(plan):
             try:

@@ -186,6 +186,10 @@ def create_app(client: Optional[anthropic.AsyncAnthropic] = None) -> FastAPI:
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request) -> Any:
+        # Retrieval says so when a request may only go to the installation's own
+        # model (own_model.py there). Whoever sent it here has the wrong address.
+        if request.headers.get("X-Munin-Own-Model-Only"):
+            return _error(503, "This request may not go to a hosted model.", "own_model_unavailable")
         try:
             body = await request.json()
             key = conversation_key(body)

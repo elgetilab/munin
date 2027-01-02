@@ -5,6 +5,7 @@ import importlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -23,6 +24,7 @@ import document_testing as t  # noqa: E402
 import httpx  # noqa: E402
 
 import artifact_store  # noqa: E402
+import database  # noqa: E402
 import chat_service  # noqa: E402
 import deep_research_manager  # noqa: E402
 import document_collections as DC  # noqa: E402
@@ -372,8 +374,21 @@ def test_the_own_address():
             ({"VLLM_URL": "http://llm-failover:8000", "LLM_PRIMARY_URL": "http://llm-failover:8000"}, None),
             ({"LLM_BASE_URL": "http://llm-failover:8000", "LLM_PRIMARY_URL": "http://llm-claude:8000"}, None),
             ({"LLM_BASE_URL": "http://llm-claude:8000", "VLLM_URL": "http://gpu:8000"}, None),
+            ({"LLM_BASE_URL": "https://api.example.org", "LLM_HOSTED": "1"}, None),
+            ({"LLM_BASE_URL": "http://gpu:8000", "LLM_HOSTED": "0"}, "http://gpu:8000"),
             ({"LLM_BASE_URL": "http://gpu:8000"}, "http://gpu:8000"), ({}, "http://127.0.0.1:8000")):
         assert own_model.address(env) == want, env
+
+
+def test_llm_hosted_is_understood_or_stops_the_start():
+    for raw, want in (("1", True), (" Yes ", True), ("0", False), ("off", False), ("", None), (None, None)):
+        assert database.resolve_llm_hosted({} if raw is None else {"LLM_HOSTED": raw}) is want, raw
+    for raw in ("2", "maybe", "hosted"):
+        r = subprocess.run([sys.executable, "-c", "import database"], cwd=Path(own_model.__file__).parent,
+                           env={**os.environ, "LLM_HOSTED": raw}, capture_output=True, text=True)
+        assert r.returncode and "LLM_HOSTED=" in r.stderr and "to 0 when it is your own server" in r.stderr
+    # A key alone changes nothing for shared text.
+    assert own_model.address({"LLM_BASE_URL": "https://api.example.org", "LLM_API_KEY": "k"}) == "https://api.example.org"
 
 
 def test_without_an_own_model_shared_text_is_withheld():
@@ -403,7 +418,8 @@ def test_a_role_on_a_hosted_model_is_left_out():
     hosted = llm_roles.profile_from("big", "https://api.example.org", {"MODEL_NAME": "big"}, api_key="k")
     second = llm_roles.profile_from("flash", "http://gpu:8003", {"MODEL_NAME": "flash"})
     claude = llm_roles.profile_from("c", "http://llm-claude:8000", {"MODEL_NAME": "c"})
-    assert [p.url for p in own_model.profiles([hosted, claude, default])] == ["http://own-model:8000"]
+    proxy = llm_roles.profile_from("p", "http://llm-failover:8000", {"MODEL_NAME": "p"})
+    assert [p.url for p in own_model.profiles([hosted, claude, proxy, default])] == ["http://own-model:8000"]
     assert [p.url for p in own_model.profiles([second, default])] == ["http://gpu:8003", "http://own-model:8000"]
 
 

@@ -53,6 +53,31 @@ describe('API access in the user dialog', () => {
     expect(within(section).getByLabelText(/Reason/)).toHaveValue('');
   });
 
+  it('shows the switch of each key and changes it', async () => {
+    const user = userEvent.setup();
+    const keys = (on: boolean) => [
+      { id: 'k1', key_prefix: 'sk-munin-abc', name: 'laptop', created_at: '', last_used_at: null, own_model_only: on },
+      { id: 'k2', key_prefix: 'sk-munin-def', name: '', created_at: '', last_used_at: null, own_model_only: true },
+    ];
+    let sent: unknown;
+    server.use(
+      http.get('/api/admin/api-access/:key', () => HttpResponse.json(mockApiAccess({ keys: keys(false) }))),
+      http.patch('/api/admin/api-access/:key/keys/:id', async ({ request, params }) => {
+        sent = [params.key, params.id, await request.json()];
+        return HttpResponse.json(mockApiAccess({ keys: keys(true), ledger: [
+          { kind: 'own_model', tokens: null, month: '2026-12', reason: 'sk-munin-abc: on', by: 'admin@example.org', at: '2026-12-21T10:00:00+00:00' },
+        ] }));
+      }));
+    const section = await openAda(user);
+    const laptop = await within(section).findByRole('switch', { name: "Only Munin's own model for laptop" });
+    expect(laptop).toHaveAttribute('aria-checked', 'false');
+    expect(within(section).getByRole('switch', { name: "Only Munin's own model for Untitled" })).toHaveAttribute('aria-checked', 'true');
+    await user.click(laptop);
+    await waitFor(() => expect(laptop).toHaveAttribute('aria-checked', 'true'));
+    expect(sent).toEqual(['u1', 'k1', { own_model_only: true }]);
+    expect(within(section).getByText(`Changed "Only Munin's own model" of a key`)).toBeInTheDocument();
+  });
+
   it('grants free tokens written as 1.5M', async () => {
     const user = userEvent.setup();
     let sent: Record<string, unknown> | null = null;

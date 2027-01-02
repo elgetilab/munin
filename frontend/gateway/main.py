@@ -18,7 +18,7 @@ import sqlite3
 import sys
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -35,9 +35,10 @@ import backend_failover
 import host_login
 import host_page
 import munin_code
+import own_model
 import user_blocks
 from backend_failover import NORMAL, REDUCED
-from models import CreateKeyRequest, CreateKeyResponse, KeyInfo
+from models import ChangeKeyRequest, CreateKeyRequest, CreateKeyResponse, KeyInfo
 from product import PRODUCT
 
 # ── Configuration ────────────────────────────────────────────────────────────
@@ -271,7 +272,7 @@ def get_db() -> sqlite3.Connection:
 
 # Kept in PRAGMA user_version (0: before 1.1.0). Raise it with every schema
 # change, together with the migration in init_db.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def init_db():
@@ -285,7 +286,8 @@ def init_db():
             name TEXT,
             created_at TEXT NOT NULL,
             last_used_at TEXT,
-            revoked_at TEXT
+            revoked_at TEXT,
+            own_model_only INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS usage_log (
@@ -328,6 +330,9 @@ def init_db():
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(user_activity)")]
     if "address" not in cols:
         conn.execute("ALTER TABLE user_activity ADD COLUMN address TEXT")
+    # Schema 4: the switch "only our own model" of a key (own_model.py).
+    if "own_model_only" not in [r["name"] for r in conn.execute("PRAGMA table_info(api_keys)")]:
+        conn.execute("ALTER TABLE api_keys ADD COLUMN own_model_only INTEGER NOT NULL DEFAULT 0")
     # Added 2026-11 for the publication-usage summary: the caller's primary
     # group (X-Munin-Group) and the conversation a turn belonged to.
     ucols = [r["name"] for r in conn.execute("PRAGMA table_info(usage_log)")]
@@ -357,14 +362,14 @@ def hash_key(key: str) -> str:
 
 
 def validate_api_key(bearer_token: str) -> dict | None:
-    """Validate a Bearer token. Returns {id, email, name} or None."""
+    """Validate a Bearer token. Returns {id, email, name, own_model_only} or None."""
     if not bearer_token.startswith("sk-munin-"):
         return None
 
     key_hash = hash_key(bearer_token)
     conn = get_db()
     row = conn.execute(
-        "SELECT id, user_email, name FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
+        "SELECT id, user_email, name, own_model_only FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
         (key_hash,),
     ).fetchone()
 
@@ -376,7 +381,8 @@ def validate_api_key(bearer_token: str) -> dict | None:
 
     if not row:
         return None
-    return {"id": row["id"], "email": row["user_email"], "name": row["name"]}
+    return {"id": row["id"], "email": row["user_email"], "name": row["name"],
+            "own_model_only": bool(row["own_model_only"])}
 
 
 # ── Auth Resolution ──────────────────────────────────────────────────────────
@@ -403,6 +409,8 @@ class Caller:
     role: str | None = None
     # Primary group from munin-auth (X-Munin-Group); browser sessions only.
     group: str | None = None
+    # The switch of the API key used for this request.
+    own_model_only: bool = False
 
 
 def browser_caller(request: Request) -> Caller | None:
@@ -483,7 +491,8 @@ async def resolve_auth(request: Request) -> tuple[Caller | None, str, str | None
         if key_info:
             caller = await resolve_key_owner(key_info["email"])
             if caller:
-                return caller, "api_key", key_info["id"]
+                # A copy: the cached owner has keys with and without the switch.
+                return replace(caller, own_model_only=key_info["own_model_only"]), "api_key", key_info["id"]
         return None, "unknown", None
 
     # Set by munin-auth via forward-auth on the browser hosts.
@@ -679,13 +688,15 @@ async def create_key(request: Request, body: CreateKeyRequest):
 
     conn = get_db()
     conn.execute(
-        "INSERT INTO api_keys (id, key_hash, key_prefix, user_email, name, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (key_id, hash_key(raw_key), raw_key[:16], caller.key, body.name, now),
+        "INSERT INTO api_keys (id, key_hash, key_prefix, user_email, name, created_at, own_model_only) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (key_id, hash_key(raw_key), raw_key[:16], caller.key, body.name, now, int(body.own_model_only)),
     )
     conn.commit()
     conn.close()
 
-    return CreateKeyResponse(id=key_id, key=raw_key, key_prefix=raw_key[:16], name=body.name, created_at=now)
+    return CreateKeyResponse(id=key_id, key=raw_key, key_prefix=raw_key[:16], name=body.name, created_at=now,
+                             own_model_only=body.own_model_only)
 
 
 @app.get("/api/keys")
@@ -696,7 +707,8 @@ async def list_keys(request: Request):
 
     conn = get_db()
     rows = conn.execute(
-        "SELECT id, key_prefix, name, created_at, last_used_at, revoked_at FROM api_keys WHERE user_email = ? ORDER BY created_at DESC",
+        "SELECT id, key_prefix, name, created_at, last_used_at, revoked_at, own_model_only "
+        "FROM api_keys WHERE user_email = ? ORDER BY created_at DESC",
         (caller.key,),
     ).fetchall()
     conn.close()
@@ -705,11 +717,28 @@ async def list_keys(request: Request):
         KeyInfo(
             id=r["id"], key_prefix=r["key_prefix"], name=r["name"] or "",
             created_at=r["created_at"], last_used_at=r["last_used_at"],
-            revoked=r["revoked_at"] is not None,
+            revoked=r["revoked_at"] is not None, own_model_only=bool(r["own_model_only"]),
         ).model_dump()
         for r in rows
     ]
     return {"keys": keys}
+
+
+@app.patch("/api/keys/{key_id}")
+async def change_key(request: Request, key_id: str, body: ChangeKeyRequest):
+    """The switch "only our own model". Works from the next request on."""
+    caller = browser_caller(request)
+    if not caller:
+        return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Authentication required."}})
+    conn = get_db()
+    try:
+        found = own_model.set_switch(conn, key_id, caller.key, body.own_model_only)
+        conn.commit()
+    finally:
+        conn.close()
+    if not found:
+        return JSONResponse(status_code=404, content={"error": {"code": "not_found", "message": "Key not found."}})
+    return {"id": key_id, "own_model_only": body.own_model_only}
 
 
 @app.delete("/api/keys/{key_id}")
@@ -1635,6 +1664,11 @@ async def proxy_api(request: Request, path: str):
     if not caller:
         return JSONResponse(status_code=401, content={"error": {"code": "unauthorized", "message": "Valid authentication required."}})
 
+    try:
+        own_only = own_model.asked(request) or caller.own_model_only
+    except ValueError:
+        return own_model.bad_header()
+
     track_activity(caller, source)
 
     # A paused user's API keys stop working everywhere, /api included:
@@ -1670,6 +1704,9 @@ async def proxy_api(request: Request, path: str):
                 headers={"Retry-After": str(retry_after)},
             )
 
+    if own_only and (refused := await own_model.refusal(request, client, client is standby_client)):
+        return refused
+
     start_time = time.time()
 
     try:
@@ -1685,6 +1722,7 @@ async def proxy_api(request: Request, path: str):
             # Retrieval lets only a browser approve an action. From
             # resolve_auth, never from the request.
             "X-Munin-Auth-Source": source,
+            **(own_model.MARK if own_only else {}),
         }
         # API requests are never saved as conversations, on /api as on /v1:
         # api.<domain> proxies every path, and an API key that names a
@@ -1752,6 +1790,7 @@ async def proxy_api(request: Request, path: str):
             return RelayResponse(
                 relay(), upstream_resp, log_stream,
                 media_type=upstream_resp.headers.get("content-type", "text/event-stream"),
+                headers=own_model.when_to_retry(upstream_resp) if own_only else None,
             )
         else:
             upstream_resp = await client.send(upstream_req)
@@ -1807,6 +1846,8 @@ async def proxy_api(request: Request, path: str):
                       duration_ms=int((time.time() - start_time) * 1000), status_code=403)
         raise
     except Exception as e:
+        if own_only and (refused := own_model.lost(request, e)):
+            return refused
         log.error(
             f"Proxy error: {type(e).__name__}: {e} "
             f"[{request.method} /api/{path} user={caller.key}]",
@@ -1843,6 +1884,10 @@ async def proxy_v1(request: Request, path: str):
     # /v1/jobs would be sent on as /api/jobs, which has a route and rules of its own.
     if re.match(r"/*(admin/+)?jobs(/|$)", path):
         return _jobs_error(403, "jobs_browser_only", "Jobs are available in the browser only for now.")
+    try:
+        own_only = own_model.asked(request) or caller.own_model_only
+    except ValueError:
+        return own_model.bad_header()
 
     track_activity(caller, source)
 
@@ -1890,6 +1935,9 @@ async def proxy_v1(request: Request, path: str):
         retry_after = rate_error.pop("retry_after", 30)
         return JSONResponse(status_code=429, content={"error": rate_error}, headers={"Retry-After": str(retry_after)})
 
+    if own_only and (refused := await own_model.refusal(request, client, client is standby_client)):
+        return refused
+
     start_time = time.time()
 
     # Map /v1/chat/completions → /api/chat/completions, /v1/models → /api/models
@@ -1900,6 +1948,7 @@ async def proxy_v1(request: Request, path: str):
         "X-Munin-Email": header_safe(caller.email),
         "X-Munin-Name": header_safe(caller.name),
         "X-Munin-Ephemeral": "true",  # API requests should not be saved as conversations
+        **(own_model.MARK if own_only else {}),
     }
     content_type = request.headers.get("Content-Type")
     if content_type:
@@ -1950,7 +1999,8 @@ async def proxy_v1(request: Request, path: str):
                           tokens_input=scan.tokens_input, tokens_output=scan.tokens_output,
                           tokens_total=scan.tokens_total, model=scan.model,
                           duration_ms=int((time.time() - start_time) * 1000), status_code=upstream_resp.status_code)
-                return Response(content=resp_body, status_code=upstream_resp.status_code,
+                status = own_model.relayed(request, upstream_resp) if own_only else upstream_resp.status_code
+                return Response(content=resp_body, status_code=status,
                                 headers={k: v for k, v in upstream_resp.headers.items() if k.lower() != "transfer-encoding"})
         else:
             upstream_resp = await client.send(upstream_req)
@@ -1973,6 +2023,8 @@ async def proxy_v1(request: Request, path: str):
                   duration_ms=int((time.time() - start_time) * 1000), status_code=403)
         raise
     except Exception as e:
+        if own_only and (refused := own_model.lost(request, e)):
+            return refused
         log.error(
             f"V1 proxy error: {type(e).__name__}: {e} "
             f"[{request.method} /v1/{path} user={caller.key}]",

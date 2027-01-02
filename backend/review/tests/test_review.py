@@ -226,7 +226,8 @@ def test_each_alarm_needs_a_floor_as_well_as_a_jump():
     assert len(report.regressions(_m(cjk_leaks=7, claimed_action_notes=3), hist)) == 2
 
 
-def test_chats_with_text_of_a_shared_document_stay_out(db, tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["chat", "own_only"])
+def test_chats_for_our_own_model_only_stay_out(db, tmp_path, monkeypatch, kind):
     from munin_review import act
     monkeypatch.setenv("REVIEW_CHATS_DB", str(db))
     before = _collect(db, tmp_path)
@@ -235,7 +236,7 @@ def test_chats_with_text_of_a_shared_document_stay_out(db, tmp_path, monkeypatch
     assert act.chat_owner("c-real-1") == "u10" and act.full_turns(packet)[1]
     con = sqlite3.connect(db)
     con.execute("CREATE TABLE shared_text (kind TEXT, id TEXT, user_email TEXT, at TEXT)")
-    con.execute("INSERT INTO shared_text VALUES ('chat', 'c-real-1', 'u10', '')")
+    con.execute("INSERT INTO shared_text VALUES (?, 'c-real-1', 'u10', '')", (kind,))
     con.commit()
     con.close()
     got = _collect(db, tmp_path)

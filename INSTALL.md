@@ -190,7 +190,12 @@ upload page (`https://upload.<domain>`, or `http://localhost:8084` locally).
 - **The model.** Change `LLM_BASE_URL`, `LLM_MODEL_NAME` (and `LLM_API_KEY`
   for a hosted one) in `.env`, then `docker compose up -d retrieval`. If the
   endpoint rejects the extra field vLLM accepts, set `LLM_THINKING_TOGGLE=0`
-  (see `.env.example`).
+  (see `.env.example`). With an `LLM_API_KEY` also say who runs the model:
+  `LLM_HOSTED=1` for a provider, `LLM_HOSTED=0` for your own server that needs a
+  key. A provider's model gets no texts of shared documents, and requests for
+  the own model only are refused. Left empty, those requests are refused too,
+  but the model still gets shared texts, and the log says so at every start.
+  configure.sh writes `1` with `--llm-api-key` and `0` with `--llm-own` as well.
 - **Sci-Hub** is off. `SCIHUB_ENABLED=1` makes the paper tools suggest it when
   a PDF is not in the corpus, and the crawler fall back to it. Whether that is
   legal and acceptable where you are is yours to decide. The code is in two files
@@ -210,7 +215,13 @@ upload page (`https://upload.<domain>`, or `http://localhost:8084` locally).
   everything again. Do not skip it when coming from v1.0.0: a plain
   `docker compose up --build` leaves people with empty accounts until the
   script has run. For a split install run it on the frontend machine first; it
-  says what to do on the backend. Versions are pinned, so a rebuild reproduces
+  says what to do on the backend. For requests for the own model only
+  (`X-Munin-Own-Model-Only`, or the switch of an API key) either order is safe:
+  until both halves are new they are refused, and nothing of them reaches a
+  hosted model. The weekly review is the exception: if you run it, update
+  `backend/review` first, because an older one sends such chats to its hosted
+  judge. An `.env` from v1.0.0 with an `LLM_API_KEY` has no `LLM_HOSTED`: add
+  it, see "The model" above. Versions are pinned, so a rebuild reproduces
   the same software. Do not re-run configure.sh on a live install: it generates
   new secrets. What changed is in [CHANGELOG.md](CHANGELOG.md).
 - **Inside another application** that has its own login, as a tab for example:

@@ -49,6 +49,7 @@ HOST_TOKEN, HOST_USER = b"x-munin-host-token", b"x-munin-host-user"
 # All of Munin's own headers, not only today's identity headers: none of them
 # is a browser's to send.
 OURS = b"x-munin-"
+OWN_MODEL_ONLY = b"x-munin-own-model-only"
 
 OPEN_PATHS = ("/health", "/api/system")
 CHECK_ROLE = "/host/check-role"
@@ -301,7 +302,9 @@ class HostLogin:
             return [v for k, v in headers if k == name]
 
         # Without Authorization too: no route behind this layer accepts an API key.
-        clean = [(k, v) for k, v in headers if not k.startswith(OURS) and k != b"authorization"]
+        # "Only the own model" is a wish of the page that asks, not an identity.
+        clean = [(k, v) for k, v in headers
+                 if (not k.startswith(OURS) or k == OWN_MODEL_ONLY) and k != b"authorization"]
 
         if path in OPEN_PATHS and method in SAFE_METHODS:
             return clean

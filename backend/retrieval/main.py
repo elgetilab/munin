@@ -132,6 +132,25 @@ async def _access_blocked(_request: Request, _exc: user_blocks.AccessBlocked) ->
     return JSONResponse(user_blocks.error_body(), status_code=403)
 
 
+# "Only Munin's own model" for one request (own_model.py).
+import own_model  # noqa: E402
+app.add_middleware(own_model.WishReader)
+
+
+@app.exception_handler(own_model.Unavailable)
+async def _own_model_unavailable(_request: Request, exc: own_model.Unavailable) -> JSONResponse:
+    """503 in OpenAI's form, with the time of the return if it is known. OpenAI's clients repeat a
+    503 on their own; x-should-retry tells them that it would not help now."""
+    error = {"message": str(exc), "type": "service_unavailable", "param": None, "code": own_model.WISH_REASON}
+    headers = {"x-should-retry": "false"}
+    if own_model.address() and _in_maintenance_window(None):
+        back = _next_vllm_start(None)
+        error["next_start"] = back.isoformat()
+        error["message"] += f" It is switched off for the night and returns at {back.isoformat()}."
+        headers["Retry-After"] = str(max(1, int((back - _schedule_now(None)).total_seconds())))
+    return JSONResponse(status_code=503, content={"error": error}, headers=headers)
+
+
 # run_python kernels live in the sandbox container, which shares sandbox-net
 # with us; refuse its address so a kernel cannot call this API as any user.
 from sandbox_peer_guard import SandboxPeerGuard  # noqa: E402
@@ -321,7 +340,10 @@ async def health_check():
             "searxng": SEARXNG_URL,
             "vllm": VLLM_URL,
             "mcp": "available"
-        }
+        },
+        # Says that this version knows the header X-Munin-Own-Model-Only. The
+        # gateway sends no request with that wish to a version that does not.
+        "own_model_only": True,
     }
 
 
@@ -1336,7 +1358,24 @@ async def _raw_chat_proxy(
         forward["max_tokens"] = room
 
     vllm_url = VLLM_URL.rstrip("/")
+    headers = LLM_HEADERS
+    gone: tuple = (httpx.ConnectError, httpx.ConnectTimeout)
+    own_only = own_model.wished()
+    if own_only:
+        # Past llm-failover, straight to our own model, or not at all.
+        vllm_url = own_model.own_address()
+        headers = {**LLM_HEADERS, **own_model.MARK}
+        gone += (httpx.ReadError, httpx.RemoteProtocolError)
     endpoint = f"{vllm_url}/v1/chat/completions"
+
+    def unavailable(exc: BaseException) -> Response:
+        if own_only:
+            raise own_model.Unavailable(own_model.WISH_UNAVAILABLE) from exc
+        return _vllm_unavailable_response(exc)
+
+    def not_ours(status: int) -> bool:
+        # 404: another model is being served, as while one is exchanged.
+        return own_only and status in (404, 502, 503, 504)
 
     wants_stream = bool(forward.get("stream", False))
 
@@ -1360,7 +1399,7 @@ async def _raw_chat_proxy(
         # Simple JSON round-trip; external client didn't ask to stream.
         try:
             # As a task of the user: nothing else ends it when the client is gone.
-            r = await user_blocks.run(user_email, client.post(endpoint, json=forward, headers=LLM_HEADERS))
+            r = await user_blocks.run(user_email, client.post(endpoint, json=forward, headers=headers))
             # Safety net: if vLLM still rejects for context length despite the
             # preemptive clamp, halve max_tokens and retry. Any other error
             # passes straight through with vLLM's message and status intact.
@@ -1370,14 +1409,16 @@ async def _raw_chat_proxy(
                    and _halve_for_retry(forward)):
                 retries += 1
                 r = await user_blocks.run(
-                    user_email, client.post(endpoint, json=forward, headers=LLM_HEADERS))
-        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                    user_email, client.post(endpoint, json=forward, headers=headers))
+        except gone as exc:
             # vLLM is not listening: the nightly window, or an unplanned
             # outage. Deliberately narrow -- a ReadTimeout means vLLM IS up
             # and merely slow, which is not a 503 and must keep its own error.
-            return _vllm_unavailable_response(exc)
+            return unavailable(exc)
         finally:
             await client.aclose()
+        if not_ours(r.status_code):
+            raise own_model.Unavailable(own_model.WISH_UNAVAILABLE)
         record_api_usage(r.content)
         return Response(
             content=r.content,
@@ -1399,7 +1440,7 @@ async def _raw_chat_proxy(
     # max_tokens (safety net); any other error surfaces immediately.
     async def _open_upstream():
         return await client.send(
-            client.build_request("POST", endpoint, json=forward, headers=LLM_HEADERS),
+            client.build_request("POST", endpoint, json=forward, headers=headers),
             stream=True
         )
 
@@ -1408,12 +1449,12 @@ async def _raw_chat_proxy(
     except user_blocks.AccessBlocked:
         await client.aclose()
         raise
-    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+    except gone as exc:
         # Same guard as the non-streaming branch above. This one also leaked
         # the httpx client on the way out, since nothing closed it when the
         # connect raised.
         await client.aclose()
-        return _vllm_unavailable_response(exc)
+        return unavailable(exc)
 
     retries = 0
     while upstream.status_code != 200:
@@ -1431,6 +1472,8 @@ async def _raw_chat_proxy(
                 raise
             continue
         await client.aclose()
+        if not_ours(status):
+            raise own_model.Unavailable(own_model.WISH_UNAVAILABLE)
         return Response(
             content=err_text.encode("utf-8"),
             status_code=status,
@@ -1526,6 +1569,8 @@ async def api_chat_completions(request: Request):
     # carry conversation_id, ephemeral chats always carry a persona.
     if _is_raw_mode_request(body):
         return await _raw_chat_proxy(request, body, user_email)
+    # Before anything is checked, deleted or stored: can this be answered at all?
+    await own_model.ensure()
 
     conversation_id = body.get("conversation_id")
     messages = body.get("messages") or []
@@ -2929,6 +2974,7 @@ async def startup():
     print("=" * 60)
 
     logger.info("Packs: %s", ", ".join(packs.active()) or "none")
+    own_model.report()
 
     # Tools, hooks and personas come first: what is wrong with them stops the
     # start, and once the chat store is open its thread keeps the failed process

@@ -20,7 +20,9 @@ activate), which supplies the served model name, how its
 reasoning is switched off, its effort and thinking budget, its context window
 and its sampling. The URL is separate because an instance's port is chosen at
 deploy time. ``MUNIN_ROLE_<ROLE>_API_KEY`` sets a Bearer key for a hosted
-endpoint; otherwise ``LLM_API_KEY`` applies as for the default.
+endpoint; otherwise ``LLM_API_KEY`` applies as for the default. ``LLM_HOSTED=1``
+or ``0`` in the profile file says whether somebody else runs that model. Without
+it a role with a key of its own counts as hosted (own_model.py).
 
 A misconfigured role (unknown role name, missing profile file, no URL) fails
 at import, so a typo stops the boot instead of a turn. A role whose endpoint
@@ -78,6 +80,7 @@ class Profile:
     budget_field: str = "thinking_token_budget"   # database.BUDGET_FIELDS
     decode_tok_s: float = 0.0     # slowest decode rate to plan timeouts for; 0 = fixed timeouts
     hosted: bool = False           # somebody else runs it: no text of shared documents (own_model.py)
+    unsure: bool = False           # nobody said who runs it: no key of its own, no LLM_HOSTED
     vision: Optional[bool] = None  # takes image input; None = the backbone's own setting (vision.py)
 
     @property
@@ -150,6 +153,10 @@ def profile_from(slug: str, url: str, prof: Mapping[str, str],
     if budget_field not in database.BUDGET_FIELDS:
         raise ValueError(f"model profile {slug!r}: LLM_THINKING_BUDGET_FIELD={budget_field!r}; "
                          f"expected one of {database.BUDGET_FIELDS}")
+    try:
+        told = database.resolve_llm_hosted(prof)
+    except ValueError as e:
+        raise ValueError(f"model profile {slug!r}: {e}") from None
     return Profile(
         slug=slug,
         url=url.rstrip("/"),
@@ -163,7 +170,8 @@ def profile_from(slug: str, url: str, prof: Mapping[str, str],
         budget_field=budget_field,
         decode_tok_s=_decode_rate(slug, prof),
         vision=_vision_from(prof),
-        hosted=bool(api_key) or "llm-claude" in url,
+        hosted="llm-claude" in url or (bool(api_key) if told is None else told),
+        unsure=told is None and not api_key,
     )
 
 
@@ -396,7 +404,7 @@ async def post_chat(role: str, body: dict, *, timeout: float) -> httpx.Response:
     if await own_model.required():
         allowed = own_model.profiles([p, d])
         if not allowed:
-            raise httpx.ConnectError(own_model.UNAVAILABLE)
+            raise httpx.ConnectError(own_model.unavailable()[0])
         p, d = allowed[0], allowed[-1]
     exc: Optional[BaseException] = None
     resp: Optional[httpx.Response] = None
@@ -408,6 +416,8 @@ async def post_chat(role: str, body: dict, *, timeout: float) -> httpx.Response:
             exc = e
         if p.slug == d.slug or not _retryable(exc, resp.status_code if resp is not None else None):
             if exc is not None:
+                if own_model.wished() and not isinstance(exc, httpx.ReadTimeout):
+                    raise httpx.ConnectError(own_model.unavailable()[0]) from exc
                 raise exc
             return resp
         logger.warning("role %s: %s unavailable (%s); falling back to %s", role, p.slug,

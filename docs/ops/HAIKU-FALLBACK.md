@@ -139,6 +139,16 @@ to vLLM (the sleeping page returns when vLLM is down).
 Chats with text of a shared document are the exception: they wait for the local model
 ([ADR 0014](../adr/0014-document-access.md), "Only our own model").
 
+So are requests with the header `X-Munin-Own-Model-Only: 1`, and all requests of an API key whose
+switch "Only Munin's own model" is on (Settings, API & tools, or the admin page, API access). They are
+refused with a 503 while the local model is down, also when the gateway is on the standby
+([BACKEND-API.md](../../shared/docs/BACKEND-API.md), section 2). Retrieval sends them past the proxy.
+`llm-failover` and `llm-claude` know the header too and refuse it, in case an address is wrong.
+Update the weekly review (`backend/review`) first: an older one sends such chats to its hosted judge,
+and the gateway cannot see that. Then retrieval, `llm-failover` and `llm-claude`, and the gateway. The
+gateway may also come before them: it refuses these requests until retrieval is new enough. If the
+vLLM behind the proxy needs an `LLM_API_KEY`, set `LLM_HOSTED=0`, or these requests are refused.
+
 When neither upstream can answer, `/v1/models` returns 503, retrieval reports
 `vllm.status: offline` and the UI shows the sleeping page as before.
 

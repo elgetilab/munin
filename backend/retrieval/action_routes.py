@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 import action_runner
 import action_store
 import chat_store
+import own_model
 from user_key import request_user_key
 
 router = APIRouter(prefix="/api/chats/{conversation_id}/actions", tags=["actions"])
@@ -75,5 +76,7 @@ async def reject_action(conversation_id: str, action_id: str, request: Request) 
     row = _pending(await _rows(conversation_id, user), action_id)
     if not await action_store.reject(row):
         raise fail(409, "not_pending", "This action was already decided or has expired.")
+    if row["own_model_only"]:
+        own_model.wish()
     await action_runner.settle(user, conversation_id)
     return _list(await _rows(conversation_id, user), conversation_id, user)

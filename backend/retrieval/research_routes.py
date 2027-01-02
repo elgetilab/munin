@@ -18,6 +18,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 
 import deep_research_manager as manager
+import own_model
 import safeguard
 import user_blocks
 from site_config import PRODUCT_NAME
@@ -52,6 +53,7 @@ async def start(request: Request) -> dict:
     if not question:
         raise HTTPException(status_code=400,
                             detail={"error": {"message": "question is required"}})
+    await own_model.ensure()
     # Safeguards, before anything is written and before a job that runs for
     # hours is launched. Deep Research is a model entry point like chat, so it
     # gets the same input check (SAFEGUARDS-PLAN.md, check point 1).

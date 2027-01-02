@@ -223,6 +223,8 @@ export interface ApiKeyInfo {
   created_at: string;
   last_used_at: string | null;
   revoked: boolean;
+  /** Requests with this key are never answered by a hosted model. Missing: an older gateway. */
+  own_model_only?: boolean;
 }
 
 export interface CreateKeyResponse {
@@ -303,6 +305,15 @@ export async function revokeApiKey(id: string): Promise<void> {
   if (!res.ok) throw new Error('Failed to revoke API key');
 }
 
+export async function setKeyOwnModelOnly(id: string, on: boolean): Promise<void> {
+  const res = await apiFetch(`${API}/keys/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ own_model_only: on }),
+  });
+  if (!res.ok) throw new Error('Failed to change the API key');
+}
+
 /** A one-time install command for Munin Code (gateway POST /api/munin-code/connect). */
 export interface MuninCodeConnect {
   code: string;
@@ -314,6 +325,8 @@ export interface MuninCodeConnect {
 /** The parts of the public /api/system facts the API card shows. */
 export interface SystemFacts {
   backbone?: { served_name?: string | null; display?: string | null; context_window?: number | null } | null;
+  /** The hosted model that answers while the own one is off. */
+  fallback?: { display?: string | null } | null;
 }
 
 export async function fetchSystemFacts(): Promise<SystemFacts> {
@@ -444,7 +457,7 @@ export async function fetchAdminUsage(): Promise<AdminUsage> {
 export type ApiLimitMode = 'default' | 'custom' | 'unlimited';
 
 export interface ApiAccessLedgerEntry {
-  kind: 'grant' | 'reset' | 'disable' | 'enable' | 'limit';
+  kind: 'grant' | 'reset' | 'disable' | 'enable' | 'limit' | 'own_model';
   tokens: number | null;
   month: string;
   reason: string | null;
@@ -475,6 +488,8 @@ export interface ApiAccess {
   reset_at: string | null;
   note: string;
   active_keys: number;
+  /** The active keys. Missing: an older gateway. */
+  keys?: Omit<ApiKeyInfo, 'revoked'>[];
   ledger: ApiAccessLedgerEntry[];
 }
 
@@ -521,6 +536,12 @@ export async function updateApiAccess(userKey: string, patch: {
   reason?: string;
 }): Promise<ApiAccess> {
   return apiAccessJSON(`/${encodeURIComponent(userKey)}`, { method: 'PUT', body: JSON.stringify(patch) });
+}
+
+export async function setUserKeyOwnModelOnly(userKey: string, keyId: string, on: boolean): Promise<ApiAccess> {
+  return apiAccessJSON(`/${encodeURIComponent(userKey)}/keys/${encodeURIComponent(keyId)}`, {
+    method: 'PATCH', body: JSON.stringify({ own_model_only: on }),
+  });
 }
 
 export async function grantApiTokens(userKey: string, tokens: number, reason?: string): Promise<ApiAccess> {

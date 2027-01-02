@@ -40,7 +40,7 @@ PEER_FILE="$ROOT/munin-peer.env"
 
 MODE="" DOMAIN="" ADMIN_EMAIL="" LLM_URL="" LLM_MODEL="" CLUSTER_NAME=""
 CONTACT_EMAIL="" PEER_ENV="" VPS_HOST="" BACKEND_URL="" FORCE=0 INTERACTIVE=1
-UPLOADS_DIR="" LLM_API_KEY="" EMBEDDED=""
+UPLOADS_DIR="" LLM_API_KEY="" LLM_HOSTED=1 EMBEDDED=""
 SMTP_HOST="" SMTP_PORT="587" SMTP_USERNAME="" SMTP_PASSWORD="" SMTP_SENDER=""
 
 usage() {
@@ -56,7 +56,11 @@ Options:
                                 gives Munin. No mail server or DNS is needed
   --llm-url URL                 OpenAI-compatible endpoint, base URL without /v1 (backend, all)
   --llm-model NAME              model name as the endpoint's /v1/models lists it
-  --llm-api-key KEY             key for a hosted endpoint (sent as Bearer)
+  --llm-api-key KEY             key for a hosted endpoint (sent as Bearer). Writes
+                                LLM_HOSTED=1: this model gets no texts of documents
+                                that people share, and no requests for the own model only
+  --llm-own                     the endpoint with that key is your own server:
+                                LLM_HOSTED=0, and it gets both
   --cluster-name N              how the system prompt names your cluster
   --contact-email E             mailto for Crossref, NCBI, Unpaywall and GROBID
   --vps-host H                  backend: set up the reverse SSH tunnel to H
@@ -81,6 +85,7 @@ while [ $# -gt 0 ]; do
         --llm-url) LLM_URL=$2; shift 2 ;;
         --llm-model) LLM_MODEL=$2; shift 2 ;;
         --llm-api-key) LLM_API_KEY=$2; shift 2 ;;
+        --llm-own) LLM_HOSTED=0; shift ;;
         --cluster-name) CLUSTER_NAME=$2; shift 2 ;;
         --contact-email) CONTACT_EMAIL=$2; shift 2 ;;
         --peer-env) PEER_ENV=$2; shift 2 ;;
@@ -310,6 +315,9 @@ MUNIN_CONTACT_EMAIL=${CONTACT_EMAIL}
 LLM_BASE_URL=$LLM_URL
 LLM_MODEL_NAME=$LLM_MODEL
 LLM_API_KEY=$(env_quote "$LLM_API_KEY")
+EOF
+[ -n "$LLM_API_KEY" ] && echo "LLM_HOSTED=$LLM_HOSTED"
+cat <<EOF
 NEO4J_PASSWORD=$(secret)
 SEARXNG_SECRET=$(secret)
 # A single host has smaller RAM than a cluster node.

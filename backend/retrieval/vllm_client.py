@@ -72,7 +72,7 @@ class VLLMRequestError(RuntimeError):
     def __init__(self, msg: str = "", *, transient: bool = False, reason: str = "",
                  status: Optional[int] = None):
         super().__init__(msg)
-        # A call with shared text, which did not go to the hosted fallback (own_model.py).
+        # A call for our own model only, which did not go to the hosted fallback (own_model.py).
         self.own_model_only = False
         self.transient = transient
         # Upstream HTTP status when the failure was one, for
@@ -98,7 +98,7 @@ def user_error_message(exc: BaseException) -> tuple[str, str]:
     the upstream response body."""
     status = getattr(exc, "status", None)
     if getattr(exc, "own_model_only", False):
-        return own_model.UNAVAILABLE, own_model.REASON
+        return own_model.unavailable()
     if status in (401, 403):
         return USER_ERROR_UNAVAILABLE, "llm_unavailable"
     if status in (429, 502, 503, 504, 529) or getattr(exc, "transient", False):
@@ -132,10 +132,15 @@ async def _allowed(role: Optional[str]) -> tuple[list, bool]:
         return profiles, False
     profiles = own_model.profiles(profiles)
     if not profiles:
-        error = VLLMRequestError("no own model for a call with shared text")
+        error = VLLMRequestError("no own model for a call that may go nowhere else")
         error.own_model_only = True
         raise error
-    return profiles, own_model.has_fallback()
+    return profiles, own_model.has_fallback() or own_model.wished()
+
+
+def _own_model_gone(e: VLLMRequestError) -> bool:
+    """404: another model is being served, as while one is exchanged for the next."""
+    return e.transient or (e.status == 404 and own_model.wished())
 
 
 def _merge(body: dict, extra: dict) -> dict:
@@ -360,7 +365,7 @@ async def vllm_post_json(
                                          purpose=purpose, **kw)
         except VLLMRequestError as e:
             if not e.transient or i + 1 == len(profiles):
-                e.own_model_only = kept_back and e.transient
+                e.own_model_only = kept_back and _own_model_gone(e)
                 raise
             _log_fallback(role, prof, e)
         finally:
@@ -499,7 +504,7 @@ async def vllm_post_stream(
                 return
         except VLLMRequestError as e:
             if committed or not e.transient or i + 1 == len(profiles):
-                e.own_model_only = kept_back and e.transient and not committed
+                e.own_model_only = kept_back and _own_model_gone(e) and not committed
                 raise
             _log_fallback(role, prof, e)
         finally:
