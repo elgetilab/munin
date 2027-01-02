@@ -25,6 +25,13 @@ FIX = HERE / "fixtures"
 NOW = datetime(2026, 12, 18, 9, 30, tzinfo=timezone.utc)  # 10:30 Berlin
 
 
+def setUpModule():
+    """At night the gate skips, so the tests must not run on the real clock."""
+    clock = mock.patch.object(gate, "now_utc", lambda: NOW)
+    clock.start()
+    unittest.addModuleCleanup(clock.stop)
+
+
 def asset(name, size=100):
     return {"name": name, "size": size,
             "browser_download_url": f"https://github.com/QwenLM/qwen-code/releases/download/x/{name}"}
