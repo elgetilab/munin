@@ -17,7 +17,8 @@ key. It is `backend/docker/lite.yml` layered over the normal compose file.
 Lite is Munin with the `science` pack and without `corpus` (`MUNIN_PACKS`, see
 [EXTENSIONS.md](../EXTENSIONS.md#leave-out-the-science-parts)). `MUNIN_PACKS=none` in `.env` also
 leaves out the literature and lab tools. An older `MUNIN_DISABLED_TOOLS` line with the seven
-corpus tools keeps working but is not needed.
+corpus tools keeps working but is not needed. The paper crawler is not mounted, and the image is
+built without the Sci-Hub code.
 
 Answers come from a model the published benchmarks did not measure, and chats and
 uploads go to Anthropic under your account, so tell your users.

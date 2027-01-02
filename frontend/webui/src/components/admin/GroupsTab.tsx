@@ -11,6 +11,7 @@ import {
   removeGroupMember,
 } from '../../lib/api';
 import type { AdminGroup, AdminUser, AdminRole } from '../../lib/api';
+import { usePacks } from '../../lib/installation';
 import { Dialog } from '../ui/Dialog';
 import { ErrorNotice } from '../ui/ErrorNotice';
 import { ROW_HOVER } from '../ui/themeClasses';
@@ -217,6 +218,7 @@ function GroupEditModal({ group, onClose, onReload, onSaved }: {
   onReload: () => void;
   onSaved: () => void;
 }) {
+  const { corpus } = usePacks();
   const [displayName, setDisplayName] = useState(group.display_name);
   const [members, setMembers] = useState<AdminUser[]>([]);
   const [allUsers, setAllUsers] = useState<AdminUser[]>([]);
@@ -420,9 +422,9 @@ function GroupEditModal({ group, onClose, onReload, onSaved }: {
           )}
         </Field>
 
-        <div className="text-[11px] text-text-secondary">
+        {corpus && <div className="text-[11px] text-text-secondary">
           The <span className="text-text-primary">Group leader</span> role lets a user with a primary group upload to the knowledge base; it applies account-wide, not just to this group.
-        </div>
+        </div>}
 
         {err && <div className="text-xs text-error">{err}</div>}
       </div>

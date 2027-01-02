@@ -27,6 +27,7 @@ test_action_flow.py                      hermetic
 test_action_gate.py                      hermetic
 test_action_routes.py                    hermetic
 test_action_store.py                     hermetic
+test_answer_checks.py                    hermetic        pytest
 test_answer_tags.py                      hermetic
 test_api_contract.py                     hermetic
 test_api_system_serving.py               hermetic
@@ -134,6 +135,7 @@ test_prose_action_recovery.py            hermetic
 test_query_tags.py                       hermetic
 test_raw_mode.py                         hermetic
 test_tool_limits.py                      hermetic
+test_without_scihub.py                   hermetic        pytest
 test_wrap_up_thinking.py                 hermetic
 test_replace_from.py                     hermetic
 test_research_resume.py                  hermetic

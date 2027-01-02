@@ -199,6 +199,8 @@ For books or papers you download manually:
 - The crawler has a Sci-Hub fallback for DOIs arXiv cannot serve. It
   is off unless `SCIHUB_ENABLED=1` is set in the crawler's
   environment; without it, papers not on arXiv are marked failed.
+- Its code is `crawler_scihub.py`, next to the crawler. Copy both files, or leave
+  this one out: the crawler then works as if the setting were off.
 - Whether using it is legal and acceptable is the operator's call.
 
 ### Source Selection Logic
@@ -209,7 +211,7 @@ if paper.arxiv_id:
 elif paper.doi contains "arxiv":
     extract_arxiv_id_and_try_arxiv()
 
-if not downloaded and paper.doi and SCIHUB_ENABLED:
+if not downloaded and paper.doi and crawler_scihub.py is there and SCIHUB_ENABLED:
     try_scihub()
 ```
 

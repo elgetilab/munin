@@ -18,7 +18,9 @@ scripts come from it.
 ## What is not in them
 
 No papers, chats, uploads, accounts, settings, secrets or model weights. Those live in
-volumes and `.env`. The paper crawler is not in an image either.
+volumes and `.env`. The paper crawler is not in an image either. `munin-retrieval` contains
+`scihub.py`, which does nothing unless `SCIHUB_ENABLED=1`; build the image yourself with
+`--build-arg WITH_SCIHUB=0` to have one without it.
 `backend/scripts/ci/check_image.sh` checks this and stops a release that breaks it.
 
 ## Licences

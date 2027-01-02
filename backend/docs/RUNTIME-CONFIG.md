@@ -25,7 +25,7 @@ compose file and redeploying.
 | `QDRANT_HOST` / `QDRANT_PORT` | `qdrant` / `6333` | `database.py` |
 | `NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD` | service name / `neo4j` / from env | `database.py` |
 | `SEARXNG_URL` | `http://searxng:8080` | `database.py` |
-| `MUNIN_PACKS` | `corpus,science`; set but empty switches both off | `packs.py` |
+| `MUNIN_PACKS` | `corpus,science`; set but empty switches both off. Without `corpus` also set `COMPOSE_FILE=docker-compose.yml:no-corpus.yml` in cluster.env | `packs.py` |
 | `SPECTER_MODEL_PATH` / `BGE_MODEL_PATH` / `BGE_LARGE_MODEL_PATH` | `/models/*` | `database.py` |
 | `PAPER_ENCODER` | `bge-large` | `database.py` (paired, see below) |
 | `PAPERS_COLLECTION` | `papers_bge` | `database.py` (paired, see below) |
@@ -56,7 +56,7 @@ compose file and redeploying.
 | `MUNIN_CLUSTER_NAME` | empty, which the code turns into "your group's research cluster" | `site_config.py` / `personas.py`: how the system prompt names the cluster |
 | `MUNIN_PRODUCT_NAME` | empty: Munin | `product.py`: the assistant's name in prompts, tool descriptions and sentences ([PRODUCT-NAME.md](../../docs/PRODUCT-NAME.md)) |
 | `MUNIN_BOT_NAME` | empty: MuninBot | `site_config.py`: the name in the User-Agent |
-| `SCIHUB_ENABLED` | `0` | `site_config.py`: when set, paper tools also offer a Sci-Hub link for a PDF not in the corpus. Off by default; whether to enable it is the operator's call |
+| `SCIHUB_ENABLED` | `0` | `scihub.py` (not in an image built with `WITH_SCIHUB=0`; then no effect): when set, paper tools also offer a Sci-Hub link for a PDF not in the corpus. Off by default; whether to enable it is the operator's call |
 | `MUNIN_GATEWAY_TOKEN` | empty | `gateway_token_guard.py`: when set, a request carrying a forwarded identity header must also carry this token; empty trusts identity headers as before |
 
 One key is read by `deploy.sh`, not by the service: **`MUNIN_VPS_HOST`**,

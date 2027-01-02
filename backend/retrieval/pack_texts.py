@@ -219,6 +219,10 @@ SWAPS = (
      "A page is read with source (by URL), which quotes its text."),
     ("with its DOI or URL", KEEP, KEEP, "with its URL"),
 
+    # -- source_ledger.py: nobody checks the records against the DOI registry
+    ("the server fills in each checked reference", KEEP, "the server fills in each reference", "the server fills in each reference"),
+    ("the full, checked reference", KEEP, "the full reference", "the full reference"),
+
     # -- config/faq.yml
     ("`source` reads a paper or page and answers grounded questions about it (or compares several)", KEEP, KEEP,
      "`source` reads a page or an uploaded document and answers grounded questions about it"),

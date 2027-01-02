@@ -75,7 +75,7 @@ def test_nothing_else_changes(munin, ada):
 
 def test_an_author_with_a_word_of_the_name_is_still_checked():
     # A group is often called after its leader, who is also cited most.
-    code = "from chat_service import audit_citation_claims_in_content as a; print(a('Meiler et al. (2031) showed this.', [{'result': 'nothing'}])[1:])"
+    code = "from science_checks import audit_citation_claims_in_content as a; print(a('Meiler et al. (2031) showed this.', [{'result': 'nothing'}])[1:])"
     for name in ("", "Meiler Lab", "Meiler"):
         r = run(code, MUNIN_PRODUCT_NAME=name)
         assert r.stdout.splitlines()[-1:] == ["(['Meiler'], 0)"], (name, r.stdout, r.stderr[-2000:])

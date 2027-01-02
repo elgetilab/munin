@@ -33,6 +33,14 @@ USAGE
     result. So a turn proves that a tool is offered, runs, and that its result
     comes back. With --tool-word, only when the user message contains WORD.
 
+    With --calls-in-messages, the user message itself can name the call:
+    "Which drawer? [[search_user_docs {"query": "drawer"}]]". A test then has the
+    question, the call and what it expects in one place.
+
+    A tool is called only if the request offers it. If it does not, the stub looks
+    for it with tool_search, once, as a model would, and then says that it is not
+    there.
+
     With --slow, a streamed answer to a user message that contains WORD takes a
     minute, one word every half second, so that a test can interrupt it.
 ==============================================================================
@@ -42,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,30 +68,53 @@ OPENAI_FIELDS = {
 ARGS = None
 
 
-def asks_for(body: dict, word: str) -> bool:
-    """Whether the last user message contains the word. Always, without a word."""
+def last_asked(body: dict) -> str:
+    """The text of the last user message."""
     asked = [m.get("content") for m in body.get("messages") or [] if m.get("role") == "user"]
-    return not word or bool(asked) and word in json.dumps(asked[-1])
+    content = asked[-1] if asked else ""
+    return content if isinstance(content, str) else "\n".join(b.get("text") or "" for b in content or [])
+
+
+def wanted_call(body: dict) -> tuple[str, str] | None:
+    """The tool to call in this turn and its arguments."""
+    asked = last_asked(body)
+    if ARGS.calls_in_messages and (m := re.search(r"\[\[(\w+) (?=\{)", asked)):
+        arguments, _ = json.JSONDecoder().raw_decode(asked, m.end())
+        return m[1], json.dumps(arguments)
+    if ARGS.tool_call and ARGS.tool_word in asked:
+        name, _, arguments = ARGS.tool_call.partition("=")
+        return name, arguments
+    return None
 
 
 def reply_to(body: dict) -> dict:
     """The assistant message for one request."""
-    if ARGS.tool_call:
-        turn = []                       # what came after the last user message
-        for m in body.get("messages") or []:
-            turn = [] if m.get("role") == "user" else [*turn, m]
-        results = [m["content"] for m in turn if m.get("role") == "tool"]
-        if results:
-            return {"role": "assistant", "content": f"{ARGS.reply} {results[-1]}"}
-        name, _, arguments = ARGS.tool_call.partition("=")
-        if asks_for(body, ARGS.tool_word) and name in [t["function"]["name"] for t in body.get("tools") or []]:
-            return {"role": "assistant", "content": "", "tool_calls": [{
-                "index": 0, "id": "call_stub", "type": "function",
-                "function": {"name": name, "arguments": arguments}}]}
-    return {"role": "assistant", "content": ARGS.reply}
+    def call(name: str, arguments: str) -> dict:
+        return {"role": "assistant", "content": "", "tool_calls": [{
+            "index": 0, "id": f"call_{name}", "type": "function",
+            "function": {"name": name, "arguments": arguments}}]}
+
+    turn = []                           # what came after the last user message
+    for m in body.get("messages") or []:
+        turn = [] if m.get("role") == "user" else [*turn, m]
+    called = {c["function"]["name"] for m in turn for c in m.get("tool_calls") or []}
+    offered = [t["function"]["name"] for t in body.get("tools") or []]
+    wanted = wanted_call(body)
+    if wanted and offered and wanted[0] not in called:
+        if wanted[0] in offered:
+            return call(*wanted)
+        if "tool_search" in offered and "tool_search" not in called:
+            return call("tool_search", json.dumps({"query": wanted[0]}))
+        return {"role": "assistant", "content": f"There is no tool {wanted[0]}."}
+    results = [m["content"] for m in turn if m.get("role") == "tool"]
+    return {"role": "assistant", "content": f"{ARGS.reply} {results[-1]}" if wanted and results else ARGS.reply}
 
 
-REQUESTS: deque = deque(maxlen=50)
+def pieces(text: str, size: int = 8) -> list[str]:
+    return [text[i:i + size] for i in range(0, len(text), size)]
+
+
+REQUESTS: deque = deque(maxlen=200)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -153,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
         message = reply_to(body)
         finish = "tool_calls" if message.get("tool_calls") else "stop"
         if body.get("stream"):
-            slow = bool(ARGS.slow) and asks_for(body, ARGS.slow)
+            slow = bool(ARGS.slow) and ARGS.slow in last_asked(body)
             self._send_stream(message, finish, slow)
             return
 
@@ -190,7 +222,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
             time.sleep(0.5)
-        frame({k: v for k, v in message.items() if k != "role"})
+        # In pieces, the arguments of a call too, as real servers send them.
+        for piece in pieces(message["content"]):
+            frame({"content": piece})
+        for c in message.get("tool_calls") or []:
+            arguments = c["function"]["arguments"]
+            frame({"tool_calls": [{**c, "function": {"name": c["function"]["name"], "arguments": ""}}]})
+            for piece in pieces(arguments):
+                frame({"tool_calls": [{"index": c["index"], "function": {"arguments": piece}}]})
         frame({}, finish=finish)
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
@@ -209,6 +248,8 @@ def main() -> int:
                     help="call this tool once per turn when it is offered")
     ap.add_argument("--tool-word", default="", metavar="WORD",
                     help="only when the last user message contains WORD")
+    ap.add_argument("--calls-in-messages", action="store_true",
+                    help='call what the last user message names as [[NAME {"arg": 1}]]')
     ap.add_argument("--slow", default="", metavar="WORD",
                     help="stream slowly when the last user message contains WORD")
     ap.add_argument("--api-key", default="",

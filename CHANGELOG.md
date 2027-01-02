@@ -35,6 +35,14 @@ addresses to account numbers. Without it people see an empty account.
   name only what is there, and `/api/system` lists the active packs
   ([docs/EXTENSIONS.md](docs/EXTENSIONS.md#leave-out-the-science-parts)). `MUNIN_CORPUS=0` still works and
   now also takes the corpus tools and routes away: `/paper/...`, `/api/tags` and the like answer 404.
+  Without the literature tools, answers are no longer checked for DOIs, authors and paper links.
+  The web UI leaves out what belongs to a missing pack: the Knowledge page, sources and `#` scopes,
+  links to paper search and upload, and texts that promise papers. Deploy the gateway before or
+  together with the web UI.
+- `backend/docker/no-corpus.yml` for installations without the paper corpus: no Neo4j, no GROBID, no
+  paper pipeline, and an image without the Sci-Hub code (`WITH_SCIHUB=0`). That code is now one
+  file per side. If you copied `paper_crawler.py` somewhere and use `SCIHUB_ENABLED=1`, copy
+  `crawler_scihub.py` too.
 - Approval of single actions: an extension's tool that changes something outside Munin runs
   only after the user approved that exact call. Munin's own tools never ask.
 - The user-failure test track runs cases, checks and a judge model of your own

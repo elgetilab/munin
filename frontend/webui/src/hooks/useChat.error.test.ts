@@ -457,6 +457,8 @@ describe('useChat — retrying + reconnecting interleave', () => {
 
 describe('useChat — error reset on next sendMessage', () => {
   it('clearing happens at the start of the next send so a successful retry hides the banner', async () => {
+    // All of it in one millisecond, which happens here: the two answers must stay two.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     // First send: server 500.
     server.use(
       http.post('/api/chat/completions', () =>
@@ -489,5 +491,7 @@ describe('useChat — error reset on next sendMessage', () => {
     expect(assistants.length).toBe(2);
     expect(assistants[0].interrupted).toBe(true);
     expect(assistants[1].content).toBe('recovered');
+    expect(new Set(result.current.messages.map(m => m.id)).size).toBe(4);
+    clock.mockRestore();
   });
 });

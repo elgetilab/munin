@@ -27,6 +27,26 @@ RUN if [ -n "$TORCH_INDEX_URL" ]; then \
 RUN pip install --no-cache-dir --user -r requirements.txt -c constraints.txt
 
 # ==============================================================================
+# The service's own modules
+# ==============================================================================
+# A stage of its own, so that a file left out is in no layer of the final image.
+FROM python:3.11.14-slim AS modules
+
+WORKDIR /app
+
+# Every top-level module. A glob, not a per-file
+# list: a per-file list silently drops any new module (vllm_client,
+# usage_tracker, logging_config, tool_result, maintenance, ... were all
+# missed this way), and the build still succeeds, so the breakage only
+# surfaces as an ImportError at container startup.
+COPY *.py ./
+
+# 0 leaves out scihub.py, for an installation that must not contain that code
+# even switched off. Everything else works the same without it (ADR 0015).
+ARG WITH_SCIHUB=1
+RUN case "$WITH_SCIHUB" in 1) ;; 0) rm scihub.py ;; *) echo "WITH_SCIHUB is 0 or 1" >&2; exit 1 ;; esac
+
+# ==============================================================================
 # Final image
 # ==============================================================================
 FROM python:3.11.14-slim
@@ -49,12 +69,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /root/.local /root/.local
 ENV PATH=/root/.local/bin:$PATH
 
-# Copy application — every top-level module. A glob, not a per-file
-# list: a per-file list silently drops any new module (vllm_client,
-# usage_tracker, logging_config, tool_result, maintenance, ... were all
-# missed this way), and the build still succeeds, so the breakage only
-# surfaces as an ImportError at container startup.
-COPY *.py ./
+# Copy application
+COPY --from=modules /app/ ./
 
 # A3 router: the labelled example set is a data file (JSON), so `COPY *.py`
 # above does NOT pick it up. Without it the router index fails to build and

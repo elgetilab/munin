@@ -33,6 +33,11 @@ are the host's. `src/lib/installation.ts` says what there is; a component asks `
 for the thing it shows. `e2e/host.spec.ts` opens every panel, and a request that the
 gateway refuses in this mode fails any browser test.
 
+An installation may also lack a pack, for example the paper corpus
+([ADR 0015](../../docs/adr/0015-packs.md)). The server says so after the page has loaded, so a
+component asks `usePacks()` from the same file, and a request to an address of a pack waits for
+`knownPacks()`. `installMocks(page, { packs: [] })` gives a browser test such a server.
+
 The API itself is same-origin (`/api`, `/paper`) and needs no configuration.
 The backend contract it follows is
 [`shared/docs/BACKEND-API.md`](../../shared/docs/BACKEND-API.md).

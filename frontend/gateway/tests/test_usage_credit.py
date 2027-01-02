@@ -144,6 +144,39 @@ def test_system_facts_survive_backend_down(gw_env, client, monkeypatch, tmp_path
     assert "quota" not in json.loads(gw_env.SYSTEM_FACTS_PATH.read_text())
 
 
+def test_packs_reach_the_page_whatever_the_model(gw_env, client, monkeypatch, tmp_path):
+    gw_env.SYSTEM_FACTS_PATH = tmp_path / "facts.json"
+    gw_env._system_cache.clear()
+    answer = {}
+
+    class Backend:
+        async def get(self, *a, **k):
+            if not answer:
+                raise httpx.ConnectError("down")
+            return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr(gw_env, "backend_client", lambda: Backend())
+    assert "packs" not in client.get("/api/system").json()
+
+    # No active profile, so no model to name: an install with a model of its own.
+    answer.update(backbone=None, packs=[])
+    j = client.get("/api/system").json()
+    assert j["packs"] == [] and j["available"] is False
+    assert not gw_env.SYSTEM_FACTS_PATH.exists()
+
+    answer.update(FACTS, packs=["corpus", "science"])
+    assert client.get("/api/system").json()["packs"] == ["corpus", "science"]
+    # Known facts of the model stay, the packs are the ones of now.
+    gw_env._system_cache.clear()
+    answer.update(backbone=None, packs=["science"])
+    j = client.get("/api/system").json()
+    assert j["packs"] == ["science"] and j["backbone"]["display"] == "Sage-A1.5" and j["stale"] is True
+    # And while the backend is down, the last ones.
+    gw_env._system_cache.clear()
+    answer.clear()
+    assert client.get("/api/system").json()["packs"] == ["corpus", "science"]
+
+
 def test_system_quota_follows_quotas_yml(gw_env, client, monkeypatch, tmp_path):
     gw_env.QUOTAS_PATH.write_text(
         "default:\n  tokens_per_month: 100000000\noverrides:\n  a@example.org:\n    unlimited: true\n")

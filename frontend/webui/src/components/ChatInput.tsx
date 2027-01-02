@@ -19,6 +19,7 @@ import { useVoiceStatus } from '../hooks/useVoiceStatus';
 import { useVoiceStore } from '../stores/voiceStore';
 import { MicButton } from './voice/MicButton';
 import { WaveIcon } from './voice/voiceIcons';
+import { usePacks } from '../lib/installation';
 import { PRODUCT } from '../lib/product';
 
 // Router-recognized per-turn overrides (backend parse_slash: research|code|chat).
@@ -254,6 +255,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   conversationId,
   onFileUploaded,
 }: ChatInputProps, ref) {
+  const { corpus } = usePacks();
   const isEphemeral = useWorkspaceStore(s => s.isEphemeral);
   const tagCatalog = useWorkspaceStore(s => s.tagCatalog);
   const activeTags = useWorkspaceStore(s => s.activeTags);
@@ -1054,7 +1056,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                   </svg>
                   Upload image
                 </button>
-                <button
+                {corpus && <button
                   role="menuitem"
                   onClick={() => { attachMenu.close(); setKnowledgePickerOpen(true); setKnowledgeSearch(''); setKnowledgeHighlight(0); }}
                   className="w-full flex items-center gap-3 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary transition-colors cursor-pointer"
@@ -1062,7 +1064,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                   <BookIcon size={16} />
                   <span className="flex-1">Choose sources</span>
                   <kbd className="text-[11px] font-mono text-text-secondary border border-border rounded px-1.5 py-0.5">#</kbd>
-                </button>
+                </button>}
 
                 {/* Deep Research toggle. When on, the next send starts a
                     long-running background research job (delivers a report as an
@@ -1101,7 +1103,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             )}
 
             {/* Knowledge picker */}
-            {knowledgePickerOpen && (
+            {corpus && knowledgePickerOpen && (
               <div
                 {...knowledgePicker.menuProps}
                 aria-label="Choose sources"
@@ -1212,10 +1214,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         </div>
       </div>
 
-      {/* The empty screen teaches the two shortcuts once, quietly. */}
+      {/* The empty screen teaches the shortcuts once, quietly. */}
       {showSuggestions && (
         <p className="text-center text-xs text-text-secondary mt-3 short-landscape:hidden" data-testid="composer-hint">
-          Type <kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">#</kbd> to choose which sources {PRODUCT} searches, or <kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">/</kbd> for a mode.
+          Type {corpus && <><kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">#</kbd> to choose which sources {PRODUCT} searches, or </>}<kbd className="font-mono text-text-primary border border-border rounded px-1 py-px">/</kbd> for a mode.
         </p>
       )}
       {/* A little more air under the composer on a phone; none on its side,

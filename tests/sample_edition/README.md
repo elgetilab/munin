@@ -37,7 +37,8 @@ You need Docker Compose 2.24 or newer.
 
    ```bash
    docker build -t wheelhouse-base:local \
-     --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu munin/backend/retrieval
+     --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu \
+     --build-arg WITH_SCIHUB=0 munin/backend/retrieval
    docker compose up -d --build
    ```
 

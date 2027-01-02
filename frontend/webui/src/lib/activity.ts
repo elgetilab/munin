@@ -1,6 +1,7 @@
 // The one line a reply's tool activity collapses to, as in Claude:
 // "Searched the web · 1 result", "Searching papers…". The detailed rows
 // stay behind it (TaskLog).
+import { currentPacks } from './installation';
 import type { RagContext, ToolCall } from './types';
 
 // [while it runs, once it is done]
@@ -55,9 +56,12 @@ const PHRASES: Record<string, [string, string]> = {
   deep_research: ['Researching', 'Researched'],
 };
 
+// What `source` reads where there are no tools for papers: a web page or an upload.
+const SOURCE_WITHOUT_PAPERS: [string, string] = ['Reading a source', 'Read sources'];
+
 /** What a tool is doing, or did. Unknown tools fall back to their name. */
 export function toolPhrase(name: string, done: boolean): string {
-  const known = PHRASES[name];
+  const known = name === 'source' && !currentPacks().literature ? SOURCE_WITHOUT_PAPERS : PHRASES[name];
   if (known) return known[done ? 1 : 0];
   const spaced = name.replace(/_/g, ' ');
   return done ? `Used ${spaced}` : `Using ${spaced}`;

@@ -1,5 +1,5 @@
 import { useRef, useEffect } from 'react';
-import { HAS } from '../lib/installation';
+import { HAS, usePacks } from '../lib/installation';
 import { SEARCH_URL, UPLOAD_URL } from '../lib/urls';
 import { PRODUCT } from '../lib/product';
 
@@ -31,6 +31,7 @@ function nightlyWindow(iso?: string): { start: string; end: string } | null {
 
 export function SleepingPage({ nextStart }: SleepingPageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { corpus } = usePacks();
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -76,7 +77,7 @@ export function SleepingPage({ nextStart }: SleepingPageProps) {
         )}
       </div>
 
-      {HAS.siteLinks && <div className="flex flex-col gap-3 w-full max-w-xs">
+      {HAS.siteLinks && corpus && <div className="flex flex-col gap-3 w-full max-w-xs">
         <a
           href={SEARCH_URL}
           className="flex items-center justify-between px-4 py-3 bg-bg-secondary border border-border rounded-lg text-sm text-text-primary hover:border-accent transition-colors no-underline"

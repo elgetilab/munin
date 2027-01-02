@@ -8,7 +8,7 @@ import { useBelowMd, useModal } from '../hooks/useModal';
 import { useUiStore } from '../stores/uiStore';
 import { useUserStore } from '../stores/userStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
-import { HAS } from '../lib/installation';
+import { HAS, usePacks } from '../lib/installation';
 import { HomeLink } from './ui/HomeLink';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from '../lib/urls';
 import { conversationPath, isModifiedClick, newChatPath } from '../lib/nav';
@@ -271,6 +271,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
   const [pinnedFiled, setPinnedFiled] = useState<ConversationSummary[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const { corpus } = usePacks();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   // The results and the query they answer, so a query still waiting for its
@@ -858,7 +859,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
         {/* Below lg the header has no site links, and the account menu, which
             also lists Knowledge, does not look like a menu: on a phone this row
             was the missing way out of the chat (2026-12-22). */}
-        {onOpenKnowledge && (
+        {corpus && onOpenKnowledge && (
           <a
             href={appUrl('/knowledge')}
             onClick={(e) => {
@@ -1079,7 +1080,7 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   <HomeIcon size={16} className="text-text-secondary" />
                   Home
                 </a>}
-                <a
+                {corpus && <a
                   role="menuitem"
                   href={appUrl('/knowledge')}
                   onClick={(e) => {
@@ -1092,8 +1093,8 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                 >
                   <BookIcon size={16} className="text-text-secondary" />
                   Knowledge
-                </a>
-                {HAS.siteLinks && <>
+                </a>}
+                {HAS.siteLinks && corpus && <>
                 <a role="menuitem" href={SEARCH_URL} className={`lg:hidden ${ACCOUNT_ITEM}`}>
                   <SearchIcon size={16} className="text-text-secondary" />
                   Search papers
@@ -1106,11 +1107,11 @@ export function Sidebar({ currentId, onSelect, onNewChat, onNewChatInProject, on
                   </svg>
                   Upload
                 </a>
-                <a role="menuitem" href={DOCS_URL} className={ACCOUNT_ITEM}>
+                </>}
+                {HAS.siteLinks && <a role="menuitem" href={DOCS_URL} className={ACCOUNT_ITEM}>
                   <PageIcon size={16} className="text-text-secondary" />
                   Docs
-                </a>
-                </>}
+                </a>}
                 {PRODUCT_LINKS.map(l => (
                   <a key={l.label} role="menuitem" href={l.url} target="_blank" rel="noopener noreferrer" className={ACCOUNT_ITEM}>
                     <PageIcon size={16} className="text-text-secondary" />

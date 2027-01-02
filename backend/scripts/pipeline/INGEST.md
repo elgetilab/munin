@@ -65,7 +65,7 @@ turns PDFs into searchable corpus entries. The active pieces:
 | File | Purpose |
 |---|---|
 | `paper_pipeline.py` | The ingest engine. PDF → GROBID → CrossRef → BGE-large (`papers_bge`) → Qdrant + Neo4j. Run as `--single <pdf>` for one PDF, `--watch` as a long-running systemd service. |
-| `paper_crawler.py` | Citation-based PDF acquisition from arXiv. A Sci-Hub fallback exists but is off unless `SCIHUB_ENABLED=1`; whether it is legal to use is the operator's call. Maintains a SQLite queue of pending downloads. |
+| `paper_crawler.py` | Citation-based PDF acquisition from arXiv. A Sci-Hub fallback exists in `crawler_scihub.py` but is off unless `SCIHUB_ENABLED=1`; whether it is legal to use is the operator's call. Maintains a SQLite queue of pending downloads. |
 | `paper_cleanup.py` | All cleanup, repair, detection, and remediation subcommands. |
 | `author_names.py` | Author-name sanitising (`sanitize_authors`) and source selection (`best_author_list`). Imported by `paper_pipeline.py`, so it must be deployed alongside it. |
 | `audit_authors.py` | Read-only corpus report: how many author lists are clean / damaged / empty, and what a DOI lookup would fix. Writes nothing. |

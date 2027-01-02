@@ -904,10 +904,15 @@ async def get_system_facts() -> dict:
     facts = _system_cache.get("facts")
     if facts and now - _system_cache.get("at", 0) < SYSTEM_FACTS_TTL_S:
         return facts
+    # Which packs are on, also from a backend that names no model (no profile). The page
+    # needs them, and so they are not kept back with the rest.
+    packs: dict = {}
     try:
         r = await backend_client().get("/api/system", timeout=5.0)
         if r.status_code == 200:
             fresh = r.json()
+            if isinstance(fresh, dict) and "packs" in fresh:
+                packs = {"packs": fresh["packs"]}
             if isinstance(fresh, dict) and fresh.get("backbone") is not None:
                 fresh["available"] = True
                 fresh["stale"] = False
@@ -923,11 +928,11 @@ async def get_system_facts() -> dict:
         log.info("system facts fetch failed: %s: %s", type(e).__name__, e)
     old = facts or _load_cached_facts()
     if old:
-        old = {**old, "stale": True}
+        old = {**old, **packs, "stale": True}
         # Retry the backend at most once a TTL, not on every docs request.
         _system_cache.update(facts=old, at=now)
         return old
-    return {"available": False, "stale": True}
+    return {"available": False, "stale": True, **packs}
 
 
 def template_safe_json(obj) -> str:

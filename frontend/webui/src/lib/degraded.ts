@@ -1,4 +1,5 @@
 import type { SystemStatus } from './types';
+import { currentPacks } from './installation';
 import { PRODUCT } from './product';
 
 /**
@@ -13,7 +14,7 @@ import { PRODUCT } from './product';
  *
  * Reduced mode wins: it already runs on a hosted model, so one notice is enough.
  */
-export function degradedMessage(status: SystemStatus | null | undefined): string | null {
+export function degradedMessage(status: SystemStatus | null | undefined, paperSearch = currentPacks().corpus): string | null {
   if (!status) return null;
   if (status.backend?.mode === 'reduced') {
     return status.backend.history_note
@@ -22,7 +23,7 @@ export function degradedMessage(status: SystemStatus | null | undefined): string
   if (status.llm_fallback?.active) {
     const model = status.llm_fallback.model || 'a hosted model';
     return `The local model is offline, so ${model} (Anthropic API) is answering for now. `
-      + 'Your messages are sent to Anthropic while this notice is shown. Paper search still works.';
+      + 'Your messages are sent to Anthropic while this notice is shown.' + (paperSearch ? ' Paper search still works.' : '');
   }
   return null;
 }

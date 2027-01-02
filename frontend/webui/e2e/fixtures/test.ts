@@ -1,4 +1,5 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
+import { ALL_PACKS, isPackOff, packsOfPage } from './packs';
 
 /**
  * What the gateway refuses in a host application (frontend/gateway/host_page.py,
@@ -24,11 +25,26 @@ export function refusedInHost(method: string, path: string): boolean {
  * does a link, image or form still on the page at the end that leads elsewhere on this
  * server: a plain click is handled in the page, and only a new tab would show it. The
  * specs write /admin/... where an answer names a page of the host on purpose.
+ *
+ * In both, a page whose server lacks a pack (installMocks) fails the test when it asks for
+ * an address of that pack, or still links to one at the end.
  */
 export const test = base.extend<{ appBase: string }>({
   appBase: ['/', { option: true }],
   page: async ({ page, appBase, baseURL }, run) => {
-    if (appBase === '/') return run(page);
+    const packOff: string[] = [];
+    const origin = new URL(baseURL!).origin;
+    const lacks = (address: string) => URL.canParse(address) && new URL(address).origin === origin
+      && isPackOff(appPathOf(address), packsOfPage.get(page) ?? ALL_PACKS);
+    page.context().on('request', (r) => { if (lacks(r.url())) packOff.push(`${r.method()} ${r.url()}`); });
+    const checkPacks = async () => {
+      if (!page.isClosed()) packOff.push(...(await linksOn(page)).filter(lacks).map(l => `link ${l}`));
+      expect(packOff, 'addresses of a pack that is off').toEqual([]);
+    };
+    if (appBase === '/') {
+      await run(page);
+      return checkPacks();
+    }
     const root = appBase.slice(0, -1);
     const outside: string[] = [];
     const check = (what: string, address: string) => {
@@ -48,16 +64,21 @@ export const test = base.extend<{ appBase: string }>({
     page.goto = (url, options) => goto(url.startsWith('/') && !url.startsWith(appBase) ? root + url : url, options);
     await run(page);
     if (!page.isClosed()) {
-      const links = await page.evaluate(() => [...document.querySelectorAll('a[href], img[src], form[action]')]
-        .map(e => new URL((e.getAttribute('href') ?? e.getAttribute('src') ?? e.getAttribute('action'))!, document.baseURI).href));
-      for (const link of links) {
+      for (const link of await linksOn(page)) {
         const url = new URL(link);
         if (!url.pathname.startsWith('/admin/')) check('link', link);
       }
     }
+    await checkPacks();
     expect(outside, `outside ${appBase}`).toEqual([]);
   },
 });
+
+/** Where the links, images and forms on the page lead. */
+function linksOn(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...document.querySelectorAll('a[href], img[src], form[action]')]
+    .map(e => new URL((e.getAttribute('href') ?? e.getAttribute('src') ?? e.getAttribute('action'))!, document.baseURI).href));
+}
 
 /** The app's own path of a browser address, for a mock that runs under any base. */
 export function appPathOf(address: string): string {

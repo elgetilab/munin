@@ -417,6 +417,7 @@ deploy_compose() {
     need_file "$REPO_DIR/docker/docker-compose.yml"
     run "install -d -m 0755 $MUNIN_DOCKER"
     run "install -m 0644 $REPO_DIR/docker/docker-compose.yml $MUNIN_DOCKER/docker-compose.yml"
+    has_corpus || run "install -m 0644 $REPO_DIR/docker/no-corpus.yml $MUNIN_DOCKER/no-corpus.yml"
 
     # GROBID config override - sets consolidation.crossref.mailto so
     # the internal Crossref client uses the polite pool.
@@ -740,7 +741,20 @@ PIPELINE_DIR=/opt/cluster/scripts/pipeline
 # ------------------------------------------------------------------------------
 PIPELINE_VENV=/opt/munin/services/pipeline/venv
 
+# Whether cluster.env keeps the corpus pack (MUNIN_PACKS, retrieval/packs.py). Not set: yes.
+has_corpus() {
+    grep -qs '^MUNIN_PACKS=' "$HUGIN_ENV" || return 0
+    case ",$(clusterenv_get MUNIN_PACKS | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')," in
+        *,corpus,*) return 0 ;;
+    esac
+    return 1
+}
+
 deploy_pipeline() {
+    if ! has_corpus; then
+        echo "[pipeline] MUNIN_PACKS in $HUGIN_ENV has no corpus: nothing to install."
+        return 0
+    fi
     echo "[pipeline] Syncing paper_pipeline.py + paper_cleanup.py..."
     need_file "$REPO_DIR/scripts/pipeline/paper_pipeline.py"
     need_file "$REPO_DIR/scripts/pipeline/paper_cleanup.py"
@@ -1892,6 +1906,7 @@ deploy_retrieval() {
 
     # Make sure the compose file is current too (mounts, env vars).
     run "install -m 0644 $REPO_DIR/docker/docker-compose.yml $MUNIN_DOCKER/docker-compose.yml"
+    has_corpus || run "install -m 0644 $REPO_DIR/docker/no-corpus.yml $MUNIN_DOCKER/no-corpus.yml"
 
     echo "[retrieval] Rebuilding container..."
     run "cd $MUNIN_DOCKER && docker compose --profile rag build retrieval"
@@ -3080,9 +3095,22 @@ preflight_cluster_env() {
     exit 1
 }
 
+# Without the corpus pack, docker compose must read no-corpus.yml as well, or the
+# Sci-Hub code gets into the image and the paper pipeline is mounted. The line is in
+# cluster.env, so that a `docker compose` typed by hand in $MUNIN_DOCKER has it too.
+preflight_no_corpus() {
+    has_corpus && return 0
+    case ":$(clusterenv_get COMPOSE_FILE):" in *:no-corpus.yml:*) return 0 ;; esac
+    echo "[ERROR] MUNIN_PACKS in $HUGIN_ENV has no corpus. Then it also needs this line:"
+    echo "        COMPOSE_FILE=docker-compose.yml:no-corpus.yml"
+    [ "$DRY_RUN" = "1" ] && { echo "        (dry run: continuing to show the plan)"; return 0; }
+    exit 1
+}
+
 case "$MODE" in
     all|compose|retrieval|searxng|sandbox|voice|monitoring|fallback|knowledge|pipeline|instance|measure)
-        preflight_cluster_env ;;
+        preflight_cluster_env
+        preflight_no_corpus ;;
 esac
 
 case "$MODE" in

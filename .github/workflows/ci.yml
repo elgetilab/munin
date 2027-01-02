@@ -197,6 +197,8 @@ jobs:
     # Every push and PR: the real gateway, page and retrieval in embedded mode
     # behind a small application with its own login (docs/EMBEDDING.md), against a
     # stub LLM, over HTTP and in Chromium. Builds the same CPU image as sample-edition.
+    # It has no packs, and has to answer, search a document and make a file without
+    # them (docs/adr/0015-packs.md).
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

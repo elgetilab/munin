@@ -27,6 +27,7 @@ os.environ["CHATS_DB_PATH"] = os.path.join(_DB_DIR, "chats.db")
 
 import chat_store  # noqa: E402
 import citecheck  # noqa: E402
+import science_checks  # noqa: E402
 import source_ledger  # noqa: E402
 from source_ledger import Ledger  # noqa: E402
 
@@ -188,7 +189,7 @@ def test_enrich_and_miskeyed_doi() -> bool:
                              "authors": ["A. Angerhofer"], "year": 1996, "journal": "Photochem Photobiol"}}[doi]
         return ("ok", rec)
     citecheck.lookup = fake_lookup
-    asyncio.run(led.enrich(["S1", "S2", "S3"]))
+    asyncio.run(science_checks.enrich(led, ["S1", "S2", "S3"]))
     out, _ = led.render("a [S1] b [S2] c [S3]")
     ok = ("*J Mol Biol* 220, 779-788." in out and "[[2]]" not in out and "b [2]" in out
           and out.count("(no verified DOI)") == 2 and "10.1000/b" not in out and "10.1000/c" not in out)

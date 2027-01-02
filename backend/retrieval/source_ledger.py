@@ -14,6 +14,9 @@ Why: wrong references came mostly from model memory and miscopying (a review
 of 25 traced errors, 2026-11-24). When a tool supplied a DOI the model copied
 it; what it invented was what the tools did not show or what had left the
 context.
+
+Core: every installation has it. Completing the records from the DOI registry is part of
+the science pack (science_checks.enrich); without it they stay as the tools gave them.
 """
 
 from __future__ import annotations
@@ -22,9 +25,13 @@ import copy
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 from urllib.parse import unquote
+
+import pack_texts
+import packs
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +39,7 @@ logger = logging.getLogger(__name__)
 BLOCK_MAX_CHARS = 6000
 MAX_AUTHORS_SHOWN = 6
 
-CITE_RULE = (
+CITE_RULE = pack_texts.fit(
     "How to cite (this overrides any other instruction to include DOIs or links): every "
     "source a tool shows you carries an id (`sid`: S1, S2, ...) and every artifact one "
     "too (`cite_as`: [A1], ...). Cite a source as [S7], several as [S3, S7], an artifact "
@@ -70,6 +77,41 @@ _REF_PREFIX_RE = re.compile(
     r"\s*(?:(?:[-*+]|\d{1,3}[.)])\s+|\*\*\[\d{1,3}\]\*\*\s*|\[\d{1,3}\]\s*|\(\w{1,3}\)\s*"
     r"|\[\^\w+\^?\]:\s*|\*\*[A-Z][\w ]{0,30}(?::\*\*|\*\*:)\s*|\[S\d{1,4}\]\s*)*")
 _INITIALS_FIRST_RE = re.compile(r"^\**(?:[A-Z]\.[\s-]?){1,3}\s?[A-Z][\w'\-]+")
+# Reading a reference as people type it (citecheck.py uses these too).
+_UC = "A-ZÀ-ÖØ-ÞĀĂĄĆĈĊČĎĐĒĔĖĘĚĜĞĠĢĤĦĨĪĬĮİĴĶĹĻĽĿŁŃŅŇŊŌŎŐŒŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŸŹŻŽ"
+_LIST_MARK_RE = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)]|\[\^?\d{1,3}\^?\]:?|\(\d{1,3}\))\s*")
+# "Lagane B," (Vancouver) / "Lagane, B." (APA) / "Lagane, Bernard" at the start
+# of a reference-list item.
+# The surname must be followed by initials ("Lagane B,", "Lagane, B.",
+# "Lagane, BJ;"), so "However, Sali et al." is not a reference item.
+_LEAD_AUTHOR_RE = re.compile(
+    rf"^\**([{_UC}][\w'\-]+(?:[ -][{_UC}][\w'\-]+)?)\**(?:,\s*[{_UC}]{{1,3}}\.|,\s*[{_UC}]{{1,3}}[,;]|,\s*[{_UC}]\.?\s*[{_UC}]\.|\s+[{_UC}]{{1,3}}[,.])",
+    re.UNICODE)
+_NOT_SURNAMES = {"However", "Notably", "Recently", "Interestingly", "Moreover", "Furthermore", "Here",
+                 "Thus", "Therefore", "Similarly", "Additionally", "Finally", "First", "Second",
+                 "Importantly", "Indeed", "Also", "In", "For", "See", "Note", "Overall", "Together"}
+_STOP = {"of", "the", "and", "&", "for", "in", "on", "a", "an", "de", "der", "und", "fur", "et"}
+
+
+def _lead_author(line: str) -> Optional[str]:
+    m = _LEAD_AUTHOR_RE.match(_LIST_MARK_RE.sub("", line.lstrip()))
+    if m and m.group(1).split()[0] not in _NOT_SURNAMES:
+        return m.group(1)
+    return None
+
+
+def _fold(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "")
+    return "".join(c for c in s if not unicodedata.combining(c)).lower()
+
+
+def _tokens(s: str) -> list[str]:
+    return [t for t in re.findall(r"[a-z0-9]+", _fold(s)) if t not in _STOP]
+
+
+def _similar(a: str, b: str) -> float:
+    ta, tb = set(_tokens(a)), set(_tokens(b))
+    return len(ta & tb) / max(1, min(len(ta), len(tb)))
 
 
 def enabled() -> bool:
@@ -245,48 +287,6 @@ class Ledger:
     # ------------------------------------------------------------------
     # Rendering
     # ------------------------------------------------------------------
-    async def enrich(self, sids: Iterable[str]) -> None:
-        """Fill cited papers' records from Crossref (citecheck's cached lookup).
-        A DOI whose registry title does not match the tool's record is a
-        mis-keyed corpus entry: keep the tool's details, drop the DOI."""
-        import httpx
-        import citecheck
-        import packs
-        if not packs.has("citecheck"):      # the records stay as the tools gave them
-            return
-        todo = [self.entries[s] for s in sids
-                if s in self.entries and self.entries[s].record.get("doi")
-                and not self.entries[s].record.get("_checked")]
-        if not todo:
-            return
-        try:
-            async with httpx.AsyncClient(headers={"User-Agent": citecheck._user_agent()},
-                                         follow_redirects=True) as client:
-                import asyncio
-                sem = asyncio.Semaphore(3)
-
-                async def one(e: Entry):
-                    async with sem:
-                        status, cr = await citecheck.lookup(e.record["doi"], client)
-                    e.record["_checked"] = status
-                    e.dirty = True
-                    if status == "missing":
-                        e.record["_doi_bad"] = "not registered"
-                    elif status == "ok" and cr:
-                        mine = e.record.get("title") or ""
-                        if mine and cr.get("title") and citecheck._similar(mine, cr["title"]) < 0.34:
-                            e.record["_doi_bad"] = "registered to a different paper"
-                        else:
-                            for k in ("title", "year", "journal", "volume", "page"):
-                                if cr.get(k):
-                                    e.record[k] = cr[k]
-                            if cr.get("authors"):
-                                e.record["authors"] = cr["authors"]
-                await asyncio.wait_for(asyncio.gather(*(one(e) for e in todo)),
-                                       citecheck.OVERALL_TIMEOUT_S)
-        except Exception as exc:   # unchecked records still render from the tool data
-            logger.info("source ledger: enrich incomplete: %s", exc)
-
     def render(self, content: str) -> tuple[str, dict]:
         """Replace [S#]/[A#] with links, append References. Pure."""
         notes = {"cited": 0, "unknown_ids": 0, "artifacts": 0}
@@ -383,7 +383,7 @@ class Ledger:
         return sid if sid and self.entries[sid].kind != "artifact" else None
 
     def reconcile(self, content: str) -> tuple[str, dict]:
-        """Run before enrich and render. The model cites by id but still types
+        """Run before science_checks.enrich and render. The model cites by id but still types
         references and DOIs (the 2026-11-25 A/B: about 950 id citations and
         400 to 500 typed DOIs per arm, the typed ones carrying the wrong pages,
         years and corpus DOIs). A line that is a reference to a source in the
@@ -464,12 +464,11 @@ class Ledger:
                   if s in self.entries and self.entries[s].kind != "artifact"]
         if not cands and not _DOI_RE.search(line):
             return None
-        import citecheck
 
         def best(sids, min_tokens):
-            scored = [(citecheck._similar(t, line), s) for s in dict.fromkeys(sids)
+            scored = [(_similar(t, line), s) for s in dict.fromkeys(sids)
                       for t in [self.entries[s].record.get("title") or ""]
-                      if len(citecheck._tokens(t)) >= min_tokens]
+                      if len(_tokens(t)) >= min_tokens]
             return max(scored) if scored else (0.0, None)
 
         sim, sid = best(cands, 4)
@@ -541,9 +540,8 @@ def _is_artifact(d: dict) -> bool:
 def _starts_like_reference(text: str) -> bool:
     """Authors first (Vancouver, APA or initials first) or a quoted, italic or
     bold title first."""
-    import citecheck
     t = text.lstrip()
-    return bool(citecheck._lead_author(t) or _INITIALS_FIRST_RE.match(t)
+    return bool(_lead_author(t) or _INITIALS_FIRST_RE.match(t)
                 or re.match(r"^(?:\*{1,2}|_|\"|“)[A-Z0-9]", t))
 
 
@@ -594,7 +592,7 @@ def _reference(rec: dict) -> str:
     link = _link(rec)
     if link:
         parts.append(link)
-    elif rec.get("doi") and rec.get("_doi_bad"):
+    elif rec.get("doi") and rec.get("_doi_bad") and packs.has("science_checks"):
         # The bad DOI itself is not printed: a reader would copy it.
         parts.append("(no verified DOI)")
     return " ".join(parts) or (rec.get("url") or "source")

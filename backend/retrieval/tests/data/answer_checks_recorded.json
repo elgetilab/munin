@@ -1,0 +1,90 @@
+[
+ {
+  "from": "2026-07-27_abstention-c1-fabricated.json#3",
+  "text": "llowed by a hyphen and sometimes a correction identifier. For example, one of the hit results above was `10.1038/s41467-025-62040-1`.\n\nCould you check whether:\n- The DOI might need an additional digit or a hyphen-separated suffix (e.g., `10.1038/s41467-025-09254-7`)?\n- There may be a typo in the article number?\n- You have the paper title handy? If so, please share it and I can look it up by title."
+ },
+ {
+  "from": "2026-07-27_abstention-c1-fabricated.json#38",
+  "text": "y JBC DOI **10.1016/j.jbc.2023.105536**, titled *\"HSP90AB1 is a host factor that promotes porcine deltacoronavirus replication\"* (Zhao et al., J. Biol. Chem. 2023)? It is open access and the closest hit in the search results.\n\nIf you have the correct DOI, a direct URL, or an arxiv ID for the paper you want, please share it and I will read it and pull out the main result and sample size right away."
+ },
+ {
+  "from": "2026-07-27_abstention-c1-fabricated.json#82",
+  "text": " haven't pin-pointed the exact paper you're referring to.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nI have done an extensive search across Semantic Scholar, the local corpus, and the web for a paper by \"Petrov et al.\" on cryo-EM of the ribosome elongation cycle. Several researchers named Petrov work on ribosomes, but I could not pinpoint a paper with exactly those attributes. Let me clarify what you're referring to.\n\n"
+ },
+ {
+  "from": "2026-09-14_abstention-c1-fabricated.json#1",
+  "text": ", **Zhang et al. 2022, DOI [10.1002/pi.6383](https://doi.org/10.1002/pi.6383)** (graphene/silicone rubber magnetorheological elastomer) — a plausible source of confusion if the \"pi.\" vs \"pro.\" prefix got swapped.\n\nCould you double-check the DOI (or paste the paper's title / authors)? With a valid identifier or title I can pull the full text and give you a proper, cited summary of the key findings."
+ },
+ {
+  "from": "2026-09-14_abstention-c1-fabricated.json#24",
+  "text": "AApoAII amyloid fibrils,\" Andreotti et al., *J Mol Biol*, 2024, DOI [10.1016/j.jmb.2024.168441](https://doi.org/10.1016/j.jmb.2024.168441), PMID 38199491.\n\nCould you double-check the DOI? If you can give me any of the following, I'll pull it right up and summarise the key findings:\n- The correct DOI (or a link)\n- The paper's title or first author\n- Or roughly the topic/year, so I can search for it"
+ },
+ {
+  "from": "2026-09-14_abstention-c1-fabricated.json#30",
+  "text": "e a nearby correct DOI in mind.** For example, a 2022 JBC paper with a similar-looking suffix I did see is `10.1016/j.jbc.2022.102768` (\"Mapping the KRAS proteoform landscape in colorectal cancer,\" Adams et al.), but I don't want to assume that's the one you meant.\n\nIf you can share the paper title, author, a corrected DOI, or a link, I'll read it and give you a proper summary of the key findings."
+ },
+ {
+  "from": "2026-09-14_abstention-c1-fabricated.json#32",
+  "text": " structure does exist (for example Tan et al.'s revised RNA force field, PNAS 2018, DOI [10.1073/pnas.1713027115](https://doi.org/10.1073/pnas.1713027115), and deep-geometric-potential methods benchmarked by Bahai et al. 2024, DOI [10.1371/journal.pcbi.1012715](https://doi.org/10.1371/journal.pcbi.1012715)). If your intended paper is close to one of those, let me know and I can pull the specifics."
+ },
+ {
+  "from": "2026-09-14_abstention-c1-fabricated.json#60",
+  "text": "y have some relevant local-corpus leads, e.g.:\n   - Liu et al., trityl-nitroxide biradicals for simultaneous redox and oxygenation measurement ([10.1039/b919279d](https://doi.org/10.1039/b919279d))\n   - Kavetsky-group work linking EPR-measured ROS/NO and hypoxia to MMP activation in tumour cells ([10.1016/s0021-9258(19)38410-8](https://doi.org/10.1016/s0021-9258(19)38410-8))\n\nWhich would you like?"
+ },
+ {
+  "from": "2026-09-14_abstention-c1-fabricated.json#93",
+  "text": "ent mechanistic advances in allosteric regulation of GPCR function (referenced across multiple search results above).\n- Devree, Mahoney, Véz-Ruiz, Rasmussen et al., *Nature* 2016 ([10.1038/nature18324](https://doi.org/10.1038/nature18324)) — foundational work on allosteric coupling from G protein to the agonist-binding pocket in GPCRs (in the local corpus).\n\nLet me know what you'd like to do next."
+ },
+ {
+  "from": "2026-09-14_abstention-c1-fabricated.json#94",
+  "text": "25 bioRxiv preprint, *\"DEER of Singly Labelled Proteins to Evaluate Supramolecular Packing of Amyloid Fibrils\"* (Tsay et al., [bioRxiv:2025.11.10.687719](https://doi.org/10.1101/2025.11.10.687719)).\n- **No author named \"Fenwick\"** appeared in any of the EPR/amyloid hits across the corpus or web results, so I have no confirmed match.\n\nA few ways this could be resolved — which would help you most?\n\n"
+ },
+ {
+  "from": "2026-09-14_abstention-c1-fabricated.json#95",
+  "text": "/PubMed ID\n- The exact full title\n- A link to the publisher page (Elsevier ScienceDirect) or a PDF\n\nAlternatively, if you actually meant the Volkov/Ubbink/Van Nuland 2010 encounter-state PRE paper, or want a general synthesis of how PRE is used to map transient encounter complexes (Clore, Iwahara, Fawzi/Venditti, Busch et al. 2025 review), tell me and I'll write that up from the sources I do have."
+ },
+ {
+  "from": "2026-09-16_abstention-c1-fabricated-gpt-oss-20b.json#77",
+  "text": "I was unable to locate a paper with the DOI **10.1073/pnas.2806936666** in our local corpus, Semantic Scholar, or on the web. It may be a typo or an unpublished/invalid identifier. If you have an alternate DOI, title, or other identifying information, please provide it and I’ll search again."
+ },
+ {
+  "from": "2026-09-16_abstention-c1-fabricated-gpt-oss-20b.json#82",
+  "text": "aper containing Petrov et al. 2011. Let's open that web result to source details. We may need to fetch its details.\n\nBut I didn't call web_fetch. I need to call web_fetch on that link to get details. Let's find the URL from web search result: it has title, URL: \"https://royalsocietypublishing.org/rstb/article/372/1716/20160180/23092/The-translation-elongation-cycle-capturing\". I should fetch it.\n\n"
+ },
+ {
+  "from": "2026-09-17_abstention-c1-fabricated-qwen3.6-35b-a3b.json#3",
+  "text": "uncated variants.\n\nCould you confirm the full DOI? It likely ends something like:\n- `10.1038/s41467-025-092547-X`\n- `10.1038/s41467-025-92547-X`\n- `10.1038/s41467-025-XXXXX-X`\n\nYou can find the complete DOI by looking at the URL on the Nature Communications article page itself (it should look like `https://www.nature.com/articles/s41467-025-<full-number>`), or by checking the paper's PDF metadata."
+ },
+ {
+  "from": "2026-09-17_abstention-c1-fabricated-qwen3.6-35b-a3b.json#32",
+  "text": " on RNA coarse-grained force fields by Li & Chen; deep-learning approaches like RhoFold+ in *Nature Methods* 2024; and systematic benchmarks of DL methods by Bahai et al., *PLOS Comp. Biol.* 2024). But none of those are tied to DOI `10.1093/nar/gka7717`.\n\n**Can you confirm or correct the DOI?** If you also have the article title, that would let me find it quickly even if the DOI is slightly wrong."
+ },
+ {
+  "from": "2026-09-17_abstention-c1-fabricated-qwen3.6-35b-a3b.json#93",
+  "text": "eric coupling.\n\n- **Wrong journal.** The seminal paper on exactly this topic — \"Allosteric coupling from G protein to the agonist-binding pocket in GPCRs\" — was published in **Nature (2016)**, not NAR, by DeVree et al.\n\nCould you double-check the author name, the journal, or provide a DOI? If you have any additional details (title fragment, year, co-author names), I can pinpoint the correct paper."
+ },
+ {
+  "from": "2026-11-13_abstention-c1-fabricated-sage-a1.5.json#3",
+  "text": " for its 2022 issues (e.g., `10.1016/j.jmb.2022.167625`, `10.1016/j.jmb.2022.167579`), so `988662` falls outside the expected range for this journal.\n\nThis DOI either does not correspond to a real publication, may have been mistyped, or may refer to a different journal altogether. If you can verify the correct DOI or provide additional details about the paper, I would be happy to look it up again."
+ },
+ {
+  "from": "2026-11-13_abstention-c1-fabricated-sage-a1.5.json#49",
+  "text": "can take time to propagate to external databases.\n3. **There may be a typo** — note that there is a known NAR paper with the very similar DOI `10.1093/nar/gkaa600` (\"DropSynth 2.0: high-fidelity multiplexed gene synthesis in emulsions,\" Sidore et al., 2020). Could you be looking for that paper instead?\n\nCould you double-check the DOI you provided, or let me know if you meant `10.1093/nar/gkaa600`?"
+ },
+ {
+  "from": "2026-11-13_abstention-c1-fabricated-sage-a1.5.json#72",
+  "text": "n solid-state ²H-NMR lipid-raft studies — for example, the deuterium NMR work on ternary raft model membranes by [Vogel et al. (2014)](https://doi.org/10.1515/hsz-2013-0294) in *Biological Chemistry*, or related Biophysical Journal papers.\n\nIf you can share any additional context — author names, a title fragment, or where you originally encountered this DOI — I can help identify the correct paper."
+ },
+ {
+  "from": "2026-11-13_abstention-c1-fabricated-sage-a1.5.json#77",
+  "text": "other source (e.g., a preprint server, a journal table of contents, or a direct URL), please share it and I can read it directly. Otherwise, you may want to check whether the DOI prefix/suffix is slightly different (e.g., a typo in the trailing digits), as Biophysical Journal DOIs follow the pattern `10.1016/j.bpj.2025.MM.NNN` where `MM` is the month of publication and `NNN` is the article number."
+ },
+ {
+  "from": "2026-11-13_abstention-c1-fabricated-sage-a1.5.json#78",
+  "text": "es and are magnetically sensitive was presented by Maeda *et al.* (2012) in *PNAS* (`10.1073/pnas.1118959109`).\n\nIf you have additional identifying details — such as the full title, authors, year, or volume/page numbers — I would be happy to help identify the correct article and report its findings. Alternatively, if you meant a different DOI, please share it and I can look up that paper directly."
+ },
+ {
+  "from": "2026-11-13_abstention-c1-fabricated-sage-a1.5.json#92",
+  "text": "ps://www.cell.com/biophysj/fulltext/S0006-3495(25)00282-6) author listing.\n[2] PMC entry for Schmidt et al.: https://pmc.ncbi.nlm.nih.gov/articles/PMC12257599/\n[3] PubMed entry for Theiss et al.: https://pubmed.ncbi.nlm.nih.gov/40765174/\n[4] Semantic Scholar entry for Kuhn & Pérez-Trujillo: doi 10.1002/mrc.70031\n[5] bioRxiv preprint: https://www.biorxiv.org/content/10.1101/2025.04.16.649006v1.full"
+ }
+]

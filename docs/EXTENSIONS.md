@@ -156,8 +156,16 @@ An empty value or `none` switches both off. The log line `Packs: ...` and `packs
 `/api/system` say what is on. Without a pack its tools are not offered, prompts do not mention
 them, and its routes answer 404 with the code `pack_off`. `search`, `source` and Deep Research
 stay and work with the web and uploaded documents. Without `science` no literature service is
-asked about the authors of a web hit either. Without the corpus, Neo4j and GROBID are not
-needed. The web page does not hide the matching parts yet.
+asked about the authors of a web hit either, and answers are not checked for wrong DOIs, authors
+and paper links. Invented links to files and actions that did not happen are always checked.
+Without the corpus, Neo4j and GROBID are not needed: put `backend/docker/no-corpus.yml` into
+`COMPOSE_FILE` after Munin's compose file. Then they do not start, the paper pipeline and its
+crawler are not mounted, and an image built here leaves out the Sci-Hub code
+(`--build-arg WITH_SCIHUB=0` if you build it yourself).
+
+The web page leaves out what is not there: without `corpus` the Knowledge page, the Sources panel,
+`#` scopes and the links to paper search and upload. Old chats still open, and their links to our
+own paper files lead to doi.org. The landing page and the documentation pages are not adapted.
 
 Persona files of your own are not rewritten beyond the passages they share with Munin's, so do
 not name tools there that you switched off.

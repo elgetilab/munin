@@ -59,7 +59,7 @@ PACKS = {
             "semantic_scholar_search", "paper_lookup", "s2_get_citations", "s2_get_references",
             "export_citations", "show_protein", "design_primers",
         }),
-        hooks=frozenset({"bibref", "citecheck", "labkit_hints"}),
+        hooks=frozenset({"bibref", "citecheck", "science_checks", "labkit_hints"}),
     ),
 }
 

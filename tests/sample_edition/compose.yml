@@ -9,10 +9,3 @@ services:
         EDITION_BASE_IMAGE: ${EDITION_BASE_IMAGE}
     depends_on: !override    # not Neo4j; web search and sandbox may come later
       - qdrant
-    environment:
-      NEO4J_PASSWORD: ""
-  # No paper corpus, so neither of these starts.
-  neo4j:
-    profiles: [corpus]
-  grobid:
-    profiles: [corpus]

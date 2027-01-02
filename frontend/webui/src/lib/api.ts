@@ -1,7 +1,7 @@
 import type { ActionList, Persona, ConversationSummary, Conversation, ChatRequest, SystemStatus, SSEEvent, MuninProfile, ArtifactSummary, ArtifactFull, Project, TagCatalog, TagPapersResponse, EmbeddingMap } from './types';
 import { AUTH_BASE } from './urls';
 import { appUrl } from './base';
-import { HAS } from './installation';
+import { HAS, knownPacks } from './installation';
 import { notePerson } from './person';
 import { accessLost, askHostWhoThisIs, blockedMessage, checkBlocked, classifyApiFailure, endedBy, isSessionEnded, noteRefusal, noteUserBlocked, reportApiFailure, samePerson, sessionChecked, xhrAnswer } from './session';
 
@@ -1483,6 +1483,12 @@ export async function unfileConversation(projectId: string, conversationId: stri
 
 // ── Knowledge / Tags ────────────────────────────────────────────────────────
 
+/** For the addresses of the corpus pack. Without it they only refuse, so they are not asked. */
+async function corpusFetch(address: string): Promise<Response> {
+  if (!(await knownPacks()).corpus) throw new Error('This installation has no shared paper collection.');
+  return apiFetch(address);
+}
+
 let tagCatalogCache: { data: TagCatalog; fetchedAt: number } | null = null;
 
 /** Test helper, same pattern as the stores' _reset*ForTests. The catalog
@@ -1498,7 +1504,7 @@ export async function fetchTags(): Promise<TagCatalog> {
   if (tagCatalogCache && Date.now() - tagCatalogCache.fetchedAt < TAG_CACHE_TTL) {
     return tagCatalogCache.data;
   }
-  const res = await apiFetch(`${API}/tags`);
+  const res = await corpusFetch(`${API}/tags`);
   if (!res.ok) throw new Error('Failed to fetch tags');
   const data = await res.json();
   tagCatalogCache = { data, fetchedAt: Date.now() };
@@ -1515,13 +1521,13 @@ export async function fetchTagPapers(
   if (params?.limit) query.set('limit', String(params.limit));
   if (params?.sort) query.set('sort', params.sort);
   const qs = query.toString();
-  const res = await apiFetch(`${API}/tags/${kind}/${slug}/papers${qs ? '?' + qs : ''}`);
+  const res = await corpusFetch(`${API}/tags/${kind}/${slug}/papers${qs ? '?' + qs : ''}`);
   if (!res.ok) throw new Error('Failed to fetch papers');
   return res.json();
 }
 
 export async function fetchEmbeddingMap(): Promise<EmbeddingMap> {
-  const res = await apiFetch(`${API}/embedding_map`);
+  const res = await corpusFetch(`${API}/embedding_map`);
   if (!res.ok) throw new Error('Failed to fetch embedding map');
   // Before the first map is built the server can reply {}. Give the page empty
   // lists so it shows its empty state instead of crashing.
@@ -1534,7 +1540,7 @@ export async function fetchEmbeddingMap(): Promise<EmbeddingMap> {
 }
 
 export async function fetchPaperEnriched(doi: string): Promise<Record<string, unknown>> {
-  const res = await apiFetch(appUrl(`/paper/${encodeURIComponent(doi)}/enriched`));
+  const res = await corpusFetch(appUrl(`/paper/${encodeURIComponent(doi)}/enriched`));
   if (!res.ok) throw new Error('Failed to fetch paper details');
   return res.json();
 }

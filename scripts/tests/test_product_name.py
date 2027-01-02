@@ -187,7 +187,7 @@ def test_the_script_refuses_a_bad_value_too(publish, name, value):
 # Folders whose sentences reach people or the model, and what may still say Munin there.
 SERVICES = ["backend/retrieval", "backend/jobs/munin_jobs", "backend/sandbox/app", "frontend/auth", "frontend/gateway", "frontend/upload"]
 ALLOWED = [
-    ("backend/retrieval/chat_service.py", "Munin", "a word that is no name of an author"),
+    ("backend/retrieval/science_checks.py", "Munin", "a word that is no name of an author"),
     ("backend/retrieval/extension_loader.py", "", "for whoever starts the service"),
     ("backend/retrieval/main.py", "Munin Retrieval Service", "the title of the API description"),
     ("backend/retrieval/model_facts.py", "MuninAI: A Self-Hosted Agentic Framework", "the title of the paper"),

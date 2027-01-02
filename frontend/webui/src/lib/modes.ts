@@ -1,3 +1,4 @@
+import { currentPacks } from './installation';
 import { PRODUCT } from './product';
 
 // The composer's mode chip. Auto lets the per-turn router pick a profile for
@@ -13,6 +14,11 @@ export const MODES: ReadonlyArray<{ id: Mode; label: string; description: string
   { id: 'code', label: 'Code', description: 'Programming, scientific computing, debugging' },
   { id: 'research', label: 'Research', description: 'Literature search, paper analysis, citations' },
 ];
+
+/** What the menu says about a mode. Without tools for papers, research is research on the web. */
+export function modeDescription(mode: typeof MODES[number], literature = currentPacks().literature): string {
+  return mode.id === 'research' && !literature ? 'Web search, reading and comparing sources' : mode.description;
+}
 
 const SLASH = /^\/(research|code|chat)\b/i;
 

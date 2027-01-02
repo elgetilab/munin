@@ -20,7 +20,8 @@ python3 -m munin_bench.userfail.run validate "${OWN[@]}"
 echo "== build"
 # With a published image as EDITION_BASE_IMAGE, leave this first build out.
 docker build -t "$(setting EDITION_BASE_IMAGE)" \
-    --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu munin/backend/retrieval
+    --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu --build-arg WITH_SCIHUB=0 \
+    munin/backend/retrieval
 docker compose build retrieval
 
 echo "== start"
@@ -30,6 +31,10 @@ if ! docker compose up -d --wait --wait-timeout 180 retrieval; then
     exit 1
 fi
 docker compose logs retrieval | grep "Loaded extension"
+# Without the corpus neither the image nor a mount has the paper crawler or Sci-Hub code.
+docker compose exec -T retrieval sh -c 'test -z "$(ls -A /app/pipeline)" && ! find / -xdev \
+    \( -path /proc -o -path /sys \) -prune -o \( -name scihub.py -o -name crawler_scihub.py -o -name paper_crawler.py \) -print | grep .' \
+    || { echo "paper pipeline or Sci-Hub code in an edition without papers"; exit 1; }
 
 echo "== run the cases"
 python3 -m munin_bench.userfail.run run --tag "$TAG" "${OWN[@]}" --out results \
@@ -43,6 +48,13 @@ for case in card["cases"]:
     print(case["id"], "passed" if case["pass"] else f"FAILED {case['failed_checks']}")
 sys.exit(not all(case["pass"] for case in card["cases"]))
 PY
+
+echo "== it says which packs are on, for a page to go by"
+docker compose exec -T retrieval python -c '
+import json, urllib.request
+with urllib.request.urlopen("http://127.0.0.1:8080/api/system") as r:
+    packs = json.load(r)["packs"]
+assert packs == [], packs'
 
 echo "== the assistant has this edition's name"
 # In what people are shown, and in every prompt and tool description the model got.

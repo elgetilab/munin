@@ -452,3 +452,22 @@ test.describe('widget sandbox', () => {
     await expect(page.getByRole('alert').locator('img')).toHaveCount(0);
   });
 });
+
+// Without the science pack there is no tool for either, but chats that have one stay.
+test('a saved structure and saved primers open without any pack', async ({ page }) => {
+  const at = new Date(0).toISOString();
+  const made = [[ID, '1CRN: Crambin', 'show_protein'], [PRIMER_ID, 'Primers for pUC19 MCS', 'design_primers']].map(([id, title, tool]) => ({
+    tool, result: { id, title, content_type: WIDGET_TYPE, version: 1, source: 'model_written' } }));
+  await installMocks(page, { packs: [], artifacts: made.map(m => ({ ...m.result, latest_version: 1, word_count: 0, byte_size: 10, created_at: at, updated_at: at })) });
+  await page.route(/\/api\/chats\/conv-e2e$/, r => r.fulfill({ json: {
+    id: 'conv-e2e', title: 'Old', persona: 'munin', created_at: at, updated_at: at, summary: null,
+    messages: [{ id: 'm1', role: 'user', content: 'show me', created_at: at }, { id: 'm2', role: 'assistant', content: 'Here they are.', created_at: at,
+      tool_calls: made.map((m, i) => ({ id: `t${i}`, name: m.tool, arguments: {}, result: m.result })) }],
+  } }));
+  await page.route(ARTIFACT_URL, r => r.fulfill({ json: { ...made[0].result, latest_version: 1, content: JSON.stringify(SPEC) } }));
+  await page.route(`**/api/chats/conv-e2e/artifacts/${ID}/structure*`, r => r.fulfill({ json: { format: 'pdb', data: PDB } }));
+  await page.route(PRIMER_URL, r => r.fulfill({ json: { ...made[1].result, latest_version: 1, content: JSON.stringify(PRIMER_SPEC) } }));
+  await page.goto('/c/conv-e2e');
+  await expect(page.getByTestId('protein-viewer')).toHaveAttribute('data-status', 'rendered', { timeout: 20000 });
+  await expect(page.getByTestId('primer-pair')).toHaveCount(2);
+});
