@@ -538,8 +538,12 @@ blocking it.
   page in embedded mode, served by the gateway. The Playwright suite runs at `/` and at `/munin/`,
   and the CI job `sample-host` uses Munin in a tab of the sample host in a real browser. In
   Munin itself only the chat page and `chat-csp.caddy` change, in any order.
-- **D9** ([ADR 0017](adr/0017-product-name.md)): can run at any time. With default
-  settings the rendered prompts are byte-identical.
+- **D9** ([ADR 0017](adr/0017-product-name.md)): built on 2027-01-02 on the branch
+  `varghele/core-d9`, not merged and not live. Name, logo, colours and links are settings
+  ([PRODUCT-NAME.md](PRODUCT-NAME.md)), and no build is needed for a name. Without them prompts,
+  mails, sign-in and static pages are byte-identical. Visible either way: the lines about Munin's
+  origin in Settings, Credit. Deploy the retrieval image before or together with the persona files and
+  `faq.yml`, which hold a placeholder now; auth, gateway and Caddy in any order.
 
 ### Phase E: science becomes optional
 
@@ -560,6 +564,12 @@ needs a test model that calls tools; `stub_llm.py` returns canned text only. Sci
 moves into one file per side and stays off by default, as RELEASE-PLAN.md decided. The
 crawler reaches the container through the pipeline mount, not the image, so the mount
 goes too.
+
+- **E1 and E2**: built on 2027-01-02 on the branch `varghele/core-e12`, not merged and not
+  live. ADR 0015 ("As built") says what was decided on the way. With default settings prompts,
+  tools and routes are the same byte for byte. CI starts the sample edition and the sample host
+  without both packs. E1 already covers what E3 was meant to switch off; of E3 the Sci-Hub code
+  of the crawler, the build and the mount are left.
 
 ### Phase F: more formats, and files out
 

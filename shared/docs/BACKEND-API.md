@@ -162,6 +162,12 @@ responses built directly as JSON (the gateway-token 401, raw-mode
 "prompt is too long" 400, the vLLM-offline 503, the 403 of a blocked
 user, §4.28) carry the bare `{"error": {...}}` shape. Clients should read `body.detail ?? body`
 before looking for `error.message` (the backend tests do exactly this).
+
+A route of a pack this install does not have answers 404 with `"code": "pack_off"` and
+`"pack": "corpus"` beside the message. These are `/api/tags*`, `/api/embedding_map`,
+`/api/admin/ingest`, `/paper/*`, `/citations/*`, `/references/*`, `/author/*`, `/co-authors/*`,
+`/graph/stats` and `/search/*`.
+
 HTTP status
 codes follow the usual convention (400 / 401 / 404 / 413 / 500). Streaming
 errors come through the SSE stream as `event: error` instead of a HTTP
@@ -318,6 +324,7 @@ unauthenticated at `/api/system`; Caddy renders it into the docs pages as
 ```json
 {
   "munin_version": "1.1.0",
+  "packs": ["corpus", "science"],
   "backbone": {"slug": "sage-a1.5", "served_name": "sage-a1.5", "display": "Sage-A1.5",
                "developer": "...", "base": "...", "architecture": "...", "quantization": "...",
                "checkpoint": "cyankiwi/Sage-A1.5-AWQ-INT4", "revision": "<40-hex>",
@@ -343,6 +350,9 @@ unauthenticated at `/api/system`; Caddy renders it into the docs pages as
 
 `munin_version` is the release this backend runs (`retrieval/version.py`);
 between releases it ends in `-dev`.
+
+`packs` lists what this install has besides the general assistant (`MUNIN_PACKS`, ADR 0015):
+`corpus`, `science`, both or none. A backend from before 1.1.0 does not send it and has both.
 
 `backbone` is `{}` when no profile is active.
 

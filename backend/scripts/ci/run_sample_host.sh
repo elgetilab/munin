@@ -52,7 +52,7 @@ MUNIN_PUBLIC_URL=$ORIGIN/munin
 AUTH_SECRET_KEY=unused
 LLM_BASE_URL=http://stub-llm:8000
 LLM_MODEL_NAME=stub
-MUNIN_DISABLED_TOOLS=paper_search,get_citations,get_references,get_author_papers,get_paper_pdf,check_papers_availability,browse_tag_papers
+MUNIN_PACKS=none
 # Compose asks for these although neither service runs.
 NEO4J_PASSWORD=unused
 SEARXNG_SECRET=unused

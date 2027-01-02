@@ -78,7 +78,8 @@ DEFAULT_DELAY = 5
 
 # User agent for requests (polite crawling with contact email)
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL") or os.getenv("MUNIN_CONTACT_EMAIL") or "admin@example.com"
-USER_AGENT = f"MuninCrawler/1.0 (Research Cluster; mailto:{ADMIN_EMAIL})"
+BOT_NAME = os.getenv("MUNIN_BOT_NAME", "").strip() or "MuninCrawler"      # in the User-Agent
+USER_AGENT = f"{BOT_NAME}/1.0 (Research Cluster; mailto:{ADMIN_EMAIL})"
 
 # Sci-Hub mirrors (use responsibly, check legal status in your jurisdiction)
 # These domains change frequently - update as needed

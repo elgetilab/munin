@@ -10,6 +10,9 @@ Each tool has:
 import os
 
 import doc_index
+import pack_texts
+import packs
+import scihub
 import search_gather
 import site_config
 import skills
@@ -483,13 +486,8 @@ MCP_TOOLS = {
     },
     "get_paper_pdf": {
         "name": "get_paper_pdf",
-        # Sci-Hub is named only where the operator enabled it (SCIHUB_ENABLED);
-        # with it on, this is the text every published number used.
         "description": ("Check if a PDF is available for a paper and get the download URL. "
-                        "If not available, provides alternative sources like Sci-Hub."
-                        if site_config.SCIHUB_ENABLED else
-                        "Check if a PDF is available for a paper and get the download URL. "
-                        "If not available, suggests where to look for it."),
+                        + scihub.no_pdf_text()),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1035,7 +1033,7 @@ MCP_TOOLS = {
     "run_python": {
         "name": "run_python",
         "is_concurrency_safe": False,
-        "description": "Execute Python code in a sandboxed Jupyter kernel scoped to the current conversation. Use this whenever the user asks you to compute, plot, analyse data, generate a spreadsheet, or otherwise do something a Python script could do better than prose. IMPORTANT - the kernel is PERSISTENT and you should iterate incrementally: variables, imports and dataframes stay live between calls, so send only new or changed code. Once you have run something, use `edit_python` to change part of it rather than re-sending the whole script. Files written to the current working directory (also in subfolders) become artifacts the user can download, and matplotlib figures created with `plt.show()` or display() are auto-captured as PNG artifacts. Artifacts never change: saving a file under the same name again creates a new version with a new `external_url`, and earlier links keep the earlier bytes. Every saved or shown figure comes back with a `figure_summary` of what was actually drawn, including the size of the saved file. For a figure of a given physical size, set `figsize` in inches (mm / 25.4) with `layout=\"constrained\"` and do not save with `bbox_inches=\"tight\"`, which changes the page size. When changing a figure or file from an earlier turn, prefer `edit_python` with `file` over rewriting the script. Files the user attached are in `inputs/` (read-only); for one uploaded in an earlier chat pass `document_ids`. When mentioning a produced file in your prose, link to it using the `external_url` from the tool result; do NOT construct URLs yourself. The sandbox has no internet, no GPU, no host filesystem; pre-installed packages: labkit (Munin's tested lab helpers; use it for the curve fits, instrument files, Bruker NMR and group statistics it covers, scipy for anything else: `labkit.fit(\"one_phase_decay\", x, y)` with Prism's parameter names and CIs, `labkit.read`, `labkit.nmr`, `labkit.stats`; `labkit.guide()` lists the API), numpy, scipy, pandas, matplotlib, seaborn, scikit-learn, sympy, networkx, openpyxl, Pillow, pyyaml, requests, lmfit, statsmodels, pingouin, scikit-posthocs, lifelines, nmrglue, pynmrstar, xlrd, tifffile, gemmi, biopython, freesasa, brokenaxes. Resource caps: 30 s default wall clock, 2 GB memory, 100 MB max file size. Do NOT call this tool for trivial arithmetic - use `calculate` instead.",
+        "description": "Execute Python code in a sandboxed Jupyter kernel scoped to the current conversation. Use this whenever the user asks you to compute, plot, analyse data, generate a spreadsheet, or otherwise do something a Python script could do better than prose. IMPORTANT - the kernel is PERSISTENT and you should iterate incrementally: variables, imports and dataframes stay live between calls, so send only new or changed code. Once you have run something, use `edit_python` to change part of it rather than re-sending the whole script. Files written to the current working directory (also in subfolders) become artifacts the user can download, and matplotlib figures created with `plt.show()` or display() are auto-captured as PNG artifacts. Artifacts never change: saving a file under the same name again creates a new version with a new `external_url`, and earlier links keep the earlier bytes. Every saved or shown figure comes back with a `figure_summary` of what was actually drawn, including the size of the saved file. For a figure of a given physical size, set `figsize` in inches (mm / 25.4) with `layout=\"constrained\"` and do not save with `bbox_inches=\"tight\"`, which changes the page size. When changing a figure or file from an earlier turn, prefer `edit_python` with `file` over rewriting the script. Files the user attached are in `inputs/` (read-only); for one uploaded in an earlier chat pass `document_ids`. When mentioning a produced file in your prose, link to it using the `external_url` from the tool result; do NOT construct URLs yourself. The sandbox has no internet, no GPU, no host filesystem; pre-installed packages: labkit (" + site_config.PRODUCT_NAME + "'s tested lab helpers; use it for the curve fits, instrument files, Bruker NMR and group statistics it covers, scipy for anything else: `labkit.fit(\"one_phase_decay\", x, y)` with Prism's parameter names and CIs, `labkit.read`, `labkit.nmr`, `labkit.stats`; `labkit.guide()` lists the API), numpy, scipy, pandas, matplotlib, seaborn, scikit-learn, sympy, networkx, openpyxl, Pillow, pyyaml, requests, lmfit, statsmodels, pingouin, scikit-posthocs, lifelines, nmrglue, pynmrstar, xlrd, tifffile, gemmi, biopython, freesasa, brokenaxes. Resource caps: 30 s default wall clock, 2 GB memory, 100 MB max file size. Do NOT call this tool for trivial arithmetic - use `calculate` instead.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1278,7 +1276,7 @@ MCP_TOOLS = {
     },
     "faq": {
         "name": "faq",
-        "description": "Look up admin-curated answers to user-facing how-to questions. Use this ONLY when the user asks how the Munin interface works ('how do I upload a document?', 'what is incognito mode?', 'what's the difference between the personas?', 'how do I start a project?'). Do NOT use it for research questions - those go through search / paper_search / web_search / source / etc. The list of available topic ids is in the === CAPABILITIES === block of your system prompt under 'FAQ topics'. Three call modes: (1) faq(topic='upload_documents') returns the full answer for one topic; (2) faq(search='upload') does substring matching and returns a list of previews; (3) faq() with no arguments returns the table of contents (all topics with their questions, no answer bodies). Start with mode (1) when you know the exact topic; fall back to (2) or (3) when you don't.",
+        "description": "Look up admin-curated answers to user-facing how-to questions. Use this ONLY when the user asks how the " + site_config.PRODUCT_NAME + " interface works ('how do I upload a document?', 'what is incognito mode?', 'what's the difference between the personas?', 'how do I start a project?'). Do NOT use it for research questions - those go through search / paper_search / web_search / source / etc. The list of available topic ids is in the === CAPABILITIES === block of your system prompt under 'FAQ topics'. Three call modes: (1) faq(topic='upload_documents') returns the full answer for one topic; (2) faq(search='upload') does substring matching and returns a list of previews; (3) faq() with no arguments returns the table of contents (all topics with their questions, no answer bodies). Start with mode (1) when you know the exact topic; fall back to (2) or (3) when you don't.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1477,11 +1475,20 @@ if doc_index.chosen()[0].keywords:
     MCP_TOOLS["search_user_docs"]["description"] = MCP_TOOLS["search_user_docs"]["description"].replace(
         "semantic search over BGE-base embeddings", "search by meaning and by exact words")
 
-# MUNIN_DISABLED_TOOLS removes tools a deployment cannot serve (no corpus, no
-# LaTeX), so the model is not offered them and tool_search cannot find them.
+# MUNIN_DISABLED_TOOLS removes single tools a deployment cannot serve (no LaTeX), a pack
+# that is off all of its own, so the model is not offered them and tool_search cannot
+# find them.
 DISABLED_TOOLS = frozenset(
     name.strip() for name in os.getenv("MUNIN_DISABLED_TOOLS", "").split(",") if name.strip()
-)
+) | packs.tools_off()
 CORE_TOOLS = CORE_TOOLS - DISABLED_TOOLS
 for _name in DISABLED_TOOLS:
     MCP_TOOLS.pop(_name, None)
+
+# What is left must not point to what is not there. Nothing changes with both packs on.
+# In place, because other modules hold these dicts.
+MCP_TOOLS.update(pack_texts.fit_all(MCP_TOOLS))
+MODEL_NOTES.update(pack_texts.fit_all(MODEL_NOTES))
+if not packs.active() and "source" in MCP_TOOLS:    # compare takes DOIs only
+    MCP_TOOLS["source"]["inputSchema"]["properties"]["mode"]["enum"].remove("compare")
+GUIDE_TOOL = MCP_TOOLS.get("guide", GUIDE_TOOL)

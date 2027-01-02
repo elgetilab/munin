@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import main  # noqa: E402
+import corpus_routes  # noqa: E402
 
 CASES = {
     "doi_10.1038_nature12373.pdf": "10.1038/nature12373",
@@ -31,7 +31,7 @@ CASES = {
 
 failed = 0
 for name, want in CASES.items():
-    got = main._doi_from_upload_filename(name)
+    got = corpus_routes._doi_from_upload_filename(name)
     ok = got == want
     failed += not ok
     print(f"[{'PASS' if ok else 'FAIL'}] {name!r} -> {got!r}")

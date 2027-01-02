@@ -25,6 +25,7 @@ compose file and redeploying.
 | `QDRANT_HOST` / `QDRANT_PORT` | `qdrant` / `6333` | `database.py` |
 | `NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD` | service name / `neo4j` / from env | `database.py` |
 | `SEARXNG_URL` | `http://searxng:8080` | `database.py` |
+| `MUNIN_PACKS` | `corpus,science`; set but empty switches both off | `packs.py` |
 | `SPECTER_MODEL_PATH` / `BGE_MODEL_PATH` / `BGE_LARGE_MODEL_PATH` | `/models/*` | `database.py` |
 | `PAPER_ENCODER` | `bge-large` | `database.py` (paired, see below) |
 | `PAPERS_COLLECTION` | `papers_bge` | `database.py` (paired, see below) |
@@ -53,6 +54,8 @@ compose file and redeploying.
 | `MUNIN_PUBLIC_URL` | `https://search.${MUNIN_DOMAIN}` | `site_config.py`: report + paper links (added 2026-08) |
 | `MUNIN_CONTACT_EMAIL` | empty | `site_config.py`: the mailto Crossref, NCBI and Unpaywall ask for; left out of requests when empty, never invented |
 | `MUNIN_CLUSTER_NAME` | empty, which the code turns into "your group's research cluster" | `site_config.py` / `personas.py`: how the system prompt names the cluster |
+| `MUNIN_PRODUCT_NAME` | empty: Munin | `product.py`: the assistant's name in prompts, tool descriptions and sentences ([PRODUCT-NAME.md](../../docs/PRODUCT-NAME.md)) |
+| `MUNIN_BOT_NAME` | empty: MuninBot | `site_config.py`: the name in the User-Agent |
 | `SCIHUB_ENABLED` | `0` | `site_config.py`: when set, paper tools also offer a Sci-Hub link for a PDF not in the corpus. Off by default; whether to enable it is the operator's call |
 | `MUNIN_GATEWAY_TOKEN` | empty | `gateway_token_guard.py`: when set, a request carrying a forwarded identity header must also carry this token; empty trusts identity headers as before |
 

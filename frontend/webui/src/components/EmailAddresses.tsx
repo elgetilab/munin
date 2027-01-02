@@ -8,6 +8,7 @@ import {
   requestEmailCode,
   type MyEmails,
 } from '../lib/api';
+import { PRODUCT } from '../lib/product';
 
 const inputClass =
   'flex-1 min-w-0 px-3 py-2 bg-bg-tertiary border border-border rounded-lg text-sm text-text-primary placeholder-text-secondary outline-none focus:border-text-secondary transition-colors';
@@ -112,7 +113,7 @@ export function EmailAddresses({ fallbackEmail }: { fallbackEmail: string }) {
     <div className="mb-8">
       <p className="text-sm text-text-secondary mb-1">Email addresses</p>
       <p className="text-[11px] text-text-secondary mb-3">
-        Sign in with any of these; they all open the same account. Mail from Munin goes to the primary one.
+        Sign in with any of these; they all open the same account. Mail from {PRODUCT} goes to the primary one.
       </p>
       <ul className="space-y-1.5 mb-3">
         {data.emails.map(e => (

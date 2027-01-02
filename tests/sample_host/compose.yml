@@ -17,8 +17,7 @@ services:
     extra_hosts: !reset []
     depends_on: !override [qdrant, stub-llm]
     environment:
-      MUNIN_CORPUS: "0"      # no Neo4j and no papers here
-      NEO4J_PASSWORD: ""
+      NEO4J_PASSWORD: ""     # no Neo4j and no papers here, see MUNIN_PACKS
       HF_HUB_OFFLINE: "1"    # no model weights: the router uses its fallback
 
   api-gateway:

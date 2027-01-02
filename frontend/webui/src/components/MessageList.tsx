@@ -18,6 +18,7 @@ import { UserMessage } from './UserMessage';
 import { ModeLabel } from './ModeChip';
 import { canResend, isResultMessage } from '../lib/resend';
 import { useChatStore } from '../stores/chatStore';
+import { PRODUCT } from '../lib/product';
 
 interface RetryingState {
   attempt: number;
@@ -294,7 +295,7 @@ export function MessageList({ messages, streaming, onSendClarification, onDismis
               >
                 <span className="inline-block w-2 h-2 rounded-full bg-warning animate-pulse" />
                 <span>
-                  Munin is having trouble reaching the model. Retrying
+                  {PRODUCT} is having trouble reaching the model. Retrying
                   {` (${streaming.retrying.attempt} of ${streaming.retrying.maxAttempts})`}…
                 </span>
               </div>
@@ -388,7 +389,7 @@ function MessageBubble({ message, conversationId, actionsBusy, onSendClarificati
     const tools = [...new Set(message.tool_calls?.map(c => c.name))];
     return (
       <p data-testid="action-result-message" className="text-xs text-text-secondary wrap-anywhere">
-        Munin was told the outcome: {tools.join(', ')}
+        {PRODUCT} was told the outcome: {tools.join(', ')}
       </p>
     );
   }
@@ -431,7 +432,7 @@ function MessageBubble({ message, conversationId, actionsBusy, onSendClarificati
           "keep going" (rpt_20260702). */}
       {message.paused_at_budget && onContinue && (
         <div className="mt-2 flex items-center gap-2 text-sm text-text-secondary">
-          <span>Munin paused after using its allowance of tools for this answer.</span>
+          <span>{PRODUCT} paused after using its allowance of tools for this answer.</span>
           <button
             type="button"
             onClick={onContinue}

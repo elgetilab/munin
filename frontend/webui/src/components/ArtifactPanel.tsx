@@ -24,6 +24,7 @@ import { PanZoom } from './PanZoom';
 import { Dialog } from './ui/Dialog';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { CloseIcon } from './ui/icons';
+import { PRODUCT } from '../lib/product';
 
 // P2 #26 commit 2: onClose / selectedArtifactId / onSelectArtifact
 // dropped from props — all three are pulled directly from uiStore.
@@ -529,7 +530,7 @@ export function ArtifactPanel({ artifacts, conversationId }: ArtifactPanelProps)
         <div className="flex-1 overflow-y-auto">
           {artifacts.length === 0 ? (
             <div className="px-4 py-8 text-center text-text-secondary text-sm">
-              No artifacts yet. Reports, code and figures Munin creates in this chat appear here.
+              No artifacts yet. Reports, code and figures {PRODUCT} creates in this chat appear here.
             </div>
           ) : (
             <div className="py-1">

@@ -80,6 +80,7 @@ LOGS_DIR = PAPERS_DIR / "logs"
 
 # User agent email for API requests
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL") or os.getenv("MUNIN_CONTACT_EMAIL") or "admin@example.com"
+BOT_NAME = os.getenv("MUNIN_BOT_NAME", "").strip() or "MuninCleanup"      # in the User-Agent
 
 QDRANT_HOST = os.getenv("QDRANT_HOST", "localhost")
 QDRANT_PORT = int(os.getenv("QDRANT_PORT", "6333"))
@@ -552,7 +553,7 @@ def fetch_openalex_metadata(doi: str) -> Optional[Dict]:
     try:
         url = f"https://api.openalex.org/works/https://doi.org/{doi}"
         params = {"api_key": api_key} if api_key else {}
-        headers = {"User-Agent": f"MuninCleanup/1.0 (mailto:{ADMIN_EMAIL})"}
+        headers = {"User-Agent": f"{BOT_NAME}/1.0 (mailto:{ADMIN_EMAIL})"}
         response = requests.get(url, params=params, headers=headers, timeout=15)
         if response.status_code == 200:
             return response.json()
@@ -662,7 +663,7 @@ class MultiSourceMetadataFetcher:
         try:
             url = f"https://api.openalex.org/works/https://doi.org/{doi}"
             params = {"api_key": self.openalex_api_key} if self.openalex_api_key else {}
-            headers = {"User-Agent": f"MuninCleanup/1.0 (mailto:{self.admin_email})"}
+            headers = {"User-Agent": f"{BOT_NAME}/1.0 (mailto:{self.admin_email})"}
             response = requests.get(url, params=params, headers=headers, timeout=15)
 
             time.sleep(OPENALEX_DELAY)
@@ -770,7 +771,7 @@ class MultiSourceMetadataFetcher:
 
         try:
             url = f"https://api.crossref.org/works/{doi}"
-            headers = {"User-Agent": f"MuninCleanup/1.0 (mailto:{self.admin_email})"}
+            headers = {"User-Agent": f"{BOT_NAME}/1.0 (mailto:{self.admin_email})"}
             response = requests.get(url, headers=headers, timeout=15)
 
             time.sleep(CROSSREF_DELAY)

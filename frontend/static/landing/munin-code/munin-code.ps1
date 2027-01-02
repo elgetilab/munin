@@ -1,8 +1,10 @@
-# munin-code-launcher
+﻿# munin-code-launcher
 # Munin Code launcher helper for Windows. Munin Code is Qwen Code (Apache-2.0,
-# https://github.com/QwenLM/qwen-code), unmodified, configured for Munin.
+# https://github.com/QwenLM/qwen-code), unmodified, configured for {{$name := env "MUNIN_PRODUCT_NAME" | trim | default "Munin"}}{{$name}}.
 # Installed as %USERPROFILE%\.munin-code\launcher\munin-code.ps1 and called by
 # bin\munin-code.cmd. Works on Windows PowerShell 5.1 and PowerShell 7.
+# This file begins with a byte order mark. Without it 5.1 does not read it as UTF-8,
+# and letters of the name can turn into quotes.
 #
 #   update [--force]   install the newest approved version now
 #   version            show the installed version
@@ -93,7 +95,7 @@ function Update-Settings([string]$Node, [string]$Tmp, $s) {
     $base = Get-Base $s
     $canon = Join-Path $Tmp 'settings.json'
     try { Get-Web "$base/munin-code/settings.json" $canon 60 } catch {
-        [Console]::Error.WriteLine("munin-code: Could not download the Munin settings from $base.")
+        [Console]::Error.WriteLine("munin-code: Could not download the {{$name}} settings from $base.")
         return $false
     }
     $homeDir = Join-Path $Root 'home'
@@ -124,7 +126,7 @@ fs.writeFileSync(out, JSON.stringify(merge(u, c), null, 2) + "\n");
         $ok = ($LASTEXITCODE -eq 0) -and (Test-Path -LiteralPath $out)
     } catch { $ok = $false }
     if (-not $ok) {
-        [Console]::Error.WriteLine('munin-code: The Munin settings could not be applied.')
+        [Console]::Error.WriteLine('munin-code: The {{$name}} settings could not be applied.')
         return $false
     }
     Move-Item -LiteralPath $out -Destination $target -Force
@@ -157,7 +159,7 @@ function Install-Latest($s, [bool]$Force) {
             $code = 0
             if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
             if ($code -eq 404) { Fail 'No Munin Code version is available yet. Please try again later.' }
-            if ($code -gt 0) { Fail "The Munin server answered with an error (HTTP $code). Please try again in a few minutes." }
+            if ($code -gt 0) { Fail "The {{$name}} server answered with an error (HTTP $code). Please try again in a few minutes." }
             Fail "Could not reach $base. Check your internet connection and try again."
         }
         $ver = [string]$latest.version
@@ -184,7 +186,7 @@ function Install-Latest($s, [bool]$Force) {
             }
             $got = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($got -ne $sha) {
-                Fail 'The download is damaged (checksum mismatch). Nothing was changed. Please try again; if this keeps happening, tell your Munin admin.'
+                Fail 'The download is damaged (checksum mismatch). Nothing was changed. Please try again; if this keeps happening, tell your {{$name}} admin.'
             }
             Say 'Checksum OK. Unpacking...'
             $x = Join-Path $tmp 'x'
@@ -316,9 +318,9 @@ function Invoke-Uninstall([string[]]$Rest) {
     }
     Say 'Munin Code was removed from this computer.'
     if ($s['key_name']) {
-        Say "Its API key `"$($s['key_name'])`" still works until you revoke it in Munin > Settings > API & tools > Your keys."
+        Say "Its API key `"$($s['key_name'])`" still works until you revoke it in {{$name}} > Settings > API & tools > Your keys."
     } else {
-        Say 'Its API key still works until you revoke it in Munin > Settings > API & tools > Your keys.'
+        Say 'Its API key still works until you revoke it in {{$name}} > Settings > API & tools > Your keys.'
     }
 }
 
@@ -330,7 +332,7 @@ if ($args.Count -gt 1) { $rest = @($args[1..($args.Count - 1)] | ForEach-Object 
 switch ($cmd) {
     'update' {
         if (-not (Test-Path -LiteralPath $StatePath)) {
-            Fail 'Munin Code is not installed. Get the install command in Munin > Settings > Munin Code.'
+            Fail 'Munin Code is not installed. Get the install command in {{$name}} > Settings > Munin Code.'
         }
         $s = Install-Latest (Get-State) ($rest -contains '--force')
         $tmp = New-TempDir

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import action_store
 import provenance
 import tool_traits
+from site_config import PRODUCT_NAME
 
 from .context import current_action_scope, current_egress
 
@@ -92,7 +93,7 @@ async def hold(tool: str, arguments: dict) -> dict:
 async def _hold(tool: str, arguments: dict) -> dict:
     scope = current_action_scope.get()
     if scope is None or not scope.user_key or not scope.conversation_id:
-        raise Refused("It changes something outside Munin and needs the user's approval, which "
+        raise Refused(f"It changes something outside {PRODUCT_NAME} and needs the user's approval, which "
                       "is only possible in a saved chat.")
     if current_egress.get() != provenance.EGRESS_FULL:
         raise Refused("This chat may not reach outside systems.")

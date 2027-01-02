@@ -206,7 +206,7 @@ def _check_modes(root: str, files: list, scratch: str) -> None:
         page = {v["target"]: v.get("read_only") for v in
                 cfg["services"].get("api-gateway", {}).get("volumes", []) if v["target"].startswith("/srv/")}
         check(f"{name}: the gateway has the page's files only in embedded mode",
-              page == (dict.fromkeys(("/srv/munin/chat", "/srv/munin/shared", "/srv/munin/caddy"), True)
+              page == (dict.fromkeys(("/srv/munin/chat", "/srv/munin/shared", "/srv/munin/brand", "/srv/munin/caddy"), True)
                        if name == "embedded" else {}), str(page))
         if name == "embedded":
             gw, ret = (cfg["services"][s]["environment"] for s in ("api-gateway", "retrieval"))

@@ -26,6 +26,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
 
 from api_access import _err
+from product import PRODUCT, Product, head_html
 
 log = logging.getLogger("api-gateway.host-page")
 
@@ -34,7 +35,8 @@ ROOT = Path("/srv/munin")
 
 # What is a file, and what is an address of the page. Nothing else is answered
 # here, so an unknown address can never turn into the page.
-FILES = {"assets": "chat/assets", "vad": "chat/vad", "icons": "chat/icons", "demo": "chat/demo", "shared": "shared"}
+FILES = {"assets": "chat/assets", "vad": "chat/vad", "icons": "chat/icons", "demo": "chat/demo", "shared": "shared",
+         "brand": "brand"}
 PAGES = ("c", "knowledge", "compute", "jobs")      # and what is below; also "/" and "/demo"
 READ = ("GET", "HEAD")
 
@@ -74,6 +76,8 @@ def find_file(name: str, rest: str) -> tuple[Path, os.stat_result] | None:
     """The file with this address. None for everything that is not a plain file in its folder."""
     parts = rest.split("/")
     if any(not p or p.startswith(".") or "\\" in p for p in parts):
+        return None
+    if name == "brand" and rest != PRODUCT.logo:    # the folder is the operator's, one file is public
         return None
     top, _, below = FILES[name].partition("/")
     try:
@@ -122,6 +126,24 @@ def page_under(base: str, html: str) -> str:
             .replace(EMBEDDED_META, EMBEDDED_META.replace('"0"', '"1"')))
 
 
+def page_named(product: Product, base: str, html: str) -> str:
+    """The page with this installation's name, colours, logo and links, as webui/publish.sh
+    writes them. It may have been there already, so the result is the same twice."""
+    if product == Product():
+        return html
+    values = {"product": product.name, "logo": product.logo, "contact": product.contact_url,
+              "imprint": product.imprint_url, "privacy": product.privacy_url}
+    for name, value in values.items():
+        html, n = re.subn(rf'(<meta name="munin-{name}" content=")[^"]*(">)', lambda m: m[1] + escape(value) + m[2], html)
+        if n != 1:
+            raise ValueError("index.html is from an older Munin. Build the page again (webui-build).")
+    html = re.sub(r"<title>[^<]*</title>", lambda m: f"<title>Chat - {escape(product.name)}</title>", html, count=1)
+    if product.logo:
+        html = re.sub(r'(<link rel="(?:icon|apple-touch-icon)")[^>]*>', lambda m: f'{m[1]} href="{base}brand/{product.logo}">', html)
+    html = re.sub(r"<!--brand-->.*?<!--/brand-->", "", html)
+    return html.replace("</head>", f"<!--brand-->{head_html(product, base)}<!--/brand--></head>", 1)
+
+
 def page_policy(origins, caddy: str) -> str:
     """The policy of caddy/chat-csp.caddy, without the login's address, for a page in the host's frame."""
     found = re.findall(r'^header Content-Security-Policy "([^"]+)"$', caddy, re.M)
@@ -138,7 +160,7 @@ def page_policy(origins, caddy: str) -> str:
 def _not_built(e: Exception) -> JSONResponse:
     log.warning("the page cannot be shown: %s: %s. webui-build makes it; that needs webui in COMPOSE_PROFILES (.env).",
                 type(e).__name__, e)
-    r = _err(503, "page_not_ready", "Munin's page is not ready yet. Try again in a few minutes.")
+    r = _err(503, "page_not_ready", f"{PRODUCT.name}'s page is not ready yet. Try again in a few minutes.")
     r.headers["Retry-After"] = "30"
     return r
 
@@ -150,10 +172,11 @@ def _sentence(body: bytes) -> bytes:
     try:
         text = str(json.loads(body)["error"]["message"])
     except (ValueError, KeyError, TypeError):
-        text = "Munin cannot be opened right now. Try again in a moment."
+        text = f"{PRODUCT.name} cannot be opened right now. Try again in a moment."
     return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<meta name="color-scheme" content="light dark"><title>Munin</title></head>'
+            '<meta name="color-scheme" content="light dark">'
+            f"<title>{escape(PRODUCT.name)}</title></head>"
             f"<body><p>{escape(text)}</p></body></html>\n").encode()
 
 
@@ -204,7 +227,7 @@ class PageHeaders:
             # Starlette's own answer to this is made outside this layer.
             if not started:
                 own.clear()
-                await _err(500, "internal_error", "Something went wrong in Munin.")(scope, receive, out)
+                await _err(500, "internal_error", f"Something went wrong in {PRODUCT.name}.")(scope, receive, out)
             raise
 
 
@@ -213,7 +236,7 @@ class PageHeaders:
 def register(app: FastAPI, settings) -> None:
     """Call after HostLogin was added: the layer added last is the outermost one."""
     app.add_middleware(PageHeaders)
-    index = Watched(ROOT / "chat/index.html", lambda text: page_under(settings.base, text))
+    index = Watched(ROOT / "chat/index.html", lambda text: page_named(PRODUCT, settings.base, page_under(settings.base, text)))
     policy = Watched(ROOT / "caddy/chat-csp.caddy", lambda text: page_policy(settings.origins, text))
     compare = StaticFiles(directory=ROOT, check_dir=False)      # for its rule on If-None-Match
 

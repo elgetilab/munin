@@ -1,0 +1,17 @@
+/* An installation's own accent colours (docs/PRODUCT-NAME.md). Only loaded when they are
+   set; the page then defines --brand-dark and --brand-light. The names below are those of
+   style.css, site.css and the chat's index.css, each in the theme it is for. */
+:root { --brand: var(--brand-dark); --brand-far: #ffffff; }
+:root[data-theme="light"] { --brand: var(--brand-light); --brand-far: #000000; }
+:root, :root[data-theme="light"] {
+    --accent: var(--brand);
+    --accent-hover: color-mix(in srgb, var(--brand) 80%, var(--brand-far));
+    --focus-ring: var(--brand);
+    --color-accent: var(--accent);
+    --color-accent-hover: var(--accent-hover);
+    --color-focus-ring: var(--brand);
+    --brass: var(--brand);
+    --brass-2: var(--accent-hover);
+    --brass-soft: color-mix(in srgb, var(--brand) 12%, transparent);
+    --glow: color-mix(in srgb, var(--brand) 7%, transparent);
+}

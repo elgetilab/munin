@@ -26,7 +26,7 @@ record is not rewritten. A later one replaces it.
 | [0014](0014-document-access.md) | Rights live in SQL, with a copy in the search index | C1, C5, D4, D5 | accepted |
 | [0015](0015-packs.md) | Two packs, corpus and science, on the internal registry | E1 to E7 | proposed |
 | [0016](0016-embedded-mode.md) | The host proxies one path to the gateway | D6 to D8 | proposed |
-| [0017](0017-product-name.md) | Name set at run time, except in the chat bundle | D9 | proposed |
+| [0017](0017-product-name.md) | Name set at run time | D9 | proposed |
 | [0018](0018-office-output.md) | Check Office files with LibreOffice, deliver the original | F3, F4 | proposed |
 | [0019](0019-connectors.md) | Connectors are workers that hand files to retrieval | G1 to G3 | proposed |
 | [0020](0020-extension-credentials.md) | The browser extension uses scoped, expiring keys | G5, G6 | proposed |

@@ -34,6 +34,7 @@ from mcp.context import (
 from mcp.executor import _VALIDATORS
 from mcp.schemas import DISABLED_TOOLS
 from metrics import observe_tool
+from site_config import PRODUCT_NAME
 from tool_result import cap_stored_result
 
 logger = logging.getLogger(__name__)
@@ -92,7 +93,7 @@ async def approve(row: dict) -> None:
     if is_busy(*key):
         raise CannotApprove("action_running", "Another action of this chat is still running.")
     if row["conversation_id"] in stream_registry.registry.in_flight_conversation_ids(row["user_email"]):
-        raise CannotApprove("turn_running", "Munin is still answering in this chat.")
+        raise CannotApprove("turn_running", f"{PRODUCT_NAME} is still answering in this chat.")
     _busy[key] += 1
     try:
         traits = tool_traits.get(row["tool"])
@@ -165,7 +166,7 @@ async def _run(row: dict) -> None:
         return
     except Exception:
         logger.exception("action %s could not be prepared", row["id"])
-        await _finish(row, "failed", error="It was not run: Munin could not prepare it.")
+        await _finish(row, "failed", error=f"It was not run: {PRODUCT_NAME} could not prepare it.")
         return
 
     traits = tool_traits.get(row["tool"])

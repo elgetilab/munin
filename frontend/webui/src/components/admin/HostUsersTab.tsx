@@ -9,6 +9,7 @@ import { BlockedMark } from './BlockedMark';
 import { SECONDARY_BUTTON } from './formControls';
 import { describePerson, type People } from './people';
 import { useUserBlocks } from './useUserBlocks';
+import { PRODUCT } from '../../lib/product';
 
 const PAGE = 100;
 
@@ -34,7 +35,7 @@ export function HostUsersTab({ people }: { people: People }) {
   const blockOf = (u: HostUser): UserBlock | undefined => {
     const block = blocks ? blocks[u.key] : u.blocked ? { blocked: true, reason: null, by: null, at: null } : undefined;
     if (!block?.by) return block;
-    return { ...block, by: block.by === 'host' ? 'the application Munin is part of' : describePerson(people, block.by, block.by).name };
+    return { ...block, by: block.by === 'host' ? `the application ${PRODUCT} is part of` : describePerson(people, block.by, block.by).name };
   };
   const q = query.trim().toLowerCase();
   const found = q ? users.filter(u => [u.name, u.email ?? '', ...u.groups].some(t => t.toLowerCase().includes(q))) : users;
@@ -46,7 +47,7 @@ export function HostUsersTab({ people }: { people: People }) {
         <ErrorNotice message={`Could not load who is blocked, so the list may not show it: ${blocksError}`} onRetry={() => setBlocksRead(n => n + 1)} />
       )}
       <p className="text-xs text-text-secondary">
-        People, groups and admin rights come from the application that Munin is part of, and are changed there.
+        People, groups and admin rights come from the application that {PRODUCT} is part of, and are changed there.
       </p>
       <div className="flex items-center gap-2">
         <input

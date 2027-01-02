@@ -152,6 +152,9 @@ test_search_replace_edits.py             hermetic
 test_self_description.py                 hermetic
 test_show_protein.py                     hermetic
 test_site_config.py                      hermetic  pytest
+test_packs.py                            hermetic        pytest
+test_paper_routes.py                     hermetic        pytest
+test_product_name.py                     hermetic  pytest
 test_source_evidence.py                  hermetic,live
 test_source_robustness.py                hermetic
 test_stop_hook_event_order.py            hermetic

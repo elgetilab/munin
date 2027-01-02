@@ -30,6 +30,7 @@ import os
 import re
 from typing import Any, Optional
 
+import packs
 import provenance as P
 from agent_trace import AgentTrace
 
@@ -396,6 +397,16 @@ def fill_search_query(arguments: dict) -> dict:
     return {**arguments, "query": extra[0]}
 
 
+def _not_searched() -> Optional[str]:
+    """One sentence on what this installation cannot search, None with every pack."""
+    missing = [what for pack, what in (("corpus", "no paper corpus"),
+                                       ("science", "no Semantic Scholar search"))
+               if not packs.on(pack)]
+    if not missing:
+        return None
+    return f"This installation has {' and '.join(missing)}; that is not a gap in the evidence."
+
+
 def _wants_answer(query: str) -> bool:
     q = (query or "").strip()
     if not q:
@@ -441,13 +452,16 @@ async def search(query: str, filters: Optional[dict] = None,
     filters = filters or {}
     year = filters.get("year", "")
     tags = filters.get("tags")  # None -> inherits current_query_tags ContextVar
+    has_corpus = packs.on("corpus")
+    if not has_corpus:
+        tags = None     # a scope of nothing must not keep the search off the web
 
     tr = AgentTrace("search", query=query, depth=depth)
 
     # Which tiers fan out is an egress decision, not the model's.
-    do_oa = P.may_fetch(P.NET_SCHOLARLY_API)
+    do_oa = packs.on("science") and P.may_fetch(P.NET_SCHOLARLY_API)
     do_web = depth == "deep" and P.may_fetch(P.NET_WEB)
-    tr.decide("tier fan-out", corpus=True, oa=do_oa, web=do_web,
+    tr.decide("tier fan-out", corpus=has_corpus, oa=do_oa, web=do_web,
               egress=P.get_egress())
 
     # Expand ONCE here and hand the same variant list to every tier. Passing
@@ -475,7 +489,8 @@ async def search(query: str, filters: Optional[dict] = None,
     # `/group` tag is a statement about WHERE the answer should be, so quietly
     # substituting open-web results when the corpus misses hides the finding
     # that the data is not in the corpus (operator decision, 2026-08-27).
-    corpus_res_raw = await paper_search(queries=variants, top_k=top_k, tags=tags)
+    corpus_res_raw = (await paper_search(queries=variants, top_k=top_k, tags=tags)
+                      if has_corpus else {})
     corpus_res = corpus_res_raw if not isinstance(corpus_res_raw, Exception) else {}
     corpus_hits = _norm_corpus((corpus_res or {}).get("results", []))
 
@@ -563,7 +578,12 @@ async def search(query: str, filters: Optional[dict] = None,
             coverage_note += (" The answer may be outside your current scope - "
                               "widen it to search the whole consortium corpus.")
 
+    if missing := _not_searched():
+        coverage_note = f"{coverage_note} {missing}" if coverage_note else missing
+
     scholarly = [h for h in ranked if h["source_type"] in (TIER_CORPUS, TIER_OA)]
+    if not packs.active():
+        scholarly = ranked      # the web is all there is, so it is what can be thin
     # thin_evidence used to be a bare COUNT (`len(scholarly) < 3`), which made it
     # assert "evidence is fine" whenever enough rows came back, regardless of
     # whether any of them were on topic. On the iLOV reproducer it reported
@@ -601,7 +621,7 @@ async def search(query: str, filters: Optional[dict] = None,
     # the model was hand-rolling with 11-14 web_fetch/source calls per turn.
     # One extra LLM call (the batched passage judge), not one per document.
     evidence: list[dict] = []
-    if _wants_answer(query):
+    if has_corpus and _wants_answer(query):     # the passages are the corpus's
         try:
             from mcp.tools.source import source as _src
             ev = await _src(refs=[], mode="evidence", question=query)

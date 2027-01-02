@@ -4,6 +4,7 @@ import { approvePlan, rejectPlan, editPlan } from '../lib/api';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { BTN_PRIMARY, BTN_SECONDARY, BTN_QUIET, ICON } from './ui/cardButton';
 import { SpinnerIcon } from './ui/icons';
+import { PRODUCT } from '../lib/product';
 
 /**
  * Inline plan card (P2 #24).
@@ -340,7 +341,7 @@ export function PlanCard({
       {autoMode && !editing && canAct && (
         <div className="mt-2 pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px]">
           <span className="text-text-tertiary">
-            Munin will carry on without asking before each step.
+            {PRODUCT} will carry on without asking before each step.
           </span>
           <button
             type="button"
@@ -358,7 +359,7 @@ export function PlanCard({
       {outcome && outcome !== 'auto' && !editing && (
         <div role="status" className="mt-2 pt-2 border-t border-border text-[12px] text-text-secondary">
           {outcome === 'approved' && 'Approved'}
-          {outcome === 'rejected' && 'Rejected. Tell Munin what to change.'}
+          {outcome === 'rejected' && `Rejected. Tell ${PRODUCT} what to change.`}
           {outcome === 'revoked' && 'Asking before each step that needs approval.'}
         </div>
       )}

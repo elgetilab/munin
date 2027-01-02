@@ -23,6 +23,14 @@ const SUMMARY = {
 };
 
 describe('CreditMunin', () => {
+  it('always says what it is based on, the licence, the source and the paper', () => {
+    render(<CreditMunin />);
+    const about = screen.getByRole('region', { name: 'About Munin' });
+    expect(about).toHaveTextContent('Based on Munin, free software under the Apache License 2.0.');
+    expect(screen.getByRole('link', { name: 'github.com/elgetilab/munin' })).toHaveAttribute('href', 'https://github.com/elgetilab/munin');
+    expect(screen.getByRole('link', { name: 'arXiv:2610.23480' })).toHaveAttribute('href', 'https://arxiv.org/abs/2610.23480');
+  });
+
   it('loads usage for the chosen dates and shows each model with its statement', async () => {
     let asked = '';
     server.use(http.get('/api/usage/me/summary', ({ request }) => {

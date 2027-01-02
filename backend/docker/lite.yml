@@ -26,8 +26,11 @@ services:
       - llm-claude
     environment:
       - MUNIN_CORPUS=0
-      # Setting it replaces this list, so repeat these names and add yours.
-      - MUNIN_DISABLED_TOOLS=${MUNIN_DISABLED_TOOLS:-paper_search,get_citations,get_references,get_author_papers,get_paper_pdf,check_papers_availability,browse_tag_papers,compile_latex}
+      # Literature tools without a corpus. MUNIN_PACKS=none switches them off too.
+      - MUNIN_PACKS=${MUNIN_PACKS-science}
+      # The small sandbox has no LaTeX. Setting this replaces the list, so repeat
+      # the name and add yours.
+      - MUNIN_DISABLED_TOOLS=${MUNIN_DISABLED_TOOLS:-compile_latex}
       - NEO4J_PASSWORD=
       # Rejects uploads with a 503, so the frontend keeps them queued in
       # complete/ for a backend that can ingest them.

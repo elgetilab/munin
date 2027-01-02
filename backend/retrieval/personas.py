@@ -21,6 +21,7 @@ from typing import Any, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+import pack_texts
 import site_config
 
 logger = logging.getLogger(__name__)
@@ -184,6 +185,7 @@ def persona_placeholders(cfg: Optional[dict] = None) -> dict[str, str]:
     cfg = cfg or site_config.resolve()
     public = cfg["public_url"] or "https://search.<your-domain>"
     return {
+        "{{MUNIN_PRODUCT_NAME}}": cfg["product_name"],
         "{{MUNIN_CLUSTER_NAME}}": cfg["cluster_name"],
         "{{MUNIN_PUBLIC_URL}}": public,
         "{{MUNIN_PUBLIC_HOST}}": site_config.public_host({"public_url": public}),
@@ -253,6 +255,11 @@ def join_core_prompt(data: dict, core: str) -> dict:
     return data
 
 
+def _fit_to_packs(data: dict) -> None:
+    """Leave out what belongs to a pack this installation does not have."""
+    data.update(pack_texts.fit_all(data))
+
+
 def load_personas() -> dict[str, dict]:
     """(Re)load all persona JSON files from disk. Returns the internal map.
     Raises CorePromptError when the core prompt is missing or damaged."""
@@ -291,6 +298,7 @@ def load_personas() -> dict[str, dict]:
             logger.error("Persona %s failed validation, skipping: %s", entry, e)
             continue
         join_core_prompt(data, core)
+        _fit_to_packs(data)
         # P2 #24 Phase 2: cross-check plan_approval entries against
         # the live MCP tool registry so a typo
         # ('delegate_to_persoona') surfaces at boot rather than at
@@ -428,9 +436,9 @@ def public_personas() -> dict:
                 suggestions.append(s)
     munin = {
         "id": AUTO_PERSONA_ID,
-        "name": "Munin",
+        "name": site_config.PRODUCT_NAME,
         "description": (
-            "Munin routes each question automatically. Use /research, /code, "
+            f"{site_config.PRODUCT_NAME} routes each question automatically. Use /research, /code, "
             "or /chat to steer a single turn explicitly."
         ),
         "icon_url": None,   # the frontend supplies the Munin brand logo

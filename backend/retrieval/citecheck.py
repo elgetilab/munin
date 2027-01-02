@@ -34,6 +34,8 @@ from urllib.parse import quote
 
 import httpx
 
+import packs
+
 logger = logging.getLogger(__name__)
 
 CROSSREF = "https://api.crossref.org/works/"
@@ -55,6 +57,8 @@ MODES = ("off", "warn", "enforce")
 
 
 def mode() -> str:
+    if not packs.has("citecheck"):
+        return "off"
     m = (os.environ.get("MUNIN_CITECHECK") or "warn").strip().lower()
     return m if m in MODES else "warn"
 

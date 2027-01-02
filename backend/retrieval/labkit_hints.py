@@ -34,6 +34,8 @@ import re
 from collections import OrderedDict
 from typing import Callable, Optional
 
+import packs
+
 _FIT_CALL = re.compile(r"\b(curve_fit|least_squares|lmfit|Minimizer)\b")
 
 # (key, what the code looks like, labkit model names). Checked in order; the
@@ -251,7 +253,7 @@ def question_text(text: str) -> str:
 def wants_context(code: str) -> bool:
     """Whether the hints need the user's text for this code (CW-EPR only), so
     the caller reads the conversation only then."""
-    return isinstance(code, str) and _cw_epr(code, True)
+    return packs.has("labkit_hints") and isinstance(code, str) and _cw_epr(code, True)
 
 
 def _sim_context(c: str, context: str = "") -> bool:
@@ -511,6 +513,8 @@ class HintState:
     def hint_for(self, conv_id: str, code: str, context: str = "") -> Optional[tuple[str, str]]:
         """(kind, hint) for this run, or None (already given; general fit
         hints also stop once the conversation has used labkit)."""
+        if not packs.has("labkit_hints"):
+            return None
         entry = self._entry(conv_id)
         found = fit_hint(code, labkit_in_use="uses_labkit" in entry, given=entry, context=context)
         if isinstance(code, str) and _USES_LABKIT.search(code):
@@ -522,6 +526,8 @@ class HintState:
 
     def output_hint_for(self, conv_id: str, code: str, stdout: str) -> Optional[tuple[str, str]]:
         """(kind, hint) from what a run printed, or None. Once per conversation."""
+        if not packs.has("labkit_hints"):
+            return None
         found = output_hint(code, stdout)
         if found is None:
             return None
@@ -569,6 +575,8 @@ def _decode_head(data: bytes) -> str:
 
 def upload_hint(filename: str, data: bytes, paths: list[str]) -> str:
     """One sentence naming the labkit reader for a known lab format, or ''."""
+    if not packs.has("labkit_hints"):
+        return ""
     name = (filename or "").lower()
     ext = name[name.rfind("."):] if "." in name else ""
     if any(p.rsplit("/", 1)[-1] in ("acqus", "fid", "ser") for p in paths):

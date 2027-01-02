@@ -1,4 +1,5 @@
-"""MUNIN_CORPUS=0 and MUNIN_DISABLED_TOOLS, as backend/docker/lite.yml sets them.
+"""MUNIN_CORPUS=0, the older way to say MUNIN_PACKS=science, and MUNIN_DISABLED_TOOLS.
+What a pack takes with it is in test_packs.py.
 
 Run in the retrieval image with those variables set; see tests/README.md.
 Standalone: prints [PASS]/[FAIL] and exits non-zero on failure.
@@ -9,7 +10,7 @@ import os
 import sys
 
 os.environ["MUNIN_CORPUS"] = "0"
-os.environ["MUNIN_DISABLED_TOOLS"] = "paper_search,get_citations,compile_latex"
+os.environ["MUNIN_DISABLED_TOOLS"] = "compile_latex,calculate"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import capabilities  # noqa: E402
@@ -28,6 +29,8 @@ def check(name, ok):
 
 
 check("disabled tools leave the registry", not DISABLED_TOOLS & set(MCP_TOOLS))
+check("the tools of the corpus go without being listed",
+      {"paper_search", "get_citations", "compile_latex"} <= DISABLED_TOOLS)
 check("other tools stay", {"web_search", "run_python", "search"} <= set(MCP_TOOLS))
 check("core set stays usable", "web_search" in CORE_TOOLS and "paper_search" not in CORE_TOOLS)
 

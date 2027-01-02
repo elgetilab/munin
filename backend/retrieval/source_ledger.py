@@ -251,6 +251,9 @@ class Ledger:
         mis-keyed corpus entry: keep the tool's details, drop the DOI."""
         import httpx
         import citecheck
+        import packs
+        if not packs.has("citecheck"):      # the records stay as the tools gave them
+            return
         todo = [self.entries[s] for s in sids
                 if s in self.entries and self.entries[s].record.get("doi")
                 and not self.entries[s].record.get("_checked")]

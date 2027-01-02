@@ -43,3 +43,17 @@ for case in card["cases"]:
     print(case["id"], "passed" if case["pass"] else f"FAILED {case['failed_checks']}")
 sys.exit(not all(case["pass"] for case in card["cases"]))
 PY
+
+echo "== the assistant has this edition's name"
+# In what people are shown, and in every prompt and tool description the model got.
+docker compose exec -T retrieval python - "$(setting MUNIN_PRODUCT_NAME)" <<'PY'
+import json, re, sys, urllib.request
+name = sys.argv[1]
+for url in ("http://127.0.0.1:8080/api/personas", "http://stub-llm:8000/requests"):
+    with urllib.request.urlopen(url) as r:
+        text = json.dumps(json.load(r))
+    other = re.findall(r".{0,60}\bMunin\b.{0,60}", text)
+    if name not in text or other:
+        sys.exit(f"{url} does not say {name} alone: {other[:5]}")
+    print(url, text.count(name), "times", name)
+PY

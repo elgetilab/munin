@@ -1,3 +1,6 @@
+{{/* This installation's own name, logo, colours and links (docs/PRODUCT-NAME.md). Without
+     them the page is as it is written here. */ -}}
+{{$own := env "MUNIN_PRODUCT_NAME" | trim | html}}{{if eq $own "Munin"}}{{$own = ""}}{{end}}{{$name := $own | default "Munin"}}{{$logo := env "MUNIN_LOGO" | trim | html -}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,21 +8,24 @@
     <!-- Sets light or dark before any CSS loads. Keep identical to static/shared/theme-snippet.html. -->
     <script data-munin-theme>(function(){var p="system",d=document.documentElement;try{var m=document.cookie.match(/(?:^|;\s*)munin_theme=(light|dark|system)(?:;|$)/);if(m)p=m[1]}catch(e){}var t=p;if(p==="system"){try{t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}catch(e){t="dark"}}d.setAttribute("data-theme-pref",p);d.setAttribute("data-theme",t)})()</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Guide - Munin</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
+    <title>User Guide - {{$name}}</title>
+    {{if $logo}}<link rel="icon" href="/brand/{{$logo}}">
+    <link rel="apple-touch-icon" href="/brand/{{$logo}}">{{else}}<link rel="icon" type="image/png" sizes="32x32" href="/shared/munin_favicon_32.png">
     <link rel="icon" type="image/svg+xml" href="/shared/munin_favicon.svg">
-    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">
+    <link rel="apple-touch-icon" href="/shared/munin_apple_touch_icon.png">{{end}}
     <link rel="stylesheet" href="/shared/style.css?v=3">
     <link rel="stylesheet" href="/shared/site.css?v=1">
     <link rel="stylesheet" href="/shared/docs.css?v=2">
     <script src="/shared/theme.js?v=2" defer></script>
+{{with env "MUNIN_ACCENT_DARK" | trim}}<style>:root{--brand-dark:{{html .}};--brand-light:{{env "MUNIN_ACCENT_LIGHT" | trim | html}}}</style><link rel="stylesheet" href="/shared/brand-colors.css">{{end -}}
+{{with $logo}}<style>:root{--brand-logo:url("/brand/{{.}}")}</style><link rel="stylesheet" href="/shared/brand-logo.css">{{end -}}
 </head>
 <body>
     <header>
         <div class="container header-content">
             <a href="/" class="logo">
-                <img src="/shared/munin_logo_horizon_moon.svg" alt="Munin" class="logo-img">
-                <span class="logo-text">Munin</span>
+                <img src="{{if $logo}}/brand/{{$logo}}{{else}}/shared/munin_logo_horizon_moon.svg{{end}}" alt="{{$name}}" class="logo-img">
+                <span class="logo-text">{{$name}}</span>
             </a>
             <nav>
                 <a href="{{env "MUNIN_URL_HOME"}}">Home</a>
@@ -55,8 +61,8 @@
                     <li><a href="#api-access">API Access</a></li>
                     <li><a href="#munin-code">Munin Code</a></li>
                     <li><a href="#compute">Compute</a></li>
-                    <li><a href="#credit">Crediting Munin in a paper</a></li>
-                    <li><a href="#quality">How failed answers improve Munin</a></li>
+                    <li><a href="#credit">Crediting {{$name}} in a paper</a></li>
+                    <li><a href="#quality">How failed answers improve {{$name}}</a></li>
                     <li><a href="#availability">Availability</a></li>
                     <li><a href="#tips">Tips</a></li>
                 </ol>
@@ -81,23 +87,23 @@
 {{- $profile := printf "%v" $s.profile }}
             <p class="crumbs"><a href=".">Docs</a><span aria-hidden="true">/</span><span>User Guide</span></p>
             <h1>User Guide</h1>
-            <p class="lede">How to use Chat, Paper Search, the Knowledge Browser and Upload, and how to reach Munin from your own code.</p>
+            <p class="lede">How to use Chat, Paper Search, the Knowledge Browser and Upload, and how to reach {{$name}} from your own code.</p>
 
             <h2 id="chat">Chat</h2>
             <p>
-                The <a href="{{env "MUNIN_URL_CHAT"}}">chat interface</a> is the main way to interact with Munin.
+                The <a href="{{env "MUNIN_URL_CHAT"}}">chat interface</a> is the main way to interact with {{$name}}.
                 Type a question, and the assistant will respond with a streamed answer. Your conversations are saved automatically and accessible from the sidebar.
             </p>
 
-            <h3>How Munin routes</h3>
-            <p>You don't pick a model. Munin automatically routes each question to the right mode. When you want to force a specific mode for one message, start it with a slash command:</p>
+            <h3>How {{$name}} routes</h3>
+            <p>You don't pick a model. {{$name}} automatically routes each question to the right mode. When you want to force a specific mode for one message, start it with a slash command:</p>
 
             <dl class="defs">
                 <div><dt>Chat <code>/chat</code></dt><dd>General-purpose. Writing, web lookups, brainstorming, email drafts, and everyday questions.</dd></div>
                 <div><dt>Code <code>/code</code></dt><dd>Code assistant. Python scripts, debugging, data analysis, SLURM jobs, and technical questions.</dd></div>
                 <div><dt>Research <code>/research</code></dt><dd>Research assistant. Literature search, paper analysis, citation exploration, and finding related work.</dd></div>
             </dl>
-            <p>Most of the time you can just ask, and Munin picks the right mode per turn. The slash commands are there for when you want to steer it explicitly. All modes use the same underlying model with different guidance and tool access.</p>
+            <p>Most of the time you can just ask, and {{$name}} picks the right mode per turn. The slash commands are there for when you want to steer it explicitly. All modes use the same underlying model with different guidance and tool access.</p>
 
             <h3>Extended thinking</h3>
             <p>
@@ -118,7 +124,7 @@
 
             <h2 id="deep-research">Deep Research</h2>
             <p>
-                Give Munin a question and it works through it in the background: it plans sub-questions, searches the paper corpus, open-access literature and the web, reads the sources, and delivers a cited report in your conversation.
+                Give {{$name}} a question and it works through it in the background: it plans sub-questions, searches the paper corpus, open-access literature and the web, reads the sources, and delivers a cited report in your conversation.
             </p>
             <ol>
                 <li>In the Chat composer, open the <strong>+</strong> menu.</li>
@@ -162,16 +168,16 @@
             <p>Tags tell the assistant which part of the knowledge base to search. Without tags, it searches everything.</p>
 
             <h2 id="knowledge-sources">Knowledge Sources</h2>
-            <p>When you ask a question, Munin can draw from these sources:</p>
+            <p>When you ask a question, {{$name}} can draw from these sources:</p>
 
             <dl class="defs">
-                <div><dt>Web Search</dt><dd>Munin can search the web for current information: news, documentation, tutorials, or anything beyond the model's training data. Searches go to the Brave Search API, a third-party service that receives the search query (not your conversation). SearXNG, which runs on the cluster, adds further results.</dd></div>
-                <div><dt>Academic Databases</dt><dd>Munin queries Semantic Scholar to find published papers, citations, and author information across all scientific fields. When Semantic Scholar does not answer, OpenAlex stands in.</dd></div>
-                <div><dt>Internal Paper Database</dt><dd>Our own curated collection of papers, searchable by meaning (not just keywords). Besides titles and abstracts it holds the full text of most papers, split into passages, so Munin can find the part of a paper that answers you. This is the same database that powers Paper Search.</dd></div>
-                <div><dt>Your Own Files</dt><dd>Files you attach in a chat, and documents you add to a project. They are searchable by meaning too. Only you can use them, unless you share them: in Chat, open <a href="{{env "MUNIN_URL_CHAT"}}/#documents">Settings, tab Documents</a>, put them into a collection and choose who may read it. Files that others share with you are there too, and Munin finds them in the same search.</dd></div>
+                <div><dt>Web Search</dt><dd>{{$name}} can search the web for current information: news, documentation, tutorials, or anything beyond the model's training data. Searches go to the Brave Search API, a third-party service that receives the search query (not your conversation). SearXNG, which runs on the cluster, adds further results.</dd></div>
+                <div><dt>Academic Databases</dt><dd>{{$name}} queries Semantic Scholar to find published papers, citations, and author information across all scientific fields. When Semantic Scholar does not answer, OpenAlex stands in.</dd></div>
+                <div><dt>Internal Paper Database</dt><dd>Our own curated collection of papers, searchable by meaning (not just keywords). Besides titles and abstracts it holds the full text of most papers, split into passages, so {{$name}} can find the part of a paper that answers you. This is the same database that powers Paper Search.</dd></div>
+                <div><dt>Your Own Files</dt><dd>Files you attach in a chat, and documents you add to a project. They are searchable by meaning too. Only you can use them, unless you share them: in Chat, open <a href="{{env "MUNIN_URL_CHAT"}}/#documents">Settings, tab Documents</a>, put them into a collection and choose who may read it. Files that others share with you are there too, and {{$name}} finds them in the same search.</dd></div>
             </dl>
 
-            <p>Munin will indicate which source a piece of information came from. If you're unsure whether an answer is grounded in a source or generated from the model's training, just ask.</p>
+            <p>{{$name}} will indicate which source a piece of information came from. If you're unsure whether an answer is grounded in a source or generated from the model's training, just ask.</p>
 
             <h2 id="contributing">Contributing to the Knowledge Base</h2>
             <p>
@@ -186,7 +192,7 @@
 
             <h2 id="api-access">API Access</h2>
             <p>
-                Munin provides an API at <code>{{env "MUNIN_URL_API"}}</code>. The API supports two modes: a <strong>raw mode</strong> that is fully OpenAI-compatible, and a <strong>Munin mode</strong> that runs the full assistant, with tools, and streams custom SSE events.
+                {{$name}} provides an API at <code>{{env "MUNIN_URL_API"}}</code>. The API supports two modes: a <strong>raw mode</strong> that is fully OpenAI-compatible, and a <strong>{{$name}} mode</strong> that runs the full assistant, with tools, and streams custom SSE events.
             </p>
 
             <h3>Getting an API key</h3>
@@ -214,8 +220,8 @@
                     <p>Omit the <code>persona</code> field (with no <code>conversation_id</code> or <code>project_id</code>) or set it to <code>"raw"</code>. The model runs without any system prompt: your messages are passed directly to the LLM. Returns <strong>standard OpenAI JSON</strong>.</p>
                     <p>This mode works with the OpenAI Python SDK, Cursor, aider, and any OpenAI-compatible client.</p>
                 </dd></div>
-                <div><dt>Munin mode (full pipeline)</dt><dd>
-                    <p>Set <code>"persona"</code> to <code>"munin"</code> to let Munin auto-route. To force a mode, set <code>"persona"</code> to <code>"chat"</code>, <code>"code"</code>, or <code>"research"</code>. The system prompt is injected and tools (web search, paper search, citations) are available. Returns a <strong>custom SSE stream</strong>.</p>
+                <div><dt>{{$name}} mode (full pipeline)</dt><dd>
+                    <p>Set <code>"persona"</code> to <code>"munin"</code> to let {{$name}} auto-route. To force a mode, set <code>"persona"</code> to <code>"chat"</code>, <code>"code"</code>, or <code>"research"</code>. The system prompt is injected and tools (web search, paper search, citations) are available. Returns a <strong>custom SSE stream</strong>.</p>
                     <p>Standard OpenAI SDKs will not parse the persona SSE response correctly; use a raw HTTP client or SSE library instead.</p>
                 </dd></div>
             </dl>
@@ -243,13 +249,13 @@
 }</pre>
             <p>The <code>reasoning</code> field contains the model's chain-of-thought. Thinking is on by default; send <code>"chat_template_kwargs": {"enable_thinking": false}</code> to turn it off for a request. The <code>model</code> field names the model that answered: currently <strong>{{ $model }}</strong>{{ with $b.architecture }} ({{ . }}){{ end }}. The <a href="architecture.html#model">architecture page</a> lists its details.</p>
 
-            <h3>Munin mode: custom SSE response</h3>
-            <p>When using Munin mode, the response is a Server-Sent Events stream. The main event types:</p>
+            <h3>{{$name}} mode: custom SSE response</h3>
+            <p>When using {{$name}} mode, the response is a Server-Sent Events stream. The main event types:</p>
             <div class="table-scroll">
             <table>
                 <thead><tr><th>Event</th><th>Contents</th></tr></thead>
                 <tbody>
-                    <tr><td><code>routing</code></td><td>Always the first event: the mode Munin picked for this turn and how it decided.</td></tr>
+                    <tr><td><code>routing</code></td><td>Always the first event: the mode {{$name}} picked for this turn and how it decided.</td></tr>
                     <tr><td><code>conversation</code></td><td>Conversation metadata (ID, title). Sent at the start and when the title is generated.</td></tr>
                     <tr><td><code>thinking</code></td><td>Chain-of-thought reasoning tokens. Can be ignored if you only want the final answer.</td></tr>
                     <tr><td><code>token</code></td><td>Response content tokens. Concatenate these to build the assistant's reply.</td></tr>
@@ -270,7 +276,7 @@
             <p>There is no requests-per-minute limit and no cap on concurrent requests: send as many as you like and the server queues them{{ with $s.max_num_seqs }} (it works on up to {{ printf "%.0f" . }} requests at once, shared by all users){{ end }}. The monthly token quota is the only limit. When it is exhausted you'll receive a <code>429</code> response. Check your current usage in chat Settings.</p>
 
             <h3>Context window</h3>
-            <p>The model has a {{ if $ctx }}<strong>{{ printf "%.0f" $ctx }}-token</strong>{{ else }}fixed{{ end }} context window, shared between your prompt and the generated response. If a request's prompt plus its <code>max_tokens</code> would exceed that, Munin lowers <code>max_tokens</code> to the room left before it sends the request, so long sessions keep working. If the prompt <em>alone</em> leaves too little room you'll get a <code>400</code> error with code <code>context_length_exceeded</code> and a message like "Prompt is too long: ~N tokens, but the model's context window is N tokens". Trim the conversation or start a new chat.</p>
+            <p>The model has a {{ if $ctx }}<strong>{{ printf "%.0f" $ctx }}-token</strong>{{ else }}fixed{{ end }} context window, shared between your prompt and the generated response. If a request's prompt plus its <code>max_tokens</code> would exceed that, {{$name}} lowers <code>max_tokens</code> to the room left before it sends the request, so long sessions keep working. If the prompt <em>alone</em> leaves too little room you'll get a <code>400</code> error with code <code>context_length_exceeded</code> and a message like "Prompt is too long: ~N tokens, but the model's context window is N tokens". Trim the conversation or start a new chat.</p>
             <div class="callout"><p><strong>Tip:</strong> some clients (e.g. Positron) default <code>max_tokens</code> to a large value, which holds back room for output and makes long sessions run out of window sooner. Lowering <code>max_tokens</code> (e.g. 2048 to 4096) leaves more room for conversation history.</p></div>
 
             <h3>Python example: raw mode (OpenAI SDK)</h3>
@@ -289,7 +295,7 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)
 print(f"Tokens used: {response.usage.total_tokens}")</pre>
 
-            <h3>Python example: Munin mode (SSE)</h3>
+            <h3>Python example: {{$name}} mode (SSE)</h3>
             <pre class="code">import httpx, json
 
 API_KEY = "sk-munin-..."
@@ -331,7 +337,7 @@ with httpx.stream(
 
 # Returns standard OpenAI JSON response</pre>
 
-            <h3>curl example: Munin mode</h3>
+            <h3>curl example: {{$name}} mode</h3>
             <pre class="code">curl -N {{env "MUNIN_URL_API"}}/chat/completions \
   -H "Authorization: Bearer sk-munin-..." \
   -H "Content-Type: application/json" \
@@ -345,7 +351,7 @@ with httpx.stream(
 
             <h2 id="munin-code">Munin Code</h2>
             <p>
-                Munin Code is a coding assistant for your terminal on Windows and Linux. It reads your project, edits files and runs commands, with Munin's model ({{ $model }} today) doing the thinking. It is <a href="https://github.com/QwenLM/qwen-code" target="_blank" rel="noopener">Qwen Code</a>, set up to connect to Munin. No config files to edit, no Node.js or admin rights needed.
+                Munin Code is a coding assistant for your terminal on Windows and Linux. It reads your project, edits files and runs commands, with {{$name}}'s model ({{ $model }} today) doing the thinking. It is <a href="https://github.com/QwenLM/qwen-code" target="_blank" rel="noopener">Qwen Code</a>, set up to connect to {{$name}}. No config files to edit, no Node.js or admin rights needed.
             </p>
 
             <h3>Install</h3>
@@ -365,12 +371,12 @@ munin-code</pre>
                 Describe what you want in plain words ("add a test for the parser", "why does this script crash?"). Munin Code shows each file edit and command as it goes. It either asks before an action or approves safe ones by itself; <kbd>Shift</kbd>+<kbd>Tab</kbd> switches between these modes. Type <code>/help</code> for commands and <code>/quit</code> to leave.
             </p>
             <p>
-                Munin Code talks to Munin through the API in raw mode, so it counts against your {{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million weighted tokens per month</strong>{{ else }}monthly token quota{{ end }} ({{ if ge $iw 0.0 }}input counts at {{ printf "%g" $iw }}{{ else }}input counts at a reduced rate{{ end }}, output fully). Usage shows in Settings.
+                Munin Code talks to {{$name}} through the API in raw mode, so it counts against your {{ if $quota }}<strong>{{ printf "%g" (divf $quota 1000000) }} million weighted tokens per month</strong>{{ else }}monthly token quota{{ end }} ({{ if ge $iw 0.0 }}input counts at {{ printf "%g" $iw }}{{ else }}input counts at a reduced rate{{ end }}, output fully). Usage shows in Settings.
             </p>
 
             <h3>Updates</h3>
             <p>
-                Munin offers only Qwen Code versions that passed our tests against the Munin API. Munin Code checks once a day when it starts and asks before updating. To update right away, run <code>munin-code update</code>; <code>munin-code version</code> shows the installed version.
+                {{$name}} offers only Qwen Code versions that passed our tests against the {{$name}} API. Munin Code checks once a day when it starts and asks before updating. To update right away, run <code>munin-code update</code>; <code>munin-code version</code> shows the installed version.
             </p>
 
             <h3>Uninstall</h3>
@@ -382,17 +388,17 @@ munin-code</pre>
             <ul>
                 <li><strong>"Code expired" or "invalid code":</strong> each command works once, for 15 minutes. Get a new command in Settings.</li>
                 <li><strong><code>munin-code</code> is not found:</strong> open a new terminal window, so it picks up the updated PATH. On Linux the command lives in <code>~/.local/bin</code>; if that folder is not on your PATH, the installer tells you the line to add.</li>
-                <li><strong>Quota or "try again later" errors:</strong> your monthly tokens may be used up (see Settings), or Munin's own model may be stopped for the night or for maintenance. See <a href="#availability">Availability</a> for the service hours and what answers in the meantime.</li>
+                <li><strong>Quota or "try again later" errors:</strong> your monthly tokens may be used up (see Settings), or {{$name}}'s own model may be stopped for the night or for maintenance. See <a href="#availability">Availability</a> for the service hours and what answers in the meantime.</li>
                 <li><strong>Stopped working after you revoked a key:</strong> install again with a new command to get a new key.</li>
             </ul>
 
             <p>
-                <small>Munin Code runs <a href="https://github.com/QwenLM/qwen-code" target="_blank" rel="noopener">Qwen Code</a> by the Qwen team, licensed under Apache-2.0. Munin hosts unmodified copies of the official releases and only adds its own settings (connection and branding). It is not affiliated with or endorsed by the Qwen team.</small>
+                <small>Munin Code runs <a href="https://github.com/QwenLM/qwen-code" target="_blank" rel="noopener">Qwen Code</a> by the Qwen team, licensed under Apache-2.0. {{$name}} hosts unmodified copies of the official releases and only adds its own settings (connection and branding). It is not affiliated with or endorsed by the Qwen team.</small>
             </p>
 
             <h2 id="compute">Compute</h2>
             <p>
-                Compute runs your own Python script, shell script or Jupyter notebook on the lab's GPU node (sleipnir), without an account on the cluster. You upload the files, pick an image, and Munin queues the job, shows its log while it runs, and keeps what it wrote for you to download. Open it from <strong>Compute</strong> in the chat's sidebar or header.
+                Compute runs your own Python script, shell script or Jupyter notebook on the lab's GPU node (sleipnir), without an account on the cluster. You upload the files, pick an image, and {{$name}} queues the job, shows its log while it runs, and keeps what it wrote for you to download. Open it from <strong>Compute</strong> in the chat's sidebar or header.
             </p>
 
             <h3>Run a job</h3>
@@ -411,7 +417,7 @@ munin-code</pre>
                 <li>Your uploads are in <code>/in</code>, read only. The job starts in <code>/work</code>; everything it saves there appears under <strong>Results</strong>, one file at a time or as a zip.</li>
                 <li>There is <strong>no network</strong>: a job cannot download data or install packages, so upload everything it needs.</li>
                 <li>Printed lines show in the log while the job runs. A notebook is run top to bottom and saved with its outputs.</li>
-                <li>Munin sends you an email when a job ends (you can turn this off per job).</li>
+                <li>{{$name}} sends you an email when a job ends (you can turn this off per job).</li>
                 <li><strong>Run again</strong> on a finished job starts a new one with the same files, so you can change settings and retry.</li>
             </ul>
 
@@ -428,28 +434,28 @@ munin-code</pre>
                 These are the defaults. If you need more for a project, ask the admins: limits can be raised per person, and the form always shows the ones that apply to you.
             </p>
 
-            <h2 id="credit">Crediting Munin in a paper</h2>
-            <p>Munin and its language model are tools, not authors. If Munin helped with your research or your writing, disclose it the way your journal asks (usually in Methods, or in an AI-use declaration for writing help), cite the Munin paper and the model, and acknowledge the lab that hosts it.</p>
+            <h2 id="credit">Crediting {{$name}} in a paper</h2>
+            <p>{{$name}} and its language model are tools, not authors. If {{$name}} helped with your research or your writing, disclose it the way your journal asks (usually in Methods, or in an AI-use declaration for writing help), cite the Munin paper and the model, and acknowledge the lab that hosts it.</p>
             <ul>
                 <li><strong>What answered you, and when:</strong> in Chat, open <a href="{{env "MUNIN_URL_CHAT"}}/#credit">Settings, tab Credit</a>. Pick the date range of your project to see which models answered your requests, with checkpoint, revision and token counts, and a disclosure statement you can paste and complete. A CSV export is there too.</li>
                 <li><strong>Templates, references and publisher rules:</strong> the <a href="{{env "MUNIN_URL_HOME"}}/cite">Cite Munin</a> page.</li>
                 <li>Today the model is <strong>{{ $model }}</strong>{{ with $b.developer }} by {{ . }}{{ end }}; it changes over time, which is why the statement should come from your own usage and not from this page.</li>
             </ul>
 
-            <h2 id="quality">How failed answers improve Munin</h2>
-            <p>When Munin gets something wrong (you report a chat, correct an answer, or have to ask again), that exchange may become a test case. Every new version of Munin, and every new model, is run against these cases, so a problem that was fixed stays fixed.</p>
+            <h2 id="quality">How failed answers improve {{$name}}</h2>
+            <p>When {{$name}} gets something wrong (you report a chat, correct an answer, or have to ask again), that exchange may become a test case. Every new version of {{$name}}, and every new model, is run against these cases, so a problem that was fixed stays fixed.</p>
             <ul>
-                <li><strong>Weekly review:</strong> once a week an automated review reads the past week's chats to find answers that went wrong. It runs on the cluster with Munin's own model. Its report is seen only by the Munin administrators, who decide which findings become test cases.</li>
+                <li><strong>Weekly review:</strong> once a week an automated review reads the past week's chats to find answers that went wrong. It runs on the cluster with {{$name}}'s own model. Its report is seen only by the {{$name}} administrators, who decide which findings become test cases.</li>
                 <li><strong>What is kept:</strong> your question, any file it needs, and a note on what a good answer should contain. Your name and email are not part of a test case.</li>
-                <li><strong>Where:</strong> only on the Munin server, outside the public source code. Published results show pass rates, never your questions.</li>
-                <li><strong>Grading:</strong> to grade a test run, the question, the expected answer and Munin's new answer are sent to a fixed Claude model through Anthropic's API. Under Anthropic's API terms this data is not used to train their models.</li>
+                <li><strong>Where:</strong> only on the {{$name}} server, outside the public source code. Published results show pass rates, never your questions.</li>
+                <li><strong>Grading:</strong> to grade a test run, the question, the expected answer and {{$name}}'s new answer are sent to a fixed Claude model through Anthropic's API. Under Anthropic's API terms this data is not used to train their models.</li>
                 <li><strong>Temporary chats</strong> are not stored, so they are never used.</li>
                 <li><strong>Opting out:</strong> write to <a href="mailto:{{env "MUNIN_SUPPORT_EMAIL"}}">support</a> and we remove your conversations from the test set.</li>
             </ul>
 
             <h2 id="availability">Availability</h2>
             <dl class="defs">
-                <div><dt>Service hours</dt><dd>{{ if kindIs "bool" $s.always_on }}{{ if $s.always_on }}Munin's own model runs around the clock.{{ else }}{{ with $s.service_window }}Munin's own model stops each night from <strong>{{ .stop }}</strong> to <strong>{{ .start }}</strong> ({{ .tz }}), which frees the cluster's GPUs for other work.{{ else }}Munin's own model stops for a few hours each night, which frees the cluster's GPUs for other work.{{ end }}{{ end }}{{ else }}Munin's own model runs on the cluster and can be stopped for maintenance; the chat shows a banner while it is.{{ end }}</dd></div>
+                <div><dt>Service hours</dt><dd>{{ if kindIs "bool" $s.always_on }}{{ if $s.always_on }}{{$name}}'s own model runs around the clock.{{ else }}{{ with $s.service_window }}{{$name}}'s own model stops each night from <strong>{{ .stop }}</strong> to <strong>{{ .start }}</strong> ({{ .tz }}), which frees the cluster's GPUs for other work.{{ else }}{{$name}}'s own model stops for a few hours each night, which frees the cluster's GPUs for other work.{{ end }}{{ end }}{{ else }}{{$name}}'s own model runs on the cluster and can be stopped for maintenance; the chat shows a banner while it is.{{ end }}</dd></div>
                 <div><dt>Fallback</dt><dd>{{ with $fb.model }}While the cluster's model is stopped{{ with $s.service_window }}, at night or in an outage{{ end }}, {{ dig "display" . $fb }} answers instead, through the {{ $fb.hosted_by }}, within a daily budget. Messages from those turns leave the cluster and go to that provider. The chat shows a banner while it does.{{ if $fb.active }} <strong>It is answering right now.</strong>{{ end }}{{ else }}While the cluster's model is stopped, chat and API requests can fail; an API error says when to try again.{{ end }}</dd></div>
                 <div><dt>Serving</dt><dd>{{ if eq $profile "tp2" }}The model is split across two GPUs (tensor parallel).{{ else if eq $profile "single" }}The model runs on one GPU.{{ else }}The model runs on the cluster's GPUs.{{ end }}{{ with $s.max_num_seqs }} It works on up to <strong>{{ printf "%.0f" . }}</strong> requests at once, shared by all users; more are queued, not refused.{{ end }}{{ with $b.context_window }} Each request has a {{ printf "%.0f" . }}-token context window.{{ end }}</dd></div>
                 <div><dt>Voice</dt><dd>Where voice mode is switched on, the chat has a microphone for speaking your question and can read answers aloud, in English and German. Speech is turned into text and back on the cluster's own processors; transcripts and reply text are not logged.</dd></div>
@@ -459,7 +465,7 @@ munin-code</pre>
             <ul>
                 <li><strong>Be specific.</strong> "Find papers on cholesterol-lipid interactions in DPPC membranes" works better than "find papers on lipids".</li>
                 <li><strong>Use the right tool.</strong> Quick factual question or a full literature overview? Chat. Need a specific paper? Paper Search.</li>
-                <li><strong>Steer with slash commands.</strong> Munin routes automatically, or start a message with /research to find papers, /code to implement something, or /chat to write it up.</li>
+                <li><strong>Steer with slash commands.</strong> {{$name}} routes automatically, or start a message with /research to find papers, /code to implement something, or /chat to write it up.</li>
                 <li><strong>Get your papers added.</strong> Your group leader can upload them. The more papers in the database, the better the search results for everyone.</li>
             </ul>
         </article>
@@ -469,8 +475,8 @@ munin-code</pre>
     <div class="wrap">
         <div class="f-grid">
             <div>
-                <div class="f-brand"><img src="/shared/munin_logo_horizon_moon.svg" alt="">Munin</div>
-                <p>An open-source research assistant by the <a href="https://elgetilab.github.io/">Elgeti Lab</a>, Leipzig University Medical Faculty.</p>
+                <div class="f-brand"><img src="{{if $logo}}/brand/{{$logo}}{{else}}/shared/munin_logo_horizon_moon.svg{{end}}" alt="">{{$name}}</div>
+                <p>{{if $own}}Based on Munin, an{{else}}An{{end}} open-source research assistant by the <a href="https://elgetilab.github.io/">Elgeti Lab</a>, Leipzig University Medical Faculty.</p>
             </div>
             <div class="f-col">
                 <h4>Use</h4>
@@ -502,7 +508,14 @@ munin-code</pre>
         </div>
         <div class="f-base">
             <span>Apache-2.0 licensed</span>
-            <span>Munin can make mistakes. Verify important information.</span>
+            {{- with env "MUNIN_CONTACT_URL" | trim | regexFind "^(https?://|mailto:).*" | html}}
+            <a href="{{.}}">Contact</a>
+            {{- end}}{{with env "MUNIN_IMPRINT_URL" | trim | regexFind "^https?://.*" | html}}
+            <a href="{{.}}">Imprint</a>
+            {{- end}}{{with env "MUNIN_PRIVACY_URL" | trim | regexFind "^https?://.*" | html}}
+            <a href="{{.}}">Privacy</a>
+            {{- end}}
+            <span>{{$name}} can make mistakes. Verify important information.</span>
         </div>
     </div>
 </footer>

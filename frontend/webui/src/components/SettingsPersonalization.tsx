@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { fetchMuninProfile, updateMuninProfile, deleteMuninProfile } from '../lib/api';
 import { ErrorNotice } from './ui/ErrorNotice';
 import { FIELD_LABEL, PRIMARY_BUTTON, SECTION_HEADING, SECTION_INTRO, TEXT_INPUT, UNSAVED_NOTE } from './settingsUi';
+import { PRODUCT } from '../lib/product';
 
 // Only for browsers without Intl.supportedValuesOf.
 const COMMON_TIMEZONES = [
@@ -105,7 +106,7 @@ export function SettingsPersonalization({ onUnsavedChange }: { onUnsavedChange: 
   };
 
   const handleReset = async () => {
-    if (!confirm('Reset your Munin profile? This clears all preferences.')) return;
+    if (!confirm(`Reset your ${PRODUCT} profile? This clears all preferences.`)) return;
     setError('');
     try {
       await deleteMuninProfile();
@@ -122,14 +123,14 @@ export function SettingsPersonalization({ onUnsavedChange }: { onUnsavedChange: 
 
   return (
     <section aria-labelledby={`${fieldId}-h`}>
-      <h3 id={`${fieldId}-h`} className={SECTION_HEADING}>How Munin works with you</h3>
+      <h3 id={`${fieldId}-h`} className={SECTION_HEADING}>How {PRODUCT} works with you</h3>
       <p className={SECTION_INTRO}>
-        Tell Munin about yourself and how you'd like it to respond. Munin reads this at the start of every chat.
+        Tell {PRODUCT} about yourself and how you'd like it to respond. {PRODUCT} reads this at the start of every chat.
       </p>
 
       {load === 'failed' && (
         <ErrorNotice
-          message="Could not load your Munin profile. Saving is off until it loads, so your saved preferences can't be overwritten."
+          message={`Could not load your ${PRODUCT} profile. Saving is off until it loads, so your saved preferences can't be overwritten.`}
           onRetry={retryLoad}
           className="mb-6"
         />
@@ -151,7 +152,7 @@ export function SettingsPersonalization({ onUnsavedChange }: { onUnsavedChange: 
       </div>
 
       <div className="mb-6">
-        <label htmlFor={`${fieldId}-response`} className={FIELD_LABEL}>How should Munin respond?</label>
+        <label htmlFor={`${fieldId}-response`} className={FIELD_LABEL}>How should {PRODUCT} respond?</label>
         <textarea
           id={`${fieldId}-response`}
           value={fields.responseFormat}

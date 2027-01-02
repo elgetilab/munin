@@ -319,6 +319,9 @@ services:
       # Unpaywall ask for (left out when empty, never invented).
       - MUNIN_DOMAIN=${MUNIN_DOMAIN:?MUNIN_DOMAIN must be set, e.g. MUNIN_DOMAIN=lab.example.edu (see .env.example)}
       - MUNIN_CLUSTER_NAME=${MUNIN_CLUSTER_NAME:-}
+      # The assistant's name, empty: Munin. And the one in the User-Agent, empty: MuninBot.
+      - MUNIN_PRODUCT_NAME=${MUNIN_PRODUCT_NAME:-}
+      - MUNIN_BOT_NAME=${MUNIN_BOT_NAME:-}
       - MUNIN_CONTACT_EMAIL=${MUNIN_CONTACT_EMAIL:-}
       # Off unless set: paper tools then also point at Sci-Hub when a PDF is
       # not in the corpus. Whether that is legal and acceptable is yours to decide.
@@ -382,7 +385,10 @@ services:
       # Extensions: Python packages that add tools and hooks, comma-separated
       # (docs/EXTENSIONS.md). They must be importable in the container.
       - MUNIN_EXTENSIONS=${MUNIN_EXTENSIONS:-}
-      # Tools this install does not offer, comma-separated.
+      # The packs: corpus (our own papers) and science (literature, lab tools).
+      # Set but empty, or none, switches both off (retrieval/packs.py).
+      - MUNIN_PACKS=${MUNIN_PACKS-corpus,science}
+      # Single tools this install does not offer, comma-separated.
       - MUNIN_DISABLED_TOOLS=${MUNIN_DISABLED_TOOLS:-}
       # search(mode="gather", target_n): a bounded query loop that collects
       # target_n distinct sources (search_gather.py, plan 3.6). off unless on.
@@ -600,6 +606,8 @@ services:
       - ${MUNIN_ROOT:-/opt/munin}/data/sandbox/scratch:/scratch
       - ${MUNIN_ROOT:-/opt/munin}/data/sandbox/meta:/scratch-meta
     environment:
+      # Stands in the README of a downloaded bundle.
+      - MUNIN_PRODUCT_NAME=${MUNIN_PRODUCT_NAME:-}
       - SANDBOX_SCRATCH_DIR=/scratch
       # Per conversation: artifact store 2 GB, inputs 1 GB, 100 MB per upload.
       - SANDBOX_STORE_MAX_BYTES=${SANDBOX_STORE_MAX_BYTES:-2147483648}
@@ -973,6 +981,7 @@ services:
       - SEMANTIC_SCHOLAR_API_KEY=${SEMANTIC_SCHOLAR_API_KEY:-}
       - CONTRIBUTORS_CONFIG_PATH=/data/contributors.yml
       - ADMIN_EMAIL=${PIPELINE_ADMIN_EMAIL:-${MUNIN_CONTACT_EMAIL:-}}
+      - MUNIN_BOT_NAME=${MUNIN_BOT_NAME:-}
       - WATCH_POLL_SECS=${WATCH_POLL_SECS:-60}
     depends_on:
       - qdrant

@@ -116,7 +116,8 @@ refuses to start (helper hash).
 
 Job mail: `JOBS_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_SENDER` in
 cluster.env (falling back to `SMTP_*`; unset means no mail, logged as
-`mail skipped`), then `sudo systemctl restart munin-jobs`.
+`mail skipped`), then `sudo systemctl restart munin-jobs`. `MUNIN_PRODUCT_NAME` there is the
+name the mails use ([PRODUCT-NAME.md](../../docs/PRODUCT-NAME.md)).
 
 Smoke test without a browser (the seven admin trials of Hugin's runbook
 step 11, through the socket): `sudo python3

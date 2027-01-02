@@ -1,3 +1,5 @@
+import { PRODUCT } from './product';
+
 // The composer's mode chip. Auto lets the per-turn router pick a profile for
 // each message; Chat, Code and Research force one by sending the message with
 // its slash command, which the router treats as absolute
@@ -6,7 +8,7 @@
 export type Mode = 'auto' | 'chat' | 'code' | 'research';
 
 export const MODES: ReadonlyArray<{ id: Mode; label: string; description: string }> = [
-  { id: 'auto', label: 'Auto', description: 'Munin picks the mode for each message' },
+  { id: 'auto', label: 'Auto', description: `${PRODUCT} picks the mode for each message` },
   { id: 'chat', label: 'Chat', description: 'Writing, web search, quick lookups, brainstorming' },
   { id: 'code', label: 'Code', description: 'Programming, scientific computing, debugging' },
   { id: 'research', label: 'Research', description: 'Literature search, paper analysis, citations' },
