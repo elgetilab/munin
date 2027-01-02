@@ -49,6 +49,13 @@ for case in card["cases"]:
 sys.exit(not all(case["pass"] for case in card["cases"]))
 PY
 
+echo "== it says which packs are on, for a page to go by"
+docker compose exec -T retrieval python -c '
+import json, urllib.request
+with urllib.request.urlopen("http://127.0.0.1:8080/api/system") as r:
+    packs = json.load(r)["packs"]
+assert packs == [], packs'
+
 echo "== the assistant has this edition's name"
 # In what people are shown, and in every prompt and tool description the model got.
 docker compose exec -T retrieval python - "$(setting MUNIN_PRODUCT_NAME)" <<'PY'

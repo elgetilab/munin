@@ -37,8 +37,9 @@ async function check(what, run) {
 
 const outside = new Set();      // requests to anything but the host's address, also those the policy stopped
 const broken = new Set();       // scripts that failed
-// Answers of a Munin without compute jobs and without papers, not of embedded mode.
-const NOT_HERE = ['GET /munin/api/jobs/options 403', 'GET /munin/api/embedding_map 404', 'GET /munin/api/tags 404'];
+// The answer of a Munin without compute jobs, not of embedded mode. What belongs to the packs
+// that are off here (MUNIN_PACKS=none) the page does not ask for.
+const NOT_HERE = ['GET /munin/api/jobs/options 403'];
 const refused = new Set();      // requests of Munin's page that its server does not know or allow
 let allowRefusals = false;      // while somebody is blocked or signed out
 
@@ -216,13 +217,17 @@ try {
       await hers.getByRole('button', { name, exact: true }).last().click();
       await look(`Admin, ${name}`, own);
     }
-    // No corpus here (MUNIN_PACKS), and the page does not hide what belongs to it yet (slice E6).
-    const pages = { knowledge: ada.getByText('Could not load the knowledge base.'), compute: ada.getByRole('heading', { name: 'Compute' }), demo: ada.getByTestId('demo-deck') };
+    // No corpus here (MUNIN_PACKS), so this address leads to the chat.
+    const pages = { knowledge: ada.getByText('This installation has no shared paper collection'), compute: ada.getByRole('heading', { name: 'Compute' }), demo: ada.getByTestId('demo-deck') };
     for (const [path, own] of Object.entries(pages)) {
       await ada.goto(MUNIN + path);
       await expect(own, path).toBeVisible();
       await ada.waitForTimeout(1000);
     }
+    await ada.goto(`${MUNIN}knowledge`);
+    await expect(ada).toHaveURL(MUNIN);
+    await expect(ada.getByTestId('composer-hint')).toHaveText('Type / for a mode.');
+    for (const name of ['Knowledge', 'Sources']) await expect(ada.getByText(name, { exact: true })).toHaveCount(0);
     await ada.goto(HOST);
   });
 

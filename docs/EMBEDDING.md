@@ -290,7 +290,7 @@ What people see:
 
 | | |
 |---|---|
-| As in Munin | chats, projects, files, previews, sharing, Deep Research, the knowledge page; compute and voice if they are switched on |
+| As in Munin | chats, projects, files, previews, sharing, Deep Research, the knowledge page (with the `corpus` pack); compute and voice if they are switched on |
 | From your application, only shown | name and address in the settings, groups where people share |
 | Not there | sign-in and sign-out, nickname and picture, own e-mail addresses, API keys and Munin Code, the links to Munin's other sites, the support form |
 | Munin's admins | a list of the people you registered, where they can block somebody, and the other admin pages. Groups and rights are changed in your application |

@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { buildSSE, type SseEvent } from './sse';
 import * as S from './scenarios';
+import { ALL_PACKS, isPackOff, packsOfPage } from './packs';
 import { appPathOf } from './test';
 
 // Mutable state the test drives + the route handler reads. A test sets
@@ -16,6 +17,8 @@ export interface MockState {
   perConversationArtifacts: Record<string, Record<string, unknown>[]>;
   research: { snapshots: ReturnType<typeof S.researchSnapshots>; poll: number; reportArtifact: Record<string, unknown> | null; question: string };
   unmocked: string[];
+  // The packs of the installation, or null for a server from before there were any.
+  packs: string[] | null;
 }
 
 function json(route: Route, body: unknown, status = 200) {
@@ -39,7 +42,10 @@ export async function installMocks(page: Page, init: Partial<MockState> = {}): P
     perConversationArtifacts: init.perConversationArtifacts ?? {},
     research: { snapshots: [], poll: 0, reportArtifact: null, question: '' },
     unmocked: [],
+    packs: init.packs === undefined ? ALL_PACKS : init.packs,
   };
+  const packs = state.packs ?? ALL_PACKS;
+  packsOfPage.set(page, packs);
 
   // The app refetches the artifact LIST whenever the conversation id changes,
   // which would overwrite anything an `artifact_created` SSE just added. So the
@@ -70,6 +76,8 @@ export async function installMocks(page: Page, init: Partial<MockState> = {}): P
     }
 
     // static boot GETs
+    if (p === '/api/system') return json(route, { backbone: { display: 'E2E model' }, available: true, ...(state.packs ? { packs: state.packs } : {}) });
+    if (isPackOff(p, packs)) return json(route, { detail: { error: { code: 'pack_off', pack: 'corpus', message: 'This installation has no paper corpus.' } } }, 404);
     if (p === '/api/status') return json(route, S.STATUS);
     // Voice is off unless a test turns it on (voice mode, 2026-12).
     if (p === '/api/voice/status') return json(route, { enabled: false, call_mode: false });

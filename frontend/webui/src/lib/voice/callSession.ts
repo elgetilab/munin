@@ -30,6 +30,7 @@ import { SentenceSplitter } from './sentenceSplitter';
 import type { SpeakLang } from './voiceApi';
 import type { VadFactory, VadHandle } from './vad';
 import { encodeWav } from './wav';
+import { currentPacks } from '../installation';
 import { PRODUCT } from '../product';
 
 export type CallState = 'starting' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'ended' | 'error';
@@ -44,6 +45,9 @@ export const HOLDING_LINES: Record<'de' | 'en', string[]> = {
   de: ['Einen Moment, ich schaue nach.', 'Ich suche gerade in der Literatur.', 'Ich bin noch dabei.'],
   en: ['One moment, let me look.', 'Searching the papers now.', 'Still working on it.'],
 };
+
+// The one about papers, left out where there are no tools for them.
+const PAPERS_LINE = 1;
 
 /** What a call needs from the outside; all of it is replaced in tests. */
 export interface CallDeps {
@@ -338,7 +342,7 @@ export class CallSession {
     if (now - this.lastHoldAt < HOLD_INTERVAL_MS) return;
     this.lastHoldAt = now;
     const lang = this.lang ?? 'en';
-    const lines = HOLDING_LINES[lang];
+    const lines = currentPacks().literature ? HOLDING_LINES[lang] : HOLDING_LINES[lang].filter((_, i) => i !== PAPERS_LINE);
     const line = lines[this.holdIndex++ % lines.length];
     const key = `${lang}:${line}`;
     // Each line is fetched once per call and replayed from memory.

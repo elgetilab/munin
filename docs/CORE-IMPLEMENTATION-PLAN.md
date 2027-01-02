@@ -570,10 +570,13 @@ goes too.
   tools and routes are the same byte for byte. CI starts the sample edition and the sample host
   without both packs. E1 already covers what E3 was meant to switch off; of E3 the Sci-Hub code
   of the crawler, the build and the mount were left.
-- **E3 and E5**: built on 2027-01-02 on the branch `varghele/core-e35`, not merged and not live. The
+- **E3 and E5**: built on 2027-01-02, not live. The
   checks on DOIs, authors and paper links are a module of the science pack; 81 answers give the
   same result byte for byte as before. Sci-Hub code is one file per side, and an installation
   without the corpus gets neither it nor the crawler (`backend/docker/no-corpus.yml`).
+- **E6**: built on 2027-01-02, not live. The web UI
+  leaves out what belongs to a missing pack; ADR 0015 ("As built (E6)") has the details. The static
+  site is not part of it.
 
 ### Phase F: more formats, and files out
 
@@ -675,6 +678,7 @@ Found during the review, small, and each inside a slice above:
 - A persona that gates a tool can leave the user without approval buttons (D3).
   Fixed 2026-12-28 in the web UI.
 - Lite shows the Sources and Knowledge pages for a corpus it does not have (E6).
+  Fixed 2027-01-02 in the web UI.
 
 ## Questions for the owner
 

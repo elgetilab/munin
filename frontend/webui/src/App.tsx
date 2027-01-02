@@ -54,7 +54,7 @@ import { isBelowXl, useBelowXl, useModal } from './hooks/useModal';
 import type { Project, SSEEvent } from './lib/types';
 import { installBannerEligible, noteFinishedReply } from './lib/installBanner';
 import { appLocation, appUrl, pushUrl, replaceUrl } from './lib/base';
-import { HAS } from './lib/installation';
+import { HAS, usePacks } from './lib/installation';
 import { HomeLink } from './components/ui/HomeLink';
 import { AUTH_BASE, DOCS_URL, SEARCH_URL, SITE_HOME, UPLOAD_URL } from './lib/urls';
 import { conversationPath, correctChatPath, dropStaleOverlayEntry, finishAppPath, isModifiedClick, popClosedOverlay, pushAppPath, readOverlayEntry, skipStaleEntry, syncChatPath, syncOverlayHistory } from './lib/nav';
@@ -224,7 +224,10 @@ export default function App() {
   const setActiveTags = useWorkspaceStore(s => s.setActiveTags);
   const knowledgePanelOpen = useUiStore(s => s.knowledgePanelOpen);
   const setKnowledgePanelOpen = useUiStore(s => s.setKnowledgePanelOpen);
-  const showKnowledgePage = useUiStore(s => s.showKnowledgePage);
+  // Without the corpus pack there is no such page, whatever the address says.
+  const { corpus } = usePacks();
+  const knowledgeAsked = useUiStore(s => s.showKnowledgePage);
+  const showKnowledgePage = corpus && knowledgeAsked;
   const setShowKnowledgePage = useUiStore(s => s.setShowKnowledgePage);
   const showJobsPage = useUiStore(s => s.showJobsPage);
   const setShowJobsPage = useUiStore(s => s.setShowJobsPage);
@@ -329,9 +332,28 @@ export default function App() {
   // URL routing: read conversation ID, persona, and knowledge route from URL on mount
   // Presenter deck at the unlinked /demo URL. demoMode stays on after a card
   // hands over to a chat, so the Slides button can bring the deck back.
-  const [showDemo, setShowDemo] = useState(() => appLocation().pathname === '/demo');
-  const [demoMode] = useState(showDemo);
+  // The slides are about the corpus, so without it there are none.
+  const [demoAsked, setShowDemo] = useState(() => appLocation().pathname === '/demo');
+  const showDemo = corpus && demoAsked;
+  const [openedAsDemo] = useState(demoAsked);
+  const demoMode = corpus && openedAsDemo;
   const [demoSlide, setDemoSlide] = useState(0);
+
+  // The corpus is not here: what the page had of it goes, and the addresses of its pages
+  // lead to the chat.
+  useEffect(() => {
+    if (corpus) return;
+    setTagCatalog(null);
+    setActiveTags([]);
+    setKnowledgePanelOpen(false);
+    if (!knowledgeAsked && !demoAsked) return;
+    setShowKnowledgePage(false);
+    const chatId = useChatStore.getState().conversationId;
+    // Settings or the drawer may be open over it, and keep their entry.
+    replaceUrl(window.history.state, `${chatId ? conversationPath(chatId) : '/'}${readOverlayEntry().hash ?? ''}`);
+    showToast(`This installation has no shared paper collection, so there ${knowledgeAsked ? 'is no Knowledge page' : 'are no slides'}.`, 10_000);
+  }, [corpus, demoAsked, knowledgeAsked, setActiveTags, setKnowledgePanelOpen, setShowKnowledgePage, setTagCatalog, showToast]);
+
   // True while the /c/<id> this page was opened at is still loading. Until it
   // settles, conversationId says nothing about where the address bar should be.
   const initialChatLoading = useRef(/^\/c\/.+/.test(appLocation().pathname));
@@ -1119,11 +1141,11 @@ export default function App() {
           <nav className="flex-shrink-0 flex gap-0.5">
             {HAS.siteLinks && <>
             <a href={SITE_HOME} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
-            <a href={SEARCH_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
+            {corpus && <a href={SEARCH_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>}
             <a href={DOCS_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
             </>}
             {HAS.apiKeys && <button type="button" onClick={() => setShowMuninCode(true)} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Munin Code</button>}
-            <a
+            {corpus && <a
               href={appUrl('/knowledge')}
               onClick={(e) => {
                 if (isModifiedClick(e)) return;
@@ -1131,7 +1153,7 @@ export default function App() {
                 handleOpenKnowledgePage();
               }}
               className={`max-lg:hidden ${NAV_ITEM} ${NAV_IDLE}`}
-            >Knowledge</a>
+            >Knowledge</a>}
             <span className={`${NAV_ITEM} ${NAV_CURRENT} cursor-default`} aria-current="page">Compute</span>
             <a
               href={appUrl('/')}
@@ -1143,7 +1165,7 @@ export default function App() {
               className={`${NAV_ITEM} ${NAV_IDLE}`}
             >Chat</a>
             {/* On a phone Upload is in the drawer's account menu, which makes room for the menu button. */}
-            {HAS.siteLinks && <a href={UPLOAD_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>}
+            {HAS.siteLinks && corpus && <a href={UPLOAD_URL} className={`max-md:hidden ${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>}
           </nav>
           <span aria-hidden="true" className="hidden md:block w-px h-4 bg-border" />
           <ThemeToggle className="-ml-1.5" />
@@ -1366,12 +1388,12 @@ export default function App() {
           <nav className={`hidden gap-0.5 ${sidebarOpen ? 'lg:flex' : 'md:flex'}`}>
             {HAS.siteLinks && <>
             <a href={SITE_HOME} className={`${NAV_ITEM} ${NAV_IDLE}`}>Home</a>
-            <a href={SEARCH_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>
+            {corpus && <a href={SEARCH_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Search papers</a>}
             <a href={DOCS_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Docs</a>
             </>}
             {/* xl only: at md/lg the busy header has no room (responsive.spec "busy header"); the account menu carries it below xl. */}
             {HAS.apiKeys && <button type="button" onClick={() => setShowMuninCode(true)} className={`${NAV_ITEM} ${NAV_IDLE} max-xl:hidden`}>Munin Code</button>}
-            <a
+            {corpus && <a
               href={appUrl('/knowledge')}
               onClick={(e) => {
                 if (isModifiedClick(e)) return;
@@ -1379,7 +1401,7 @@ export default function App() {
                 handleOpenKnowledgePage();
               }}
               className={`${NAV_ITEM} ${NAV_IDLE}`}
-            >Knowledge</a>
+            >Knowledge</a>}
             <a
               href={appUrl(conversationId ? conversationPath(conversationId) : '/')}
               onClick={(e) => {
@@ -1392,7 +1414,7 @@ export default function App() {
               aria-current={overlayView ? undefined : 'page'}
               className={`${NAV_ITEM} ${overlayView ? NAV_IDLE : NAV_CURRENT}`}
             >Chat</a>
-            {HAS.siteLinks && <a href={UPLOAD_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>}
+            {HAS.siteLinks && corpus && <a href={UPLOAD_URL} className={`${NAV_ITEM} ${NAV_IDLE}`}>Upload</a>}
           </nav>
           {/* Shown at every width, with a hairline after the nav where there is one. */}
           <span aria-hidden="true" className={`hidden w-px h-4 mx-1 bg-border ${sidebarOpen ? 'lg:block' : 'md:block'}`} />

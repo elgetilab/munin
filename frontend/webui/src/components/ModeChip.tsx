@@ -1,6 +1,7 @@
 import { useMenu } from '../hooks/useMenu';
 import { OWN_LOGO } from '../lib/product';
-import { MODES, routedLabel, type Mode } from '../lib/modes';
+import { usePacks } from '../lib/installation';
+import { MODES, modeDescription, routedLabel, type Mode } from '../lib/modes';
 import { ChatIcon, CheckIcon, ChevronDownIcon, CodeIcon, FlaskIcon, SearchIcon } from './ui/icons';
 
 /** The mark for each mode; Auto keeps the raven the composer has always shown. */
@@ -44,6 +45,7 @@ export function ModeChip({ mode, onChange, typed, deepResearch }: {
   deepResearch: boolean;
 }) {
   const menu = useMenu({ closeOnBack: true });
+  const { literature } = usePacks();
   const shown = typed ?? mode;
   const label = MODES.find(m => m.id === shown)?.label ?? 'Auto';
 
@@ -84,7 +86,7 @@ export function ModeChip({ mode, onChange, typed, deepResearch }: {
               <span className="mt-0.5 text-text-secondary"><ModeIcon mode={m.id} size={16} /></span>
               <span className="flex-1 min-w-0">
                 <span className="block">{m.label}</span>
-                <span className="block text-xs text-text-secondary">{m.description}</span>
+                <span className="block text-xs text-text-secondary">{modeDescription(m, literature)}</span>
               </span>
               {mode === m.id && <span className="mt-0.5 text-accent"><CheckIcon size={14} /></span>}
             </button>

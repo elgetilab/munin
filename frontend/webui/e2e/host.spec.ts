@@ -373,8 +373,11 @@ test('the text left by one person is not shown to the next', async ({ page }) =>
   await expect(page.getByTestId('access-page')).toBeVisible();
   await page.route(/\/auth\/me$/, r => r.fulfill(json({ ...ME, user: 'h-other' })));
   await page.getByRole('button', { name: 'Reload' }).click();
+  // The page draws an empty composer before /auth/me has said who this is, and only then
+  // deletes or shows what was left. So the storage first, then the composer.
+  await expect.poll(() => page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }))).not.toContain('For my eyes only');
+  await page.waitForLoadState('networkidle');
   await expect(page.locator('#composer-textarea')).toHaveValue('');
-  expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }))).not.toContain('For my eyes only');
 });
 
 test('a request that the host refuses does not end a session that goes on', async ({ page }) => {

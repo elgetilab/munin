@@ -40,7 +40,9 @@
 import { useState, type ComponentPropsWithoutRef, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { storedUrl } from '../lib/base';
 import { copyText } from '../lib/copyText';
+import { usePacks } from '../lib/installation';
 import { addressOrigin, isOwnImage, type AddressOrigin } from '../lib/knownAddresses';
+import { withoutOwnPapers } from '../lib/paperLink';
 import { useChatStore } from '../stores/chatStore';
 import { useDeepResearchStore } from '../stores/deepResearchStore';
 import { OpenLinkDialog } from './OpenLinkDialog';
@@ -219,6 +221,7 @@ function originOf(href: string): AddressOrigin {
 }
 
 export function Markdown({ content }: { content: string }) {
+  const { corpus } = usePacks();
   const normalized = normalizeMathDelimiters(content);
   const [asking, setAsking] = useState<{ href: string; origin: AddressOrigin } | null>(null);
   // Left and middle click, and Enter. The address stays on the link, so it can be copied.
@@ -231,7 +234,7 @@ export function Markdown({ content }: { content: string }) {
     setAsking({ href: absolute, origin });
   };
   const link = (written: string, children: ReactNode, props: ComponentPropsWithoutRef<'a'> = {}) => {
-    const href = storedUrl(written);
+    const href = withoutOwnPapers(storedUrl(written), corpus);
     return (
       <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline" onClick={guard(href)} onAuxClick={guard(href)}>{children}</a>
     );

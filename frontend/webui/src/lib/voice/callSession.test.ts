@@ -1,6 +1,7 @@
 import type { SSEEvent } from '../types';
 import type { AudioLoader, AudioQueueEvents } from './audioQueue';
 import { _resetAudioForTests, claimPlayback } from './audioQueue';
+import { _setPacksForTests } from '../installation';
 import { BUSY_MESSAGE, BUSY_WAIT_MS, CallSession, HOLD_INTERVAL_MS, HOLDING_LINES, type CallDeps, type SpeechQueue } from './callSession';
 import type { VadHandlers } from './vad';
 
@@ -157,6 +158,25 @@ describe('CallSession', () => {
     expect(t.session.state.state).toBe('thinking');
     t.handlers.onSpeechStart();
     expect(t.deps.cancelTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about papers where there are no tools for them', async () => {
+    _setPacksForTests([]);
+    try {
+      const t = setup({ transcribe: vi.fn(async () => ({ text: 'Find pages about the spectrum please' })) });
+      await t.session.start();
+      t.handlers.onSpeechEnd(speech());
+      await flush();
+      for (let i = 0; i < 3; i++) {
+        t.emit(toolCall);
+        t.queue.drain();
+        t.advance(HOLD_INTERVAL_MS);
+      }
+      const [first, , last] = HOLDING_LINES.en;
+      expect(await t.queue.spoken()).toEqual([first, last, first].map(l => `en:${l}`));
+    } finally {
+      _setPacksForTests(null);
+    }
   });
 
   it('speaks a holding line on tool events, at most every 8 s, only when quiet', async () => {

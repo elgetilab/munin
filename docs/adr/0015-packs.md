@@ -96,6 +96,33 @@ but built on the paper modules.
   `measure` are made from the base file alone: they still mount the pipeline folder, which is then
   empty, and `measure` builds the full image.
 
+## As built (E6)
+
+- The page reads `packs` from `/api/system` in one place, `frontend/webui/src/lib/installation.ts`,
+  and goes by two facts: whether there is a corpus, and whether there is any tool for papers.
+  The science pack has no part of the page of its own, so with the corpus alone the page is the
+  same as with both.
+- Without the corpus there is no Knowledge page, map, Sources panel, `#` scope, link to the
+  site's pages for paper search and paper upload, and no word about the collection in the admin
+  tabs. `/knowledge` and the presenter page `/demo` lead to the chat with a sentence. Without both packs the texts for the
+  Research mode, `source` and the voice call do not promise papers either.
+- Saved chats stay as they were. Only a link to our own file of a paper, which would be refused,
+  leads to doi.org.
+- Until the answer is there, or when the server names no packs, the page shows everything. Requests
+  to addresses of the corpus wait for the answer, so the Sources button comes one request later
+  than before. They wait at most one second, and once in a page: a slow answer must not hold up an
+  installation that has the corpus. Without a corpus the links are therefore there for a moment on
+  each load.
+- After a failure, or when the gateway only has facts it saved before there were packs, the page
+  asks again by itself, five times in 77 seconds. In these cases, and when the answer takes longer
+  than the second, a page without a corpus does send requests that answer `pack_off`. It hides the
+  parts when the answer comes.
+- The gateway passes `packs` on even when the backend names no model. Before, it held such an
+  answer back as a whole.
+- The browser tests fail when the page asks for, or links to, an address that answers `pack_off`.
+- Not done: the static site (landing page, documentation, and the pages for paper search and
+  upload themselves) still describes a full Munin.
+
 ## Alternatives
 
 - **One `science` pack.** Cannot express Lite.

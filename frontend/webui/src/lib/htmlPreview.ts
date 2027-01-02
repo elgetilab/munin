@@ -5,6 +5,7 @@
 // not ours, so the CSP and our runtime go in front of every byte of it.
 
 import { storedUrl } from './base';
+import { withoutOwnPapers } from './paperLink';
 
 // No network: no fetch, no external <img>, no beacons, no CSS url() to a server.
 // 'unsafe-eval' adds nothing an inline script cannot already do in this frame,
@@ -210,9 +211,9 @@ export function parsePreviewMessage(data: unknown): PreviewMessage | null {
  * site, which under a host application's path is the host's (lib/base.ts).
  */
 export function previewLinkAddress(link: { href: string; written?: string }): string {
-  if (!link.written || !/^\s*[/\\]/.test(link.written)) return link.href;
+  if (!link.written || !/^\s*[/\\]/.test(link.written)) return withoutOwnPapers(link.href);
   try {
-    return new URL(storedUrl(link.written), window.location.href).href;
+    return withoutOwnPapers(new URL(storedUrl(link.written), window.location.href).href);
   } catch {
     return link.href;
   }

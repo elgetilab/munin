@@ -270,6 +270,10 @@ def use() -> None:
         check(f"{who} is {'' if admin else 'not '}an admin in the gateway and in retrieval",
               seen[2] is admin and (seen[:2] == (200, 200) if admin else set(seen[:2]) <= {401, 403}), seen)
 
+    # The page leaves out what belongs to a missing pack by this list.
+    r = nikos.get("/munin/api/system")
+    check("the page learns that no pack is on", r.json().get("packs") == [], r.text[:300])
+
     link = os.environ["PAPER_LINK"]     # as retrieval makes it, from MUNIN_PUBLIC_URL
     check("a paper link in an answer leads to the host", link.startswith(ORIGIN + "/munin/paper/"), link)
     r = nikos.get(link.removeprefix(ORIGIN))

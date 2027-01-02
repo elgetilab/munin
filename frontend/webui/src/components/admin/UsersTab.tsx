@@ -12,6 +12,7 @@ import {
   userKeyOf,
 } from '../../lib/api';
 import type { AdminUser, AdminGroup, AdminRole, ApiAccessSummary, UserBlock, UserBlockResult } from '../../lib/api';
+import { usePacks } from '../../lib/installation';
 import { useUserStore } from '../../stores/userStore';
 import { ApiAccessSection } from './ApiAccessSection';
 import { BlockAccessSection } from './BlockAccessSection';
@@ -405,6 +406,7 @@ function UserCreateModal({ groups, onClose, onSaved }: {
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { corpus } = usePacks();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -487,7 +489,7 @@ function UserCreateModal({ groups, onClose, onSaved }: {
           <GroupHint />
         </Field>
         <Field label="Username (optional)">
-          <Input value={username} onChange={setUsername} placeholder="for #@handle citations" />
+          <Input value={username} onChange={setUsername} placeholder={corpus ? 'for #@handle citations' : undefined} />
         </Field>
         {err && <div className="text-xs text-error">{err}</div>}
         {missing && <p className="text-[11px] text-text-secondary">To create this user, enter {missing}.</p>}
@@ -516,6 +518,7 @@ function UserEditModal({
   onReloadBlocks: () => void;
   onBlockChanged: (result: UserBlockResult) => void;
 }) {
+  const { corpus } = usePacks();
   const me = useUserStore(s => s.userProfile);
   const [current, setCurrent] = useState<AdminUser>(user);
   const [firstName, setFirstName] = useState(user.first_name);
@@ -648,7 +651,7 @@ function UserEditModal({
             <GroupHint />
           </Field>
           <Field label="Username">
-            <Input value={username} onChange={setUsername} placeholder="for #@handle citations" />
+            <Input value={username} onChange={setUsername} placeholder={corpus ? 'for #@handle citations' : undefined} />
           </Field>
         </form>
 
@@ -726,9 +729,10 @@ function UserEditModal({
 
 // What allowed_kb_contribution in frontend/auth/main.py and its admin checks allow.
 function RoleHint() {
+  const { corpus } = usePacks();
   return (
     <p className="text-[11px] text-text-secondary mt-1">
-      Group leaders with a primary group can upload to the knowledge base. Admins can too, and manage users and groups. A role applies account-wide.
+      {corpus ? 'Group leaders with a primary group can upload to the knowledge base. Admins can too, and manage users and groups.' : 'Admins manage users and groups.'} A role applies account-wide.
     </p>
   );
 }
