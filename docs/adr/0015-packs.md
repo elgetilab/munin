@@ -58,15 +58,43 @@ but built on the paper modules.
   Research, and no asking Semantic Scholar, Crossref and PubMed who wrote a web hit
   (`bibref.py`; with the corpus, only the corpus is asked). Such a hit says
   `metadata_available: false`. `web_fetch` still reads an article at PubMed Central through
-  NCBI's interface, because that is how the page itself is read. The checks on authors and paper links still run; they only read what tools
-  returned. Splitting them is E5.
+  NCBI's interface, because that is how the page itself is read.
 - `search` skips the tiers that are not there and says so in `coverage_note`. `source` answers
   a DOI or title it cannot look up with the reason, and reads a page whose address contains a
   DOI as a page; Deep Research passes the address along for that. `source` offers
   `mode='compare'` only with a pack, because it takes DOIs (E4). Both still import the paper modules (E4), and `search` still returns at most
   three web hits when the web is all there is.
-- Sci-Hub: in the retrieval service its code is one file now, `scihub.py`. The crawler's part
-  and leaving both out of image and mount are open.
+
+## As built (E3, E5)
+
+- **Checks of an answer.** `science_checks.py` holds what only literature needs: the DOI check
+  (which is in `citecheck.py`), completing references from the registry, and the warnings about
+  authors and paper links that no tool returned. `chat_service.py` imports it only with the
+  science pack. So without the pack no registry is asked, and no sentence of these checks reaches
+  the user or the model. Links to files, the source ledger and claimed actions are core and do
+  not change.
+- The ledger no longer borrows from `citecheck.py`; the helpers that read a typed reference moved
+  the other way. Without science its records stay as the tools gave them, and the rule the model
+  gets no longer says that references are checked. A DOI found to be bad while the pack was on
+  stays unlinked after it is switched off.
+- `bibref.py` is loaded only with a pack. Recognising an identifier in an address and NCBI's rate
+  limit, which reading a page needs, are in `identifiers.py`.
+- With the corpus and without science, an invented link to a paper page is not noticed, because
+  this check belongs to science.
+- 81 answers, 22 of them from real models, go through whole turns in a test and are compared with
+  what the code said before the split: saved message, events, ledger rows, prompts, lookups, counters.
+- **Sci-Hub** is one file per side: `scihub.py` in the retrieval service and `crawler_scihub.py`
+  beside the crawler. Both sides work when it is not there. `WITH_SCIHUB=0` builds the image
+  without `scihub.py`, in no layer. The default image has it, switched off, as before.
+- **Without the corpus** `backend/docker/no-corpus.yml` goes on top of the compose file. It puts an
+  empty folder where the paper pipeline is mounted, builds with `WITH_SCIHUB=0`, sets
+  `MUNIN_CORPUS=0` and keeps the services of the corpus off. A compose file cannot read this from `MUNIN_PACKS`, so it is a
+  second setting. `lite.yml` does the same on its own. Ready-made images contain `scihub.py`.
+- **`deploy.sh`**: when `MUNIN_PACKS` in `cluster.env` lacks the corpus, it installs `no-corpus.yml`
+  beside the compose file, stops before it changes anything if `COMPOSE_FILE` there does not name
+  it, and `deploy.sh pipeline` installs nothing. The trial copies of `deploy.sh instance` and
+  `measure` are made from the base file alone: they still mount the pipeline folder, which is then
+  empty, and `measure` builds the full image.
 
 ## Alternatives
 

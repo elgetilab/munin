@@ -31,7 +31,7 @@ find / -xdev \( -path /proc -o -path /sys -o -path /usr/share/doc \) -prune -o -
     -name '.env' -o -name '*.env' -o -name 'id_rsa*' -o -name 'id_ed25519*' -o -name 'credentials.json' \
     -o -name 'whitelist.csv' -o -name 'contributors.yml' -o -name 'quotas.yml' -o -name 'munin-*map.json' \
     -o -name '*.safetensors' -o -name '*.gguf' -o -name 'pytorch_model*.bin' \
-    -o -name 'paper_crawler.py' \
+    -o -name 'paper_crawler.py' -o -name 'crawler_scihub.py' \
     -o -name 'chats.db*' -o -name 'gateway.db*' -o -name 'sessions.db*' \) -print 2>/dev/null
 grep -rlE -e '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' /app /root /home /opt 2>/dev/null | grep -v -e '/tests/' -e 'site-packages'
 true

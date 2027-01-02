@@ -151,6 +151,8 @@ def test_no_text_speaks_of_what_is_not_there(mode):
     for where, text in d["texts"].items():
         if where == "capabilities":     # says in one line that they are missing
             text = re.sub(r"  - (?:The|There is no) shared paper corpus.*", "", text)
+        if where == "cite rule":        # S2 is the id of a source there
+            text = text.replace("S1, S2", "S1")
         found += [f"{where}: ...{text[max(0, m.start() - 60):m.end() + 40]!r}" for m in pattern.finditer(text)]
     assert not found, "\n".join(found) + "\n\nAdd the passage to pack_texts.py."
 

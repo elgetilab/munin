@@ -25,36 +25,29 @@ Legs 2-4 are network calls, so every one of them is gated on
 ``provenance.may_fetch(NET_SCHOLARLY_API)``: an ``egress=off`` run resolves
 from the corpus only, and a benchmark can never quietly spend quota here. The
 same holds without the science pack, and without the corpus pack leg 1 is skipped.
+Without both, nothing imports this module; identifiers.py, which web.py also needs to
+read a page, is core.
 
 NCBI asks for <= 3 requests/second without an API key, which is what we do
-(see ``_ncbi_throttle``). No key is configured deliberately: our volume is a
+(see ``ncbi_throttle``). No key is configured deliberately: our volume is a
 handful of lookups per turn.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
-import time
 from typing import Optional
-from urllib.parse import quote, unquote
-
-import site_config
 
 import httpx
 
 import packs
 import provenance
+from identifiers import NCBI_EMAIL, NCBI_TOOL, extract_identifier, ncbi_throttle
 
 logger = logging.getLogger(__name__)
 
 EUTILS_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
-# NCBI asks every automated client to identify itself. Same identity the
-# Crossref client in papers.py uses.
-_NCBI_TOOL = "munin"
-_NCBI_EMAIL = site_config.CONTACT_EMAIL
-_NCBI_MIN_INTERVAL_S = 0.34        # <= 3 req/s, the keyless NCBI ceiling
 _HTTP_TIMEOUT_S = 12.0
 
 # Resolution is idempotent and identifiers are immutable, so an in-process
@@ -64,85 +57,11 @@ _HTTP_TIMEOUT_S = 12.0
 _CACHE: dict[str, Optional[dict]] = {}
 _CACHE_MAX = 2048
 
-_ncbi_lock = asyncio.Lock()
-_ncbi_last_call = 0.0
-
-
-# ---------------------------------------------------------------------------
-# Identifier parsing
-# ---------------------------------------------------------------------------
-# DOIs: the 10.x/suffix form. Deliberately permissive on the suffix (DOIs
-# legitimately contain parens, semicolons, angle brackets) but stops at
-# whitespace and at markdown/HTML delimiters that are never part of a DOI in
-# our inputs.
-_DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s\"'<>\)\]}]+)", re.I)
-_PMID_URL_RE = re.compile(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d{4,9})", re.I)
-_PMC_URL_RE = re.compile(r"(?:pmc\.ncbi\.nlm\.nih\.gov/articles/|/)(PMC\d{5,9})", re.I)
-_ARXIV_URL_RE = re.compile(r"arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5}|[a-z\-]+/\d{7})", re.I)
-_BARE_PMID_RE = re.compile(r"\bPMID:?\s*(\d{4,9})\b", re.I)
-_BARE_PMC_RE = re.compile(r"\b(PMC\d{5,9})\b", re.I)
-_BARE_ARXIV_RE = re.compile(r"\barXiv:\s*(\d{4}\.\d{4,5})\b", re.I)
-
-# Trailing punctuation that comes from prose, not from the DOI itself.
-_DOI_TRAILING = ".,;:"
-
-
-def extract_identifier(text: str) -> Optional[tuple[str, str]]:
-    """Find the first resolvable identifier in ``text`` (a URL or free text).
-
-    Returns ``(kind, value)`` with kind in {doi, pmid, pmcid, arxiv}, or
-    None. Ordering matters: a PubMed URL is checked before the generic DOI
-    pattern so ``pubmed.../23274277`` does not get mis-read, and DOIs inside
-    publisher URLs are recognised so a Wiley or Elsevier link still resolves.
-    """
-    if not text or not isinstance(text, str):
-        return None
-
-    m = _PMID_URL_RE.search(text)
-    if m:
-        return ("pmid", m.group(1))
-
-    m = _PMC_URL_RE.search(text)
-    if m:
-        return ("pmcid", m.group(1).upper())
-
-    m = _ARXIV_URL_RE.search(text)
-    if m:
-        return ("arxiv", m.group(1))
-
-    m = _DOI_RE.search(unquote(text))
-    if m:
-        doi = m.group(1).rstrip(_DOI_TRAILING)
-        return ("doi", doi)
-
-    m = _BARE_PMID_RE.search(text)
-    if m:
-        return ("pmid", m.group(1))
-
-    m = _BARE_PMC_RE.search(text)
-    if m:
-        return ("pmcid", m.group(1).upper())
-
-    m = _BARE_ARXIV_RE.search(text)
-    if m:
-        return ("arxiv", m.group(1))
-
-    return None
 
 
 # ---------------------------------------------------------------------------
 # NCBI eutils
 # ---------------------------------------------------------------------------
-async def _ncbi_throttle() -> None:
-    """Serialise NCBI calls to <= 3/s process-wide (keyless limit)."""
-    global _ncbi_last_call
-    async with _ncbi_lock:
-        wait = _NCBI_MIN_INTERVAL_S - (time.monotonic() - _ncbi_last_call)
-        if wait > 0:
-            await asyncio.sleep(wait)
-        _ncbi_last_call = time.monotonic()
-
-
 def _parse_esummary(record: dict) -> Optional[dict]:
     """Map one eutils esummary record onto our metadata shape.
 
@@ -184,13 +103,13 @@ async def _lookup_pubmed(pmid: str) -> Optional[dict]:
     """esummary for a PMID. The one leg that turns a bare PubMed identifier
     into an author list, which is exactly what was missing when the model
     invented "Gonzalez-Rodriguez" for PMID 23274277."""
-    await _ncbi_throttle()
+    await ncbi_throttle()
     try:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S) as client:
             r = await client.get(
                 f"{EUTILS_BASE}/esummary.fcgi",
                 params={"db": "pubmed", "id": pmid, "retmode": "json",
-                        "tool": _NCBI_TOOL, "email": _NCBI_EMAIL},
+                        "tool": NCBI_TOOL, "email": NCBI_EMAIL},
             )
             r.raise_for_status()
             data = r.json()
@@ -213,7 +132,7 @@ async def _pmcid_to_pmid(pmcid: str) -> Optional[str]:
     PMC is also the host that serves us a bot-check page instead of content
     (chat 61443530: a PMC fetch returned 131 characters of security notice).
     """
-    await _ncbi_throttle()
+    await ncbi_throttle()
     try:
         # The old /pmc/utils/idconv/v1.0/ path 301s to this one (verified
         # 2026-08-03); follow_redirects is belt and braces for the next move.
@@ -222,7 +141,7 @@ async def _pmcid_to_pmid(pmcid: str) -> Optional[str]:
             r = await client.get(
                 "https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/",
                 params={"ids": pmcid, "format": "json",
-                        "tool": _NCBI_TOOL, "email": _NCBI_EMAIL},
+                        "tool": NCBI_TOOL, "email": NCBI_EMAIL},
             )
             r.raise_for_status()
             data = r.json()

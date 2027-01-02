@@ -14,6 +14,7 @@ import action_runner  # noqa: E402
 import chat_service  # noqa: E402
 import hooks  # noqa: E402
 import personas  # noqa: E402
+import science_checks  # noqa: E402
 import stream_registry  # noqa: E402
 from mcp import action_gate  # noqa: E402
 
@@ -244,8 +245,8 @@ def test_stopped_before_the_question_nobody_is_asked():
                 stop.set()
                 return content, [], 0
             with model(("I will.", [("update_stock", ARGS)])), \
-                    patch.object(chat_service, "audit_citation_claims_in_content",
-                                 view if at == "save" else chat_service.audit_citation_claims_in_content):
+                    patch.object(science_checks, "audit_citation_claims_in_content",
+                                 view if at == "save" else science_checks.audit_citation_claims_in_content):
                 try:
                     events = await turn(cid, cancel_event=stop)
                 except asyncio.CancelledError:

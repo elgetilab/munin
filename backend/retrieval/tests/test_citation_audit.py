@@ -1,5 +1,5 @@
 """
-Tests for the ungrounded-author audit (chat_service.audit_citation_claims_in_content).
+Tests for the ungrounded-author audit (science_checks.audit_citation_claims_in_content).
 
 Regression source: chat 61443530 (2026-07-29). The model wrote "Bazzi et al.
 (PMC2098716)" and "Gonzalez-Rodriguez et al. ... PubMed 23274277" with neither
@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, "/app")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from chat_service import audit_citation_claims_in_content  # noqa: E402
+from science_checks import audit_citation_claims_in_content  # noqa: E402
 
 
 def _check(name: str, ok: bool, detail: str = "") -> bool:
@@ -157,7 +157,7 @@ def test_grounded_by_an_earlier_turn() -> bool:
     role/content only), so on a later turn it cites a paper it read earlier
     from its own text. That is a correct citation, not a fabrication.
     Measured over July 2026: 87 of 105 otherwise-unexplained attributions."""
-    from chat_service import conversation_grounding_text
+    from science_checks import conversation_grounding_text
     conversation = {"messages": [
         {"role": "user", "content": "what about GPCR activation?"},
         {"role": "assistant", "content": "Lotta et al. showed ...",
@@ -172,7 +172,7 @@ def test_grounded_by_an_earlier_turn() -> bool:
 
 
 def test_grounded_by_the_user() -> bool:
-    from chat_service import conversation_grounding_text
+    from science_checks import conversation_grounding_text
     conversation = {"messages": [
         {"role": "user", "content": "have you read the Wingler et al. paper?"},
     ]}
@@ -185,7 +185,7 @@ def test_grounded_by_the_user() -> bool:
 
 def test_prior_assistant_prose_does_not_ground() -> bool:
     """A fabrication must not launder itself by being repeated."""
-    from chat_service import conversation_grounding_text
+    from science_checks import conversation_grounding_text
     conversation = {"messages": [
         {"role": "assistant", "content": "Bazzi et al. introduced Py-met-chol."},
     ]}

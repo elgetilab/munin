@@ -1,0 +1,45 @@
+# ==============================================================================
+# WITHOUT THE PAPER CORPUS - goes with MUNIN_PACKS=science or none
+# ==============================================================================
+# Layered over docker-compose.yml. No Neo4j and no GROBID, and the paper pipeline
+# with its crawler is neither mounted nor started. The image is built without
+# scihub.py; a ready-made one (images.yml) has it, switched off.
+# Needs Docker Compose 2.24 or newer. Lite (lite.yml) does the same on its own.
+#
+#   COMPOSE_FILE=backend/docker/docker-compose.yml:backend/docker/no-corpus.yml
+#
+# images.yml, if you use it, comes after this file.
+# ==============================================================================
+services:
+  neo4j:
+    profiles: [corpus]
+  grobid:
+    profiles: [corpus]
+  # These only work on papers. Even with their profile on they stay off.
+  pipeline-watcher:
+    profiles: !override [corpus]
+  pipeline-detect:
+    profiles: !override [corpus]
+  pipeline-reattribute:
+    profiles: !override [corpus]
+  seed:
+    profiles: !override [corpus]
+  knowledge-map:
+    profiles: !override [corpus]
+
+  retrieval:
+    build:
+      args:
+        WITH_SCIHUB: "0"
+    depends_on: !override
+      - qdrant
+      - searxng
+      - sandbox
+    environment:
+      # .env.example ships MUNIN_PACKS with the corpus. This takes it away whatever is there.
+      - MUNIN_CORPUS=0
+      - NEO4J_PASSWORD=
+    volumes:
+      # An empty folder in place of the pipeline's: Compose keeps one mount per path.
+      - type: tmpfs
+        target: /app/pipeline

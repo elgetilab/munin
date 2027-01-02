@@ -50,6 +50,7 @@ out["texts"] = {
     **{f"note {n}": t for n, t in schemas.MODEL_NOTES.items() if n in schemas.MCP_TOOLS},
     **{f"persona {a}": personas.compose_system_prompt(loaded["chat"], loaded[a]) for a in loaded},
     **{f"suggestions {a}": json.dumps(loaded[a].get("prompt_suggestions"), ensure_ascii=False) for a in loaded},
+    "cite rule": source_ledger.CITE_RULE,
     "capabilities": capabilities.build_capabilities_block(),
     **{f"faq {k}": v["answer"] for k, v in faq._load_topics().items()},
     **{f"skill {k}": v.description + v.body for k, v in skills.load_skills().items()},
@@ -191,7 +192,8 @@ async def lookup(doi, client):
 citecheck.lookup = lookup
 ledger = source_ledger.Ledger.__new__(source_ledger.Ledger)
 ledger.entries = {"S1": type("E", (), {"record": {"doi": "10.1/x"}, "dirty": False})()}
-run(ledger.enrich(["S1"]))
+if chat_service.science_checks:
+    run(chat_service.science_checks.enrich(ledger, ["S1"]))
 out["enriched"] = looked_up
 database.NEO4J_PASSWORD = "x"
 tried: list = []

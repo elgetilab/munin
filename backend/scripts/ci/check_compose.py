@@ -298,6 +298,34 @@ def main() -> int:
           all(s.startswith(root) for s in srcs),
           f"outside: {[s for s in srcs if not s.startswith(root)][:4]}")
 
+    # --- without the corpus -------------------------------------------------
+    # An installation that leaves the corpus pack out must not get the crawler.
+    print("\nwithout the paper corpus (no-corpus.yml, lite.yml)")
+
+    def paper_parts(*overlays: str, profiles=("rag", "pipeline", "seed")) -> tuple:
+        """Which services mount the pipeline, and the image's build argument."""
+        got = compose_config([BACKEND, *overlays], ".env.example", cwd=root,
+                             profiles=list(profiles))["services"]
+        scripts = os.path.join(root, "backend/scripts")
+        return ({n for n, s in got.items() for v in s.get("volumes") or []
+                 if v["type"] == "bind" and (v["source"] + "/").startswith(scripts + "/")},
+                got["retrieval"]["build"]["args"].get("WITH_SCIHUB"),
+                {v["type"] for v in got["retrieval"]["volumes"] if v["target"] == "/app/pipeline"},
+                got["retrieval"]["environment"].get("MUNIN_CORPUS"), set(got))
+
+    mounted, arg, kind, corpus, _ = paper_parts()
+    check("by default retrieval has the pipeline and a full image",
+          "retrieval" in mounted and arg is None and kind == {"bind"} and corpus is None,
+          f"{mounted} {arg} {kind} {corpus}")
+    # .env.example names the corpus in MUNIN_PACKS, so the overlay itself has to switch it off.
+    for overlay, more in (("no-corpus.yml", set()), ("lite.yml", {"llm-claude"})):
+        mounted, arg, kind, corpus, names = paper_parts(
+            f"backend/docker/{overlay}", profiles=("rag", "pipeline", "seed", *more))
+        check(f"{overlay}: no pipeline, no scihub.py, no corpus pack, and no service of the corpus starts",
+              not mounted and arg == "0" and kind == {"tmpfs"} and corpus == "0"
+              and names == {"retrieval", "qdrant", "searxng", "sandbox", *more},
+              f"{mounted} {arg} {kind} {corpus} {names}")
+
     # --- 5. a fresh clone has every file the stack mounts --------------------
     # A bind-mounted file that only exists in someone's working copy (it was
     # gitignored, or never committed) makes Docker create an empty DIRECTORY

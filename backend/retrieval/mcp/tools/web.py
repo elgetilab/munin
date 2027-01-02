@@ -16,6 +16,7 @@ from typing import Optional
 
 import httpx
 
+import identifiers
 import packs
 import site_config
 from database import SEARXNG_URL
@@ -231,17 +232,16 @@ async def _attach_bibliographic(results: list[dict]) -> None:
     false reads as "unknown, do not guess". That distinction is the whole
     point of this function.
     """
-    import bibref
-
     candidates = []
     for r in results:
         r["metadata_available"] = False
-        ident = bibref.extract_identifier(r.get("url") or "")
+        ident = identifiers.extract_identifier(r.get("url") or "")
         if ident and len(candidates) < _BIBREF_MAX_PER_SEARCH:
             candidates.append((r, ident))
 
-    if not candidates:
+    if not candidates or not packs.active():     # without a pack nobody knows
         return
+    import bibref
 
     async def _one(entry: dict, ident: tuple) -> None:
         meta = await bibref.resolve(*ident)
@@ -629,8 +629,7 @@ def _is_canonical_reference_url(url: str) -> bool:
                for h_host, _, h_path in (h.partition("/") for h in _CANONICAL_REF_HOSTS)):
         return False
     try:
-        import bibref
-        return bibref.extract_identifier(url) is not None
+        return identifiers.extract_identifier(url) is not None
     except Exception:
         return False
 
@@ -681,7 +680,7 @@ def looks_like_bot_check(content: str) -> bool:
 # is not a way around the block; it is the front door. The same PMCID that
 # returned a 131-character interstitial returns ~37k characters through efetch.
 #
-# Reuses bibref's NCBI identity and its process-wide <=3/s throttle rather than
+# Reuses the NCBI identity of identifiers.py and its process-wide <=3/s throttle rather than
 # opening a second unthrottled channel to the same host.
 _PMC_EFETCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 
@@ -729,13 +728,12 @@ def _jats_body_text(xml_text: str) -> str:
 async def fetch_pmc_fulltext(pmcid: str) -> Optional[str]:
     """Full text for a PMCID via efetch, or None when unavailable."""
     try:
-        import bibref
-        await bibref._ncbi_throttle()
+        await identifiers.ncbi_throttle()
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
             r = await client.get(
                 _PMC_EFETCH_URL,
                 params={"db": "pmc", "id": pmcid, "rettype": "xml",
-                        "tool": bibref._NCBI_TOOL, "email": bibref._NCBI_EMAIL},
+                        "tool": identifiers.NCBI_TOOL, "email": identifiers.NCBI_EMAIL},
                 headers={"User-Agent": site_config.bot_user_agent(kind="web")},
             )
             r.raise_for_status()
@@ -858,7 +856,7 @@ async def web_fetch_content(
     # meta tags, falling back to the identifier in the URL. Both paths are
     # structural: no LLM is involved, so nothing can be invented here.
     biblio = extract_meta_bibliographic(html)
-    if not biblio.get("authors"):
+    if not biblio.get("authors") and packs.active():
         try:
             import bibref
             resolved = await bibref.resolve_url(url)

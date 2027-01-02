@@ -1,6 +1,6 @@
 """
 Standalone unit tests for the phantom-paper-URL audit
-(`audit_paper_urls_in_content` in chat_service.py).
+(`audit_paper_urls_in_content` in science_checks.py).
 
 Regression guard for the failure pattern observed in chat
 a42384f0 on 2026-05-05: on a vLLM/SLURM infra question, the model
@@ -33,7 +33,7 @@ sys.path.insert(0, "/app")
 # and every fixture below uses the reference deployment's host.
 os.environ.setdefault("MUNIN_DOMAIN", "muninai.org")
 
-from chat_service import audit_paper_urls_in_content  # noqa: E402
+from science_checks import audit_paper_urls_in_content  # noqa: E402
 
 
 def _check(name: str, ok: bool, detail: str = "") -> bool:

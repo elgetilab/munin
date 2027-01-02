@@ -22,7 +22,6 @@ import httpx
 
 import database
 import packs
-import scihub
 import site_config
 from database import (
     get_qdrant, get_neo4j, get_paper_encoder,
@@ -30,6 +29,12 @@ from database import (
 )
 from .query_expansion import expand_queries
 from ..context import current_query_tags
+
+try:
+    from scihub import link as _scihub_link
+except ModuleNotFoundError:     # an image built without it (Dockerfile, WITH_SCIHUB)
+    def _scihub_link(doi: str) -> dict:
+        return {}
 
 logger = logging.getLogger(__name__)
 
@@ -1011,7 +1016,7 @@ async def get_paper_pdf(doi: str) -> dict:
         "pdf_available": False,
         "message": "PDF not available in local knowledge base",
         "suggestions": {
-            **scihub.link(doi),
+            **_scihub_link(doi),
             "google_scholar": f"https://scholar.google.com/scholar?q={encoded_doi}"
         }
     }
@@ -1052,7 +1057,7 @@ async def check_papers_availability(dois: list[str]) -> dict:
         else:
             not_available.append({
                 "doi": doi,
-                **scihub.link(doi),
+                **_scihub_link(doi),
             })
 
     return {

@@ -27,7 +27,6 @@ import logging
 import html
 import os
 import re
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import quote
@@ -35,6 +34,7 @@ from urllib.parse import quote
 import httpx
 
 import packs
+from source_ledger import _UC, _fold, _lead_author, _similar, _tokens
 
 logger = logging.getLogger(__name__)
 
@@ -86,26 +86,13 @@ _YEAR_RE = re.compile(r"(?<![\d.,–—-])(19[5-9]\d|20[0-3]\d)[a-z]?(?=\s*[)\];
 # so "1,200-1,500" is not a page range.
 _PAGES_RE = re.compile(
     r"(?:(?<!\d),\s*|(?<=\d),\s+|:\s*|\bpp?\.\s*)(\d{1,6})\s*[–—-]\s*(\d{1,6})(?!\d|\.\d|,\d)")
-_UC = "A-ZÀ-ÖØ-ÞĀĂĄĆĈĊČĎĐĒĔĖĘĚĜĞĠĢĤĦĨĪĬĮİĴĶĹĻĽĿŁŃŅŇŊŌŎŐŒŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŸŹŻŽ"
 _ET_AL_RE = re.compile(rf"([{_UC}][\w'\-]+(?:\s+[{_UC}][\w'\-]*)?)\s+et\s+al\.", re.UNICODE)
-_LIST_MARK_RE = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)]|\[\^?\d{1,3}\^?\]:?|\(\d{1,3}\))\s*")
-# "Lagane B," (Vancouver) / "Lagane, B." (APA) / "Lagane, Bernard" at the start
-# of a reference-list item.
-# The surname must be followed by initials ("Lagane B,", "Lagane, B.",
-# "Lagane, BJ;"), so "However, Sali et al." is not a reference item.
-_LEAD_AUTHOR_RE = re.compile(
-    rf"^\**([{_UC}][\w'\-]+(?:[ -][{_UC}][\w'\-]+)?)\**(?:,\s*[{_UC}]{{1,3}}\.|,\s*[{_UC}]{{1,3}}[,;]|,\s*[{_UC}]\.?\s*[{_UC}]\.|\s+[{_UC}]{{1,3}}[,.])",
-    re.UNICODE)
-_NOT_SURNAMES = {"However", "Notably", "Recently", "Interestingly", "Moreover", "Furthermore", "Here",
-                 "Thus", "Therefore", "Similarly", "Additionally", "Finally", "First", "Second",
-                 "Importantly", "Indeed", "Also", "In", "For", "See", "Note", "Overall", "Together"}
 _QUOTED_TITLE_RE = re.compile(r"[\"“]([^\"“”\n]{15,300})[\"”]")
 _SPECIES_RE = re.compile(r"^[A-Z][a-z]+ [a-z]+\.?$")
 _ITALIC_RE = re.compile(r"(?<![*\w])\*(?!\*)([^*\n]{3,150})\*(?!\*)|(?<![_\w])_(?!_)([^_\n]{3,150})_(?!_)")
 _JOURNAL_PHRASE_RE = re.compile(
     r"\b((?:[A-Z][a-z]+ )?Journal of (?:the )?[A-Z][\w\-]*(?: (?:and |of |the |&)?[A-Z][\w\-]*){0,5})")
 _INITIALS_RE = re.compile(r"^[A-ZÀ-ÖØ-Þ]{1,3}$")
-_STOP = {"of", "the", "and", "&", "for", "in", "on", "a", "an", "de", "der", "und", "fur", "et"}
 
 
 def _trim_doi(d: str) -> str:
@@ -173,13 +160,6 @@ def _sentence_end(content: str, pos: int, ceil: int) -> int:
 def _title_cased(q: str) -> bool:
     words = [w for w in re.findall(r"[A-Za-z][\w'\-]*", q) if len(w) >= 4]
     return bool(words) and sum(w[0].isupper() for w in words) >= 0.6 * len(words)
-
-
-def _lead_author(line: str) -> Optional[str]:
-    m = _LEAD_AUTHOR_RE.match(_LIST_MARK_RE.sub("", line.lstrip()))
-    if m and m.group(1).split()[0] not in _NOT_SURNAMES:
-        return m.group(1)
-    return None
 
 
 @dataclass
@@ -340,15 +320,6 @@ def cache_clear() -> None:
 # ---------------------------------------------------------------------------
 # Checks (pure)
 # ---------------------------------------------------------------------------
-def _fold(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "")
-    return "".join(c for c in s if not unicodedata.combining(c)).lower()
-
-
-def _tokens(s: str) -> list[str]:
-    return [t for t in re.findall(r"[a-z0-9]+", _fold(s)) if t not in _STOP]
-
-
 def _surname_of(attribution: str) -> str:
     toks = attribution.split()
     if len(toks) > 1 and _INITIALS_RE.match(toks[-1].rstrip(".")):
@@ -421,11 +392,6 @@ def _mentions(text: str, name: str) -> bool:
         if all(a.startswith(b) or b.startswith(a) for a, b in zip(t[i:i + len(n)], n)):
             return True
     return False
-
-
-def _similar(a: str, b: str) -> float:
-    ta, tb = set(_tokens(a)), set(_tokens(b))
-    return len(ta & tb) / max(1, min(len(ta), len(tb)))
 
 
 def check_unit(u: Unit) -> list[str]:

@@ -14,11 +14,23 @@ services:
     profiles: [corpus]
   grobid:
     profiles: [corpus]
+  # These only work on papers. Even with their profile on they stay off.
+  pipeline-watcher:
+    profiles: !override [corpus]
+  pipeline-detect:
+    profiles: !override [corpus]
+  pipeline-reattribute:
+    profiles: !override [corpus]
+  seed:
+    profiles: !override [corpus]
+  knowledge-map:
+    profiles: !override [corpus]
 
   retrieval:
     build:
       args:
         TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
+        WITH_SCIHUB: "0"     # only corpus tools use it
     depends_on: !override
       - qdrant
       - searxng
@@ -35,6 +47,10 @@ services:
       # Rejects uploads with a 503, so the frontend keeps them queued in
       # complete/ for a backend that can ingest them.
       - ADMIN_INGEST_TOKEN=
+    volumes:
+      # No paper pipeline and crawler, as in no-corpus.yml.
+      - type: tmpfs
+        target: /app/pipeline
     deploy:
       resources:
         limits:

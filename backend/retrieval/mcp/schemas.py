@@ -12,10 +12,14 @@ import os
 import doc_index
 import pack_texts
 import packs
-import scihub
 import search_gather
 import site_config
 import skills
+
+try:
+    import scihub
+except ModuleNotFoundError:     # an image built without it (Dockerfile, WITH_SCIHUB)
+    scihub = None
 
 # The paper host the model is told never to construct links on. Rendered from
 # MUNIN_PUBLIC_URL so the reference deployment's text is unchanged.
@@ -487,7 +491,8 @@ MCP_TOOLS = {
     "get_paper_pdf": {
         "name": "get_paper_pdf",
         "description": ("Check if a PDF is available for a paper and get the download URL. "
-                        + scihub.no_pdf_text()),
+                        + (scihub and scihub.no_pdf_text()
+                           or "If not available, suggests where to look for it.")),
         "inputSchema": {
             "type": "object",
             "properties": {

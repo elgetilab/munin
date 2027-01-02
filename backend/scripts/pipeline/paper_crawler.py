@@ -8,7 +8,7 @@ citations to build a comprehensive paper corpus.
 
 Sources:
     - arXiv: Open access preprints
-    - Sci-Hub: Research papers (use responsibly)
+    - Sci-Hub: only with crawler_scihub.py and SCIHUB_ENABLED=1
     - Manual: Admin-uploaded PDFs
 
 Pipeline:
@@ -64,6 +64,15 @@ from urllib.parse import urlparse
 
 import requests
 
+# A file of its own, so that an installation can leave it out. Without it papers
+# that arXiv does not have are marked failed, as with SCIHUB_ENABLED unset.
+try:
+    import crawler_scihub
+except ModuleNotFoundError as e:
+    if e.name != "crawler_scihub":
+        raise
+    crawler_scihub = None
+
 # ==============================================================================
 # Configuration
 # ==============================================================================
@@ -80,16 +89,6 @@ DEFAULT_DELAY = 5
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL") or os.getenv("MUNIN_CONTACT_EMAIL") or "admin@example.com"
 BOT_NAME = os.getenv("MUNIN_BOT_NAME", "").strip() or "MuninCrawler"      # in the User-Agent
 USER_AGENT = f"{BOT_NAME}/1.0 (Research Cluster; mailto:{ADMIN_EMAIL})"
-
-# Sci-Hub mirrors (use responsibly, check legal status in your jurisdiction)
-# These domains change frequently - update as needed
-SCIHUB_MIRRORS = [
-    "https://www.wellesu.com",
-    "https://sci-hub.st",
-    "https://sci-hub.ru",
-    "https://sci-hub.ee",
-    "https://sci-hub.wf",
-]
 
 # Quality filtering configuration
 MIN_PAGE_COUNT = int(os.getenv("MIN_PAGE_COUNT", "3"))
@@ -306,84 +305,6 @@ def download_arxiv(arxiv_id: str, output_path: Path) -> bool:
     except requests.exceptions.RequestException as e:
         print(f"    [ERROR] arXiv download failed: {e}")
         return False
-
-
-# ==============================================================================
-# Sci-Hub Downloader
-# ==============================================================================
-def download_scihub(doi: str, output_path: Path) -> bool:
-    """Download paper from Sci-Hub."""
-    try:
-        from bs4 import BeautifulSoup
-    except ImportError:
-        print("    [ERROR] BeautifulSoup not installed: pip install beautifulsoup4")
-        return False
-
-    for mirror in SCIHUB_MIRRORS:
-        try:
-            # Request the Sci-Hub page
-            url = f"{mirror}/{doi}"
-            response = requests.get(
-                url,
-                headers={"User-Agent": USER_AGENT},
-                timeout=30
-            )
-
-            if response.status_code != 200:
-                print(f"    [WARNING] Sci-Hub mirror {mirror} returned status {response.status_code}")
-                continue
-
-            # Parse the page to find the PDF iframe
-            soup = BeautifulSoup(response.text, "html.parser")
-
-            # Find PDF URL in iframe or embed
-            pdf_url = None
-            iframe = soup.find("iframe", {"id": "pdf"})
-            if iframe and iframe.get("src"):
-                pdf_url = iframe["src"]
-            else:
-                embed = soup.find("embed", {"type": "application/pdf"})
-                if embed and embed.get("src"):
-                    pdf_url = embed["src"]
-
-            if not pdf_url:
-                # Try to find any PDF link
-                for a in soup.find_all("a", href=True):
-                    if ".pdf" in a["href"]:
-                        pdf_url = a["href"]
-                        break
-
-            if not pdf_url:
-                print(f"    [WARNING] Sci-Hub mirror {mirror} returned page but no PDF link found")
-                continue
-
-            # Handle relative URLs
-            if pdf_url.startswith("//"):
-                pdf_url = "https:" + pdf_url
-            elif pdf_url.startswith("/"):
-                pdf_url = mirror + pdf_url
-
-            # Download the PDF
-            pdf_response = requests.get(
-                pdf_url,
-                headers={"User-Agent": USER_AGENT},
-                timeout=60,
-                stream=True
-            )
-            pdf_response.raise_for_status()
-
-            with open(output_path, "wb") as f:
-                for chunk in pdf_response.iter_content(chunk_size=8192):
-                    f.write(chunk)
-
-            print(f"    [OK] Downloaded from Sci-Hub: {doi}")
-            return True
-
-        except requests.exceptions.RequestException as e:
-            print(f"    [WARNING] Sci-Hub mirror {mirror} failed: {e}")
-            continue
-
-    return False
 
 
 # ==============================================================================
@@ -642,10 +563,9 @@ def download_paper(paper: dict) -> bool:
                 update_paper_status(paper_id, "downloaded", pdf_path=str(output_path))
                 return True
 
-    # Sci-Hub only where the operator enabled it (SCIHUB_ENABLED); off by
-    # default, since whether it is legal and acceptable is theirs to decide.
-    if doi and os.environ.get("SCIHUB_ENABLED", "").strip().lower() in ("1", "true", "yes"):
-        if download_scihub(doi, output_path):
+    # Only where the operator enabled it (SCIHUB_ENABLED), see crawler_scihub.py.
+    if doi and crawler_scihub and crawler_scihub.enabled():
+        if crawler_scihub.download(doi, output_path, USER_AGENT):
             update_paper_status(paper_id, "downloaded", pdf_path=str(output_path))
             return True
 

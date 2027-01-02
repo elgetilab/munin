@@ -569,7 +569,11 @@ goes too.
   live. ADR 0015 ("As built") says what was decided on the way. With default settings prompts,
   tools and routes are the same byte for byte. CI starts the sample edition and the sample host
   without both packs. E1 already covers what E3 was meant to switch off; of E3 the Sci-Hub code
-  of the crawler, the build and the mount are left.
+  of the crawler, the build and the mount were left.
+- **E3 and E5**: built on 2027-01-02 on the branch `varghele/core-e35`, not merged and not live. The
+  checks on DOIs, authors and paper links are a module of the science pack; 81 answers give the
+  same result byte for byte as before. Sci-Hub code is one file per side, and an installation
+  without the corpus gets neither it nor the crawler (`backend/docker/no-corpus.yml`).
 
 ### Phase F: more formats, and files out
 

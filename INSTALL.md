@@ -78,6 +78,8 @@ hardware allows) and set `VLLM_MAX_MODEL_LEN=32768` and
 The corpus starts empty. The `seed` profile fetches about 20 open-access arXiv
 papers on first start (set `SEED_QUERY` in `.env` to choose the field), or drop
 your own PDFs into `.runtime/data/papers/pdf/` and the pipeline ingests them.
+To run without a paper corpus, see
+[Leave out the science parts](docs/EXTENSIONS.md#leave-out-the-science-parts).
 
 ## 4. One server
 
@@ -191,7 +193,9 @@ upload page (`https://upload.<domain>`, or `http://localhost:8084` locally).
   (see `.env.example`).
 - **Sci-Hub** is off. `SCIHUB_ENABLED=1` makes the paper tools suggest it when
   a PDF is not in the corpus, and the crawler fall back to it. Whether that is
-  legal and acceptable where you are is yours to decide.
+  legal and acceptable where you are is yours to decide. The code is in two files
+  that can be left out: `backend/scripts/pipeline/crawler_scihub.py` (delete it) and
+  `backend/retrieval/scihub.py` (build with `--build-arg WITH_SCIHUB=0`).
 - **Every other setting** is documented in [`.env.example`](.env.example).
 - **Upgrading.** Get the new release, then run the upgrade script:
 
