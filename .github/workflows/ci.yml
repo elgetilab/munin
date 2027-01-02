@@ -431,6 +431,12 @@ jobs:
           curl -sf http://127.0.0.1:8071/api/isalive
           test "$(docker compose ps --format '{{.Service}} {{.State}}' api-gateway)" = "api-gateway running"
 
+      - name: The services behind Caddy listen on this machine only
+        run: |
+          ss -ltnH | awk '{print $4}' | grep -E ':(8070|8090|11080|18088)$' | tee /tmp/behind
+          grep -q ':8070$' /tmp/behind && grep -q ':18088$' /tmp/behind
+          ! grep -v '^127\.0\.0\.1:' /tmp/behind
+
       - name: Log in through Caddy and reach retrieval through the gateway
         # The whole browser path: Caddy, munin-auth (code echoed to its log
         # on localhost), the session cookie, forward-auth, the gateway, and

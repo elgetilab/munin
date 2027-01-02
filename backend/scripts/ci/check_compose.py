@@ -203,6 +203,10 @@ def _check_modes(root: str, files: list, scratch: str) -> None:
             clash = published & set(HOST_NETWORK_PORTS)
             check(f"{name}: no published port collides with a host-network listener",
                   not clash, f"{sorted(clash)}: {[HOST_NETWORK_PORTS[p] for p in clash]}")
+        if name != "backend":
+            listen = cfg["services"]["api-gateway"]["environment"]["MUNIN_GATEWAY_LISTEN"]
+            check(f"{name}: the gateway listens {'for the host' if name == 'embedded' else 'on this machine only'}",
+                  listen == ("0.0.0.0" if name == "embedded" else "127.0.0.1"), listen)
         page = {v["target"]: v.get("read_only") for v in
                 cfg["services"].get("api-gateway", {}).get("volumes", []) if v["target"].startswith("/srv/")}
         check(f"{name}: the gateway has the page's files only in embedded mode",
@@ -427,6 +431,12 @@ def main() -> int:
                       if isinstance(c, str) and "Caddyfile" in c), None)
     check("defaults to the production Caddyfile",
           caddyfile == "/etc/caddy/Caddyfile", f"got {caddyfile!r}")
+
+    # Services on the host network listen where their Dockerfile says.
+    for part, want in (("gateway", "${MUNIN_GATEWAY_LISTEN:-127.0.0.1}"), ("upload", "127.0.0.1")):
+        cmd = open(os.path.join(root, "frontend", part, "Dockerfile")).read().split("\nCMD ")[-1]
+        check(f"the {part} service listens on this machine only by default",
+              want in cmd and "0.0.0.0" not in cmd, cmd.strip())
 
     # --- 7. scripts/configure.sh, every mode, from a fresh copy -------------
     print("\ninstall modes (scripts/configure.sh in a fresh copy of the tree)")

@@ -85,7 +85,9 @@ everybody starts with an empty one. Nothing is deleted.
    This includes `pipeline-watcher`, which adds the PDFs you put into
    `.runtime/data/papers/pdf/` to the paper library. If you want none, take `pipeline` out of
    `COMPOSE_PROFILES`.
-3. **Close the gateway's port.** It listens on port 8070 on every address of the machine.
+3. **Close the gateway's port.** In embedded mode it listens on port 8070 on every address of
+   the machine; `MUNIN_GATEWAY_LISTEN` in `.env` takes one address instead, which then has to be
+   one that retrieval's container and the host reach.
    Only the host and retrieval's container may reach it, see
    [What the host has to do](#what-the-host-has-to-do). A firewall that closes the port for
    everybody closes it for retrieval too, so let Docker's network in. With `ufw`, in this order:
